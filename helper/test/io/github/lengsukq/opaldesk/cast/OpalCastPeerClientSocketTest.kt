@@ -224,17 +224,17 @@ class OpalCastPeerClientSocketTest {
         )
         assertEquals(22_000, wifi2k120)
 
-        // Low-latency AudioTrack buffer stays tight (~64-85ms) without 4x inflation on high-minBuf OEMs.
+        // Jitter-resilient AudioTrack buffer (~120ms, at least 2x minBuf) prevents Wi-Fi underrun clicks.
         val audioBuf = OpalCastPeerClient.computeAudioTrackBufferBytes(
             minBufBytes = 7680, sampleRate = 48_000, channels = 2,
         )
-        assertTrue("Expected low-latency AudioTrack buffer in 12..20 KiB, got $audioBuf", audioBuf in 12_288..20_480)
+        assertTrue("Expected jitter-resilient AudioTrack buffer in 24..36 KiB, got $audioBuf", audioBuf in 24_576..36_864)
         assertEquals(0, audioBuf % 4096)
 
         val oemMinBuf = OpalCastPeerClient.computeAudioTrackBufferBytes(
             minBufBytes = 15_360, sampleRate = 48_000, channels = 2,
         )
-        assertEquals(16_384, oemMinBuf)
+        assertEquals(32_768, oemMinBuf)
 
         // USB Tethering boosts headroom significantly above Wi-Fi.
         val usb2k120 = OpalCastPeerClient.computeTargetBitrateKbps(

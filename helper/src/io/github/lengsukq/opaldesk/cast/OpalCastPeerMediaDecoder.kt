@@ -270,24 +270,14 @@ internal class OpalCastPeerMediaDecoder(
                     .setSampleRate(sampleRate)
                     .setChannelMask(chMask)
                     .build()
-                val track = try {
-                    val builder = AudioTrack.Builder()
-                        .setAudioAttributes(attrs)
-                        .setAudioFormat(af)
-                        .setBufferSizeInBytes(trackBufBytes)
-                        .setTransferMode(AudioTrack.MODE_STREAM)
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        builder.setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
-                    }
-                    builder.build()
-                } catch (_: Throwable) {
-                    AudioTrack.Builder()
-                        .setAudioAttributes(attrs)
-                        .setAudioFormat(af)
-                        .setBufferSizeInBytes(trackBufBytes)
-                        .setTransferMode(AudioTrack.MODE_STREAM)
-                        .build()
-                }
+                // Use standard media playback mode instead of PERFORMANCE_MODE_LOW_LATENCY so
+                // tablets and car head-units keep their native EQ/Dolby DSP and avoid FastMixer resampling distortion.
+                val track = AudioTrack.Builder()
+                    .setAudioAttributes(attrs)
+                    .setAudioFormat(af)
+                    .setBufferSizeInBytes(trackBufBytes)
+                    .setTransferMode(AudioTrack.MODE_STREAM)
+                    .build()
                 audioCodec = codec
                 audioTrack = track
                 audioTrackPlaying = false

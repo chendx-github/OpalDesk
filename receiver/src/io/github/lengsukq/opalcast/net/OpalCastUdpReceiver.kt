@@ -248,6 +248,7 @@ internal class OpalCastUdpReceiver(
     private val buckets = LinkedHashMap<Long, FrameBucket>(16)
     private var rxThread: Thread? = null
     private var lastDeliveredVideoSeq = -1
+    private var lastDeliveredAudioSeq = -1
 
     fun start() {
         if (!active.compareAndSet(false, true)) return
@@ -315,6 +316,7 @@ internal class OpalCastUdpReceiver(
         val payloadLen = ((buf[17].toInt() and 0xFF) shl 8) or (buf[18].toInt() and 0xFF)
         if (dataShards <= 0 || shardIdx >= dataShards + parityShards || HEADER_BYTES + payloadLen > len) return
         if (mediaType == MEDIA_VIDEO && lastDeliveredVideoSeq >= 0 && frameSeq <= lastDeliveredVideoSeq) return
+        if (mediaType == MEDIA_AUDIO && lastDeliveredAudioSeq >= 0 && frameSeq <= lastDeliveredAudioSeq) return
 
         val key = (mediaType.toLong() shl 32) or (frameSeq.toLong() and 0xFFFFFFFFL)
         val now = SystemClock.uptimeMillis()
@@ -348,6 +350,7 @@ internal class OpalCastUdpReceiver(
                     onVideoFrame(raw, raw.size, mediaFlags, tsUs)
                 }
             } else {
+                lastDeliveredAudioSeq = frameSeq
                 onAudioFrame(raw, tsUs)
             }
         }

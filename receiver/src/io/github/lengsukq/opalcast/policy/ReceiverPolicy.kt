@@ -324,9 +324,9 @@ object ReceiverPolicy {
     fun computeAudioTrackBufferBytes(minBufBytes: Int, sampleRate: Int, channels: Int): Int {
         val safeMin = ((minBufBytes.coerceAtLeast(4096) + 4095) / 4096) * 4096
         val bytesPerSecond = sampleRate.coerceIn(16_000, 96_000) * channels.coerceIn(1, 2) * 2
-        val target64Ms = (bytesPerSecond * 64L / 1000L).toInt()
-        val frameAligned = ((target64Ms + 4095) / 4096) * 4096
-        return maxOf(safeMin, frameAligned, 12_288)
+        val target120Ms = (bytesPerSecond * 120L / 1000L).toInt()
+        val frameAligned = ((target120Ms + 4095) / 4096) * 4096
+        return maxOf(safeMin * 2, frameAligned, 24_576)
     }
 
     fun computeTargetBitrateKbps(

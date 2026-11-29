@@ -147,11 +147,11 @@ class OpalCastPeerClient(
         private const val USB_TETHER_SOCKET_RECV_BUF_BYTES = 1024 * 1024
         private const val SOCKET_SEND_BUF_BYTES = 256 * 1024
         private const val REALTIME_MEDIA_TRAFFIC_CLASS = 0xB8
-        internal const val AUDIO_PREFILL_FRAMES = 1
-        internal const val AUDIO_IDLE_PAUSE_MS = 260L
-        internal const val AUDIO_QUEUE_CAPACITY = 6
-        internal const val AUDIO_BACKLOG_TRIM_THRESHOLD = 4
-        internal const val AUDIO_BACKLOG_KEEP_FRAMES = 2
+        internal const val AUDIO_PREFILL_FRAMES = 2
+        internal const val AUDIO_IDLE_PAUSE_MS = 320L
+        internal const val AUDIO_QUEUE_CAPACITY = 12
+        internal const val AUDIO_BACKLOG_TRIM_THRESHOLD = 8
+        internal const val AUDIO_BACKLOG_KEEP_FRAMES = 4
 
         const val TRANSPORT_HINT_WIFI_TLS = "wifi_tls"
         const val TRANSPORT_HINT_USB_TETHER = "usb_tether"
@@ -165,8 +165,8 @@ class OpalCastPeerClient(
             if (isUsbTether) TRANSPORT_HINT_USB_TETHER else TRANSPORT_HINT_WIFI_TLS
 
         /**
-         * Computes a low-latency AudioTrack ring buffer (~64 ms of PCM16 audio, honoring platform
-         * minBufferSize without 4x inflation) so audio stays tightly synchronized with low-latency video.
+         * Computes a jitter-resilient AudioTrack ring buffer (~120 ms of PCM16 audio, at least 2x
+         * platform minBufferSize) so Wi-Fi jitter bursts never trigger underrun clicks or dropouts.
          */
         internal fun computeAudioTrackBufferBytes(
             minBufBytes: Int,
@@ -175,9 +175,9 @@ class OpalCastPeerClient(
         ): Int {
             val safeMin = ((minBufBytes.coerceAtLeast(4096) + 4095) / 4096) * 4096
             val bytesPerSecond = sampleRate.coerceIn(16_000, 96_000) * channels.coerceIn(1, 2) * 2
-            val target64Ms = (bytesPerSecond * 64L / 1000L).toInt()
-            val frameAligned = ((target64Ms + 4095) / 4096) * 4096
-            return maxOf(safeMin, frameAligned, 12_288)
+            val target120Ms = (bytesPerSecond * 120L / 1000L).toInt()
+            val frameAligned = ((target120Ms + 4095) / 4096) * 4096
+            return maxOf(safeMin * 2, frameAligned, 24_576)
         }
 
         /**

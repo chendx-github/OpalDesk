@@ -36,8 +36,8 @@ internal class OpalCastMediaDecoder(
         private const val CODEC_HEVC = 2
         private const val FLAG_VIDEO_KEYFRAME = 0x01
         private const val DECODER_RETRY_COOLDOWN_MS = 1_000L
-        private const val AUDIO_PREFILL_FRAMES = 1
-        private const val AUDIO_IDLE_PAUSE_MS = 260L
+        private const val AUDIO_PREFILL_FRAMES = 2
+        private const val AUDIO_IDLE_PAUSE_MS = 320L
 
         private const val KEY_LOW_LATENCY = "low-latency"
         private const val KEY_PRIORITY = "priority"
@@ -127,7 +127,7 @@ internal class OpalCastMediaDecoder(
     private val lastVideoDecodeErrLogMs = AtomicLong(0L)
 
     private val audioLock = Any()
-    private val audioQueue = LinkedBlockingQueue<Pair<ByteArray, Long>>(6)
+    private val audioQueue = LinkedBlockingQueue<Pair<ByteArray, Long>>(12)
     private val audioOutBufInfo = MediaCodec.BufferInfo()
     private var audioCodec: MediaCodec? = null
     private var audioTrack: AudioTrack? = null
@@ -165,8 +165,8 @@ internal class OpalCastMediaDecoder(
 
     fun enqueueAudioFrame(payload: ByteArray, tsUs: Long) {
         if (payload.isEmpty()) return
-        if (audioQueue.size >= 4) {
-            while (audioQueue.size > 2) {
+        if (audioQueue.size >= 8) {
+            while (audioQueue.size > 4) {
                 if (audioQueue.poll() == null) break
             }
         }

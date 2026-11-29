@@ -40,7 +40,7 @@ import java.util.List;
 public final class AudioStreamCapturer {
     public static final int SAMPLE_RATE = 48_000;
     public static final int CHANNELS = 2;
-    public static final int AAC_BITRATE = 128_000;
+    public static final int AAC_BITRATE = 256_000;
     private static final String MIME_AAC = "audio/mp4a-latm";
     // Standard 2-byte AudioSpecificConfig: AAC-LC (2), 48kHz (idx 3), stereo (2) -> 0x11 0x90
     private static final byte[] FALLBACK_AAC_LC_48K_STEREO_ASC = new byte[]{0x11, (byte) 0x90};
@@ -348,7 +348,7 @@ public final class AudioStreamCapturer {
 
             int minBuf = AudioRecord.getMinBufferSize(
                     SAMPLE_RATE, AudioFormat.CHANNEL_IN_STEREO, AudioFormat.ENCODING_PCM_16BIT);
-            int bufSize = Math.max(minBuf, 8_192);
+            int bufSize = Math.max(Math.max(minBuf, 8_192) * 2, 16_384);
             AudioRecord rec = buildSplitSinkRecord(policy, mix, mixFmt, bufSize);
             if (rec == null || rec.getState() != AudioRecord.STATE_INITIALIZED) {
                 if (rec != null) {
@@ -475,7 +475,7 @@ public final class AudioStreamCapturer {
         if (minBuf <= 0) {
             minBuf = 8192;
         }
-        int bufSize = Math.max(minBuf, 8_192);
+        int bufSize = Math.max(minBuf * 2, 16_384);
         AudioFormat af = new AudioFormat.Builder()
                 .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
                 .setSampleRate(SAMPLE_RATE)
