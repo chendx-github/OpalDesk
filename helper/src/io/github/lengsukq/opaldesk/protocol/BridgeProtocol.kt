@@ -136,6 +136,7 @@ object BridgeProtocol {
         const val SELECT_CANDIDATE = 4
         const val SEND_KEY_TAP = 5
         const val SELECT_SCHEMA = 6
+        const val DISPATCH_PHYSICAL_KEY = 7
 
         const val SPECIAL_BACKSPACE = 1
         const val SPECIAL_SPACE = 2

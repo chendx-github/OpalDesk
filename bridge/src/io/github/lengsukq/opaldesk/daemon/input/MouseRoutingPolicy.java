@@ -500,6 +500,21 @@ public final class MouseRoutingPolicy {
             boolean muteHostImeOnCast,
             boolean hasPhysicalExternalDisplay,
             boolean bridgeImeActive) {
+        return resolveWindowDisplayImePolicy(
+                hasPhysicalKeyboard, remoteDesktopActive, displayIsTrusted,
+                dexImeDisplayMode, muteHostImeOnCast, hasPhysicalExternalDisplay,
+                bridgeImeActive, -1 /* HARD_KBD_SOFT_IME_SYSTEM */);
+    }
+
+    public static int resolveWindowDisplayImePolicy(
+            boolean hasPhysicalKeyboard,
+            boolean remoteDesktopActive,
+            boolean displayIsTrusted,
+            int dexImeDisplayMode,
+            boolean muteHostImeOnCast,
+            boolean hasPhysicalExternalDisplay,
+            boolean bridgeImeActive,
+            int showImeWithHardKeyboard) {
         if (bridgeImeActive && displayIsTrusted) {
             return 0; // BridgeProtocol.DISPLAY_IME_POLICY_LOCAL
         }
@@ -523,6 +538,9 @@ public final class MouseRoutingPolicy {
         }
         if (dexImeDisplayMode == 2 /* DEX_IME_DISPLAY_FALLBACK_HOST */) {
             return 1; // BridgeProtocol.DISPLAY_IME_POLICY_FALLBACK_DISPLAY
+        }
+        if (hasPhysicalKeyboard && showImeWithHardKeyboard == 0 /* HARD_KBD_SOFT_IME_HIDE */) {
+            return 2; // BridgeProtocol.DISPLAY_IME_POLICY_HIDE
         }
         return hasPhysicalKeyboard
                 ? 0 // BridgeProtocol.DISPLAY_IME_POLICY_LOCAL

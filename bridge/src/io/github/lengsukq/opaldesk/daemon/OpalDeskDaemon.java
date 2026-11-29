@@ -462,7 +462,8 @@ public final class OpalDeskDaemon implements Runnable {
                 config.getDexImeDisplayMode(),
                 config.isMuteHostImeOnCast(),
                 hasPhysicalExt,
-                bridgeImeActive);
+                bridgeImeActive,
+                config.getShowImeWithHardKeyboard());
         displayDriver.updateWindowImePolicy(desiredPolicy);
         inputRouter.setPhysicalKeyboardConnected(hasPhysKbd);
         if (!hasPhysKbd) {

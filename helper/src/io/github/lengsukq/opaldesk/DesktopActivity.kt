@@ -329,6 +329,13 @@ class DesktopActivity : ComponentActivity() {
         }, "OpalDesktopSync").start()
     }
 
+    override fun onPause() {
+        // Release Display 0 mouse/keyboard pinning as soon as another system window (e.g. OEM
+        // sidebar floating window) takes focus over DesktopActivity, so Display 0 retains its hardware keyboard.
+        BridgeClient.setLocalDesktopMousePinAsync(false)
+        super.onPause()
+    }
+
     override fun onStop() {
         BridgeClient.setLocalDesktopMousePinAsync(false)
         BridgeClient.setDexImeSessionActive("local_desktop", false)
@@ -366,6 +373,15 @@ class DesktopActivity : ComponentActivity() {
             hostSoftImeVisible = imeVisible,
             isPhysicalKeyEvent = isPhysicalKey,
         )
+
+        // When the Yuyan companion IME plugin is bound to an active editor inside a DeX window,
+        // dispatch physical keys directly over Binder before falling back to VirtualDisplay injection.
+        if (isPhysicalKey &&
+            !OpalImeFocusTracker.localComposeTextFieldFocused &&
+            io.github.lengsukq.opaldesk.ime.OpalDeskImeChannel.dispatchPhysicalKeySync(event)
+        ) {
+            return true
+        }
 
         // When a physical keyboard is typing directly into a managed VirtualDisplay window (with
         // DISPLAY_IME_POLICY_LOCAL), forward Ctrl+Space / Shift+Space / LanguageSwitch directly to

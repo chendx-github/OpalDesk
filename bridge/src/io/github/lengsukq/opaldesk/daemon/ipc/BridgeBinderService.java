@@ -643,7 +643,8 @@ public final class BridgeBinderService extends Binder {
                         config.getDexImeDisplayMode(),
                         config.isMuteHostImeOnCast(),
                         physExt,
-                        bridgeImeActive);
+                        bridgeImeActive,
+                        config.getShowImeWithHardKeyboard());
                 String json = (mgr != null) ? mgr.toStateJson(effPolicy, physKbd) : "{}";
                 if (reply != null) reply.writeString(json);
                 return true;

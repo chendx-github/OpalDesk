@@ -8,6 +8,7 @@ import android.os.Parcel
 import android.os.SystemClock
 import android.view.KeyEvent
 import io.github.lengsukq.opaldesk.BridgeClient
+import io.github.lengsukq.opaldesk.diagnostics.OpalLogStore
 import io.github.lengsukq.opaldesk.external.ExternalTrackpadBridge
 import io.github.lengsukq.opaldesk.prefs.AppPrefs
 import io.github.lengsukq.opaldesk.protocol.BridgeProtocol
@@ -287,6 +288,7 @@ object OpalDeskImeChannel {
         }
         val schemaId = extras?.getString("schemaId").orEmpty().ifEmpty { "pinyin" }
         val schemaLabel = extras?.getString("schemaLabel").orEmpty().ifEmpty { "语燕全拼" }
+        OpalLogStore.i("PluginIME", "Attached plugin session schema=$schemaId ($schemaLabel)")
         _pluginStateFlow.value = PluginCompositionSnapshot(
             pluginConnected = true,
             schemaId = schemaId,
@@ -295,6 +297,7 @@ object OpalDeskImeChannel {
     }
 
     private fun clearPluginBinder() {
+        if (pluginSessionBinder != null) OpalLogStore.i("PluginIME", "Detached plugin session")
         pluginSessionBinder = null
         _pluginStateFlow.value = PluginCompositionSnapshot(pluginConnected = false)
         _softKeyboardVisibleFlow.value = false
@@ -463,6 +466,39 @@ object OpalDeskImeChannel {
             d.writeInt(keyCode)
             d.writeInt(metaState)
         }) { true } == true
+    }
+
+    /**
+     * Synchronously forwards a physical keyboard [KeyEvent] captured by the host compositor
+     * (`DesktopActivity`) directly to the connected `OpalYuyanImeService` over Binder so CJK
+     * composition and floating candidate bars work reliably even when Display 0 holds focus or
+     * `/dev/uhid` is denied (`EACCES`).
+     */
+    fun dispatchPhysicalKeySync(event: KeyEvent): Boolean {
+        val pb = pluginSessionBinder ?: return false
+        if (!pb.pingBinder()) return false
+        val ed = _editorStateFlow.value
+        if (!ed.inputActive || !ed.acceptingText) return false
+        if (event.action == KeyEvent.ACTION_DOWN) {
+            _lastTapAnchorFlow.value = _lastTapAnchorFlow.value.copy(
+                modality = InputModality.KEYBOARD,
+                uptimeMs = SystemClock.uptimeMillis(),
+            )
+            if (_softKeyboardVisibleFlow.value &&
+                AppPrefs.hardKbdSoftImeModeFlow.value != BridgeProtocol.HardKbdSoftIme.SHOW
+            ) {
+                hideSoftKeyboard()
+            }
+        }
+        return transactPlugin(pb, BridgeProtocol.PluginImeTx.DISPATCH_PHYSICAL_KEY, oneway = false, writeArgs = { d ->
+            d.writeInt(event.action)
+            d.writeInt(event.keyCode)
+            d.writeInt(event.metaState)
+            d.writeInt(event.unicodeChar)
+            d.writeInt(event.repeatCount)
+        }) { r ->
+            r.readInt() != 0
+        } == true
     }
 
     private fun sendPluginSpecialActionOneway(actionCode: Int): Boolean {
