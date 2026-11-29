@@ -1,6 +1,7 @@
 package io.github.lengsukq.opaldesk.compositor
 
 import io.github.lengsukq.opaldesk.prefs.DockGlassStyle
+import io.github.lengsukq.opaldesk.prefs.DockPosition
 import io.github.lengsukq.opaldesk.prefs.DockSizePreset
 import io.github.lengsukq.opaldesk.protocol.CompositorGeometry
 import kotlin.math.max
@@ -13,6 +14,16 @@ data class DockStyleConfig(
     val visible: Boolean = true,
     val opacity: Float = DockAppearancePolicy.DEFAULT_OPACITY,
     val scale: Float = DockAppearancePolicy.DEFAULT_SCALE,
+)
+
+/**
+ * Per-edge safe workspace insets reserved by the active Dock when pinned to any screen edge.
+ */
+data class DockEdgeInsetsDp(
+    val bottom: Float = 0f,
+    val top: Float = 0f,
+    val left: Float = 0f,
+    val right: Float = 0f,
 )
 
 /**
@@ -175,14 +186,44 @@ object DockAppearancePolicy {
         floatingStyle: Boolean = true,
         autoHide: Boolean = false,
         orbMode: Boolean = false,
+        position: DockPosition = DockPosition.BOTTOM,
     ): Float {
+        val insets = computeEdgeInsetsDp(
+            visible = visible,
+            scale = scale,
+            isCompactWidth = isCompactWidth,
+            sizePreset = sizePreset,
+            floatingStyle = floatingStyle,
+            autoHide = autoHide,
+            orbMode = orbMode,
+            position = position,
+        )
+        return insets.bottom
+    }
+
+    fun computeEdgeInsetsDp(
+        visible: Boolean,
+        scale: Float,
+        isCompactWidth: Boolean,
+        sizePreset: DockSizePreset = DockSizePreset.STANDARD,
+        floatingStyle: Boolean = true,
+        autoHide: Boolean = false,
+        orbMode: Boolean = false,
+        position: DockPosition = DockPosition.BOTTOM,
+    ): DockEdgeInsetsDp {
         if (!reservesBottomSpace(visible = visible, autoHide = autoHide, orbMode = orbMode)) {
-            return HIDDEN_DOCK_INSET_DP
+            return DockEdgeInsetsDp()
         }
         val combinedScale = clampScale(scale * sizePresetScale(sizePreset))
         val metrics = computeMetrics(combinedScale, isCompactWidth)
         val marginAdj = if (floatingStyle) 0f else metrics.bottomMarginDp
-        return (metrics.estimatedTotalHeightDp - marginAdj + 2f).coerceAtLeast(44f)
+        val thickness = (metrics.estimatedTotalHeightDp - marginAdj + 2f).coerceAtLeast(44f)
+        return when (position) {
+            DockPosition.BOTTOM -> DockEdgeInsetsDp(bottom = thickness)
+            DockPosition.TOP -> DockEdgeInsetsDp(top = thickness)
+            DockPosition.LEFT -> DockEdgeInsetsDp(left = thickness)
+            DockPosition.RIGHT -> DockEdgeInsetsDp(right = thickness)
+        }
     }
 
     fun clampOrbOpacity(raw: Float): Float =

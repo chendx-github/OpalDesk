@@ -21,8 +21,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
@@ -41,6 +43,34 @@ import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
+
+/**
+ * Soft layered Liquid Glass drop shadow matching macOS / OpalDesk squircle icons,
+ * replacing Android's harsh rectangular RenderNode elevation shadow.
+ */
+private fun Modifier.desktopIconGlassShadow(
+    cornerRadiusDp: Float = 14f,
+    isDark: Boolean = true,
+): Modifier = drawBehind {
+    val r = cornerRadiusDp.dp.toPx()
+    val outerSpread = 5.dp.toPx()
+    val midSpread = 2.5.dp.toPx()
+    val yOffset = 3.dp.toPx()
+    val baseAlpha = if (isDark) 0.24f else 0.14f
+
+    drawRoundRect(
+        color = Color.Black.copy(alpha = baseAlpha * 0.45f),
+        topLeft = Offset(-outerSpread, -outerSpread * 0.35f + yOffset),
+        size = Size(size.width + outerSpread * 2f, size.height + outerSpread * 1.7f),
+        cornerRadius = CornerRadius(r + outerSpread * 0.65f, r + outerSpread * 0.65f),
+    )
+    drawRoundRect(
+        color = Color.Black.copy(alpha = baseAlpha),
+        topLeft = Offset(-midSpread, -midSpread * 0.25f + yOffset * 0.65f),
+        size = Size(size.width + midSpread * 2f, size.height + midSpread * 1.5f),
+        cornerRadius = CornerRadius(r + midSpread * 0.5f, r + midSpread * 0.5f),
+    )
+}
 
 /**
  * Desktop app shortcut item hosted inside the unified desktop widget grid so
@@ -132,12 +162,25 @@ internal fun DesktopGridShortcutTile(
                         )
                         .padding(vertical = 4.dp, horizontal = 4.dp),
                 ) {
+                    val iconShape = RoundedCornerShape(13.dp)
+                    val isDark = OpalPalette.isDark
                     Box(
                         modifier = Modifier
                             .size(48.dp)
-                            .shadow(8.dp, RoundedCornerShape(13.dp))
-                            .clip(RoundedCornerShape(13.dp))
-                            .background(OpalPalette.GlassSurface),
+                            .desktopIconGlassShadow(cornerRadiusDp = 13f, isDark = isDark)
+                            .clip(iconShape)
+                            .background(
+                                if (icon == null) {
+                                    OpalPalette.GlassSurface
+                                } else {
+                                    Color.Transparent
+                                },
+                            )
+                            .border(
+                                width = 0.75.dp,
+                                color = Color.White.copy(alpha = if (OpalPalette.isDark) 0.18f else 0.42f),
+                                shape = iconShape,
+                            ),
                         contentAlignment = Alignment.Center,
                     ) {
                         if (icon != null) {
@@ -192,10 +235,11 @@ private fun DexSettingsDesktopIconTile(
             .clickable(onClick = onOpen)
             .padding(vertical = 6.dp, horizontal = 4.dp),
     ) {
+        val isDark = OpalPalette.isDark
         Box(
             modifier = Modifier
                 .size(48.dp)
-                .shadow(8.dp, iconShape)
+                .desktopIconGlassShadow(cornerRadiusDp = 13f, isDark = isDark)
                 .clip(iconShape)
                 .background(
                     Brush.linearGradient(

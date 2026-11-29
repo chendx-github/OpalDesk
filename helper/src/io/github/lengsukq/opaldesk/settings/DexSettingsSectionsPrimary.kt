@@ -22,6 +22,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -35,6 +36,7 @@ import io.github.lengsukq.opaldesk.prefs.AppPrefs
 import io.github.lengsukq.opaldesk.prefs.DockCustomizationConfig
 import io.github.lengsukq.opaldesk.prefs.DockCustomizationStore
 import io.github.lengsukq.opaldesk.prefs.DockGlassStyle
+import io.github.lengsukq.opaldesk.prefs.DockPosition
 import io.github.lengsukq.opaldesk.prefs.DockSizePreset
 import io.github.lengsukq.opaldesk.prefs.OpalLocalePolicy
 import io.github.lengsukq.opaldesk.prefs.ProfileConfigStore
@@ -278,9 +280,58 @@ internal fun DexAppearanceSettingsSection(
 internal fun DexDockSettingsSection(isZh: Boolean) {
     val ctx = LocalContext.current
     val config by DockCustomizationStore.observe(ctx).collectAsState()
+    val dockVisible by AppPrefs.dockVisibleFlow.collectAsState()
+    val canChangePosition = DockCustomizationStore.canChangePosition(dockVisible, config.orbMode)
 
     // 1. Live Miniature Preview Bar / Orb Preview
     DexDockLivePreviewCard(config = config, isZh = isZh)
+
+    // 1.5 Dock Enable & 4-Edge Position
+    DexSettingsGroupCard(
+        title = if (isZh) "Dock 栏开关与停靠位置" else "Dock Visibility & Position",
+        subtitle = if (isZh) "仅在开启 Dock 栏且未启用小白点时可切换上、下、左、右停靠" else "Dock edge placement is available only when Dock is enabled and Orb mode is off",
+    ) {
+        OpalSwitchRow(
+            title = if (isZh) "启用 Dock 栏" else "Enable Dock",
+            subtitle = if (isZh) "在桌面边缘显示应用栏与 Dock 专属小组件" else "Show the application Dock and Dock widgets on the desktop",
+            checked = dockVisible,
+            onCheckedChange = { enabled -> AppPrefs.setDockVisible(ctx, enabled) },
+        )
+        DexSettingsDivider()
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            OpalText(
+                text = if (isZh) "停靠边缘" else "Dock Edge",
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.Medium,
+                color = if (canChangePosition) OpalPalette.TextSecondary else OpalPalette.TextMuted,
+            )
+            if (!canChangePosition) {
+                OpalStatusBadge(
+                    label = if (!dockVisible) {
+                        if (isZh) "请先开启 Dock 栏" else "Enable Dock first"
+                    } else {
+                        if (isZh) "小白点模式已启用" else "Orb mode active"
+                    },
+                    color = OpalPalette.AccentAmber,
+                )
+            }
+        }
+        Box(modifier = Modifier.fillMaxWidth().alpha(if (canChangePosition) 1f else 0.42f)) {
+            OpalSegmentedRow(
+                options = if (isZh) listOf("底部", "顶部", "左侧", "右侧") else listOf("Bottom", "Top", "Left", "Right"),
+                selectedIndex = DockPosition.entries.indexOf(config.position).coerceAtLeast(0),
+                onSelect = { idx ->
+                    if (!canChangePosition) return@OpalSegmentedRow
+                    val pos = DockPosition.entries.getOrElse(idx) { DockPosition.BOTTOM }
+                    DockCustomizationStore.update(ctx) { it.copy(position = pos) }
+                },
+            )
+        }
+    }
 
     // 2. Orb Mode (小白点模式 / 悬浮球) dedicated frosted glass card
     DexSettingsGroupCard(

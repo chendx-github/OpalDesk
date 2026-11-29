@@ -1,0 +1,852 @@
+package io.github.lengsukq.opaldesk.widgets
+
+import android.graphics.BitmapFactory
+import android.util.Base64
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import io.github.lengsukq.opaldesk.notifications.OpalMediaSessionMonitor
+import io.github.lengsukq.opaldesk.ui.LocalOpalColors
+import io.github.lengsukq.opaldesk.ui.OpalPalette
+import io.github.lengsukq.opaldesk.ui.OpalText
+import io.github.lengsukq.opaldesk.widgets.data.WeatherSnapshot
+import io.github.lengsukq.opaldesk.widgets.data.WidgetWeatherRepository
+import java.util.Locale
+
+/**
+ * Renders the Dock-dedicated Smart Stack inside [DexMacTaskbar]: always occupies a single
+ * 2-icon slot (2x1 horizontal / 1x2 vertical) and lets users swipe (or scroll) smoothly
+ * between all stacked Dock widgets.
+ */
+@Composable
+fun DockWidgetsStripHost(
+    activeWidgets: List<DockWidgetType>,
+    vertical: Boolean,
+    tileSizeDp: Float,
+    spacingDp: Float,
+    onOpenControlCenter: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (activeWidgets.isEmpty()) return
+    val ctx = LocalContext.current
+    val isZh = remember(ctx) {
+        val lang = runCatching {
+            ctx.resources.configuration.locales.takeIf { !it.isEmpty }?.get(0)?.language
+        }.getOrNull() ?: Locale.getDefault().language
+        lang.equals("zh", ignoreCase = true)
+    }
+    val needsTelemetry = remember(activeWidgets) {
+        activeWidgets.any { it != DockWidgetType.MINI_MEDIA }
+    }
+    val telemetry = rememberDockTelemetrySnapshot(enabled = needsTelemetry)
+    val mediaSnap by OpalMediaSessionMonitor.snapshotFlow.collectAsState()
+    val weatherSnap by remember(ctx) { WidgetWeatherRepository.observe(ctx) }.collectAsState()
+
+    var activeIndex by remember(activeWidgets) { mutableIntStateOf(0) }
+    var slideDir by remember { mutableIntStateOf(1) }
+    val safeIndex = activeIndex.coerceIn(0, activeWidgets.lastIndex)
+    val currentWidget = activeWidgets[safeIndex]
+    val canSwipe = activeWidgets.size > 1
+
+    fun stepPage(delta: Int) {
+        if (!canSwipe) return
+        slideDir = if (delta >= 0) 1 else -1
+        val count = activeWidgets.size
+        activeIndex = ((safeIndex + delta) % count + count) % count
+    }
+
+    val slotW = if (vertical) tileSizeDp.dp else (tileSizeDp * 2f + 12f).dp
+    val slotH = if (vertical) (tileSizeDp * 2f + 10f).dp else tileSizeDp.dp
+
+    Box(
+        modifier = modifier
+            .size(width = slotW, height = slotH)
+            .pointerInput(canSwipe, vertical, activeWidgets) {
+                if (!canSwipe) return@pointerInput
+                var accum = 0f
+                if (vertical) {
+                    detectVerticalDragGestures(
+                        onDragStart = { accum = 0f },
+                        onDragEnd = {
+                            if (accum <= -24f) stepPage(1)
+                            else if (accum >= 24f) stepPage(-1)
+                            accum = 0f
+                        },
+                    ) { _, dragAmount ->
+                        accum += dragAmount
+                    }
+                } else {
+                    detectHorizontalDragGestures(
+                        onDragStart = { accum = 0f },
+                        onDragEnd = {
+                            if (accum <= -24f) stepPage(1)
+                            else if (accum >= 24f) stepPage(-1)
+                            accum = 0f
+                        },
+                    ) { _, dragAmount ->
+                        accum += dragAmount
+                    }
+                }
+            }
+            .pointerInput(canSwipe, activeWidgets) {
+                if (!canSwipe) return@pointerInput
+                awaitPointerEventScope {
+                    while (true) {
+                        val ev = awaitPointerEvent()
+                        if (ev.type == PointerEventType.Scroll) {
+                            val scroll = ev.changes.firstOrNull()?.scrollDelta ?: Offset.Zero
+                            val delta = if (kotlin.math.abs(scroll.x) > kotlin.math.abs(scroll.y)) scroll.x else scroll.y
+                            if (delta > 0.1f) stepPage(1)
+                            else if (delta < -0.1f) stepPage(-1)
+                        }
+                    }
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        AnimatedContent(
+            targetState = currentWidget,
+            transitionSpec = {
+                val enter = if (vertical) {
+                    slideInVertically(tween(220, easing = FastOutSlowInEasing)) { slideDir * (it / 2) } + fadeIn(tween(180))
+                } else {
+                    slideInHorizontally(tween(220, easing = FastOutSlowInEasing)) { slideDir * (it / 2) } + fadeIn(tween(180))
+                }
+                val exit = if (vertical) {
+                    slideOutVertically(tween(180, easing = FastOutSlowInEasing)) { -slideDir * (it / 2) } + fadeOut(tween(150))
+                } else {
+                    slideOutHorizontally(tween(180, easing = FastOutSlowInEasing)) { -slideDir * (it / 2) } + fadeOut(tween(150))
+                }
+                enter togetherWith exit
+            },
+            label = "dock_widget_stack_switch",
+        ) { widgetType ->
+            DockWidgetCapsule(
+                type = widgetType,
+                vertical = vertical,
+                width = slotW,
+                height = slotH,
+                telemetry = telemetry,
+                weather = weatherSnap,
+                mediaTitle = mediaSnap.title,
+                mediaPlaying = mediaSnap.playing,
+                mediaArtworkBase64 = mediaSnap.artworkBase64,
+                isZh = isZh,
+                onOpenControlCenter = onOpenControlCenter,
+                onPlayPause = { OpalMediaSessionMonitor.handleRemoteAction("toggle", 0L) },
+                onNextTrack = { OpalMediaSessionMonitor.handleRemoteAction("next", 0L) },
+            )
+        }
+
+        if (canSwipe) {
+            if (vertical) {
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .padding(end = 2.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.5.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    activeWidgets.forEachIndexed { idx, _ ->
+                        val selected = idx == safeIndex
+                        Box(
+                            modifier = Modifier
+                                .size(width = 2.2.dp, height = if (selected) 7.dp else 2.5.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (selected) Color(currentWidget.accentColorHex)
+                                    else OpalPalette.TextPrimary.copy(alpha = 0.28f),
+                                ),
+                        )
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    activeWidgets.forEachIndexed { idx, _ ->
+                        val selected = idx == safeIndex
+                        Box(
+                            modifier = Modifier
+                                .size(width = if (selected) 8.dp else 2.5.dp, height = 2.2.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (selected) Color(currentWidget.accentColorHex)
+                                    else OpalPalette.TextPrimary.copy(alpha = 0.28f),
+                                ),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Live miniature Dock backdrop preview used inside the Widget Store "Dock 专属" tab.
+ */
+@Composable
+fun DockWidgetStorePreview(
+    type: DockWidgetType,
+    isZh: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalOpalColors.current
+    val sampleTelemetry = remember { DockTelemetrySnapshot.previewSample() }
+    val sampleWeather = remember(isZh) {
+        WeatherSnapshot(
+            cityName = if (isZh) "上海" else "Shanghai",
+            temperatureC = 23,
+            apparentTempC = 22,
+            highC = 26,
+            lowC = 17,
+            humidityPercent = 54,
+            windKmh = 12,
+            weatherCode = 1,
+            isDay = true,
+            hourly = emptyList(),
+            daily = emptyList(),
+        )
+    }
+    val dockPillBg = if (colors.isDark) Color(0x66121A2B) else Color(0x88EDF3FC)
+    val dockRim = if (colors.isDark) Color.White.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.72f)
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(66.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(
+                Brush.linearGradient(
+                    listOf(
+                        Color(type.accentColorHex).copy(alpha = if (colors.isDark) 0.14f else 0.10f),
+                        dockPillBg,
+                    ),
+                ),
+            )
+            .border(0.8.dp, dockRim, RoundedCornerShape(16.dp)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier
+                .clip(RoundedCornerShape(16.dp))
+                .background(if (colors.isDark) Color(0xAA0F1625) else Color(0xCCF8FAFF))
+                .border(0.8.dp, dockRim, RoundedCornerShape(16.dp))
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+        ) {
+            // Subtle decorative mock Dock icon on the left to show 2-slot proportion
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(OpalPalette.ChipFill)
+                    .border(0.6.dp, dockRim, RoundedCornerShape(10.dp)),
+            )
+            DockWidgetCapsule(
+                type = type,
+                vertical = false,
+                width = 106.dp,
+                height = 42.dp,
+                telemetry = sampleTelemetry,
+                weather = sampleWeather,
+                mediaTitle = if (isZh) "晴天 · 周杰伦" else "Midnight City",
+                mediaPlaying = true,
+                mediaArtworkBase64 = "",
+                isZh = isZh,
+                interactive = false,
+                onOpenControlCenter = {},
+                onPlayPause = {},
+                onNextTrack = {},
+            )
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(OpalPalette.ChipFill)
+                    .border(0.6.dp, dockRim, RoundedCornerShape(10.dp)),
+            )
+        }
+    }
+}
+
+@Composable
+private fun DockWidgetCapsule(
+    type: DockWidgetType,
+    vertical: Boolean,
+    width: Dp,
+    height: Dp,
+    telemetry: DockTelemetrySnapshot,
+    weather: WeatherSnapshot,
+    mediaTitle: String,
+    mediaPlaying: Boolean,
+    mediaArtworkBase64: String,
+    isZh: Boolean,
+    interactive: Boolean = true,
+    onOpenControlCenter: () -> Unit,
+    onPlayPause: () -> Unit,
+    onNextTrack: () -> Unit,
+) {
+    val colors = LocalOpalColors.current
+    val accent = Color(type.accentColorHex)
+    val shape = RoundedCornerShape(12.dp)
+    val fillBrush = Brush.verticalGradient(
+        listOf(
+            if (colors.isDark) Color(0x4228354E) else Color(0xB8FFFFFF),
+            if (colors.isDark) Color(0x36131B2B) else Color(0x8CEAF2FF),
+        ),
+    )
+    val rimBrush = Brush.verticalGradient(
+        listOf(
+            Color.White.copy(alpha = if (colors.isDark) 0.28f else 0.78f),
+            accent.copy(alpha = if (colors.isDark) 0.24f else 0.22f),
+        ),
+    )
+
+    Box(
+        modifier = Modifier
+            .size(width = width, height = height)
+            .clip(shape)
+            .background(fillBrush)
+            .background(
+                Brush.radialGradient(
+                    colors = listOf(
+                        accent.copy(alpha = if (colors.isDark) 0.16f else 0.12f),
+                        Color.Transparent,
+                    ),
+                    center = Offset(0f, 0f),
+                    radius = 160f,
+                ),
+            )
+            .border(0.75.dp, rimBrush, shape)
+            .then(
+                if (interactive && type != DockWidgetType.MINI_MEDIA) {
+                    Modifier.clickable(onClick = onOpenControlCenter)
+                } else {
+                    Modifier
+                },
+            )
+            .padding(horizontal = if (vertical) 4.dp else 7.dp, vertical = if (vertical) 6.dp else 4.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        when (type) {
+            DockWidgetType.PERF_POWER -> PerfPowerCapsuleBody(telemetry, vertical, accent)
+            DockWidgetType.TIME_STATUS_COMBO -> TimeStatusCapsuleBody(telemetry, vertical, accent)
+            DockWidgetType.BATTERY_CHARGE -> BatteryChargeCapsuleBody(telemetry, vertical)
+            DockWidgetType.MINI_MEDIA -> MiniMediaCapsuleBody(
+                title = mediaTitle,
+                isPlaying = mediaPlaying,
+                artworkBase64 = mediaArtworkBase64,
+                vertical = vertical,
+                accent = accent,
+                interactive = interactive,
+                onPlayPause = onPlayPause,
+                onNextTrack = onNextTrack,
+            )
+            DockWidgetType.TIME_WEATHER -> TimeWeatherCapsuleBody(telemetry, weather, vertical, isZh, accent)
+            DockWidgetType.NET_FPS -> NetFpsCapsuleBody(telemetry, vertical, accent)
+        }
+    }
+}
+
+@Composable
+private fun PerfPowerCapsuleBody(
+    t: DockTelemetrySnapshot,
+    vertical: Boolean,
+    accent: Color,
+) {
+    val wattText = DockTelemetryMath.formatWatts(t.powerWatts, t.isCharging)
+    val tempText = DockTelemetryMath.formatTemp(t.tempCelsius)
+    val wattColor = if (t.isCharging) OpalPalette.AccentEmerald else OpalPalette.TextPrimary
+    if (vertical) {
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            OpalText(wattText, fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = wattColor, fontFamily = FontFamily.Monospace)
+            OpalText(tempText, fontSize = 8.5.sp, color = OpalPalette.TextSecondary, fontFamily = FontFamily.Monospace)
+            MicroLoadBarRow("C", t.cpuPercent, accent, compact = true)
+            MicroLoadBarRow(t.secondaryLoadLabel.take(1), t.secondaryLoadPercent, OpalPalette.AccentCyan, compact = true)
+        }
+    } else {
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                OpalText(wattText, fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = wattColor, fontFamily = FontFamily.Monospace)
+                OpalText(tempText, fontSize = 9.sp, color = OpalPalette.TextSecondary, fontFamily = FontFamily.Monospace)
+            }
+            MicroLoadBarRow("CPU", t.cpuPercent, accent, compact = false)
+            MicroLoadBarRow(t.secondaryLoadLabel, t.secondaryLoadPercent, OpalPalette.AccentCyan, compact = false)
+        }
+    }
+}
+
+@Composable
+private fun MicroLoadBarRow(
+    label: String,
+    percent: Int,
+    barColor: Color,
+    compact: Boolean,
+) {
+    val clamped = percent.coerceIn(0, 100)
+    val trackColor = OpalPalette.TextPrimary.copy(alpha = if (OpalPalette.isDark) 0.14f else 0.10f)
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        OpalText(
+            text = label,
+            fontSize = if (compact) 7.5.sp else 8.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = OpalPalette.TextSecondary,
+            fontFamily = FontFamily.Monospace,
+        )
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .height(3.5.dp)
+                .clip(CircleShape)
+                .background(trackColor),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .fillMaxWidth(fraction = (clamped / 100f).coerceIn(0.06f, 1f))
+                    .clip(CircleShape)
+                    .background(barColor),
+            )
+        }
+        if (!compact) {
+            OpalText(
+                text = "$clamped%",
+                fontSize = 8.sp,
+                color = OpalPalette.TextSecondary,
+                fontFamily = FontFamily.Monospace,
+            )
+        }
+    }
+}
+
+@Composable
+private fun TimeStatusCapsuleBody(
+    t: DockTelemetrySnapshot,
+    vertical: Boolean,
+    accent: Color,
+) {
+    val wattText = DockTelemetryMath.formatWatts(t.powerWatts, t.isCharging)
+    val batColor = if (t.isCharging) OpalPalette.AccentEmerald else OpalPalette.TextSecondary
+    if (vertical) {
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            OpalText(t.timeText, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+            Box(
+                modifier = Modifier
+                    .width(22.dp)
+                    .height(1.dp)
+                    .background(OpalPalette.BorderHairline),
+            )
+            OpalText("${t.batteryPercent}%", fontSize = 9.sp, fontWeight = FontWeight.SemiBold, color = batColor, fontFamily = FontFamily.Monospace)
+            OpalText(wattText, fontSize = 8.5.sp, color = accent, fontFamily = FontFamily.Monospace)
+            OpalText("C${t.cpuPercent}%", fontSize = 8.sp, color = OpalPalette.TextSecondary, fontFamily = FontFamily.Monospace)
+        }
+    } else {
+        Row(
+            modifier = Modifier.fillMaxSize(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            OpalText(
+                text = t.timeText,
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Monospace,
+            )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(1.dp),
+            ) {
+                OpalText(
+                    text = "${if (t.isCharging) "⚡" else ""}${t.batteryPercent}%·$wattText",
+                    fontSize = 8.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = batColor,
+                    fontFamily = FontFamily.Monospace,
+                )
+                OpalText(
+                    text = "CPU ${t.cpuPercent}%",
+                    fontSize = 8.sp,
+                    color = accent,
+                    fontFamily = FontFamily.Monospace,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun BatteryChargeCapsuleBody(
+    t: DockTelemetrySnapshot,
+    vertical: Boolean,
+) {
+    val ringColor = when {
+        t.isCharging -> OpalPalette.AccentEmerald
+        t.batteryPercent <= 15 -> OpalPalette.AccentDanger
+        t.batteryPercent <= 25 -> OpalPalette.AccentAmber
+        else -> OpalPalette.AccentBlue
+    }
+    val wattText = DockTelemetryMath.formatWatts(t.powerWatts, t.isCharging)
+    val tempText = DockTelemetryMath.formatTemp(t.tempCelsius)
+    if (vertical) {
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            MiniBatteryRing(t.batteryPercent, t.isCharging, ringColor, size = 28.dp)
+            OpalText(wattText, fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = ringColor, fontFamily = FontFamily.Monospace)
+            OpalText(tempText, fontSize = 8.5.sp, color = OpalPalette.TextSecondary, fontFamily = FontFamily.Monospace)
+        }
+    } else {
+        Row(
+            modifier = Modifier.fillMaxSize(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            MiniBatteryRing(t.batteryPercent, t.isCharging, ringColor, size = 28.dp)
+            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                OpalText(wattText, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = ringColor, fontFamily = FontFamily.Monospace)
+                OpalText(
+                    text = "${if (t.isCharging) "快充" else "功耗"} · $tempText",
+                    fontSize = 8.5.sp,
+                    color = OpalPalette.TextSecondary,
+                    fontFamily = FontFamily.Monospace,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MiniBatteryRing(
+    percent: Int,
+    isCharging: Boolean,
+    ringColor: Color,
+    size: Dp,
+) {
+    val track = OpalPalette.TextPrimary.copy(alpha = if (OpalPalette.isDark) 0.16f else 0.12f)
+    Box(modifier = Modifier.size(size), contentAlignment = Alignment.Center) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val sw = 2.6.dp.toPx()
+            val inset = sw / 2f
+            val arcSize = Size(this.size.width - sw, this.size.height - sw)
+            drawArc(
+                color = track,
+                startAngle = -90f,
+                sweepAngle = 360f,
+                useCenter = false,
+                topLeft = Offset(inset, inset),
+                size = arcSize,
+                style = Stroke(width = sw, cap = StrokeCap.Round),
+            )
+            drawArc(
+                color = ringColor,
+                startAngle = -90f,
+                sweepAngle = (percent.coerceIn(0, 100) / 100f) * 360f,
+                useCenter = false,
+                topLeft = Offset(inset, inset),
+                size = arcSize,
+                style = Stroke(width = sw, cap = StrokeCap.Round),
+            )
+        }
+        OpalText(
+            text = if (isCharging) "⚡" else "$percent",
+            fontSize = if (isCharging) 9.sp else 8.sp,
+            fontWeight = FontWeight.Bold,
+            color = ringColor,
+            fontFamily = FontFamily.Monospace,
+        )
+    }
+}
+
+@Composable
+private fun MiniMediaCapsuleBody(
+    title: String,
+    isPlaying: Boolean,
+    artworkBase64: String,
+    vertical: Boolean,
+    accent: Color,
+    interactive: Boolean,
+    onPlayPause: () -> Unit,
+    onNextTrack: () -> Unit,
+) {
+    val artBitmap = remember(artworkBase64) {
+        if (artworkBase64.isBlank()) {
+            null
+        } else {
+            runCatching {
+                val bytes = Base64.decode(artworkBase64, Base64.DEFAULT)
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+            }.getOrNull()
+        }
+    }
+    val artBox: @Composable () -> Unit = {
+        Box(
+            modifier = Modifier
+                .size(28.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(Brush.linearGradient(listOf(accent.copy(alpha = 0.72f), OpalPalette.AccentBlue.copy(alpha = 0.65f))))
+                .border(0.6.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(8.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (artBitmap != null) {
+                Image(
+                    bitmap = artBitmap,
+                    contentDescription = title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                OpalText("♪", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White)
+            }
+        }
+    }
+
+    if (vertical) {
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            artBox()
+            MiniMediaIconButton(isPause = isPlaying, isNext = false, interactive = interactive, onClick = onPlayPause)
+            MiniMediaIconButton(isPause = false, isNext = true, interactive = interactive, onClick = onNextTrack)
+        }
+    } else {
+        Row(
+            modifier = Modifier.fillMaxSize(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            artBox()
+            Spacer(Modifier.width(4.dp))
+            MiniMediaIconButton(isPause = isPlaying, isNext = false, interactive = interactive, onClick = onPlayPause)
+            MiniMediaIconButton(isPause = false, isNext = true, interactive = interactive, onClick = onNextTrack)
+        }
+    }
+}
+
+@Composable
+private fun MiniMediaIconButton(
+    isPause: Boolean,
+    isNext: Boolean,
+    interactive: Boolean,
+    onClick: () -> Unit,
+) {
+    val tint = OpalPalette.TextPrimary
+    Box(
+        modifier = Modifier
+            .size(24.dp)
+            .clip(CircleShape)
+            .background(OpalPalette.ChipFill)
+            .then(if (interactive) Modifier.clickable(onClick = onClick) else Modifier),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(modifier = Modifier.size(11.dp)) {
+            val w = size.width
+            val h = size.height
+            if (isNext) {
+                val tri = Path().apply {
+                    moveTo(w * 0.14f, h * 0.15f)
+                    lineTo(w * 0.68f, h * 0.50f)
+                    lineTo(w * 0.14f, h * 0.85f)
+                    close()
+                }
+                drawPath(tri, color = tint)
+                drawRoundRect(
+                    color = tint,
+                    topLeft = Offset(w * 0.74f, h * 0.16f),
+                    size = Size(w * 0.16f, h * 0.68f),
+                    cornerRadius = CornerRadius(1.5f, 1.5f),
+                )
+            } else if (isPause) {
+                drawRoundRect(
+                    color = tint,
+                    topLeft = Offset(w * 0.20f, h * 0.16f),
+                    size = Size(w * 0.22f, h * 0.68f),
+                    cornerRadius = CornerRadius(2f, 2f),
+                )
+                drawRoundRect(
+                    color = tint,
+                    topLeft = Offset(w * 0.58f, h * 0.16f),
+                    size = Size(w * 0.22f, h * 0.68f),
+                    cornerRadius = CornerRadius(2f, 2f),
+                )
+            } else {
+                val tri = Path().apply {
+                    moveTo(w * 0.24f, h * 0.14f)
+                    lineTo(w * 0.86f, h * 0.50f)
+                    lineTo(w * 0.24f, h * 0.86f)
+                    close()
+                }
+                drawPath(tri, color = tint)
+            }
+        }
+    }
+}
+
+@Composable
+private fun TimeWeatherCapsuleBody(
+    t: DockTelemetrySnapshot,
+    w: WeatherSnapshot,
+    vertical: Boolean,
+    isZh: Boolean,
+    accent: Color,
+) {
+    val weatherGlyph = when (w.weatherCode) {
+        0 -> if (w.isDay) "☀" else "☾"
+        1, 2 -> "⛅"
+        3, 45, 48 -> "☁"
+        in 51..67, in 80..82 -> "🌧"
+        in 71..77, 85, 86 -> "❄"
+        in 95..99 -> "⛈"
+        else -> "☀"
+    }
+    val dateLabel = if (isZh) t.dateShortZh else t.dateShortEn
+    if (vertical) {
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            OpalText(t.timeText, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+            OpalText(weatherGlyph, fontSize = 14.sp)
+            OpalText("${w.temperatureC}°", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = accent, fontFamily = FontFamily.Monospace)
+        }
+    } else {
+        Row(
+            modifier = Modifier.fillMaxSize(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                OpalText(t.timeText, fontSize = 13.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                OpalText(dateLabel, fontSize = 8.sp, color = OpalPalette.TextSecondary)
+            }
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(0.dp)) {
+                OpalText(weatherGlyph, fontSize = 12.sp)
+                OpalText("${w.temperatureC}°", fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold, color = accent, fontFamily = FontFamily.Monospace)
+            }
+        }
+    }
+}
+
+@Composable
+private fun NetFpsCapsuleBody(
+    t: DockTelemetrySnapshot,
+    vertical: Boolean,
+    accent: Color,
+) {
+    val downText = DockTelemetryMath.formatNetSpeed(t.rxBytesPerSec)
+    val upText = DockTelemetryMath.formatNetSpeed(t.txBytesPerSec)
+    val dotColor = if (t.networkOnline) OpalPalette.AccentEmerald else OpalPalette.AccentAmber
+    if (vertical) {
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                Box(modifier = Modifier.size(5.dp).clip(CircleShape).background(dotColor))
+                OpalText("${t.refreshRateHz}", fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = accent, fontFamily = FontFamily.Monospace)
+            }
+            OpalText("↓$downText", fontSize = 8.5.sp, fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Monospace)
+            OpalText("↑$upText", fontSize = 8.sp, color = OpalPalette.TextSecondary, fontFamily = FontFamily.Monospace)
+        }
+    } else {
+        Row(
+            modifier = Modifier.fillMaxSize(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                OpalText("↓$downText", fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Monospace)
+                OpalText("↑$upText", fontSize = 8.5.sp, color = OpalPalette.TextSecondary, fontFamily = FontFamily.Monospace)
+            }
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Box(modifier = Modifier.size(5.5.dp).clip(CircleShape).background(dotColor))
+                OpalText("${t.refreshRateHz}Hz", fontSize = 8.5.sp, fontWeight = FontWeight.Bold, color = accent, fontFamily = FontFamily.Monospace)
+            }
+        }
+    }
+}

@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -81,6 +82,18 @@ internal fun BoxScope.WorkspaceOverlayHost(
     val desktopPkgs by AppPrefs.desktopShortcutsFlow.collectAsState()
     val dockPinnedPkgs by AppPrefs.dockPinnedFlow.collectAsState()
     val dockVisible by AppPrefs.dockVisibleFlow.collectAsState()
+    val dockScale by AppPrefs.dockScaleFlow.collectAsState()
+    val dockCustom by remember(ctx) { io.github.lengsukq.opaldesk.prefs.DockCustomizationStore.observe(ctx) }.collectAsState()
+    val dockEdgeInsets = DockAppearancePolicy.computeEdgeInsetsDp(
+        visible = dockVisible,
+        scale = dockScale,
+        isCompactWidth = isCompactWidth,
+        sizePreset = dockCustom.sizePreset,
+        floatingStyle = dockCustom.floatingStyle,
+        autoHide = dockCustom.autoHide,
+        orbMode = dockCustom.orbMode,
+        position = dockCustom.position,
+    )
 
     // Transparent outside-click dismiss scrim above live app windows & desktop widgets
     // (below Dock at 10_010f and popovers at 10_020f+) so tapping/clicking anywhere outside
@@ -114,8 +127,18 @@ internal fun BoxScope.WorkspaceOverlayHost(
 
     // Floating Rounded Glass App Launcher Popover above macOS Dock
     if (ui.showAppDrawer) {
-        val drawerBottomPadDp = if (dockVisible && effectiveDockInsetDp > 0f) effectiveDockInsetDp + 8f else 16f
-        val drawerMaxH = (maxHeight - (CompositorGeometry.TOP_BAR_DP + drawerBottomPadDp + 28f).dp)
+        val drawerBottomPadDp = if (dockVisible && dockEdgeInsets.bottom > 0f) dockEdgeInsets.bottom + 8f else 16f
+        val drawerTopPadDp = CompositorGeometry.TOP_BAR_DP + (if (dockVisible && dockEdgeInsets.top > 0f) dockEdgeInsets.top + 8f else 12f)
+        val drawerStartPadDp = if (dockVisible && dockEdgeInsets.left > 0f) dockEdgeInsets.left + 10f else 12f
+        val drawerEndPadDp = if (dockVisible && dockEdgeInsets.right > 0f) dockEdgeInsets.right + 10f else 12f
+        val drawerAlignment = when {
+            !dockVisible || dockCustom.orbMode -> Alignment.BottomCenter
+            dockCustom.position == io.github.lengsukq.opaldesk.prefs.DockPosition.TOP -> Alignment.TopCenter
+            dockCustom.position == io.github.lengsukq.opaldesk.prefs.DockPosition.LEFT -> Alignment.CenterStart
+            dockCustom.position == io.github.lengsukq.opaldesk.prefs.DockPosition.RIGHT -> Alignment.CenterEnd
+            else -> Alignment.BottomCenter
+        }
+        val drawerMaxH = (maxHeight - (drawerTopPadDp + drawerBottomPadDp + 16f).dp)
             .coerceIn(220.dp, 480.dp)
         DexAppDrawerPopover(
             apps = ui.allApps,
@@ -136,8 +159,8 @@ internal fun BoxScope.WorkspaceOverlayHost(
                 ui.contextMenuTarget = Triple(entry.appKey, running, rootPos)
             },
             modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(start = 12.dp, end = 12.dp, bottom = drawerBottomPadDp.dp)
+                .align(drawerAlignment)
+                .padding(start = drawerStartPadDp.dp, end = drawerEndPadDp.dp, top = drawerTopPadDp.dp, bottom = drawerBottomPadDp.dp)
                 .zIndex(10_020f),
         )
     }
@@ -150,17 +173,36 @@ internal fun BoxScope.WorkspaceOverlayHost(
     )
 
     // Unified Liquid Glass Control Center Popover (anchored directly above Dock Setting button)
-    val ccBottomPadDp = if (dockVisible && effectiveDockInsetDp > 0f) effectiveDockInsetDp + 10f else 16f
+    val ccBottomPadDp = if (dockVisible && dockEdgeInsets.bottom > 0f) dockEdgeInsets.bottom + 10f else 16f
+    val ccTopPadDp = CompositorGeometry.TOP_BAR_DP + (if (dockVisible && dockEdgeInsets.top > 0f) dockEdgeInsets.top + 10f else 12f)
+    val ccStartPadDp = if (dockVisible && dockEdgeInsets.left > 0f) dockEdgeInsets.left + 10f else 12f
+    val ccEndPadDp = if (dockVisible && dockEdgeInsets.right > 0f) dockEdgeInsets.right + 10f else 12f
     val canvasWidthDp = if (densityVal > 0f) canvasW / densityVal else 0f
     val ccHorizontalShiftDp = when {
-        isCompactWidth || !dockVisible || effectiveDockInsetDp <= 0f -> 0f
+        isCompactWidth || !dockVisible || dockEdgeInsets.bottom <= 0f -> 0f
         canvasWidthDp >= 900f -> -124f
         else -> -72f
     }
+    val ccOpenFromTop = hasFullscreenWindow || (dockVisible && !dockCustom.orbMode && dockCustom.position == io.github.lengsukq.opaldesk.prefs.DockPosition.TOP)
     val ccAnchorModifier = if (hasFullscreenWindow) {
         Modifier
             .align(Alignment.TopCenter)
             .padding(top = 48.dp, start = 12.dp, end = 12.dp)
+            .zIndex(10_020f)
+    } else if (dockVisible && !dockCustom.orbMode && dockCustom.position == io.github.lengsukq.opaldesk.prefs.DockPosition.TOP) {
+        Modifier
+            .align(Alignment.TopCenter)
+            .padding(top = ccTopPadDp.dp, start = 12.dp, end = 12.dp)
+            .zIndex(10_020f)
+    } else if (dockVisible && !dockCustom.orbMode && dockCustom.position == io.github.lengsukq.opaldesk.prefs.DockPosition.LEFT) {
+        Modifier
+            .align(Alignment.CenterStart)
+            .padding(start = ccStartPadDp.dp, end = 12.dp, top = CompositorGeometry.TOP_BAR_DP.dp + 8.dp, bottom = 16.dp)
+            .zIndex(10_020f)
+    } else if (dockVisible && !dockCustom.orbMode && dockCustom.position == io.github.lengsukq.opaldesk.prefs.DockPosition.RIGHT) {
+        Modifier
+            .align(Alignment.CenterEnd)
+            .padding(start = 12.dp, end = ccEndPadDp.dp, top = CompositorGeometry.TOP_BAR_DP.dp + 8.dp, bottom = 16.dp)
             .zIndex(10_020f)
     } else {
         Modifier
@@ -173,21 +215,21 @@ internal fun BoxScope.WorkspaceOverlayHost(
         visible = ui.showControlCenter,
         enter = fadeIn(tween(180)) +
             slideInVertically(tween(220, easing = FastOutSlowInEasing)) {
-                if (hasFullscreenWindow) -it / 8 else it / 6
+                if (ccOpenFromTop) -it / 8 else it / 6
             } +
             scaleIn(
                 tween(220, easing = FastOutSlowInEasing),
                 initialScale = 0.94f,
-                transformOrigin = TransformOrigin(0.5f, if (hasFullscreenWindow) 0f else 1f),
+                transformOrigin = TransformOrigin(0.5f, if (ccOpenFromTop) 0f else 1f),
             ),
         exit = fadeOut(tween(140)) +
             slideOutVertically(tween(160, easing = FastOutSlowInEasing)) {
-                if (hasFullscreenWindow) -it / 10 else it / 8
+                if (ccOpenFromTop) -it / 10 else it / 8
             } +
             scaleOut(
                 tween(160, easing = FastOutSlowInEasing),
                 targetScale = 0.95f,
-                transformOrigin = TransformOrigin(0.5f, if (hasFullscreenWindow) 0f else 1f),
+                transformOrigin = TransformOrigin(0.5f, if (ccOpenFromTop) 0f else 1f),
             ),
         modifier = ccAnchorModifier,
     ) {

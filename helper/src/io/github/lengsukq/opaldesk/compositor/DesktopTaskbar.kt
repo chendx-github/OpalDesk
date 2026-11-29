@@ -5,6 +5,8 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
@@ -12,16 +14,20 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -58,11 +64,14 @@ import io.github.lengsukq.opaldesk.R
 import io.github.lengsukq.opaldesk.prefs.AppPrefs
 import io.github.lengsukq.opaldesk.prefs.DockCustomizationStore
 import io.github.lengsukq.opaldesk.prefs.DockGlassStyle
+import io.github.lengsukq.opaldesk.prefs.DockPosition
 import io.github.lengsukq.opaldesk.prefs.DockSizePreset
 import io.github.lengsukq.opaldesk.protocol.AppProfileKey
 import io.github.lengsukq.opaldesk.protocol.BridgeProtocol
 import io.github.lengsukq.opaldesk.protocol.CompositorWindow
 import io.github.lengsukq.opaldesk.ui.ChromeGlyph
+import io.github.lengsukq.opaldesk.widgets.DockWidgetType
+import io.github.lengsukq.opaldesk.widgets.DockWidgetsStripHost
 import io.github.lengsukq.opaldesk.ui.LocalOpalColors
 import io.github.lengsukq.opaldesk.ui.OpalGlyphIcon
 import io.github.lengsukq.opaldesk.ui.OpalPalette
@@ -162,10 +171,20 @@ fun DexMacTaskbar(
     val rimBoost = DockAppearancePolicy.glassRimBoost(dockCustom.glassStyle)
     val effectScale = (baseEffectScale * rimBoost).coerceIn(0f, 1.35f)
     val isFloating = dockCustom.floatingStyle
+    val dockPos = if (onCollapseToOrb != null) DockPosition.BOTTOM else dockCustom.position
+    val isVertical = dockPos.isVertical
+    val activeDockWidgets = remember(dockCustom.dockWidgetIds) {
+        DockWidgetType.resolveActive(dockCustom.dockWidgetIds)
+    }
     val dockShape = if (isFloating) {
         RoundedCornerShape(metrics.cornerRadiusDp.dp)
     } else {
-        RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomStart = 0.dp, bottomEnd = 0.dp)
+        when (dockPos) {
+            DockPosition.BOTTOM -> RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)
+            DockPosition.TOP -> RoundedCornerShape(bottomStart = 16.dp, bottomEnd = 16.dp)
+            DockPosition.LEFT -> RoundedCornerShape(topEnd = 16.dp, bottomEnd = 16.dp)
+            DockPosition.RIGHT -> RoundedCornerShape(topStart = 16.dp, bottomStart = 16.dp)
+        }
     }
     val tileCorner = ((if (isCompactWidth) 11f else 14f) * clampedScale).coerceIn(8f, 18f).dp
     val iconCorner = ((if (isCompactWidth) 8f else 9f) * clampedScale).coerceIn(6f, 13f).dp
@@ -204,33 +223,57 @@ fun DexMacTaskbar(
         }
     }
 
+    val outerAlignment = when (dockPos) {
+        DockPosition.BOTTOM -> Alignment.BottomCenter
+        DockPosition.TOP -> Alignment.TopCenter
+        DockPosition.LEFT -> Alignment.CenterStart
+        DockPosition.RIGHT -> Alignment.CenterEnd
+    }
+    val edgePad = if (isFloating && dockShown) {
+        val sideMargin = if (isCompactWidth) 8.dp else 14.dp
+        when (dockPos) {
+            DockPosition.BOTTOM -> Modifier.padding(start = sideMargin, end = sideMargin, bottom = metrics.bottomMarginDp.dp)
+            DockPosition.TOP -> Modifier.padding(start = sideMargin, end = sideMargin, top = 6.dp)
+            DockPosition.LEFT -> Modifier.padding(start = metrics.bottomMarginDp.dp, top = 36.dp, bottom = 14.dp)
+            DockPosition.RIGHT -> Modifier.padding(end = metrics.bottomMarginDp.dp, top = 36.dp, bottom = 14.dp)
+        }
+    } else {
+        Modifier
+    }
+
     Box(
         modifier = modifier
-            .fillMaxWidth()
-            .then(
-                if (isFloating && dockShown) {
-                    Modifier.padding(
-                        start = if (isCompactWidth) 8.dp else 14.dp,
-                        end = if (isCompactWidth) 8.dp else 14.dp,
-                        bottom = metrics.bottomMarginDp.dp,
-                    )
-                } else {
-                    Modifier
-                },
-            ),
-        contentAlignment = Alignment.BottomCenter,
+            .then(if (isVertical) Modifier.fillMaxHeight() else Modifier.fillMaxWidth())
+            .then(edgePad),
+        contentAlignment = outerAlignment,
     ) {
         if (dockCustom.autoHide && !dockShown) {
             Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .height(16.dp)
+                    .then(
+                        if (isVertical) Modifier.fillMaxHeight().width(16.dp)
+                        else Modifier.fillMaxWidth().height(16.dp),
+                    )
                     .pointerInput(Unit) {
                         detectTapGestures { autoHideRevealed = true }
                     }
-                    .pointerInput(Unit) {
-                        detectVerticalDragGestures { _, dragAmount ->
-                            if (dragAmount < -4f) autoHideRevealed = true
+                    .pointerInput(dockPos) {
+                        if (isVertical) {
+                            detectHorizontalDragGestures { _, dragAmount ->
+                                if ((dockPos == DockPosition.LEFT && dragAmount > 4f) ||
+                                    (dockPos == DockPosition.RIGHT && dragAmount < -4f)
+                                ) {
+                                    autoHideRevealed = true
+                                }
+                            }
+                        } else {
+                            detectVerticalDragGestures { _, dragAmount ->
+                                if ((dockPos == DockPosition.BOTTOM && dragAmount < -4f) ||
+                                    (dockPos == DockPosition.TOP && dragAmount > 4f)
+                                ) {
+                                    autoHideRevealed = true
+                                }
+                            }
                         }
                     }
                     .pointerInput(Unit) {
@@ -245,13 +288,12 @@ fun DexMacTaskbar(
                             }
                         }
                     },
-                contentAlignment = Alignment.BottomCenter,
+                contentAlignment = outerAlignment,
             ) {
                 Box(
                     modifier = Modifier
-                        .padding(bottom = 4.dp)
-                        .width(64.dp)
-                        .height(4.dp)
+                        .padding(4.dp)
+                        .then(if (isVertical) Modifier.width(4.dp).height(64.dp) else Modifier.width(64.dp).height(4.dp))
                         .clip(CircleShape)
                         .background(OpalPalette.TextPrimary.copy(alpha = 0.28f))
                         .border(0.6.dp, Color.White.copy(alpha = 0.32f), CircleShape),
@@ -259,58 +301,57 @@ fun DexMacTaskbar(
             }
         }
 
+        val enterAnim = when (dockPos) {
+            DockPosition.BOTTOM -> fadeIn(tween(170)) + slideInVertically(tween(210, easing = FastOutSlowInEasing)) { it }
+            DockPosition.TOP -> fadeIn(tween(170)) + slideInVertically(tween(210, easing = FastOutSlowInEasing)) { -it }
+            DockPosition.LEFT -> fadeIn(tween(170)) + slideInHorizontally(tween(210, easing = FastOutSlowInEasing)) { -it }
+            DockPosition.RIGHT -> fadeIn(tween(170)) + slideInHorizontally(tween(210, easing = FastOutSlowInEasing)) { it }
+        }
+        val exitAnim = when (dockPos) {
+            DockPosition.BOTTOM -> fadeOut(tween(150)) + slideOutVertically(tween(190, easing = FastOutSlowInEasing)) { it }
+            DockPosition.TOP -> fadeOut(tween(150)) + slideOutVertically(tween(190, easing = FastOutSlowInEasing)) { -it }
+            DockPosition.LEFT -> fadeOut(tween(150)) + slideOutHorizontally(tween(190, easing = FastOutSlowInEasing)) { -it }
+            DockPosition.RIGHT -> fadeOut(tween(150)) + slideOutHorizontally(tween(190, easing = FastOutSlowInEasing)) { it }
+        }
+
         AnimatedVisibility(
             visible = dockShown,
-            enter = fadeIn(tween(170)) + slideInVertically(tween(210, easing = FastOutSlowInEasing)) { it },
-            exit = fadeOut(tween(150)) + slideOutVertically(tween(190, easing = FastOutSlowInEasing)) { it },
+            enter = enterAnim,
+            exit = exitAnim,
         ) {
-            Row(
-                modifier = Modifier
-                    .then(
-                        if (isFloating) {
-                            Modifier.widthIn(max = metrics.maxWidthDp.dp)
-                        } else {
-                            Modifier.fillMaxWidth()
-                        },
-                    )
-                    .pointerInput(dockCustom.autoHide) {
-                        if (!dockCustom.autoHide) return@pointerInput
-                        awaitPointerEventScope {
-                            while (true) {
-                                val ev = awaitPointerEvent()
-                                if (ev.changes.any { it.type == PointerType.Mouse }) {
-                                    when (ev.type) {
-                                        PointerEventType.Enter, PointerEventType.Move -> {
-                                            isPointerHoveringDock = true
-                                            autoHideRevealed = true
-                                        }
-                                        PointerEventType.Exit -> isPointerHoveringDock = false
+            val dockSurfaceModifier = Modifier
+                .pointerInput(dockCustom.autoHide) {
+                    if (!dockCustom.autoHide) return@pointerInput
+                    awaitPointerEventScope {
+                        while (true) {
+                            val ev = awaitPointerEvent()
+                            if (ev.changes.any { it.type == PointerType.Mouse }) {
+                                when (ev.type) {
+                                    PointerEventType.Enter, PointerEventType.Move -> {
+                                        isPointerHoveringDock = true
+                                        autoHideRevealed = true
                                     }
+                                    PointerEventType.Exit -> isPointerHoveringDock = false
                                 }
                             }
                         }
                     }
-                    .liquidGlassSurface(
-                        shape = dockShape,
-                        fill = OpalPalette.dockGlassFill(effectiveOpacity),
-                        rim = OpalPalette.dockGlassRim(effectiveOpacity),
-                        elevation = ((if (isFloating) 22f else 12f) * baseEffectScale).dp,
-                        borderWidth = borderWidthDp,
-                        effectAlphaScale = effectScale,
-                    )
-                    .pointerInput(onCollapseToOrb != null) {
-                        if (onCollapseToOrb != null) {
-                            detectTapGestures {}
-                        }
+                }
+                .liquidGlassSurface(
+                    shape = dockShape,
+                    fill = OpalPalette.dockGlassFill(effectiveOpacity),
+                    rim = OpalPalette.dockGlassRim(effectiveOpacity),
+                    elevation = ((if (isFloating) 22f else 12f) * baseEffectScale).dp,
+                    borderWidth = borderWidthDp,
+                    effectAlphaScale = effectScale,
+                )
+                .pointerInput(onCollapseToOrb != null) {
+                    if (onCollapseToOrb != null) {
+                        detectTapGestures {}
                     }
-                    .padding(horizontal = hPadDp, vertical = vPadDp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = if (isFloating) {
-                    Arrangement.spacedBy(metrics.itemSpacingDp.dp)
-                } else {
-                    Arrangement.spacedBy(metrics.itemSpacingDp.dp, Alignment.CenterHorizontally)
-                },
-            ) {
+                }
+
+            val leadingButtons: @Composable () -> Unit = {
                 GlassDockButton(
                     glyph = ChromeGlyph.APPS_GRID,
                     active = showAppDrawer,
@@ -332,102 +373,9 @@ fun DexMacTaskbar(
                         onClick = onToggleControlCenter,
                     )
                 }
+            }
 
-                GlassDockDivider(height = metrics.dividerHeightDp.dp)
-
-                Row(
-                    modifier = Modifier
-                        .weight(1f, fill = false)
-                        .horizontalScroll(rememberScrollState()),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(metrics.itemSpacingDp.dp),
-                ) {
-                    taskbarEntries.forEach { slot ->
-                        val icon = remember(slot.appKey) {
-                            AppCatalogRepository.getAppIcon(ctx, slot.pkg, slot.userId, slot.profileType)
-                        }
-                        val runningWin = windows.firstOrNull { it.pkg == slot.pkg && it.userId == slot.userId }
-                        val isFocused = runningWin != null && runningWin.focused && !runningWin.isMinimized
-
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center,
-                            modifier = Modifier
-                                .size(width = appTileSize, height = appTileSize)
-                                .clip(RoundedCornerShape(tileCorner))
-                                .background(
-                                    when {
-                                        isFocused -> OpalPalette.ChipActiveFill
-                                        runningWin != null -> OpalPalette.ChipFill
-                                        else -> Color.Transparent
-                                    },
-                                )
-                                .border(
-                                    width = if (isFocused) 0.85.dp else 0.dp,
-                                    color = if (isFocused) OpalPalette.BorderFocused else Color.Transparent,
-                                    shape = RoundedCornerShape(tileCorner),
-                                )
-                                .onTapOrContextAction(
-                                    slot.appKey, runningWin?.windowId, runningWin?.state, runningWin?.focused,
-                                    onPrimaryTap = { onLaunchOrToggleApp(slot.pkg, slot.cls, slot.userId) },
-                                    onContextAction = { rootPos -> onContextApp(slot.appKey, runningWin, rootPos) },
-                                ),
-                        ) {
-                            Box(
-                                modifier = Modifier.size(appIconSize + 2.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                if (icon != null) {
-                                    Image(
-                                        bitmap = icon,
-                                        contentDescription = slot.label,
-                                        alpha = if (runningWin?.isMinimized == true) 0.56f else 1f,
-                                        modifier = Modifier
-                                            .size(appIconSize)
-                                            .clip(RoundedCornerShape(iconCorner)),
-                                    )
-                                } else {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(appIconSize)
-                                            .clip(RoundedCornerShape(iconCorner))
-                                            .background(OpalPalette.BgElevated),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        OpalText(
-                                            text = slot.label.take(1),
-                                            fontSize = (12f * clampedScale).coerceIn(10f, 16f).sp,
-                                            fontWeight = FontWeight.Bold,
-                                        )
-                                    }
-                                }
-                            }
-                            if (dockCustom.showRunningDots) {
-                                Spacer(Modifier.height((2f * clampedScale).coerceIn(1.5f, 3f).dp))
-                                Box(
-                                    modifier = Modifier
-                                        .size(
-                                            width = ((if (isFocused) 11f else 4f) * clampedScale).dp,
-                                            height = (2.8f * clampedScale).coerceIn(2.2f, 3.8f).dp,
-                                        )
-                                        .clip(CircleShape)
-                                        .background(
-                                            when {
-                                                runningWin == null -> Color.Transparent
-                                                runningWin.isMinimized -> OpalPalette.TextMuted
-                                                runningWin.isHibernated -> OpalPalette.AccentAmber
-                                                isFocused -> OpalPalette.AccentBlue
-                                                else -> OpalPalette.AccentCyan
-                                            },
-                                        ),
-                                )
-                            }
-                        }
-                    }
-                }
-
-                GlassDockDivider(height = metrics.dividerHeightDp.dp)
-
+            val trailingButtons: @Composable () -> Unit = {
                 if (onToggleSoftKeyboard != null) {
                     GlassDockButton(
                         glyph = ChromeGlyph.KEYBOARD,
@@ -457,6 +405,182 @@ fun DexMacTaskbar(
                     )
                 }
             }
+
+            if (isVertical) {
+                Column(
+                    modifier = Modifier
+                        .then(if (isFloating) Modifier.heightIn(max = 560.dp) else Modifier.fillMaxHeight())
+                        .then(dockSurfaceModifier)
+                        .padding(horizontal = vPadDp, vertical = hPadDp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = if (isFloating) {
+                        Arrangement.spacedBy(metrics.itemSpacingDp.dp)
+                    } else {
+                        Arrangement.spacedBy(metrics.itemSpacingDp.dp, Alignment.CenterVertically)
+                    },
+                ) {
+                    leadingButtons()
+                    Box(modifier = Modifier.width(metrics.dividerHeightDp.dp).height(1.dp).background(OpalPalette.BorderHairline))
+                    Column(
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .verticalScroll(rememberScrollState()),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(metrics.itemSpacingDp.dp),
+                    ) {
+                        taskbarEntries.forEach { slot ->
+                            TaskbarAppEntryTile(slot, windows, appTileSize, appIconSize, tileCorner, iconCorner, clampedScale, dockCustom.showRunningDots, onLaunchOrToggleApp, onContextApp)
+                        }
+                    }
+                    if (activeDockWidgets.isNotEmpty()) {
+                        Box(modifier = Modifier.width(metrics.dividerHeightDp.dp).height(1.dp).background(OpalPalette.BorderHairline))
+                        DockWidgetsStripHost(
+                            activeWidgets = activeDockWidgets,
+                            vertical = true,
+                            tileSizeDp = metrics.appTileDp,
+                            spacingDp = metrics.itemSpacingDp,
+                            onOpenControlCenter = onToggleControlCenter,
+                        )
+                    }
+                    Box(modifier = Modifier.width(metrics.dividerHeightDp.dp).height(1.dp).background(OpalPalette.BorderHairline))
+                    trailingButtons()
+                }
+            } else {
+                Row(
+                    modifier = Modifier
+                        .then(if (isFloating) Modifier.widthIn(max = metrics.maxWidthDp.dp) else Modifier.fillMaxWidth())
+                        .then(dockSurfaceModifier)
+                        .padding(horizontal = hPadDp, vertical = vPadDp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = if (isFloating) {
+                        Arrangement.spacedBy(metrics.itemSpacingDp.dp)
+                    } else {
+                        Arrangement.spacedBy(metrics.itemSpacingDp.dp, Alignment.CenterHorizontally)
+                    },
+                ) {
+                    leadingButtons()
+                    GlassDockDivider(height = metrics.dividerHeightDp.dp)
+                    Row(
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .horizontalScroll(rememberScrollState()),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(metrics.itemSpacingDp.dp),
+                    ) {
+                        taskbarEntries.forEach { slot ->
+                            TaskbarAppEntryTile(slot, windows, appTileSize, appIconSize, tileCorner, iconCorner, clampedScale, dockCustom.showRunningDots, onLaunchOrToggleApp, onContextApp)
+                        }
+                    }
+                    if (activeDockWidgets.isNotEmpty()) {
+                        GlassDockDivider(height = metrics.dividerHeightDp.dp)
+                        DockWidgetsStripHost(
+                            activeWidgets = activeDockWidgets,
+                            vertical = false,
+                            tileSizeDp = metrics.appTileDp,
+                            spacingDp = metrics.itemSpacingDp,
+                            onOpenControlCenter = onToggleControlCenter,
+                        )
+                    }
+                    GlassDockDivider(height = metrics.dividerHeightDp.dp)
+                    trailingButtons()
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TaskbarAppEntryTile(
+    slot: TaskbarAppSlot,
+    windows: List<CompositorWindow>,
+    appTileSize: Dp,
+    appIconSize: Dp,
+    tileCorner: Dp,
+    iconCorner: Dp,
+    clampedScale: Float,
+    showRunningDots: Boolean,
+    onLaunchOrToggleApp: (String, String, Int) -> Unit,
+    onContextApp: (String, CompositorWindow?, Offset) -> Unit,
+) {
+    val ctx = LocalContext.current
+    val icon = remember(slot.appKey) {
+        AppCatalogRepository.getAppIcon(ctx, slot.pkg, slot.userId, slot.profileType)
+    }
+    val runningWin = windows.firstOrNull { it.pkg == slot.pkg && it.userId == slot.userId }
+    val isFocused = runningWin != null && runningWin.focused && !runningWin.isMinimized
+
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+        modifier = Modifier
+            .size(width = appTileSize, height = appTileSize)
+            .clip(RoundedCornerShape(tileCorner))
+            .background(
+                when {
+                    isFocused -> OpalPalette.ChipActiveFill
+                    runningWin != null -> OpalPalette.ChipFill
+                    else -> Color.Transparent
+                },
+            )
+            .border(
+                width = if (isFocused) 0.85.dp else 0.dp,
+                color = if (isFocused) OpalPalette.BorderFocused else Color.Transparent,
+                shape = RoundedCornerShape(tileCorner),
+            )
+            .onTapOrContextAction(
+                slot.appKey, runningWin?.windowId, runningWin?.state, runningWin?.focused,
+                onPrimaryTap = { onLaunchOrToggleApp(slot.pkg, slot.cls, slot.userId) },
+                onContextAction = { rootPos -> onContextApp(slot.appKey, runningWin, rootPos) },
+            ),
+    ) {
+        Box(
+            modifier = Modifier.size(appIconSize + 2.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (icon != null) {
+                Image(
+                    bitmap = icon,
+                    contentDescription = slot.label,
+                    alpha = if (runningWin?.isMinimized == true) 0.56f else 1f,
+                    modifier = Modifier
+                        .size(appIconSize)
+                        .clip(RoundedCornerShape(iconCorner)),
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(appIconSize)
+                        .clip(RoundedCornerShape(iconCorner))
+                        .background(OpalPalette.BgElevated),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    OpalText(
+                        text = slot.label.take(1),
+                        fontSize = (12f * clampedScale).coerceIn(10f, 16f).sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
+        }
+        if (showRunningDots) {
+            Spacer(Modifier.height((2f * clampedScale).coerceIn(1.5f, 3f).dp))
+            Box(
+                modifier = Modifier
+                    .size(
+                        width = ((if (isFocused) 11f else 4f) * clampedScale).dp,
+                        height = (2.8f * clampedScale).coerceIn(2.2f, 3.8f).dp,
+                    )
+                    .clip(CircleShape)
+                    .background(
+                        when {
+                            runningWin == null -> Color.Transparent
+                            runningWin.isMinimized -> OpalPalette.TextMuted
+                            runningWin.isHibernated -> OpalPalette.AccentAmber
+                            isFocused -> OpalPalette.AccentBlue
+                            else -> OpalPalette.AccentCyan
+                        },
+                    ),
+            )
         }
     }
 }

@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -38,6 +39,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.lengsukq.opaldesk.prefs.DockCustomizationStore
 import io.github.lengsukq.opaldesk.ui.ChromeGlyph
 import io.github.lengsukq.opaldesk.ui.LocalOpalColors
 import io.github.lengsukq.opaldesk.ui.OpalButton
@@ -50,6 +52,7 @@ import java.util.Locale
 
 private enum class StoreFilterTab {
     ALL,
+    DOCK,
     MEDIA,
     TIME,
     SYSTEM,
@@ -79,12 +82,26 @@ fun DesktopWidgetStoreModal(
     var query by remember { mutableStateOf("") }
     var selectedTab by remember { mutableStateOf(StoreFilterTab.ALL) }
 
+    val dockConfig by remember(ctx) { DockCustomizationStore.observe(ctx) }.collectAsState()
+    val activeDockWidgets = remember(dockConfig.dockWidgetIds) {
+        DockWidgetType.resolveActive(dockConfig.dockWidgetIds)
+    }
+    val filteredDockWidgets = remember(query) {
+        val q = query.trim().lowercase(Locale.ROOT)
+        if (q.isEmpty()) DockWidgetType.entries
+        else DockWidgetType.entries.filter {
+            it.titleZh.lowercase(Locale.ROOT).contains(q) ||
+                it.titleEn.lowercase(Locale.ROOT).contains(q) ||
+                it.subtitleZh.lowercase(Locale.ROOT).contains(q) ||
+                it.subtitleEn.lowercase(Locale.ROOT).contains(q)
+        }
+    }
     val countByType = remember(instances) {
         instances.groupingBy { it.type }.eachCount()
     }
     val filteredSpecs = remember(query, selectedTab) {
         val base = when (selectedTab) {
-            StoreFilterTab.ALL, StoreFilterTab.INSTALLED -> DesktopWidgetCatalog.specs
+            StoreFilterTab.ALL, StoreFilterTab.DOCK, StoreFilterTab.INSTALLED -> DesktopWidgetCatalog.specs
             StoreFilterTab.MEDIA -> DesktopWidgetCatalog.byCategory(DesktopWidgetCategory.MEDIA)
             StoreFilterTab.TIME -> DesktopWidgetCatalog.byCategory(DesktopWidgetCategory.TIME)
             StoreFilterTab.SYSTEM -> DesktopWidgetCatalog.byCategory(DesktopWidgetCategory.SYSTEM)
@@ -163,6 +180,7 @@ fun DesktopWidgetStoreModal(
             StoreCategoryStrip(
                 isZh = isZh,
                 selectedTab = selectedTab,
+                dockActiveCount = activeDockWidgets.size,
                 installedCount = instances.size,
                 onSelectTab = { selectedTab = it },
             )
@@ -179,7 +197,20 @@ fun DesktopWidgetStoreModal(
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    if (selectedTab == StoreFilterTab.INSTALLED) {
+                    if (selectedTab == StoreFilterTab.DOCK) {
+                        DockExclusiveStoreSection(
+                            isZh = isZh,
+                            twoColumns = twoColumns,
+                            widgets = filteredDockWidgets,
+                            activeWidgets = activeDockWidgets,
+                            onToggleDockWidget = { widgetType ->
+                                DockCustomizationStore.toggleDockWidget(ctx, widgetType.id)
+                            },
+                            onMoveDockWidget = { fromIdx, toIdx ->
+                                DockCustomizationStore.moveDockWidget(ctx, fromIdx, toIdx)
+                            },
+                        )
+                    } else if (selectedTab == StoreFilterTab.INSTALLED) {
                         InstalledWidgetsSection(
                             isZh = isZh,
                             instances = instances,
@@ -309,11 +340,13 @@ private fun StoreHeaderBar(
 private fun StoreCategoryStrip(
     isZh: Boolean,
     selectedTab: StoreFilterTab,
+    dockActiveCount: Int,
     installedCount: Int,
     onSelectTab: (StoreFilterTab) -> Unit,
 ) {
     val tabs = listOf(
         StoreFilterTab.ALL to (if (isZh) "全部" else "All"),
+        StoreFilterTab.DOCK to (if (isZh) "Dock 专属 ($dockActiveCount)" else "Dock ($dockActiveCount)"),
         StoreFilterTab.MEDIA to (if (isZh) "媒体" else "Media"),
         StoreFilterTab.TIME to (if (isZh) "时间" else "Time"),
         StoreFilterTab.SYSTEM to (if (isZh) "系统" else "System"),

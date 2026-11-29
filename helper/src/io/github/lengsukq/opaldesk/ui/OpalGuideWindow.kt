@@ -39,7 +39,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -99,16 +99,37 @@ fun OpalGuideDesktopIconTile(
             )
             .padding(vertical = 6.dp, horizontal = 4.dp),
     ) {
+        val iconShape = RoundedCornerShape(13.dp)
+        val isDark = OpalPalette.isDark
         Box(
             modifier = Modifier
                 .size(48.dp)
-                .shadow(8.dp, RoundedCornerShape(13.dp))
-                .clip(RoundedCornerShape(13.dp))
+                .drawBehind {
+                    val r = 13.dp.toPx()
+                    val outerSpread = 5.dp.toPx()
+                    val midSpread = 2.5.dp.toPx()
+                    val yOffset = 3.dp.toPx()
+                    val baseAlpha = if (isDark) 0.24f else 0.14f
+                    drawRoundRect(
+                        color = Color.Black.copy(alpha = baseAlpha * 0.45f),
+                        topLeft = Offset(-outerSpread, -outerSpread * 0.35f + yOffset),
+                        size = Size(size.width + outerSpread * 2f, size.height + outerSpread * 1.7f),
+                        cornerRadius = CornerRadius(r + outerSpread * 0.65f, r + outerSpread * 0.65f),
+                    )
+                    drawRoundRect(
+                        color = Color.Black.copy(alpha = baseAlpha),
+                        topLeft = Offset(-midSpread, -midSpread * 0.25f + yOffset * 0.65f),
+                        size = Size(size.width + midSpread * 2f, size.height + midSpread * 1.5f),
+                        cornerRadius = CornerRadius(r + midSpread * 0.5f, r + midSpread * 0.5f),
+                    )
+                }
+                .clip(iconShape)
                 .background(
                     Brush.linearGradient(
                         listOf(Color(0xFF0A84FF), Color(0xFF38BDF8)),
                     ),
-                ),
+                )
+                .border(0.75.dp, Color.White.copy(alpha = if (OpalPalette.isDark) 0.22f else 0.44f), iconShape),
             contentAlignment = Alignment.Center,
         ) {
             if (selfIcon != null) {

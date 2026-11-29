@@ -26,6 +26,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.border
@@ -61,6 +62,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import io.github.lengsukq.opaldesk.prefs.DockCustomizationStore
+import io.github.lengsukq.opaldesk.prefs.DockPosition
 import io.github.lengsukq.opaldesk.protocol.CompositorGeometry
 import io.github.lengsukq.opaldesk.protocol.CompositorWindow
 import io.github.lengsukq.opaldesk.ui.LocalOpalColors
@@ -111,7 +113,19 @@ fun DesktopDockOrbHost(
     val dockCustom by remember(ctx) { DockCustomizationStore.observe(ctx) }.collectAsState()
 
     if (!dockCustom.orbMode) {
-        Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+        val dockAlignment = when (dockCustom.position) {
+            DockPosition.BOTTOM -> Alignment.BottomCenter
+            DockPosition.TOP -> Alignment.TopCenter
+            DockPosition.LEFT -> Alignment.CenterStart
+            DockPosition.RIGHT -> Alignment.CenterEnd
+        }
+        val topSafePad = if (dockCustom.position == DockPosition.TOP) CompositorGeometry.TOP_BAR_DP.dp else 0.dp
+        Box(
+            modifier = modifier
+                .fillMaxSize()
+                .padding(top = topSafePad),
+            contentAlignment = dockAlignment,
+        ) {
             DexMacTaskbar(
                 allApps = allApps,
                 dockPinnedPkgs = dockPinnedPkgs,

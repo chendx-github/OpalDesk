@@ -234,6 +234,7 @@ private fun BoxWithConstraintsScope.WorkspaceCanvasContent(
         floatingStyle = dockCustom.floatingStyle,
         autoHide = dockCustom.autoHide,
         orbMode = dockCustom.orbMode,
+        position = dockCustom.position,
     )
     val usableHeightDp = (maxHeight - (CompositorGeometry.TOP_BAR_DP + effectiveDockInsetDp + 24f).dp)
         .coerceAtLeast(180.dp)

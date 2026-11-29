@@ -93,6 +93,17 @@ internal fun BoxScope.WorkspaceWindowLayer(
     val dockVisible by AppPrefs.dockVisibleFlow.collectAsState()
     val dockOpacity by AppPrefs.dockOpacityFlow.collectAsState()
     val dockScale by AppPrefs.dockScaleFlow.collectAsState()
+    val dockCustom by remember(ctx) { io.github.lengsukq.opaldesk.prefs.DockCustomizationStore.observe(ctx) }.collectAsState()
+    val dockEdgeInsets = DockAppearancePolicy.computeEdgeInsetsDp(
+        visible = dockVisible,
+        scale = dockScale,
+        isCompactWidth = isCompactWidth,
+        sizePreset = dockCustom.sizePreset,
+        floatingStyle = dockCustom.floatingStyle,
+        autoHide = dockCustom.autoHide,
+        orbMode = dockCustom.orbMode,
+        position = dockCustom.position,
+    )
     val showDesktopGuideIcon by AppPrefs.showDesktopGuideIconFlow.collectAsState()
     val notifications by io.github.lengsukq.opaldesk.notifications.OpalNotificationStore.notificationsFlow.collectAsState()
     val doNotDisturb by io.github.lengsukq.opaldesk.notifications.OpalNotificationStore.doNotDisturbFlow.collectAsState()
@@ -320,10 +331,10 @@ internal fun BoxScope.WorkspaceWindowLayer(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(
-                    top = (CompositorGeometry.TOP_BAR_DP + 10f).dp,
-                    bottom = (effectiveDockInsetDp + 10f).dp,
-                    start = 10.dp,
-                    end = 10.dp,
+                    top = (CompositorGeometry.TOP_BAR_DP + dockEdgeInsets.top + 10f).dp,
+                    bottom = (dockEdgeInsets.bottom + 10f).dp,
+                    start = (dockEdgeInsets.left + 10f).dp,
+                    end = (dockEdgeInsets.right + 10f).dp,
                 ),
         )
     }
