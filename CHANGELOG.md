@@ -6,6 +6,19 @@ All notable changes to **OpalDesk** will be documented in this file.
 
 ---
 
+## [1.0.25] - 2026-11-29
+
+### New Features & UX Enhancements
+- **4-Edge Dock Positioning & Swipeable 2-Slot Dock Widgets**: Added Top/Bottom/Left/Right Dock placement, swipeable infinite-loop 2-slot Dock widgets (Perf & Power Monitor, Time & Status Pill, Battery & Fast Charge, Mini Media Controls, Time & Weather Pill, Net Speed & Refresh) configurable in the Widget Store, single Gaussian feathered soft glass desktop icon shadows, and removed the redundant Dock Back button.
+- **Redesigned Exposé Overview & VSync Smooth Mouse Wheel Scrolling**: Redesigned the Liquid Glass Mission Control Exposé window switcher (`ExposeWindowSwitcher`) and added `SmoothScrollEngine` (`Choreographer` VSync exponential ease-out for mechanical mouse wheels with direct zero-latency pass-through for precision trackpads and deduplicated `hoverPrime` events).
+- **Resize & Fullscreen DPI Stability**: Added `DisplayGeometryUtil.stabilizeResizeBufferSpec` across `CompositorLayoutManager` resize, maximize, fullscreen, and orientation switches to eliminate sudden 2× DPI jumps and unnecessary app density reconfigurations.
+
+### Streaming, Input & Stability Fixes
+- **OpalCast Video Stream Resilience & Anti-Corruption**: Split UDP video and audio sequence counters (`videoFrameSeqCounter` / `audioFrameSeqCounter`), expanded FEC shard limits (`MAX_DATA_SHARDS = 192`, `MAX_PARITY_SHARDS = 32`), enforced sticky TCP GOP delivery when a frame falls back off UDP, gated broken P-frame chains on UDP frame gaps and out-of-order timestamps (`lastQueuedVideoTsUs`) with automatic IDR refresh, tightened encoder GOP interval to 3s with limited color range, and removed Qualcomm `picture-order=1` / `32767` operating-rate overrides that caused macroblock corruption on tablet/car SoCs.
+- **Local DeX IME & Android 16 Gesture Navigation Fix**: Dispatched local DeX physical keys to the Yuyan IME companion plugin over Binder (`unpin onPause`, enforced `HIDE` policy) and preserved `Display.DEFAULT_DISPLAY` top focus when launching virtual cast `OpalDesk-Remote` so system swipe-up Recents gestures stay intact on Android 16.
+
+---
+
 ## [1.0.24] - 2026-11-28
 
 ### New Features & UX Enhancements
