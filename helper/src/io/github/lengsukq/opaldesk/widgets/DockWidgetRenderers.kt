@@ -17,8 +17,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,6 +36,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -51,6 +52,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -99,6 +101,7 @@ fun DockWidgetsStripHost(
 
     var activeIndex by remember(activeWidgets) { mutableIntStateOf(0) }
     var slideDir by remember { mutableIntStateOf(1) }
+    var dragOffsetPx by remember { mutableFloatStateOf(0f) }
     val safeIndex = activeIndex.coerceIn(0, activeWidgets.lastIndex)
     val currentWidget = activeWidgets[safeIndex]
     val canSwipe = activeWidgets.size > 1
@@ -110,36 +113,50 @@ fun DockWidgetsStripHost(
         activeIndex = ((safeIndex + delta) % count + count) % count
     }
 
-    val slotW = if (vertical) tileSizeDp.dp else (tileSizeDp * 2f + 12f).dp
-    val slotH = if (vertical) (tileSizeDp * 2f + 10f).dp else tileSizeDp.dp
+    val slotW = if (vertical) tileSizeDp.dp else (tileSizeDp * 2.75f + 12f).coerceIn(124f, 156f).dp
+    val slotH = if (vertical) (tileSizeDp * 2.35f + 10f).coerceIn(102f, 136f).dp else tileSizeDp.dp
 
     Box(
         modifier = modifier
             .size(width = slotW, height = slotH)
-            .pointerInput(canSwipe, vertical, activeWidgets) {
-                if (!canSwipe) return@pointerInput
-                var accum = 0f
-                if (vertical) {
-                    detectVerticalDragGestures(
-                        onDragStart = { accum = 0f },
-                        onDragEnd = {
-                            if (accum <= -24f) stepPage(1)
-                            else if (accum >= 24f) stepPage(-1)
-                            accum = 0f
-                        },
-                    ) { _, dragAmount ->
-                        accum += dragAmount
-                    }
-                } else {
-                    detectHorizontalDragGestures(
-                        onDragStart = { accum = 0f },
-                        onDragEnd = {
-                            if (accum <= -24f) stepPage(1)
-                            else if (accum >= 24f) stepPage(-1)
-                            accum = 0f
-                        },
-                    ) { _, dragAmount ->
-                        accum += dragAmount
+            .pointerInput(canSwipe, vertical, activeWidgets, currentWidget) {
+                val swipeThresholdPx = 14.dp.toPx()
+                val tapSlopPx = 8.dp.toPx()
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    var totalDx = 0f
+                    var totalDy = 0f
+                    var lastPos = down.position
+                    var dragged = false
+                    while (true) {
+                        val ev = awaitPointerEvent()
+                        val change = ev.changes.firstOrNull { it.id == down.id } ?: ev.changes.firstOrNull() ?: break
+                        if (!change.pressed) {
+                            val axisDelta = if (vertical) totalDy else totalDx
+                            dragOffsetPx = 0f
+                            if (canSwipe && kotlin.math.abs(axisDelta) >= swipeThresholdPx) {
+                                stepPage(if (axisDelta < 0f) 1 else -1)
+                                change.consume()
+                            } else if (!dragged &&
+                                kotlin.math.abs(totalDx) < tapSlopPx &&
+                                kotlin.math.abs(totalDy) < tapSlopPx &&
+                                currentWidget != DockWidgetType.MINI_MEDIA
+                            ) {
+                                onOpenControlCenter()
+                            }
+                            break
+                        }
+                        val dx = change.position.x - lastPos.x
+                        val dy = change.position.y - lastPos.y
+                        lastPos = change.position
+                        totalDx += dx
+                        totalDy += dy
+                        val axisDelta = if (vertical) totalDy else totalDx
+                        if (canSwipe && kotlin.math.abs(axisDelta) > 4f) {
+                            dragged = true
+                            dragOffsetPx = (axisDelta * 0.35f).coerceIn(-24f, 24f)
+                            change.consume()
+                        }
                     }
                 }
             }
@@ -175,6 +192,10 @@ fun DockWidgetsStripHost(
                 enter togetherWith exit
             },
             label = "dock_widget_stack_switch",
+            modifier = Modifier.graphicsLayer {
+                if (vertical) translationY = dragOffsetPx
+                else translationX = dragOffsetPx
+            },
         ) { widgetType ->
             DockWidgetCapsule(
                 type = widgetType,
@@ -187,6 +208,8 @@ fun DockWidgetsStripHost(
                 mediaPlaying = mediaSnap.playing,
                 mediaArtworkBase64 = mediaSnap.artworkBase64,
                 isZh = isZh,
+                interactive = true,
+                reserveDotsInset = canSwipe,
                 onOpenControlCenter = onOpenControlCenter,
                 onPlayPause = { OpalMediaSessionMonitor.handleRemoteAction("toggle", 0L) },
                 onNextTrack = { OpalMediaSessionMonitor.handleRemoteAction("next", 0L) },
@@ -306,8 +329,8 @@ fun DockWidgetStorePreview(
             DockWidgetCapsule(
                 type = type,
                 vertical = false,
-                width = 106.dp,
-                height = 42.dp,
+                width = 136.dp,
+                height = 44.dp,
                 telemetry = sampleTelemetry,
                 weather = sampleWeather,
                 mediaTitle = if (isZh) "晴天 · 周杰伦" else "Midnight City",
@@ -343,6 +366,7 @@ private fun DockWidgetCapsule(
     mediaArtworkBase64: String,
     isZh: Boolean,
     interactive: Boolean = true,
+    reserveDotsInset: Boolean = false,
     onOpenControlCenter: () -> Unit,
     onPlayPause: () -> Unit,
     onNextTrack: () -> Unit,
@@ -379,14 +403,12 @@ private fun DockWidgetCapsule(
                 ),
             )
             .border(0.75.dp, rimBrush, shape)
-            .then(
-                if (interactive && type != DockWidgetType.MINI_MEDIA) {
-                    Modifier.clickable(onClick = onOpenControlCenter)
-                } else {
-                    Modifier
-                },
-            )
-            .padding(horizontal = if (vertical) 4.dp else 7.dp, vertical = if (vertical) 6.dp else 4.dp),
+            .padding(
+                start = if (vertical) 4.dp else 8.dp,
+                end = if (vertical) (if (reserveDotsInset) 7.dp else 4.dp) else 8.dp,
+                top = if (vertical) 6.dp else 4.dp,
+                bottom = if (vertical) 6.dp else (if (reserveDotsInset) 7.dp else 4.dp),
+            ),
         contentAlignment = Alignment.Center,
     ) {
         when (type) {
@@ -442,8 +464,8 @@ private fun PerfPowerCapsuleBody(
                 OpalText(wattText, fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = wattColor, fontFamily = FontFamily.Monospace)
                 OpalText(tempText, fontSize = 9.sp, color = OpalPalette.TextSecondary, fontFamily = FontFamily.Monospace)
             }
-            MicroLoadBarRow("CPU", t.cpuPercent, accent, compact = false)
-            MicroLoadBarRow(t.secondaryLoadLabel, t.secondaryLoadPercent, OpalPalette.AccentCyan, compact = false)
+            MicroLoadBarRow("C", t.cpuPercent, accent, compact = false)
+            MicroLoadBarRow(t.secondaryLoadLabel.take(1), t.secondaryLoadPercent, OpalPalette.AccentCyan, compact = false)
         }
     }
 }
@@ -524,16 +546,17 @@ private fun TimeStatusCapsuleBody(
         Row(
             modifier = Modifier.fillMaxSize(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             OpalText(
                 text = t.timeText,
-                fontSize = 13.5.sp,
+                fontSize = 13.sp,
                 fontWeight = FontWeight.Bold,
                 fontFamily = FontFamily.Monospace,
+                maxLines = 1,
             )
             Column(
-                modifier = Modifier.weight(1f),
+                horizontalAlignment = Alignment.End,
                 verticalArrangement = Arrangement.spacedBy(1.dp),
             ) {
                 OpalText(
@@ -542,12 +565,14 @@ private fun TimeStatusCapsuleBody(
                     fontWeight = FontWeight.SemiBold,
                     color = batColor,
                     fontFamily = FontFamily.Monospace,
+                    maxLines = 1,
                 )
                 OpalText(
-                    text = "CPU ${t.cpuPercent}%",
+                    text = "C ${t.cpuPercent}%",
                     fontSize = 8.sp,
                     color = accent,
                     fontFamily = FontFamily.Monospace,
+                    maxLines = 1,
                 )
             }
         }
@@ -583,14 +608,15 @@ private fun BatteryChargeCapsuleBody(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            MiniBatteryRing(t.batteryPercent, t.isCharging, ringColor, size = 28.dp)
+            MiniBatteryRing(t.batteryPercent, t.isCharging, ringColor, size = 26.dp)
             Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                OpalText(wattText, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = ringColor, fontFamily = FontFamily.Monospace)
+                OpalText(wattText, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = ringColor, fontFamily = FontFamily.Monospace, maxLines = 1)
                 OpalText(
-                    text = "${if (t.isCharging) "快充" else "功耗"} · $tempText",
+                    text = "${t.batteryPercent}% · $tempText",
                     fontSize = 8.5.sp,
                     color = OpalPalette.TextSecondary,
                     fontFamily = FontFamily.Monospace,
+                    maxLines = 1,
                 )
             }
         }

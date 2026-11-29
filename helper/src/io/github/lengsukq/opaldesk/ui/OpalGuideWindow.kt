@@ -45,7 +45,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -106,22 +110,21 @@ fun OpalGuideDesktopIconTile(
                 .size(48.dp)
                 .drawBehind {
                     val r = 13.dp.toPx()
-                    val outerSpread = 5.dp.toPx()
-                    val midSpread = 2.5.dp.toPx()
-                    val yOffset = 3.dp.toPx()
-                    val baseAlpha = if (isDark) 0.24f else 0.14f
-                    drawRoundRect(
-                        color = Color.Black.copy(alpha = baseAlpha * 0.45f),
-                        topLeft = Offset(-outerSpread, -outerSpread * 0.35f + yOffset),
-                        size = Size(size.width + outerSpread * 2f, size.height + outerSpread * 1.7f),
-                        cornerRadius = CornerRadius(r + outerSpread * 0.65f, r + outerSpread * 0.65f),
-                    )
-                    drawRoundRect(
-                        color = Color.Black.copy(alpha = baseAlpha),
-                        topLeft = Offset(-midSpread, -midSpread * 0.25f + yOffset * 0.65f),
-                        size = Size(size.width + midSpread * 2f, size.height + midSpread * 1.5f),
-                        cornerRadius = CornerRadius(r + midSpread * 0.5f, r + midSpread * 0.5f),
-                    )
+                    val blurPx = 11.dp.toPx()
+                    val yOffsetPx = 4.dp.toPx()
+                    val insetPx = 2.dp.toPx()
+                    val shadowColor = Color.Black.copy(alpha = if (isDark) 0.34f else 0.22f).toArgb()
+                    drawIntoCanvas { canvas ->
+                        val paint = Paint().asFrameworkPaint().apply {
+                            isAntiAlias = true
+                            color = android.graphics.Color.TRANSPARENT
+                            setShadowLayer(blurPx, 0f, yOffsetPx, shadowColor)
+                        }
+                        canvas.nativeCanvas.drawRoundRect(
+                            insetPx, insetPx, size.width - insetPx, size.height - insetPx,
+                            r, r, paint,
+                        )
+                    }
                 }
                 .clip(iconShape)
                 .background(
