@@ -628,6 +628,7 @@ class OpalCastClient(
                                 sock, host, udpPort, udpSid, key,
                                 onVideoFrame = { p, l, f, ts -> mediaDecoder.handleVideoFrame(p, l, f, ts) },
                                 onAudioFrame = { p, ts -> mediaDecoder.enqueueAudioFrame(p, ts) },
+                                onVideoFrameGap = { mediaDecoder.onFrameGapDetected() },
                             )
                             udpReceiver = rx
                             rx.start()

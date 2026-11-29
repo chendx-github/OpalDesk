@@ -41,6 +41,7 @@ internal class OpalCastUdpReceiver(
     private val aesKey: ByteArray,
     private val onVideoFrame: (payload: ByteArray, length: Int, flags: Int, tsUs: Long) -> Unit,
     private val onAudioFrame: (payload: ByteArray, tsUs: Long) -> Unit,
+    private val onVideoFrameGap: () -> Unit = {},
 ) {
     companion object {
         private const val TAG = "OpalPeerUdpRx"
@@ -334,8 +335,16 @@ internal class OpalCastUdpReceiver(
             val plain = decryptFrame(aesKey, sessionId, frameSeq, mediaType, cipherBytes) ?: return
             val (tsUs, mediaFlags, raw) = extractPlaintextFrame(plain) ?: return
             if (mediaType == MEDIA_VIDEO) {
+                val isKeyFrame = (mediaFlags and FLAG_KEYFRAME) != 0
+                val hasGap = lastDeliveredVideoSeq >= 0 && frameSeq > lastDeliveredVideoSeq + 1
                 lastDeliveredVideoSeq = frameSeq
-                onVideoFrame(raw, raw.size, mediaFlags, tsUs)
+                if (hasGap && !isKeyFrame) {
+                    // An intermediate video frame was lost beyond FEC recovery: never feed a
+                    // broken P-frame chain to MediaCodec; force an IDR refresh instead.
+                    onVideoFrameGap()
+                } else {
+                    onVideoFrame(raw, raw.size, mediaFlags, tsUs)
+                }
             } else {
                 onAudioFrame(raw, tsUs)
             }

@@ -112,6 +112,7 @@ final class ClientSession {
     private final AtomicBoolean closed = new AtomicBoolean(false);
     private volatile boolean companionEventsSubscribed = false;
     private volatile OpalCastUdpMediaChannel udpMediaChannel;
+    private boolean tcpVideoStickyUntilKeyFrame = false;
     volatile String closeReason = "";
     private Thread senderThread;
 
@@ -469,12 +470,21 @@ final class ClientSession {
                             || next.type == OpalCastProtocol.TYPE_PONG;
                 }
                 try {
+                    if (next.type == OpalCastProtocol.TYPE_VIDEO_CONFIG || next.isKeyFrame) {
+                        tcpVideoStickyUntilKeyFrame = false;
+                    }
                     OpalCastUdpMediaChannel udp = this.udpMediaChannel;
-                    boolean sentOverUdp = (next.isVideo || next.isAudio)
+                    boolean allowUdp = next.isAudio || (next.isVideo && !tcpVideoStickyUntilKeyFrame);
+                    boolean sentOverUdp = allowUdp
                             && udp != null
                             && udp.trySendMediaFrame(
                                     next.type, next.flags, next.timestampUs, next.payload, next.payloadLength);
                     if (!sentOverUdp) {
+                        if (next.isVideo && udp != null && udp.isReadyForMedia()) {
+                            // Keep the rest of this GOP on TCP/TLS so later small P-frames sent
+                            // over UDP cannot overtake this larger TCP frame and corrupt decoding.
+                            tcpVideoStickyUntilKeyFrame = true;
+                        }
                         frameWriter.writeFrame(
                                 next.type, next.flags, next.timestampUs,
                                 next.payload, 0, next.payloadLength);

@@ -20,8 +20,7 @@ import java.util.Locale;
 final class RemoteVideoEncoderConfig {
     private static final String KEY_MAX_FPS_TO_ENCODER = "max-fps-to-encoder";
     static final int DEFAULT_ALIGNMENT = 8;
-    private static final int GOP_INTERVAL_SECONDS = 15;
-    static final int INTRA_REFRESH_PERIOD_FRAMES = 30;
+    private static final int GOP_INTERVAL_SECONDS = 3;
 
     enum ConfigTier {
         OPTIMAL,
@@ -173,10 +172,7 @@ final class RemoteVideoEncoderConfig {
         if (tier == ConfigTier.OPTIMAL) {
             fmt.setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT709);
             fmt.setInteger(MediaFormat.KEY_COLOR_TRANSFER, MediaFormat.COLOR_TRANSFER_SDR_VIDEO);
-            fmt.setInteger(MediaFormat.KEY_COLOR_RANGE, MediaFormat.COLOR_RANGE_FULL);
-            if (Build.VERSION.SDK_INT >= 24) {
-                fmt.setInteger(MediaFormat.KEY_INTRA_REFRESH_PERIOD, INTRA_REFRESH_PERIOD_FRAMES);
-            }
+            fmt.setInteger(MediaFormat.KEY_COLOR_RANGE, MediaFormat.COLOR_RANGE_LIMITED);
             if (preferredProfile > 0 && preferredLevel > 0) {
                 fmt.setInteger(MediaFormat.KEY_PROFILE, preferredProfile);
                 fmt.setInteger(MediaFormat.KEY_LEVEL, preferredLevel);

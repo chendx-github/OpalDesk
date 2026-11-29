@@ -39,8 +39,8 @@ public final class OpalCastUdpMediaChannel implements Closeable {
     public static final int FLAG_CONFIG_INLINE = 0x04;
 
     public static final int MAX_SHARD_BYTES = 1180;
-    public static final int MAX_DATA_SHARDS = 64;
-    public static final int MAX_PARITY_SHARDS = 16;
+    public static final int MAX_DATA_SHARDS = 192;
+    public static final int MAX_PARITY_SHARDS = 32;
     public static final int DEFAULT_FEC_PCT = 20;
     public static final long DEFAULT_PUNCH_TIMEOUT_MS = 1_500L;
 
@@ -80,7 +80,8 @@ public final class OpalCastUdpMediaChannel implements Closeable {
     private final long punchTimeoutMs;
     private final long createdAtMs;
     private final DatagramSocket socket;
-    private final AtomicInteger frameSeqCounter = new AtomicInteger(0);
+    private final AtomicInteger videoFrameSeqCounter = new AtomicInteger(0);
+    private final AtomicInteger audioFrameSeqCounter = new AtomicInteger(0);
     private final AtomicBoolean closed = new AtomicBoolean(false);
     private volatile InetSocketAddress peerAddress;
     private volatile long lastPunchMs;
@@ -199,11 +200,18 @@ public final class OpalCastUdpMediaChannel implements Closeable {
         } else {
             return false;
         }
-        int seq = frameSeqCounter.incrementAndGet();
+        int safeLen = (payload != null) ? Math.max(0, Math.min(payloadLen, payload.length)) : 0;
+        int estimatedFramedLen = 4 + 9 + safeLen + 16;
+        if (estimatedFramedLen > MAX_DATA_SHARDS * MAX_SHARD_BYTES) {
+            return false;
+        }
+        int seq = (mediaType == MEDIA_TYPE_VIDEO)
+                ? videoFrameSeqCounter.incrementAndGet()
+                : audioFrameSeqCounter.incrementAndGet();
         byte[][] packets;
         try {
             packets = buildFramePackets(
-                    sessionId, seq, mediaType, mediaFlags, ptsUs, payload, payloadLen, aesKey, fecPct);
+                    sessionId, seq, mediaType, mediaFlags, ptsUs, payload, safeLen, aesKey, fecPct);
         } catch (GeneralSecurityException e) {
             return false;
         }

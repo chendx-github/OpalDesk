@@ -54,11 +54,9 @@ object VendorLowLatencyCodecPolicy {
         val out = LinkedHashMap<String, Int>()
         when (vendor) {
             CodecVendor.QUALCOMM -> {
+                // Keep Qualcomm low-latency enabled but avoid picture-order=1 / 32767 operating-rate
+                // overrides that can trigger out-of-order macroblock corruption on tablet/car SoCs.
                 out[KEY_QTI_LOW_LATENCY] = 1
-                out[KEY_QTI_PICTURE_ORDER] = 1
-                if (sdkInt >= 23) {
-                    out[KEY_OPERATING_RATE] = QCOM_MAX_OPERATING_RATE
-                }
             }
             CodecVendor.MEDIATEK -> out[KEY_MTK_LOW_LATENCY] = 1
             CodecVendor.HISILICON -> out[KEY_HISI_LOW_LATENCY] = 1

@@ -57,6 +57,7 @@ internal class OpalCastPeerMediaDecoder(
         private set
 
     private val videoLock = Any()
+    private val videoInputLock = Any()
     @Volatile
     private var outputSurface: Surface? = null
     @Volatile
@@ -68,6 +69,7 @@ internal class OpalCastPeerMediaDecoder(
     private var videoConfigured = false
     @Volatile
     private var awaitingInitialKeyFrame = true
+    private var lastQueuedVideoTsUs = Long.MIN_VALUE
     private var lastDecoderConfigureFailMs: Long = 0L
     @Volatile
     private var videoDrainThread: Thread? = null
@@ -163,56 +165,75 @@ internal class OpalCastPeerMediaDecoder(
         }
     }
 
+    fun onFrameGapDetected() {
+        synchronized(videoInputLock) {
+            awaitingInitialKeyFrame = true
+        }
+        onRequestKeyFrameThrottled()
+    }
+
     fun handleVideoFrame(payload: ByteArray, length: Int, flags: Int, tsUs: Long) {
         if (length <= 0 || length > payload.size) return
-        val codec = synchronized(videoLock) {
-            if (!videoConfigured && pendingCsd != null) {
-                val now = SystemClock.uptimeMillis()
-                if (lastDecoderConfigureFailMs == 0L || now - lastDecoderConfigureFailMs >= DECODER_RETRY_COOLDOWN_MS) {
-                    configureVideoDecoderLocked(videoMime, remoteWidth, remoteHeight, pendingCsd!!)
+        synchronized(videoInputLock) {
+            val codec = synchronized(videoLock) {
+                if (!videoConfigured && pendingCsd != null) {
+                    val now = SystemClock.uptimeMillis()
+                    if (lastDecoderConfigureFailMs == 0L || now - lastDecoderConfigureFailMs >= DECODER_RETRY_COOLDOWN_MS) {
+                        configureVideoDecoderLocked(videoMime, remoteWidth, remoteHeight, pendingCsd!!)
+                    }
                 }
-            }
-            videoCodec
-        } ?: return
+                videoCodec
+            } ?: return
 
-        val isKey = (flags and FLAG_VIDEO_KEYFRAME) != 0
-        if (awaitingInitialKeyFrame) {
-            if (!isKey) {
-                onRequestKeyFrameThrottled()
+            val isKey = (flags and FLAG_VIDEO_KEYFRAME) != 0
+            if (awaitingInitialKeyFrame) {
+                if (!isKey) {
+                    onRequestKeyFrameThrottled()
+                    return
+                }
+                awaitingInitialKeyFrame = false
+                lastQueuedVideoTsUs = Long.MIN_VALUE
+            } else if (!isKey && lastQueuedVideoTsUs != Long.MIN_VALUE && tsUs < lastQueuedVideoTsUs) {
+                // Drop stale out-of-order P-frame so MediaCodec DPB never corrupts.
                 return
             }
-            awaitingInitialKeyFrame = false
-        }
 
-        try {
-            val inIdx = codec.dequeueInputBuffer(12_000L)
-            if (inIdx >= 0) {
-                val buf = codec.getInputBuffer(inIdx)
-                if (buf != null && buf.capacity() >= length) {
-                    buf.clear()
-                    buf.put(payload, 0, length)
-                    val mcFlags = if (isKey) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0
-                    codec.queueInputBuffer(inIdx, 0, length, tsUs, mcFlags)
+            try {
+                val inIdx = codec.dequeueInputBuffer(12_000L)
+                if (inIdx >= 0) {
+                    val buf = codec.getInputBuffer(inIdx)
+                    if (buf != null && buf.capacity() >= length) {
+                        buf.clear()
+                        buf.put(payload, 0, length)
+                        val mcFlags = if (isKey) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0
+                        codec.queueInputBuffer(inIdx, 0, length, tsUs, mcFlags)
+                        lastQueuedVideoTsUs = tsUs
+                    } else {
+                        codec.queueInputBuffer(inIdx, 0, 0, tsUs, 0)
+                        awaitingInitialKeyFrame = true
+                        onRequestKeyFrameThrottled()
+                    }
                 } else {
-                    codec.queueInputBuffer(inIdx, 0, 0, tsUs, 0)
+                    awaitingInitialKeyFrame = true
+                    onRequestKeyFrameThrottled()
                 }
-            } else {
-                onRequestKeyFrameThrottled()
-            }
-        } catch (t: Throwable) {
-            val nowMs = SystemClock.uptimeMillis()
-            val prevMs = lastVideoDecodeErrLogMs.get()
-            if (prevMs == 0L || nowMs - prevMs >= 5_000L) {
-                if (lastVideoDecodeErrLogMs.compareAndSet(prevMs, nowMs)) {
-                    OpalLogStore.w(TAG, "Video decode frame error", t)
+            } catch (t: Throwable) {
+                val nowMs = SystemClock.uptimeMillis()
+                val prevMs = lastVideoDecodeErrLogMs.get()
+                if (prevMs == 0L || nowMs - prevMs >= 5_000L) {
+                    if (lastVideoDecodeErrLogMs.compareAndSet(prevMs, nowMs)) {
+                        OpalLogStore.w(TAG, "Video decode frame error", t)
+                    }
                 }
-            }
-            synchronized(videoLock) {
-                if (videoCodec === codec) {
-                    releaseVideoDecoderLocked()
+                synchronized(videoLock) {
+                    if (videoCodec === codec) {
+                        releaseVideoDecoderLocked()
+                    }
                 }
+                awaitingInitialKeyFrame = true
+                lastQueuedVideoTsUs = Long.MIN_VALUE
+                onRequestKeyFrame()
             }
-            onRequestKeyFrame()
         }
     }
 
@@ -334,6 +355,7 @@ internal class OpalCastPeerMediaDecoder(
                     configuredVideoH = height
                     videoConfigured = true
                     awaitingInitialKeyFrame = true
+                    lastQueuedVideoTsUs = Long.MIN_VALUE
                     lastDecoderConfigureFailMs = 0L
                     startVideoDrainThreadLocked(codec)
                     OpalLogStore.i(

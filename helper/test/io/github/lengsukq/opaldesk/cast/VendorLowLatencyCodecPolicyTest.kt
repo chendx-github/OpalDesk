@@ -59,8 +59,8 @@ class VendorLowLatencyCodecPolicyTest {
         assertEquals("vendor_full", first.tierName)
         assertEquals(1, first.intKeys[VendorLowLatencyCodecPolicy.KEY_LOW_LATENCY])
         assertEquals(1, first.intKeys[VendorLowLatencyCodecPolicy.KEY_QTI_LOW_LATENCY])
-        assertEquals(1, first.intKeys[VendorLowLatencyCodecPolicy.KEY_QTI_PICTURE_ORDER])
-        assertEquals(Short.MAX_VALUE.toInt(), first.intKeys[VendorLowLatencyCodecPolicy.KEY_OPERATING_RATE])
+        assertFalse(first.intKeys.containsKey(VendorLowLatencyCodecPolicy.KEY_QTI_PICTURE_ORDER))
+        assertEquals(120, first.intKeys[VendorLowLatencyCodecPolicy.KEY_OPERATING_RATE])
 
         val second = plans[1]
         assertEquals("vendor_safe", second.tierName)
