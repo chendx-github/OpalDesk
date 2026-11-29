@@ -40,12 +40,8 @@ internal fun Modifier.windowSurfaceHoverAndScrollInput(
             val change = ev.changes.firstOrNull() ?: continue
             if (ev.type == PointerEventType.Scroll) {
                 val delta = change.scrollDelta
-                // Android app windows inside OpalWin-* run at higher content DPI and apply
-                // native wheel-step scaling (RecyclerView / WebView), making raw trackpad
-                // ticks 2x-3x faster than the desktop App Drawer; damp slightly for parity.
-                val appScrollDamp = 0.55f
-                val vScroll = -delta.y * appScrollDamp
-                val hScroll = delta.x * appScrollDamp
+                val vScroll = -delta.y
+                val hScroll = delta.x
                 if (vScroll != 0f || hScroll != 0f) {
                     val win = getCurrentWindow()
                     val canvasX = win.frame.left + change.position.x
@@ -69,22 +65,12 @@ internal fun Modifier.windowSurfaceHoverAndScrollInput(
                             win.contentHeight.coerceAtLeast(2),
                             getCurrentCropTopPx(),
                         )
-                        val now = SystemClock.uptimeMillis()
-                        BridgeClient.injectWindowMotionOneway(
+                        WindowSmoothScrollDispatcher.enqueue(
                             windowId = win.windowId,
-                            action = MotionEvent.ACTION_SCROLL,
-                            downTime = now,
-                            eventTime = now,
-                            source = InputDevice.SOURCE_MOUSE,
-                            buttonState = 0,
-                            actionButton = 0,
-                            hScroll = hScroll,
-                            vScroll = vScroll,
-                            pointerIds = intArrayOf(0),
-                            toolTypes = intArrayOf(MotionEvent.TOOL_TYPE_MOUSE),
-                            xs = floatArrayOf(mappedX),
-                            ys = floatArrayOf(mappedY),
-                            pressures = floatArrayOf(0f),
+                            mappedX = mappedX,
+                            mappedY = mappedY,
+                            rawH = hScroll,
+                            rawV = vScroll,
                         )
                     }
                 }
@@ -309,6 +295,7 @@ internal fun forwardMotionEventToWindow(
         }
     }
     if (masked == MotionEvent.ACTION_DOWN) {
+        WindowSmoothScrollDispatcher.cancelWindow(win.windowId)
         val isMouseDown = isMouseMotionEvent(ev)
         io.github.lengsukq.opaldesk.ime.OpalDeskImeChannel.recordWindowPointerDown(
             windowId = win.windowId,
@@ -362,8 +349,18 @@ internal fun forwardMotionEventToWindow(
     } else {
         ev.buttonState
     }
-    val hScroll = if (masked == MotionEvent.ACTION_SCROLL) ev.getAxisValue(MotionEvent.AXIS_HSCROLL) else 0f
-    val vScroll = if (masked == MotionEvent.ACTION_SCROLL) ev.getAxisValue(MotionEvent.AXIS_VSCROLL) else 0f
+    if (masked == MotionEvent.ACTION_SCROLL) {
+        WindowSmoothScrollDispatcher.enqueue(
+            windowId = win.windowId,
+            mappedX = xs[0],
+            mappedY = ys[0],
+            rawH = ev.getAxisValue(MotionEvent.AXIS_HSCROLL),
+            rawV = ev.getAxisValue(MotionEvent.AXIS_VSCROLL),
+        )
+        return true
+    }
+    val hScroll = 0f
+    val vScroll = 0f
 
     BridgeClient.injectWindowMotionOneway(
         windowId = win.windowId,

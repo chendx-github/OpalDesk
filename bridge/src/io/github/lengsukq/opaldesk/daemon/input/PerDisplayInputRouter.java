@@ -73,6 +73,10 @@ public final class PerDisplayInputRouter {
     private boolean tapMovedTooFar = false;
     private volatile boolean activeMouseTouchEmulation = false;
     private volatile boolean activeSideNavMouseSuppression = false;
+    private int lastHoverPrimeDisplayId = -1;
+    private float lastHoverPrimeX = Float.NaN;
+    private float lastHoverPrimeY = Float.NaN;
+    private long lastHoverPrimeUptimeMs = 0L;
 
     public PerDisplayInputRouter(AndroidServices services, DaemonConfig config) {
         this.services = services;
@@ -297,8 +301,18 @@ public final class PerDisplayInputRouter {
             props[0].toolType = MotionEvent.TOOL_TYPE_MOUSE;
             coords[0].pressure = 0.0f;
         }
+        boolean needScrollHoverPrime = isScroll && (
+                lastHoverPrimeDisplayId != ws.displayId
+                        || Float.isNaN(lastHoverPrimeX)
+                        || Math.abs(coords[0].x - lastHoverPrimeX) > 1.5f
+                        || Math.abs(coords[0].y - lastHoverPrimeY) > 1.5f
+                        || (effEventTime - lastHoverPrimeUptimeMs) > 250L);
         if (!dispatcher.isUsingUhid()
-                && (isScroll || (isMouse && !mapMouseClickToTouch && masked == MotionEvent.ACTION_DOWN))) {
+                && (needScrollHoverPrime || (isMouse && !mapMouseClickToTouch && masked == MotionEvent.ACTION_DOWN))) {
+            lastHoverPrimeDisplayId = ws.displayId;
+            lastHoverPrimeX = coords[0].x;
+            lastHoverPrimeY = coords[0].y;
+            lastHoverPrimeUptimeMs = effEventTime;
             MotionEvent.PointerProperties hoverProp = new MotionEvent.PointerProperties();
             hoverProp.id = props[0].id;
             hoverProp.toolType = MotionEvent.TOOL_TYPE_MOUSE;
