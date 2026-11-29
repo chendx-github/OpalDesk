@@ -140,7 +140,16 @@ final class AndroidActivityLauncher {
         Bundle opts = TaskApiAdapter.makeFullscreenLaunchOptions(displayId).toBundle();
         boolean ok = startActivityAsShellWithAmFallback(
                 intent, opts, displayId, removedStale, UserProfileAppPolicy.PRIMARY_USER_ID);
-        if (ok) services.focusDisplay(displayId);
+        if (ok) {
+            if (TaskLaunchPolicy.shouldMoveExternalDesktopDisplayToTopOnLaunch(includeExternalExtras)) {
+                services.focusDisplay(displayId);
+            } else {
+                // Keep per-display focus on the remote desktop host while preserving Display 0 as
+                // the global top-focused display so phone gesture navigation (Recents) stays intact.
+                services.focusDisplayTaskOnly(displayId);
+                services.focusDisplay(Display.DEFAULT_DISPLAY);
+            }
+        }
         return ok;
     }
 

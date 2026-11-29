@@ -110,6 +110,22 @@ public final class TaskLaunchPolicy {
     }
 
     /**
+     * Decides whether launching {@code ExternalDesktopActivity} on a secondary display should
+     * elevate that display to global top-focused status via {@code moveDisplayToTop}.
+     *
+     * <p>Physical / wireless external monitors ({@code isPhysicalOrWirelessExternal == true})
+     * expect immediate desktop focus on connect, whereas virtual cast displays
+     * ({@code OpalDesk-Remote}) carry {@code VIRTUAL_DISPLAY_FLAG_OWN_FOCUS} and must keep
+     * {@code Display.DEFAULT_DISPLAY} as the global top-focused display on launch so the phone
+     * launcher's system navigation gestures (e.g. swipe-up Recents on Android 16) are never
+     * stranded on the virtual display.
+     */
+    public static boolean shouldMoveExternalDesktopDisplayToTopOnLaunch(
+            boolean isPhysicalOrWirelessExternal) {
+        return isPhysicalOrWirelessExternal;
+    }
+
+    /**
      * Builds an {@code am start} argv list preserving target display, windowing mode, flags, and
      * primitive extras ({@code Integer}, {@code Boolean}, {@code String}) as a shell fallback when
      * direct {@code IActivityTaskManager.startActivity} Binder calls fail on OEM ROMs.

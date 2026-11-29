@@ -285,4 +285,10 @@ public class TaskLaunchPolicyTest {
         assertTrue(summary.contains("SecurityException"));
         assertFalse(summary.contains("\n"));
     }
+
+    @Test
+    public void remoteCastDesktopLaunchPreservesDefaultDisplayTopFocus() {
+        assertFalse(TaskLaunchPolicy.shouldMoveExternalDesktopDisplayToTopOnLaunch(false));
+        assertTrue(TaskLaunchPolicy.shouldMoveExternalDesktopDisplayToTopOnLaunch(true));
+    }
 }
