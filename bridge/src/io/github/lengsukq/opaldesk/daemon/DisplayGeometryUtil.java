@@ -276,6 +276,35 @@ public final class DisplayGeometryUtil {
         return new int[]{rawW, rawH, baseDpi};
     }
 
+    /**
+     * Stabilizes VirtualDisplay {@code densityDpi} during live window resize / maximize / fullscreen
+     * transitions so apps that cache {@code DisplayMetrics} (e.g. video player quality drawers) do not
+     * suffer sudden 2x DPI jumps or spurious density reconfigurations on minor border drags.
+     */
+    public static int[] stabilizeResizeBufferSpec(int[] nextSpec, int prevDpi, int customDpiOverride) {
+        if (nextSpec == null || nextSpec.length < 3) return nextSpec;
+        if (customDpiOverride >= MIN_DPI && customDpiOverride <= MAX_DPI) return nextSpec;
+        if (prevDpi < MIN_DPI || prevDpi > MAX_DPI) return nextSpec;
+        int nextW = nextSpec[0];
+        int nextH = nextSpec[1];
+        int nextDpi = nextSpec[2];
+        if (nextDpi == prevDpi) return nextSpec;
+
+        int deadband = Math.max(16, Math.round(prevDpi * 0.12f));
+        if (Math.abs(nextDpi - prevDpi) <= deadband) {
+            return new int[]{nextW, nextH, prevDpi};
+        }
+        int minEdge = Math.min(nextW, nextH);
+        int logicalMinDpAtPrev = (prevDpi > 0) ? Math.round((minEdge * 160f) / prevDpi) : 0;
+        if (prevDpi >= 180 && prevDpi <= 420 && logicalMinDpAtPrev >= 320 && logicalMinDpAtPrev <= 1080) {
+            return new int[]{nextW, nextH, prevDpi};
+        }
+        int minAllowed = Math.max(MIN_DPI, Math.round(prevDpi * 0.80f));
+        int maxAllowed = Math.min(MAX_DPI, Math.round(prevDpi * 1.20f));
+        int stabilized = Math.max(minAllowed, Math.min(maxAllowed, nextDpi));
+        return new int[]{nextW, nextH, stabilized};
+    }
+
     private static float computeSupersampleScale(
             int w, int h, int baseDpi, int targetHostDpi, int maxLongEdge, long maxPixels) {
         if (w <= 0 || h <= 0 || baseDpi <= 0 || targetHostDpi <= baseDpi) return 1.0f;

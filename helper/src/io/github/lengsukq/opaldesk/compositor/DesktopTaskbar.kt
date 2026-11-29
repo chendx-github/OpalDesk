@@ -437,12 +437,6 @@ fun DexMacTaskbar(
                     )
                 }
                 GlassDockButton(
-                    glyph = ChromeGlyph.BACK,
-                    active = false,
-                    size = navBtnSize,
-                    onClick = onSendBackToFocused,
-                )
-                GlassDockButton(
                     glyph = ChromeGlyph.HOME_DESKTOP,
                     active = false,
                     size = navBtnSize,

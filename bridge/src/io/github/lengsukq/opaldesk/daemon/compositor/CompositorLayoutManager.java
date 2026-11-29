@@ -42,6 +42,13 @@ final class CompositorLayoutManager {
                 config.getWindowSupersampleMode());
     }
 
+    private int[] computeResizeWindowSpecLocked(
+            WindowSession ws, IntRect frame, boolean fullscreen, WindowProfile profile) {
+        int[] rawSpec = computeWindowSpecLocked(frame, fullscreen, profile, ws.pkg);
+        return DisplayGeometryUtil.stabilizeResizeBufferSpec(
+                rawSpec, ws.contentDpi, config.resolveEffectiveCustomDpi(ws.pkg));
+    }
+
     boolean reapplyWindowDpiScaleLocked(Collection<WindowSession> sessions) {
         int dpiPct = config.getWindowDpiScalePct();
         boolean changed = false;
@@ -122,7 +129,7 @@ final class CompositorLayoutManager {
         focusWindowLocked(sessions, ws, System.currentTimeMillis());
 
         if (sizeChanged) {
-            int[] spec = computeWindowSpecLocked(nextFrame, nextFullscreen, ws.profile, ws.pkg);
+            int[] spec = computeResizeWindowSpecLocked(ws, nextFrame, nextFullscreen, ws.profile);
             ws.contentWidth = spec[0];
             ws.contentHeight = spec[1];
             ws.contentDpi = spec[2];
@@ -151,7 +158,7 @@ final class CompositorLayoutManager {
             ws.frame = DisplayGeometryUtil.computeSnapFrame(
                     BridgeProtocol.PRES_MAXIMIZED, canvasW, canvasH, canvasDpi, dockInsetDp);
         }
-        int[] spec = computeWindowSpecLocked(ws.frame, false, ws.profile, ws.pkg);
+        int[] spec = computeResizeWindowSpecLocked(ws, ws.frame, false, ws.profile);
         ws.contentWidth = spec[0];
         ws.contentHeight = spec[1];
         ws.contentDpi = spec[2];
@@ -177,7 +184,7 @@ final class CompositorLayoutManager {
         } else {
             restoreFromFullscreenLocked(ws, canvasW, canvasH, canvasDpi);
         }
-        int[] spec = computeWindowSpecLocked(ws.frame, enterFs, ws.profile, ws.pkg);
+        int[] spec = computeResizeWindowSpecLocked(ws, ws.frame, enterFs, ws.profile);
         ws.contentWidth = spec[0];
         ws.contentHeight = spec[1];
         ws.contentDpi = spec[2];
@@ -197,7 +204,7 @@ final class CompositorLayoutManager {
         ws.presentation = BridgeProtocol.PRES_FLOATING;
         ws.frame = computeRotatedWindowFrameLocked(ws.frame, toPortrait, canvasW, canvasH, canvasDpi);
         ws.restoreFrame = ws.frame;
-        int[] spec = computeWindowSpecLocked(ws.frame, false, nextProfile, ws.pkg);
+        int[] spec = computeResizeWindowSpecLocked(ws, ws.frame, false, nextProfile);
         ws.contentWidth = spec[0];
         ws.contentHeight = spec[1];
         ws.contentDpi = spec[2];
