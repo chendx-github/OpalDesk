@@ -6,6 +6,21 @@ All notable changes to **OpalDesk** will be documented in this file.
 
 ---
 
+## [1.0.28] - 2026-12-01
+
+### Cross-Platform Input, IME & Keyboard Fixes
+- **Android Local DeX & Cast Sender**: Kept physical keyboards OS-managed (no system-level `addUniqueIdAssociation` lock-in), removed `DISPLAY_IME_POLICY_HIDE` overrides, routed remote `KeyEvent`s via virtual `IInputManager` first (eliminating `/dev/uhid` churn and 120ms reader stalls), fixed `OpalDeskImeService` Mirror/Standalone yielding (`hostScreenOff` & active standalone packages) and `HIDE_OR_FINISH` emission, and synthesized clean key/button/touch releases on disconnect and DeX↔Mirror switches.
+- **Android PeerCast & OpalCast Receiver**: Fixed hardware-IME focus latch, `RemoteAppPickerModal` key leaks, local daemon focus mutation, floating-window IME modality/dismissal, and ASCII commit splitting; fixed `SYS_DISCONNECT` flush ordering and moved Surface/Codec/AudioTrack teardown off the UI main thread.
+- **macOS Client (`OpalDeskMac`)**: Replaced negative key-drop sets with positive pressed-key tracking and `releaseAllActiveInputs()` on focus loss/disconnect/repeat; fixed `flagsChanged` CJK modifier stickiness, `CapsLock` toggle pulses, left/right modifier disambiguation, `performKeyEquivalent`/`⌘⇧T`/popout shortcut routing, dead-key fallback, and `ClipboardSyncManager` reconnect sequence reset & echo suppression.
+- **Windows / Web Client (`site/cast` + Tauri v2)**: Fixed CJK `KEY_UP` swallowing, focus-loss stuck inputs and `#imeBridge` composition deadlocks, desktop shortcut routing (`Ctrl+Alt+T/B/M/H` replacing `Alt+Shift`), simultaneous multi-touch sequencing, AltGr/`Ctrl+V` handling, and added native Win32 background text & PNG clipboard sync.
+
+### Crash-Safe Recovery, Concurrency, Security & Cleanup
+- **Android Daemon (`:bridge`)**: Added write-ahead crash recovery journals for host screen blackout, orientation compat, audio/external display overrides, and `--root-enhance` global settings; cleaned stale CDM virtual-camera associations and feed files on startup; resolved the `RemoteMediaDevicesCoordinator` ↔ `AudioStreamCapturer` AB-BA deadlock; serialized session connect/disconnect lifecycles; bounded Wi-Fi TLS `soTimeout` (`30s`/`60s` sender, `20s` receiver); offloaded clipboard I/O to a serial executor; hot-resized profile switches off engine lock; and removed retired Yuyan IME leftovers.
+- **macOS Client**: Added crash-recovery journals and startup cleanup for orphaned Finder WebDAV mounts and centralized `adb forward` tunnels; removed forbidden MIUI `10021`/`SYSTEM_ALERT_WINDOW` bootstrap leftovers; scoped `MPRemoteCommandCenter` strictly to active remote media; removed blocking `writerQueue.sync` calls and moved RS-FEC/AES-GCM/CoreAudio DSP out of unfair locks; pruned retired DeX/Freeform/Dock dead code.
+- **Windows Client**: Replaced `cmd /C start` with direct Win32 `ShellExecuteW` + canonicalized root & executable-extension guards; fixed standalone popout initialization order, hidden `call-hud` zombie exit and focus stealing, and added single-instance `opaldesk://` deep-link forwarding; streamed screen recordings via raw binary Tauri IPC (eliminating WebView2 OOM); hardened `adb forward`, `TlsBridgeRegistry`, PowerShell timeouts, atomic `.opalpart` downloads, and removed MIUI `10021`/`SYSTEM_ALERT_WINDOW` leftovers.
+
+---
+
 ## [1.0.27] - 2026-11-30
 
 ### Desktop Experience & Window Management
