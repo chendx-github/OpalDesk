@@ -10,16 +10,18 @@ All notable changes to **OpalDesk** will be documented in this file.
 
 ### New Features & UX Enhancements
 - **Unified Global Search & App Launcher**: Merged the App Drawer directly into Global Search (`OpalSpotlightOverlay` + `UnifiedAppLauncherPanel`), removed the redundant Dock App Drawer button, and added a dedicated Notification Center bell button with unread badge on the Dock.
-- **Per-App Window Bounds Memory & Simplified Profiles**: Removed the manual Auto/Desktop/Portrait/Tablet profile switcher in favor of automatic per-app last window size/bounds memory (`Profile.AUTO`).
-- **Streamlined Settings & Menus**: Simplified verbose descriptions and redundant entries across DeX Settings, Control Center, Desktop Right-Click Menu, and Global Search for a cleaner desktop UI.
-- **Customizable Dock Auto-Hide Delay & Scroll Protection**: Added a 2–10s customizable auto-hide delay (`DockAppearancePolicy` / `DockCustomizationPrefs`) and fixed Dock auto-hide triggering prematurely while scrolling bottom-bar widgets (`PointerEventPass.Initial`).
 - **Dock-Anchored Notification Center**: Anchored `DesktopNotificationCenterPopover` to the active Dock edge (matching Control Center) instead of a fixed top-right corner.
+- **Per-App Window Bounds Memory & Simplified Profiles**: Removed the manual Auto/Desktop/Portrait/Tablet profile switcher in favor of automatic per-app last window size/bounds memory (`Profile.AUTO`).
+- **Streamlined Settings, Menus & Unified Modal Portal**: Simplified verbose descriptions and redundant entries across DeX Settings, Control Center, Desktop Right-Click Menu, and Global Search, and introduced `OpalModalPortal` to isolate modal stacking and back-button handling.
+- **Customizable Dock Auto-Hide Delay & Widget Polish**: Added a 2–10s customizable auto-hide delay (`DockAppearancePolicy` / `DockCustomizationPrefs`), prevented premature auto-hide while scrolling bottom-bar widgets (`PointerEventPass.Initial`), and refined desktop grid shortcuts, hub carousel, and media/clock widget rendering.
 
-### Fullscreen, Windowing & Daemon Stability Fixes
+### Bug Fixes & Stability
 - **Fullscreen 2nd-Level Page Letterbox Fix (Android 14–17)**: Added `AppOrientationCompatHelper` using rootless AOSP `platform_compat` (`OVERRIDE_ANY_ORIENTATION_TO_USER`, `OVERRIDE_ENABLE_COMPAT_IGNORE_REQUESTED_ORIENTATION`, disabling `OVERRIDE_UNDEFINED_ORIENTATION_TO_PORTRAIT`, and `UNIVERSAL_RESIZABLE_BY_DEFAULT` on API 36+) so portrait-locked 2nd-level pages (e.g. PiliPlus video detail, WeChat, Pinduoduo) fill the full landscape VirtualDisplay without black pillarbox bars, with clean reset on daemon shutdown.
-- **Quick Split-Screen Top-Bar Gap Fix**: Aligned `:bridge` `DisplayGeometryUtil.TOP_BAR_HEIGHT_DP` to `0` (matching `:helper`) so quick split-screen and window clamping use the full top edge with zero leftover top-bar gap.
-- **Yuyan IME Z-Order Fix**: Raised `OpalCompositorImeOverlay` (`zIndex(10_065f)`) above the Global Search scrim so the soft keyboard always stays visible and interactive when tapping the search bar.
-- **Shell Group Preservation & Media/Input Reliability**: Preserved standard shell supplementary groups (`AID_INET 3003`) on root drop (`OpalDeskDaemon` / `start_opaldesk.sh`), improved media session monitoring and external display/mouse routing stability.
+- **Stylus Companion Filter & Handwriting Palm-Rejection Fix**: Normalized injected pointer `size` in `MouseRoutingPolicy` / `PerDisplayInputRouter` (never reporting `1.0f` full-palm area, fixing dropped taps in handwriting apps like StarNote), excluded stylus companion HID mouse sub-devices (`Xiaomi Focus Pen Pro Mouse`, `S Pen`, `M-Pencil`) from `addUniqueIdAssociationByDescriptor` to stop `InputReader` churn, and debounced input topology resyncs (150ms).
+- **External Display Dismiss & Permission-Denial Caching Fix**: Added `ExternalAutoLaunchTracker` (`ExternalDisplayPolicy.kt`) with launch generation tokens so exiting an external desktop never triggers async re-projection, and cached `launchDisplayId` permission-denied displays in `AndroidActivityLauncher`.
+- **Media Session Auto-Recovery**: Updated `OpalMediaSessionMonitor` to re-attach and refresh active media sessions whenever Notification Listener access is granted, even if the OEM OS temporarily unbound `OpalNotificationListenerService`.
+- **Quick Split-Screen Top-Bar Gap & Yuyan IME Z-Order Fix**: Aligned `:bridge` `DisplayGeometryUtil.TOP_BAR_HEIGHT_DP` to `0` to eliminate the leftover 28dp top gap in quick split-screen, and raised `OpalCompositorImeOverlay` (`zIndex(10_065f)`) above the Global Search scrim.
+- **Root-Drop Supplementary Groups & OpalCast Audio/UDP Hardening**: Preserved standard shell supplementary groups (`AID_INET 3003`) on root drop (`OpalDeskDaemon` / `start_opaldesk.sh`), raised remote AAC-LC bitrate to `256 kbps`, and split/hardened `OpalCastUdpReceiver` video/audio frame buckets (2MB socket buffer, reused AES `Cipher`).
 
 ---
 
