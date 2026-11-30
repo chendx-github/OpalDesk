@@ -60,6 +60,7 @@ object AppPrefs {
     val autoEnterDexFlow: StateFlow<Boolean> = DisplayAndInputPrefs.autoEnterDexFlow
     val externalProjectionModeFlow: StateFlow<Int> = DisplayAndInputPrefs.externalProjectionModeFlow
     val externalOverscanPctFlow: StateFlow<Float> = DisplayAndInputPrefs.externalOverscanPctFlow
+    val externalRotationDegreesFlow: StateFlow<Int> = DisplayAndInputPrefs.externalRotationDegreesFlow
     val updateDownloadRouteFlow: StateFlow<Int> = CastAndCompanionPrefs.updateDownloadRouteFlow
     val remoteMicEnabledFlow: StateFlow<Boolean> = CastAndCompanionPrefs.remoteMicEnabledFlow
     val remoteCameraEnabledFlow: StateFlow<Boolean> = CastAndCompanionPrefs.remoteCameraEnabledFlow
@@ -142,6 +143,9 @@ object AppPrefs {
 
     fun setExternalProjectionMode(ctx: Context?, mode: Int) =
         DisplayAndInputPrefs.setExternalProjectionMode(ctx, mode)
+
+    fun setExternalRotationDegrees(ctx: Context?, degrees: Int) =
+        DisplayAndInputPrefs.setExternalRotationDegrees(ctx, degrees)
 
     fun getExternalOverscanPct(ctx: Context?): Float =
         DisplayAndInputPrefs.getExternalOverscanPct(ctx)

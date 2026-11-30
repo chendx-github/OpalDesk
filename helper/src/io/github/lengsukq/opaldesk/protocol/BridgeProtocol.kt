@@ -110,6 +110,7 @@ object BridgeProtocol {
         const val SET_INPUT_BINDINGS = 56
         const val INPUT_BINDING_CAPTURE = 57
         const val SET_FORCE_PHONE_SPEAKER = 58
+        const val SET_WIRED_DISPLAY_ROTATION = 59
         const val SHUTDOWN = 99
     }
 

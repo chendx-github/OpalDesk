@@ -21,6 +21,7 @@ internal object DisplayAndInputPrefs {
     private const val KEY_AUTO_EXT_DISPLAY = "auto_project_ext_display"
     private const val KEY_AUTO_SHOW_PHONE_TRACKPAD = "auto_show_phone_trackpad_on_external"
     private const val KEY_EXTERNAL_PROJECTION_MODE = "external_projection_mode_v1"
+    private const val KEY_EXTERNAL_ROTATION_DEGREES = "external_wired_rotation_degrees_v1"
     private const val KEY_EXTERNAL_OVERSCAN_PCT = "external_overscan_pct_v1"
     private const val KEY_PINNED_PKGS = "pinned_dock_pkgs"
     private const val KEY_DESKTOP_SHORTCUTS = "desktop_shortcut_pkgs"
@@ -92,6 +93,8 @@ internal object DisplayAndInputPrefs {
 
     private val _externalProjectionModeFlow = MutableStateFlow(AppPrefs.PROJECTION_MODE_AUTO)
     val externalProjectionModeFlow: StateFlow<Int> = _externalProjectionModeFlow.asStateFlow()
+    private val _externalRotationDegreesFlow = MutableStateFlow(0)
+    val externalRotationDegreesFlow: StateFlow<Int> = _externalRotationDegreesFlow.asStateFlow()
 
     private val _externalOverscanPctFlow = MutableStateFlow(AppPrefs.DEFAULT_OVERSCAN_PCT)
     val externalOverscanPctFlow: StateFlow<Float> = _externalOverscanPctFlow.asStateFlow()
@@ -163,6 +166,7 @@ internal object DisplayAndInputPrefs {
         _autoShowPhoneTrackpadFlow.value = p.getBoolean(KEY_AUTO_SHOW_PHONE_TRACKPAD, true)
         _autoEnterDexFlow.value = p.getBoolean(KEY_AUTO_ENTER_DEX, false)
         _externalProjectionModeFlow.value = p.getInt(KEY_EXTERNAL_PROJECTION_MODE, AppPrefs.PROJECTION_MODE_AUTO)
+        _externalRotationDegreesFlow.value = io.github.lengsukq.opaldesk.external.WiredRotationPolicy.sanitize(p.getInt(KEY_EXTERNAL_ROTATION_DEGREES, 0))
             .coerceIn(AppPrefs.PROJECTION_MODE_AUTO, AppPrefs.PROJECTION_MODE_PRESENTATION)
         _externalOverscanPctFlow.value = p.getFloat(KEY_EXTERNAL_OVERSCAN_PCT, AppPrefs.DEFAULT_OVERSCAN_PCT)
             .coerceIn(AppPrefs.MIN_OVERSCAN_PCT, AppPrefs.MAX_OVERSCAN_PCT)
@@ -254,6 +258,12 @@ internal object DisplayAndInputPrefs {
         val clamped = mode.coerceIn(AppPrefs.PROJECTION_MODE_AUTO, AppPrefs.PROJECTION_MODE_PRESENTATION)
         AppPrefs.sharedPrefs(ctx)?.edit()?.putInt(KEY_EXTERNAL_PROJECTION_MODE, clamped)?.apply()
         _externalProjectionModeFlow.value = clamped
+    }
+
+    fun setExternalRotationDegrees(ctx: Context?, degrees: Int) {
+        val safe = io.github.lengsukq.opaldesk.external.WiredRotationPolicy.sanitize(degrees)
+        AppPrefs.sharedPrefs(ctx)?.edit()?.putInt(KEY_EXTERNAL_ROTATION_DEGREES, safe)?.apply()
+        _externalRotationDegreesFlow.value = safe
     }
 
     fun getExternalOverscanPct(ctx: Context?): Float {

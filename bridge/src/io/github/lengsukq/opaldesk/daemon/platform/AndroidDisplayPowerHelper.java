@@ -404,6 +404,33 @@ final class AndroidDisplayPowerHelper {
         return 0L;
     }
 
+    /** Explicit per-display rotation, never falls back to the primary display or a global setting. */
+    synchronized boolean setWiredDisplayRotation(int displayId, int rotation) {
+        if (displayId <= Display.DEFAULT_DISPLAY || rotation < 0 || rotation > 3 || services.displayManager == null) return false;
+        try {
+            Display display = services.displayManager.getDisplay(displayId);
+            if (display == null || !display.isValid() || (display.getFlags() & Display.FLAG_PRIVATE) != 0) return false;
+            // TYPE_EXTERNAL (2) covers USB-C DisplayPort and HDMI; reject wireless/virtual displays.
+            Object type = Display.class.getMethod("getType").invoke(display);
+            if (!(type instanceof Integer) || ((Integer) type) != 2) return false;
+            if (display.getRotation() == rotation) return true;
+            ShellCommand.Result result = ShellCommand.runWithTimeout(3000L, "/system/bin/wm",
+                    "user-rotation", "-d", Integer.toString(displayId), "lock", Integer.toString(rotation));
+            if (!result.isSuccess()) return false;
+            // Some vendor WMS implementations accept the command but ignore it. Verify the actual
+            // logical display rotation rather than reporting success just from the exit code.
+            for (int i = 0; i < 16; i++) {
+                Display current = services.displayManager.getDisplay(displayId);
+                if (current == null || !current.isValid()) return false;
+                if (current.getRotation() == rotation) return true;
+                SystemClock.sleep(100L);
+            }
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            System.err.println("OPALDESK_EXT_ROTATION_WARN id=" + displayId + ": " + AndroidServices.unwrapMessage(e));
+        }
+        return false;
+    }
+
     @SuppressWarnings("deprecation")
     boolean setExternalDisplayMode(int displayId, int width, int height, float fps, int scalingModePref) {
         if (displayId <= 0 || services.displayManager == null) return false;

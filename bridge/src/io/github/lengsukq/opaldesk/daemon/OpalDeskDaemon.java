@@ -266,7 +266,7 @@ public final class OpalDeskDaemon implements Runnable {
     public static void main(String[] args) {
         try {
             RootEnhancer.EnhancementReport report = RootEnhancer.maybeApplyPreDropEnhancements(args);
-            dropRootFailClosed();
+            dropRootFailClosed(args);
             if (args != null && args.length > 0) {
                 if ("--verify-helper".equals(args[0])) {
                     Looper.prepareMainLooper();
@@ -674,7 +674,7 @@ public final class OpalDeskDaemon implements Runnable {
     }
 
     @SuppressWarnings("deprecation")
-    private static void dropRootFailClosed() {
+    private static void dropRootFailClosed(String[] args) {
         int initUid = android.os.Process.myUid();
         int osUid = -1;
         try { osUid = android.system.Os.getuid(); } catch (RuntimeException ignored) {}
@@ -694,6 +694,24 @@ public final class OpalDeskDaemon implements Runnable {
                 writeSeLinuxCurrentContext("/proc/self/attr/current");
             }
             System.out.println("OPALDESK_ROOT_DROPPED_TO_SHELL uid=2000 gid=2000");
+            // app_process/ART and framework singletons can cache the UID present at
+            // process initialization (notably AttributionSource on vendor ROMs).
+            // Re-exec only after the verified irreversible privilege drop, so all
+            // framework/Binder state is initialized as shell from the beginning.
+            // exec preserves the process PID, environment and supplementary groups.
+            String[] originalArgs = args == null ? new String[0] : args;
+            String[] argv = new String[originalArgs.length + 3];
+            argv[0] = "/system/bin/app_process";
+            argv[1] = "/data/local/tmp";
+            argv[2] = OpalDeskDaemon.class.getName();
+            System.arraycopy(originalArgs, 0, argv, 3, originalArgs.length);
+            String[] envp = System.getenv().entrySet().stream()
+                    .map(e -> e.getKey() + "=" + e.getValue())
+                    .toArray(String[]::new);
+            System.out.println("OPALDESK_SHELL_IDENTITY_REEXEC uid=2000");
+            android.system.Os.execve(argv[0], argv, envp);
+            // execve never returns on success. Do not fall back to a stale VM.
+            throw new IllegalStateException("shell identity re-exec returned");
         } catch (Throwable t) {
             System.err.println("OPALDESK_FATAL_DROP_ROOT_FAILED: " + t);
             System.exit(1);

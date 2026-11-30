@@ -254,7 +254,8 @@ final class AndroidActivityLauncher {
             }
             System.err.println("OPALDESK_PROVIDER_EXT_WARN: no matching IContentProvider.call overload");
         } catch (ReflectiveOperationException | RuntimeException e) {
-            System.err.println("OPALDESK_PROVIDER_EXT_WARN: " + AndroidServices.unwrapMessage(e));
+            System.err.println("OPALDESK_PROVIDER_EXT_WARN method=" + method
+                    + " uid=" + android.system.Os.getuid() + ": " + AndroidServices.unwrapMessage(e));
         } finally {
             removeContentProviderExternalQuietly(am, authority, tok, targetUserId);
         }

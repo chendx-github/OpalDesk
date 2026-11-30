@@ -369,6 +369,16 @@ public final class BridgeBinderService extends Binder {
                 if (reply != null) reply.writeInt(1);
                 return true;
             }
+            case BridgeProtocol.TX_SET_WIRED_DISPLAY_ROTATION: {
+                int displayId = data.readInt();
+                int rotation = data.readInt();
+                boolean remoteDisplay = remoteBridge != null && remoteBridge.hasActiveDesktopSession()
+                        && displayId == remoteBridge.getActiveDesktopDisplayId();
+                boolean ok = !remoteDisplay && services != null
+                        && services.setWiredDisplayRotation(displayId, rotation);
+                if (reply != null) reply.writeInt(ok ? 1 : 0);
+                return true;
+            }
             case BridgeProtocol.TX_SET_EXTERNAL_DISPLAY_MODE: {
                 int displayId = data.readInt();
                 int reqW = data.readInt();

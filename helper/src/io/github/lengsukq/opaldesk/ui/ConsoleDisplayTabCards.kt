@@ -112,6 +112,8 @@ internal fun ConsoleExternalDisplayCard(
         )
 
         Spacer(Modifier.height(12.dp))
+        WiredDisplayRotationOptions()
+        Spacer(Modifier.height(12.dp))
         OpalText(text = stringResource(R.string.display_overscan_title), fontSize = 12.sp, color = OpalPalette.TextSecondary)
         Spacer(Modifier.height(3.dp))
         OpalText(

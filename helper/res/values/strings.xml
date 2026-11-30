@@ -1049,4 +1049,8 @@
     <string name="app_display_editor_crop_height">Crop height</string>
     <string name="app_display_editor_reset">Reset</string>
     <string name="app_display_editor_apply">Apply</string>
+    <string name="display_wired_rotation_title">Wired display rotation (USB-C / DP)</string>
+    <string name="display_wired_rotation_hint">Only affects the wired external display. Some devices may not support rotation.</string>
+    <string name="display_wired_rotation_off">0°</string>
+    <string name="display_wired_rotation_failed">The external display could not apply the selected rotation.</string>
 </resources>

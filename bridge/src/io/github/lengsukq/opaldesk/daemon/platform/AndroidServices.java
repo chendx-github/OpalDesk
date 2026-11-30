@@ -227,6 +227,9 @@ public final class AndroidServices {
     public boolean setExternalDisplayMode(int displayId, int width, int height, float fps) {
         return setExternalDisplayMode(displayId, width, height, fps, BridgeProtocol.EXTERNAL_SCALING_SMART_AUTO);
     }
+    public boolean setWiredDisplayRotation(int displayId, int rotation) {
+        return displayPowerHelper.setWiredDisplayRotation(displayId, rotation);
+    }
     public boolean setExternalDisplayMode(int displayId, int width, int height, float fps, int scalingModePref) {
         return displayPowerHelper.setExternalDisplayMode(displayId, width, height, fps, scalingModePref);
     }
@@ -466,9 +469,18 @@ public final class AndroidServices {
 
     static Object buildShellAttributionSource() throws ReflectiveOperationException {
         Class<?> asBuilderCls = Class.forName("android.content.AttributionSource$Builder");
-        Object builder = asBuilderCls.getConstructor(int.class).newInstance(android.os.Process.myUid());
+        // Read the actual kernel UID rather than trusting a process identity cached
+        // by a vendor framework before the root-to-shell transition.
+        int uid = android.system.Os.getuid();
+        if (uid != 2000 || android.system.Os.geteuid() != uid) {
+            throw new IllegalStateException("Unexpected daemon attribution uid=" + uid);
+        }
+        Object builder = asBuilderCls.getConstructor(int.class).newInstance(uid);
         asBuilderCls.getMethod("setPackageName", String.class).invoke(builder, SHELL_PACKAGE);
-        return asBuilderCls.getMethod("build").invoke(builder);
+        Object source = asBuilderCls.getMethod("build").invoke(builder);
+        int sourceUid = (Integer) source.getClass().getMethod("getUid").invoke(source);
+        if (sourceUid != uid) throw new IllegalStateException("Attribution UID mismatch: " + sourceUid + " vs " + uid);
+        return source;
     }
 
     private static void setStringFieldQuietly(Object target, String fieldName, String value) {

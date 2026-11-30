@@ -228,6 +228,7 @@ private fun BoxWithConstraintsScope.WorkspaceCanvasContent(
         remote = remote,
         session = extSession,
     )
+    io.github.lengsukq.opaldesk.external.WiredDisplayRotationEffect(isExternalMonitor, extSession, status.connected)
 
     val canvasW = constraints.maxWidth
     val canvasH = constraints.maxHeight

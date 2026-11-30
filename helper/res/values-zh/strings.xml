@@ -1049,4 +1049,8 @@
     <string name="app_display_editor_crop_height">裁切高度</string>
     <string name="app_display_editor_reset">恢复默认</string>
     <string name="app_display_editor_apply">立即应用</string>
+    <string name="display_wired_rotation_title">有线外接屏旋转（USB-C / DP）</string>
+    <string name="display_wired_rotation_hint">仅影响有线外接屏，不改变主屏方向；部分设备可能不支持。</string>
+    <string name="display_wired_rotation_off">0°</string>
+    <string name="display_wired_rotation_failed">外接屏未能应用所选旋转方向。</string>
 </resources>
