@@ -6,6 +6,27 @@ All notable changes to **OpalDesk** will be documented in this file.
 
 ---
 
+## [1.0.27] - 2026-11-30
+
+### Desktop Experience & Window Management
+- Refined lightweight desktop animations, window header controls and the independent DeX Settings window.
+- Unified per-app DPI and top-crop controls, with live crop preview, staged DPI changes and smoother dismissal.
+- Added bidirectional shortcut drag-and-drop between the desktop and Dock, plus long-press drag from Global Search. Supports duplicate removal, invalid-drop cancellation and Dock capacity protection.
+- Restored widget and shortcut movement and resizing in adaptive phone/tablet layouts, with collision-aware placement and persistent grid preferences.
+- Improved overlay dismissal, Dock hover feedback, asynchronous icon loading, focused-window selection and Control Center state synchronization.
+
+### Widgets & Notifications
+- Refined all 12 desktop and six Dock widget types with responsive size classes and persistent display options.
+- Added per-widget weather cities and temperature units, improved weather request ordering and refresh handling, and moved city selection to a separate picker.
+- Added task deadlines with a future-only date/time picker and overdue indicators, configurable focus/rest durations, app-group and quick-tile ordering, note styling and calendar settings.
+- Added real application icons to notification banners and the Notification Center; improved unavailable telemetry handling.
+
+### Android Stability
+- Improved window density/profile transitions and added regression coverage for widget layout, future-time validation, overlay dismissal and bidirectional shortcut transfers.
+- Android host APK and daemon JAR release only; desktop clients and standalone OpalCast receiver remain unchanged.
+
+---
+
 ## [1.0.26] - 2026-11-30
 
 ### New Features & UX Enhancements
