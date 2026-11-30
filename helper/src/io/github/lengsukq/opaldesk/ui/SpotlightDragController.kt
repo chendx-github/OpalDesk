@@ -41,6 +41,19 @@ internal val LocalSpotlightDrag = staticCompositionLocalOf<SpotlightDragControll
 internal val LocalDockShortcutDrag = staticCompositionLocalOf<SpotlightDragController?> { null }
 internal val LocalDesktopShortcutDrag = staticCompositionLocalOf<SpotlightDragController?> { null }
 
+internal enum class ShortcutPressDecision { WAIT, TAP, DRAG, CANCEL }
+
+/** The source owns the down/up pair; a competing scroll may consume movement, never launch. */
+internal object ShortcutPressPolicy {
+    fun classify(pressed: Boolean, consumed: Boolean, distance: Float, slop: Float,
+                 immediateDrag: Boolean, multiplePointers: Boolean = false): ShortcutPressDecision = when {
+        multiplePointers || consumed -> ShortcutPressDecision.CANCEL
+        distance > slop -> if (pressed && immediateDrag) ShortcutPressDecision.DRAG else ShortcutPressDecision.CANCEL
+        !pressed -> ShortcutPressDecision.TAP
+        else -> ShortcutPressDecision.WAIT
+    }
+}
+
 /** Tap launches, a held primary pointer lifts a shortcut; secondary click is optional. */
 @Composable
 internal fun Modifier.spotlightDragGesture(key: String, title: String, icon: ImageBitmap?, controller: SpotlightDragController, onSecondaryTap: ((Offset) -> Unit)? = null, immediateDrag: Boolean = false, builtin: BuiltinDesktopShortcut? = null, onTap: () -> Unit): Modifier {
@@ -51,35 +64,48 @@ internal fun Modifier.spotlightDragGesture(key: String, title: String, icon: Ima
     val latestTitle by rememberUpdatedState(title)
     return this.onGloballyPositioned { origin.value = it.positionInRoot() }.pointerInput(key, controller, immediateDrag, builtin) {
         awaitEachGesture {
-            val down = awaitFirstDown(requireUnconsumed = false)
+            // Claim the press in Main before ancestor panel/background tap detectors can
+            // also claim it and consume the eventual release. This is essential for
+            // ordinary taps in Spotlight, floating Dock and the desktop grid.
+            val down = awaitFirstDown(requireUnconsumed = true)
             if (currentEvent.buttons.isSecondaryPressed) {
                 down.consume()
                 latestSecondaryTap?.invoke(origin.value + down.position)
+                while (currentEvent.changes.any { it.pressed }) {
+                    awaitPointerEvent().changes.forEach { it.consume() }
+                }
                 return@awaitEachGesture
             }
             if (currentEvent.buttons.isTertiaryPressed || currentEvent.buttons.isBackPressed || currentEvent.buttons.isForwardPressed) {
                 down.consume()
                 return@awaitEachGesture
             }
+            down.consume()
             val first = down.position
             var last = first
-            val tap = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+            val decision = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
                 while (true) {
-                    val event = awaitPointerEvent()
-                    val change = event.changes.firstOrNull { it.id == down.id } ?: return@withTimeoutOrNull false
+                    val event = awaitPointerEvent(PointerEventPass.Main)
+                    val change = event.changes.firstOrNull { it.id == down.id } ?: return@withTimeoutOrNull ShortcutPressDecision.CANCEL
                     last = change.position
-                    if (change.isConsumed) return@withTimeoutOrNull false
-                    if ((last - first).getDistance() > viewConfiguration.touchSlop) {
-                        if (immediateDrag && change.pressed) { change.consume(); return@withTimeoutOrNull null }
-                        return@withTimeoutOrNull false
+                    val next = ShortcutPressPolicy.classify(
+                        pressed = change.pressed, consumed = change.isConsumed,
+                        distance = (last - first).getDistance(), slop = viewConfiguration.touchSlop,
+                        immediateDrag = immediateDrag, multiplePointers = event.changes.count { it.pressed } > 1,
+                    )
+                    if (next != ShortcutPressDecision.WAIT) {
+                        if (next == ShortcutPressDecision.TAP || next == ShortcutPressDecision.DRAG) change.consume()
+                        return@withTimeoutOrNull next
                     }
-                    if (!change.pressed) { change.consume(); return@withTimeoutOrNull true }
+                    // A scrolling ancestor may claim movement later in this same event.
+                    val final = awaitPointerEvent(PointerEventPass.Final)
+                    if (final.changes.any { it.id == down.id && it.isConsumed }) return@withTimeoutOrNull ShortcutPressDecision.CANCEL
                 }
                 @Suppress("UNREACHABLE_CODE")
-                false
+                ShortcutPressDecision.CANCEL
             }
-            if (tap == true) latestTap()
-            else if (tap == null) {
+            if (decision == ShortcutPressDecision.TAP) latestTap()
+            else if (decision == null || decision == ShortcutPressDecision.DRAG) {
                 val held = currentEvent.changes.firstOrNull { it.id == down.id && it.pressed } ?: return@awaitEachGesture
                 held.consume()
                 controller.start(key, latestTitle, latestIcon, origin.value + first, builtin)

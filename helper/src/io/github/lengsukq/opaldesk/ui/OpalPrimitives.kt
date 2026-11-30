@@ -247,7 +247,7 @@ fun Modifier.onTapOrContextAction(
             val touchSlop = viewConfiguration.touchSlop
             val longPressTimeout = viewConfiguration.longPressTimeoutMillis
             awaitEachGesture {
-                val down = awaitFirstDown(requireUnconsumed = false)
+                val down = awaitFirstDown(requireUnconsumed = true)
                 val downPos = down.position
                 val buttons = currentEvent.buttons
 
