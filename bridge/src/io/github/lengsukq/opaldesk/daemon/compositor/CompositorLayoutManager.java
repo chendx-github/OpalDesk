@@ -16,17 +16,29 @@ import java.util.List;
  * focus manager for {@link CompositorEngine}. All methods assume the caller holds the engine lock.
  */
 final class CompositorLayoutManager {
+    /** Deferred VirtualDisplay resize executed outside {@link CompositorEngine}'s state lock. */
+    static final class PendingDisplayResize {
+        final int windowId;
+        final int width;
+        final int height;
+        final int dpi;
+
+        PendingDisplayResize(int windowId, int width, int height, int dpi) {
+            this.windowId = windowId;
+            this.width = width;
+            this.height = height;
+            this.dpi = dpi;
+        }
+    }
+
     private final DaemonConfig config;
-    private final VirtualDisplayPool vdPool;
     private final CompositorEngine.AppRuntimeBridge runtimeBridge;
     private int nextZOrder = 1;
 
     CompositorLayoutManager(
             DaemonConfig config,
-            VirtualDisplayPool vdPool,
             CompositorEngine.AppRuntimeBridge runtimeBridge) {
         this.config = config;
-        this.vdPool = vdPool;
         this.runtimeBridge = runtimeBridge;
     }
 
@@ -49,17 +61,27 @@ final class CompositorLayoutManager {
                 rawSpec, ws.contentDpi, config.resolveEffectiveCustomDpi(ws.pkg), profile);
     }
 
-    boolean reapplyWindowDpiScaleLocked(Collection<WindowSession> sessions) {
+    private void recordDisplaySpecLocked(
+            WindowSession ws, int[] spec, long now, List<PendingDisplayResize> outResizes) {
+        ws.contentWidth = spec[0];
+        ws.contentHeight = spec[1];
+        ws.contentDpi = spec[2];
+        ws.markResized(now);
+        if (outResizes != null) {
+            outResizes.add(new PendingDisplayResize(ws.windowId, spec[0], spec[1], spec[2]));
+        }
+    }
+
+    boolean reapplyWindowDpiScaleLocked(
+            Collection<WindowSession> sessions, List<PendingDisplayResize> outResizes) {
         int dpiPct = config.getWindowDpiScalePct();
+        long now = System.currentTimeMillis();
         boolean changed = false;
         for (WindowSession ws : sessions) {
             boolean isFs = BridgeProtocol.PRES_FULLSCREEN.equals(ws.presentation);
             int[] spec = computeWindowSpecLocked(ws.frame, isFs, ws.profile, ws.pkg);
             if (spec[0] != ws.contentWidth || spec[1] != ws.contentHeight || spec[2] != ws.contentDpi) {
-                ws.contentWidth = spec[0];
-                ws.contentHeight = spec[1];
-                ws.contentDpi = spec[2];
-                vdPool.resizeIfActive(ws.windowId, spec[0], spec[1], spec[2]);
+                recordDisplaySpecLocked(ws, spec, now, outResizes);
                 System.out.println("OPALDESK_WINDOW_DPI_REAPPLIED wid=" + ws.windowId
                         + " pkg=" + ws.pkg + " dpiPct=" + dpiPct
                         + " customDpi=" + config.resolveEffectiveCustomDpi(ws.pkg)
@@ -70,17 +92,16 @@ final class CompositorLayoutManager {
         return changed;
     }
 
-    boolean reapplyAppDpiLocked(Collection<WindowSession> sessions, String pkg) {
+    boolean reapplyAppDpiLocked(
+            Collection<WindowSession> sessions, String pkg, List<PendingDisplayResize> outResizes) {
+        long now = System.currentTimeMillis();
         boolean changed = false;
         for (WindowSession ws : sessions) {
             if (!pkg.equals(ws.pkg)) continue;
             boolean isFs = BridgeProtocol.PRES_FULLSCREEN.equals(ws.presentation);
             int[] spec = computeWindowSpecLocked(ws.frame, isFs, ws.profile, ws.pkg);
             if (spec[0] != ws.contentWidth || spec[1] != ws.contentHeight || spec[2] != ws.contentDpi) {
-                ws.contentWidth = spec[0];
-                ws.contentHeight = spec[1];
-                ws.contentDpi = spec[2];
-                vdPool.resizeIfActive(ws.windowId, spec[0], spec[1], spec[2]);
+                recordDisplaySpecLocked(ws, spec, now, outResizes);
                 System.out.println("OPALDESK_APP_DPI_REAPPLIED wid=" + ws.windowId
                         + " pkg=" + ws.pkg + " customDpi=" + config.resolveEffectiveCustomDpi(ws.pkg)
                         + " buf=" + spec[0] + "x" + spec[1] + "@" + spec[2] + "dpi");
@@ -97,7 +118,8 @@ final class CompositorLayoutManager {
             int top,
             int right,
             int bottom,
-            String presentation) {
+            String presentation,
+            List<PendingDisplayResize> outResizes) {
         int canvasW = config.getCanvasWidth();
         int canvasH = config.getCanvasHeight();
         int canvasDpi = config.getCanvasDpi();
@@ -126,19 +148,18 @@ final class CompositorLayoutManager {
                 || wasFullscreen != nextFullscreen;
         ws.frame = nextFrame;
         ws.presentation = nextPres;
-        focusWindowLocked(sessions, ws, System.currentTimeMillis());
+        long now = System.currentTimeMillis();
+        focusWindowLocked(sessions, ws, now);
 
         if (sizeChanged) {
             int[] spec = computeResizeWindowSpecLocked(ws, nextFrame, nextFullscreen, ws.profile);
-            ws.contentWidth = spec[0];
-            ws.contentHeight = spec[1];
-            ws.contentDpi = spec[2];
-            vdPool.resizeIfActive(ws.windowId, spec[0], spec[1], spec[2]);
+            recordDisplaySpecLocked(ws, spec, now, outResizes);
         }
         rememberWindowBoundsLocked(ws);
     }
 
-    void applyToggleMaximizeLocked(Collection<WindowSession> sessions, WindowSession ws, long now) {
+    void applyToggleMaximizeLocked(
+            Collection<WindowSession> sessions, WindowSession ws, long now, List<PendingDisplayResize> outResizes) {
         int canvasW = config.getCanvasWidth();
         int canvasH = config.getCanvasHeight();
         int canvasDpi = config.getCanvasDpi();
@@ -159,15 +180,13 @@ final class CompositorLayoutManager {
                     BridgeProtocol.PRES_MAXIMIZED, canvasW, canvasH, canvasDpi, dockInsetDp);
         }
         int[] spec = computeResizeWindowSpecLocked(ws, ws.frame, false, ws.profile);
-        ws.contentWidth = spec[0];
-        ws.contentHeight = spec[1];
-        ws.contentDpi = spec[2];
-        vdPool.resizeIfActive(ws.windowId, spec[0], spec[1], spec[2]);
+        recordDisplaySpecLocked(ws, spec, now, outResizes);
         rememberWindowBoundsLocked(ws);
         focusWindowLocked(sessions, ws, now);
     }
 
-    void applyToggleFullscreenLocked(Collection<WindowSession> sessions, WindowSession ws, long now) {
+    void applyToggleFullscreenLocked(
+            Collection<WindowSession> sessions, WindowSession ws, long now, List<PendingDisplayResize> outResizes) {
         int canvasW = config.getCanvasWidth();
         int canvasH = config.getCanvasHeight();
         int canvasDpi = config.getCanvasDpi();
@@ -185,14 +204,12 @@ final class CompositorLayoutManager {
             restoreFromFullscreenLocked(ws, canvasW, canvasH, canvasDpi);
         }
         int[] spec = computeResizeWindowSpecLocked(ws, ws.frame, enterFs, ws.profile);
-        ws.contentWidth = spec[0];
-        ws.contentHeight = spec[1];
-        ws.contentDpi = spec[2];
-        vdPool.resizeIfActive(ws.windowId, spec[0], spec[1], spec[2]);
+        recordDisplaySpecLocked(ws, spec, now, outResizes);
         focusWindowLocked(sessions, ws, now);
     }
 
-    void applyToggleOrientationLocked(Collection<WindowSession> sessions, WindowSession ws, long now) {
+    void applyToggleOrientationLocked(
+            Collection<WindowSession> sessions, WindowSession ws, long now, List<PendingDisplayResize> outResizes) {
         boolean currentlyPortrait = ws.contentHeight > ws.contentWidth;
         boolean toPortrait = !currentlyPortrait;
         WindowProfile nextProfile = toPortrait ? WindowProfile.PORTRAIT : WindowProfile.DESKTOP;
@@ -205,15 +222,13 @@ final class CompositorLayoutManager {
         ws.frame = computeRotatedWindowFrameLocked(ws.frame, toPortrait, canvasW, canvasH, canvasDpi);
         ws.restoreFrame = ws.frame;
         int[] spec = computeResizeWindowSpecLocked(ws, ws.frame, false, nextProfile);
-        ws.contentWidth = spec[0];
-        ws.contentHeight = spec[1];
-        ws.contentDpi = spec[2];
-        vdPool.resizeIfActive(ws.windowId, spec[0], spec[1], spec[2]);
+        recordDisplaySpecLocked(ws, spec, now, outResizes);
         rememberWindowBoundsLocked(ws);
         focusWindowLocked(sessions, ws, now);
     }
 
-    void applyProfileChangeLocked(WindowSession ws, WindowProfile nextProfile) {
+    void applyProfileChangeLocked(
+            WindowSession ws, WindowProfile nextProfile, long now, List<PendingDisplayResize> outResizes) {
         ws.profile = nextProfile;
         config.rememberProfile(ws.pkg, nextProfile);
         int canvasW = config.getCanvasWidth();
@@ -224,13 +239,12 @@ final class CompositorLayoutManager {
                 nextProfile, 0, canvasW, canvasH, canvasDpi, config.getDockReservedBottomDp());
         ws.restoreFrame = ws.frame;
         int[] spec = computeWindowSpecLocked(ws.frame, false, nextProfile, ws.pkg);
-        ws.contentWidth = spec[0];
-        ws.contentHeight = spec[1];
-        ws.contentDpi = spec[2];
-        vdPool.resizeIfActive(ws.windowId, spec[0], spec[1], spec[2]);
+        recordDisplaySpecLocked(ws, spec, now, outResizes);
+        rememberWindowBoundsLocked(ws);
     }
 
-    boolean exitFullscreenIfActiveLocked(Collection<WindowSession> sessions) {
+    boolean exitFullscreenIfActiveLocked(
+            Collection<WindowSession> sessions, List<PendingDisplayResize> outResizes) {
         int canvasW = config.getCanvasWidth();
         int canvasH = config.getCanvasHeight();
         int canvasDpi = config.getCanvasDpi();
@@ -240,10 +254,7 @@ final class CompositorLayoutManager {
             if (ws.isMinimized() || !BridgeProtocol.PRES_FULLSCREEN.equals(ws.presentation)) continue;
             restoreFromFullscreenLocked(ws, canvasW, canvasH, canvasDpi);
             int[] spec = computeWindowSpecLocked(ws.frame, false, ws.profile, ws.pkg);
-            ws.contentWidth = spec[0];
-            ws.contentHeight = spec[1];
-            ws.contentDpi = spec[2];
-            vdPool.resizeIfActive(ws.windowId, spec[0], spec[1], spec[2]);
+            recordDisplaySpecLocked(ws, spec, now, outResizes);
             focusWindowLocked(sessions, ws, now);
             restoredAny = true;
         }
@@ -370,16 +381,18 @@ final class CompositorLayoutManager {
         if (top != null) top.lastActiveAtMs = nowMs;
     }
 
-    boolean snapFocusedWindowLocked(Collection<WindowSession> sessions, boolean leftHalf, long nowMs) {
+    boolean snapFocusedWindowLocked(
+            Collection<WindowSession> sessions, boolean leftHalf, long nowMs, List<PendingDisplayResize> outResizes) {
         WindowSession target = resolveFocusedOrTopVisibleLocked(sessions);
         if (target == null) return false;
         String pres = leftHalf ? BridgeProtocol.PRES_SNAP_LEFT : BridgeProtocol.PRES_SNAP_RIGHT;
-        applySnapPresetLocked(target, pres);
+        applySnapPresetLocked(target, pres, outResizes);
         focusWindowLocked(sessions, target, nowMs);
         return true;
     }
 
-    boolean applyQuickSplitTwoLocked(Collection<WindowSession> sessions, long nowMs) {
+    boolean applyQuickSplitTwoLocked(
+            Collection<WindowSession> sessions, long nowMs, List<PendingDisplayResize> outResizes) {
         List<WindowSession> visible = collectVisibleWindowsLocked(sessions);
         if (visible.isEmpty()) return false;
         visible.sort((a, b) -> {
@@ -388,10 +401,10 @@ final class CompositorLayoutManager {
             return (zCmp != 0) ? zCmp : Integer.compare(b.windowId, a.windowId);
         });
         WindowSession primary = visible.get(0);
-        applySnapPresetLocked(primary, BridgeProtocol.PRES_SNAP_LEFT);
+        applySnapPresetLocked(primary, BridgeProtocol.PRES_SNAP_LEFT, outResizes);
         if (visible.size() >= 2) {
             WindowSession secondary = visible.get(1);
-            applySnapPresetLocked(secondary, BridgeProtocol.PRES_SNAP_RIGHT);
+            applySnapPresetLocked(secondary, BridgeProtocol.PRES_SNAP_RIGHT, outResizes);
             focusWindowLocked(sessions, secondary, nowMs);
         }
         focusWindowLocked(sessions, primary, nowMs);
@@ -418,7 +431,8 @@ final class CompositorLayoutManager {
         return true;
     }
 
-    private void applySnapPresetLocked(WindowSession ws, String snapPresentation) {
+    private void applySnapPresetLocked(
+            WindowSession ws, String snapPresentation, List<PendingDisplayResize> outResizes) {
         int canvasW = config.getCanvasWidth();
         int canvasH = config.getCanvasHeight();
         int canvasDpi = config.getCanvasDpi();
@@ -428,10 +442,7 @@ final class CompositorLayoutManager {
         ws.presentation = snapPresentation;
         ws.frame = WindowSnapGeometry.computeSnapFrame(snapPresentation, canvasW, canvasH, canvasDpi);
         int[] spec = computeWindowSpecLocked(ws.frame, false, ws.profile, ws.pkg);
-        ws.contentWidth = spec[0];
-        ws.contentHeight = spec[1];
-        ws.contentDpi = spec[2];
-        vdPool.resizeIfActive(ws.windowId, spec[0], spec[1], spec[2]);
+        recordDisplaySpecLocked(ws, spec, System.currentTimeMillis(), outResizes);
         rememberWindowBoundsLocked(ws);
     }
 

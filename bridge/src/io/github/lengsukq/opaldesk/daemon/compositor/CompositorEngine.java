@@ -90,6 +90,7 @@ public final class CompositorEngine {
     }
 
     public static final long EMPTY_DISPLAY_SETTLE_MS = 900L;
+    public static final long RESIZE_RECONCILE_GRACE_MS = 2_500L;
 
     private final Object lock = new Object();
     private final DaemonConfig config;
@@ -104,7 +105,6 @@ public final class CompositorEngine {
     private final AtomicInteger nextWindowId = new AtomicInteger(1);
     private final AtomicLong stateSeq = new AtomicLong(1L);
     private volatile IntConsumer backReconcileScheduler;
-    private volatile java.util.function.IntSupplier keyboardRoutedDisplayIdSupplier;
     private volatile java.util.function.BooleanSupplier comboKeyboardOuterSupplier;
 
     public CompositorEngine(
@@ -116,7 +116,7 @@ public final class CompositorEngine {
         this.vdPool = vdPool;
         this.runtimeBridge = runtimeBridge;
         this.onSceneDirty = onSceneDirty;
-        this.layoutManager = new CompositorLayoutManager(config, vdPool, runtimeBridge);
+        this.layoutManager = new CompositorLayoutManager(config, runtimeBridge);
         this.taskReconciler = new CompositorTaskReconciler(
                 lock, config, vdPool, runtimeBridge, sessionsById, attachedSurfaces,
                 new CompositorTaskReconciler.ActionDispatcher() {
@@ -128,7 +128,6 @@ public final class CompositorEngine {
     }
 
     public void setBackReconcileScheduler(IntConsumer scheduler) { this.backReconcileScheduler = scheduler; }
-    public void setKeyboardRoutedDisplayIdSupplier(java.util.function.IntSupplier supplier) { this.keyboardRoutedDisplayIdSupplier = supplier; }
     public void setComboKeyboardOuterSupplier(java.util.function.BooleanSupplier supplier) { this.comboKeyboardOuterSupplier = supplier; }
 
     public void notifyBackSent(int windowId) {
@@ -142,20 +141,26 @@ public final class CompositorEngine {
     public void setConfiguredMaxDisplays(int maxDisplays) { vdPool.setConfiguredMaxDisplays(maxDisplays); }
 
     public void reapplyWindowDpiScale() {
+        List<CompositorLayoutManager.PendingDisplayResize> pending = new ArrayList<>();
+        boolean changed;
         synchronized (lock) {
-            if (layoutManager.reapplyWindowDpiScaleLocked(sessionsById.values())) {
-                markDirtyAndNotifyLocked();
-            }
+            changed = layoutManager.reapplyWindowDpiScaleLocked(sessionsById.values(), pending);
+            if (changed) stateSeq.incrementAndGet();
         }
+        flushPendingResizes(pending);
+        if (changed) notifySceneDirty();
     }
 
     public void reapplyAppDpi(String pkg) {
         if (pkg == null || pkg.isEmpty()) return;
+        List<CompositorLayoutManager.PendingDisplayResize> pending = new ArrayList<>();
+        boolean changed;
         synchronized (lock) {
-            if (layoutManager.reapplyAppDpiLocked(sessionsById.values(), pkg)) {
-                markDirtyAndNotifyLocked();
-            }
+            changed = layoutManager.reapplyAppDpiLocked(sessionsById.values(), pkg, pending);
+            if (changed) stateSeq.incrementAndGet();
         }
+        flushPendingResizes(pending);
+        if (changed) notifySceneDirty();
     }
 
     public void reapplyTargetFps(float autoFallbackFps) {
@@ -195,6 +200,7 @@ public final class CompositorEngine {
 
         int existingWinId = -1;
         int liveSwitchDisplayId = -1;
+        List<CompositorLayoutManager.PendingDisplayResize> pendingResizes = new ArrayList<>(1);
         synchronized (lock) {
             WindowSession existing = findByPackageAndUserLocked(pkg, safeUserId);
             if (existing != null) {
@@ -206,7 +212,9 @@ public final class CompositorEngine {
                 }
                 if (requestedProfileCode != BridgeProtocol.PROFILE_AUTO) {
                     WindowProfile nextProf = WindowProfile.fromCode(requestedProfileCode, existing.profile);
-                    if (nextProf != existing.profile) layoutManager.applyProfileChangeLocked(existing, nextProf);
+                    if (nextProf != existing.profile) {
+                        layoutManager.applyProfileChangeLocked(existing, nextProf, now, pendingResizes);
+                    }
                 }
                 if (wasHidden) {
                     existing.state = BridgeProtocol.STATE_LIVE;
@@ -217,11 +225,13 @@ public final class CompositorEngine {
                     existing.lastLaunchAtMs = now;
                 }
                 layoutManager.focusWindowLocked(sessionsById.values(), existing, now);
-                markDirtyAndNotifyLocked();
+                stateSeq.incrementAndGet();
                 existingWinId = existing.windowId;
             }
         }
         if (existingWinId > 0) {
+            flushPendingResizes(pendingResizes);
+            notifySceneDirty();
             if (liveSwitchDisplayId > 0) {
                 int tid = runtimeBridge.launchExplicitActivityOnDisplay(pkg, safeCls, safeUserId, liveSwitchDisplayId);
                 synchronized (lock) {
@@ -420,31 +430,42 @@ public final class CompositorEngine {
     }
 
     public boolean updateWindowFrame(int windowId, int left, int top, int right, int bottom, String presentation) {
+        List<CompositorLayoutManager.PendingDisplayResize> pending = new ArrayList<>(1);
         synchronized (lock) {
             WindowSession ws = sessionsById.get(windowId);
             if (ws == null) return false;
-            layoutManager.applyFrameUpdateLocked(sessionsById.values(), ws, left, top, right, bottom, presentation);
-            markDirtyAndNotifyLocked();
-            return true;
+            layoutManager.applyFrameUpdateLocked(
+                    sessionsById.values(), ws, left, top, right, bottom, presentation, pending);
+            stateSeq.incrementAndGet();
         }
+        flushPendingResizes(pending);
+        notifySceneDirty();
+        return true;
     }
 
     public boolean resizeWindowDisplay(int windowId, int contentW, int contentH, int reqDpi) {
+        int cw, ch, dpi;
+        boolean needResize;
         synchronized (lock) {
             WindowSession ws = sessionsById.get(windowId);
             if (ws == null) return false;
-            int cw = DisplayGeometryUtil.alignEven(contentW, 240, DisplayGeometryUtil.MAX_WINDOW_EDGE_PX);
-            int ch = DisplayGeometryUtil.alignEven(contentH, 200, DisplayGeometryUtil.MAX_WINDOW_EDGE_PX);
+            cw = DisplayGeometryUtil.alignEven(contentW, 240, DisplayGeometryUtil.MAX_WINDOW_EDGE_PX);
+            ch = DisplayGeometryUtil.alignEven(contentH, 200, DisplayGeometryUtil.MAX_WINDOW_EDGE_PX);
             int customDpi = config.resolveEffectiveCustomDpi(ws.pkg);
-            int dpi = (reqDpi > 0) ? DisplayGeometryUtil.clampDpi(reqDpi)
+            dpi = (reqDpi > 0) ? DisplayGeometryUtil.clampDpi(reqDpi)
                     : (customDpi > 0 ? customDpi : ws.profile.resolveContentDpi(cw, ch, config.getWindowDpiScalePct()));
-            if (cw == ws.contentWidth && ch == ws.contentHeight && dpi == ws.contentDpi) return true;
-            ws.contentWidth = cw;
-            ws.contentHeight = ch;
-            ws.contentDpi = dpi;
-            vdPool.resizeIfActive(windowId, cw, ch, dpi);
-            return true;
+            needResize = (cw != ws.contentWidth || ch != ws.contentHeight || dpi != ws.contentDpi);
+            if (needResize) {
+                ws.contentWidth = cw;
+                ws.contentHeight = ch;
+                ws.contentDpi = dpi;
+                ws.markResized(System.currentTimeMillis());
+            }
         }
+        if (needResize) {
+            vdPool.resizeIfActive(windowId, cw, ch, dpi);
+        }
+        return true;
     }
 
     public boolean performWindowAction(int windowId, int action, byte[] optionalPreMinimizeSnapshot) {
@@ -457,6 +478,8 @@ public final class CompositorEngine {
         String pkgToClose = null, pkgToReload = null, reloadCls = "";
         int reloadUserId = 0, reloadOldTaskId = -1, reloadDisplayId = -1;
         boolean shouldForceStopPkg = false, allSurfacesNowDetached = false;
+        boolean notifyDirtyAfterResize = false;
+        List<CompositorLayoutManager.PendingDisplayResize> pendingResizes = new ArrayList<>(1);
 
         synchronized (lock) {
             WindowSession ws = sessionsById.get(windowId);
@@ -489,13 +512,15 @@ public final class CompositorEngine {
                     markDirtyAndNotifyLocked();
                     break;
                 case BridgeProtocol.WIN_ACTION_TOGGLE_MAXIMIZE:
-                    layoutManager.applyToggleMaximizeLocked(sessionsById.values(), ws, now);
-                    markDirtyAndNotifyLocked();
-                    return true;
+                    layoutManager.applyToggleMaximizeLocked(sessionsById.values(), ws, now, pendingResizes);
+                    stateSeq.incrementAndGet();
+                    notifyDirtyAfterResize = true;
+                    break;
                 case BridgeProtocol.WIN_ACTION_TOGGLE_FULLSCREEN:
-                    layoutManager.applyToggleFullscreenLocked(sessionsById.values(), ws, now);
-                    markDirtyAndNotifyLocked();
-                    return true;
+                    layoutManager.applyToggleFullscreenLocked(sessionsById.values(), ws, now, pendingResizes);
+                    stateSeq.incrementAndGet();
+                    notifyDirtyAfterResize = true;
+                    break;
                 case BridgeProtocol.WIN_ACTION_CLOSE:
                     layoutManager.rememberWindowBoundsLocked(ws);
                     sessionsById.remove(windowId);
@@ -527,30 +552,17 @@ public final class CompositorEngine {
                             ? WindowProfile.TABLET
                             : (action == BridgeProtocol.WIN_ACTION_SET_PROFILE_PORTRAIT
                                     ? WindowProfile.PORTRAIT : WindowProfile.DESKTOP);
-                    WindowProfile prevProfile = ws.profile;
-                    layoutManager.applyProfileChangeLocked(ws, nextProfile);
+                    layoutManager.applyProfileChangeLocked(ws, nextProfile, now, pendingResizes);
                     layoutManager.focusWindowLocked(sessionsById.values(), ws, now);
-                    if (shouldColdRelaunchOnProfileChangeLocked(ws, prevProfile, nextProfile)) {
-                        pkgToReload = ws.pkg;
-                        reloadUserId = ws.userId;
-                        reloadCls = ws.activityClass;
-                        reloadDisplayId = ws.displayId;
-                        reloadOldTaskId = ws.taskId;
-                        ws.taskId = -1;
-                        ws.lastLaunchAtMs = now;
-                        ws.lastActiveAtMs = now;
-                        ws.emptyDisplayTicks = 0;
-                        ws.emptySinceMs = 0L;
-                        markDirtyAndNotifyLocked();
-                        break;
-                    }
-                    markDirtyAndNotifyLocked();
-                    return true;
+                    stateSeq.incrementAndGet();
+                    notifyDirtyAfterResize = true;
+                    break;
                 }
                 case BridgeProtocol.WIN_ACTION_TOGGLE_ORIENTATION:
-                    layoutManager.applyToggleOrientationLocked(sessionsById.values(), ws, now);
-                    markDirtyAndNotifyLocked();
-                    return true;
+                    layoutManager.applyToggleOrientationLocked(sessionsById.values(), ws, now, pendingResizes);
+                    stateSeq.incrementAndGet();
+                    notifyDirtyAfterResize = true;
+                    break;
                 case BridgeProtocol.WIN_ACTION_RELOAD_APP:
                     pkgToReload = ws.pkg; reloadUserId = ws.userId; reloadCls = ws.activityClass;
                     reloadDisplayId = ws.displayId; reloadOldTaskId = ws.taskId;
@@ -562,6 +574,14 @@ public final class CompositorEngine {
                 default:
                     return false;
             }
+        }
+
+        if (!pendingResizes.isEmpty()) {
+            flushPendingResizes(pendingResizes);
+        }
+        if (notifyDirtyAfterResize) {
+            notifySceneDirty();
+            return true;
         }
 
         Set<Integer> tasksToRemoveOnClose = new LinkedHashSet<>();
@@ -629,29 +649,41 @@ public final class CompositorEngine {
     }
 
     public boolean exitFullscreenIfActive() {
+        List<CompositorLayoutManager.PendingDisplayResize> pending = new ArrayList<>();
+        boolean restored;
         synchronized (lock) {
-            boolean restored = layoutManager.exitFullscreenIfActiveLocked(sessionsById.values());
-            if (restored) markDirtyAndNotifyLocked();
-            return restored;
+            restored = layoutManager.exitFullscreenIfActiveLocked(sessionsById.values(), pending);
+            if (restored) stateSeq.incrementAndGet();
         }
+        flushPendingResizes(pending);
+        if (restored) notifySceneDirty();
+        return restored;
     }
 
     public boolean snapFocusedWindow(boolean leftHalf) {
+        List<CompositorLayoutManager.PendingDisplayResize> pending = new ArrayList<>(1);
+        boolean changed;
         synchronized (lock) {
-            boolean changed = layoutManager.snapFocusedWindowLocked(
-                    sessionsById.values(), leftHalf, System.currentTimeMillis());
-            if (changed) markDirtyAndNotifyLocked();
-            return changed;
+            changed = layoutManager.snapFocusedWindowLocked(
+                    sessionsById.values(), leftHalf, System.currentTimeMillis(), pending);
+            if (changed) stateSeq.incrementAndGet();
         }
+        flushPendingResizes(pending);
+        if (changed) notifySceneDirty();
+        return changed;
     }
 
     public boolean applyQuickSplitTwo() {
+        List<CompositorLayoutManager.PendingDisplayResize> pending = new ArrayList<>(2);
+        boolean changed;
         synchronized (lock) {
-            boolean changed = layoutManager.applyQuickSplitTwoLocked(
-                    sessionsById.values(), System.currentTimeMillis());
-            if (changed) markDirtyAndNotifyLocked();
-            return changed;
+            changed = layoutManager.applyQuickSplitTwoLocked(
+                    sessionsById.values(), System.currentTimeMillis(), pending);
+            if (changed) stateSeq.incrementAndGet();
         }
+        flushPendingResizes(pending);
+        if (changed) notifySceneDirty();
+        return changed;
     }
 
     public boolean switchNextWindow() {
@@ -721,12 +753,10 @@ public final class CompositorEngine {
 
     public String toSceneJson() {
         synchronized (lock) {
-            java.util.function.IntSupplier kbdSup = this.keyboardRoutedDisplayIdSupplier;
-            int kbdRoutedDisplayId = (kbdSup != null) ? kbdSup.getAsInt() : -1;
             java.util.function.BooleanSupplier comboSup = this.comboKeyboardOuterSupplier;
             boolean comboKbdOuter = comboSup != null && comboSup.getAsBoolean();
             return CompositorSceneSerializer.toSceneJson(
-                    sessionsById.values(), stateSeq.get(), config, vdPool, kbdRoutedDisplayId, comboKbdOuter);
+                    sessionsById.values(), stateSeq.get(), config, vdPool, comboKbdOuter);
         }
     }
 
@@ -770,18 +800,15 @@ public final class CompositorEngine {
         return false;
     }
 
-    /**
-     * Apps that cache tablet 2-pane / Activity Embedding eligibility during cold process start
-     * (e.g. WeChat Pad, Bilibili, Feishu) need a clean relaunch on the newly resized sw600dp
-     * VirtualDisplay when entering or leaving {@link WindowProfile#TABLET}.
-     */
-    private boolean shouldColdRelaunchOnProfileChangeLocked(
-            WindowSession ws, WindowProfile prevProfile, WindowProfile nextProfile) {
-        if (ws == null || prevProfile == nextProfile) return false;
-        if (nextProfile != WindowProfile.TABLET && prevProfile != WindowProfile.TABLET) return false;
-        if (ws.displayId <= 0 || ws.pkg == null || ws.pkg.isEmpty()) return false;
-        if (PackagePolicy.shouldSkipForceStopOnClose(ws.pkg)) return false;
-        return !hasOtherWindowForSameAppLocked(ws);
+    private void flushPendingResizes(List<CompositorLayoutManager.PendingDisplayResize> pending) {
+        if (pending == null || pending.isEmpty()) return;
+        for (CompositorLayoutManager.PendingDisplayResize req : pending) {
+            vdPool.resizeIfActive(req.windowId, req.width, req.height, req.dpi);
+        }
+    }
+
+    private void notifySceneDirty() {
+        if (onSceneDirty != null) onSceneDirty.run();
     }
 
     private void markDirtyAndNotifyLocked() {
