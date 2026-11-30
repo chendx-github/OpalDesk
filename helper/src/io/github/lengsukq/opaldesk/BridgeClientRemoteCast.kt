@@ -36,6 +36,15 @@ internal fun BridgeClient.refreshRemoteStatusImpl(): RemoteStreamStatus {
             usbTetherIp = if (r.dataAvail() > 0) r.readString().orEmpty() else "",
             usbTetherInterface = if (r.dataAvail() > 0) r.readString().orEmpty() else "",
             tlsBindScope = if (r.dataAvail() >= 4) r.readInt() else BridgeProtocol.TlsBindScope.ALL,
+            activeStandalonePackages = if (r.dataAvail() > 0) {
+                r.readString().orEmpty()
+                    .split(',')
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() }
+                    .toSet()
+            } else {
+                emptySet()
+            },
         )
     }?.also { st ->
         _remoteStatusFlow.value = st

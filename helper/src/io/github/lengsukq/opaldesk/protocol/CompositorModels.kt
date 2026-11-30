@@ -72,6 +72,7 @@ data class RemoteStreamStatus(
     val usbTetherIp: String = "",
     val usbTetherInterface: String = "",
     val tlsBindScope: Int = BridgeProtocol.TlsBindScope.ALL,
+    val activeStandalonePackages: Set<String> = emptySet(),
 ) {
     val hasActiveDesktopCast: Boolean
         get() = connected && desktopDisplayId > 0

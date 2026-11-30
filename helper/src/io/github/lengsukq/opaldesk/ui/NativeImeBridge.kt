@@ -527,6 +527,8 @@ fun NativeImeBridgeHost(
     onComposingChanged: (String) -> Unit = {},
     onImeVisibilityChanged: (Boolean) -> Unit = {},
     hostWindow: android.view.Window? = null,
+    notifyLocalBridgeFocus: Boolean = true,
+    preferDirectCommitForAscii: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val curSendKey by rememberUpdatedState(onSendKey)
@@ -553,11 +555,15 @@ fun NativeImeBridgeHost(
                 onComposingChanged = { comp -> curComposing(comp) },
                 onImeVisibilityChanged = { vis -> curVisibility(vis) },
                 onPendingShowChanged = { pending -> controller.setPendingShow(pending) },
+                notifyLocalBridgeFocus = notifyLocalBridgeFocus,
+                preferDirectCommitForAscii = preferDirectCommitForAscii,
             ).also { v ->
                 controller.bridgeView = v
             }
         },
         update = { v ->
+            v.notifyLocalBridgeFocus = notifyLocalBridgeFocus
+            v.preferDirectCommitForAscii = preferDirectCommitForAscii
             controller.bridgeView = v
         },
     )
@@ -572,11 +578,29 @@ internal class NativeImeBridgeView(
     private val onComposingChanged: (String) -> Unit,
     private val onImeVisibilityChanged: (Boolean) -> Unit,
     private val onPendingShowChanged: (Boolean) -> Unit = {},
+    @Volatile var notifyLocalBridgeFocus: Boolean = true,
+    @Volatile var preferDirectCommitForAscii: Boolean = false,
 ) : View(ctx) {
 
     companion object {
         private const val DEFAULT_INPUT_TYPE =
             InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+
+        /**
+         * Pure JVM-testable routing decision for committed IME segments:
+         * - Remote cast viewers set [preferDirectCommitForAscii] = true so committed ASCII words/phrases
+         *   flow as one atomic `TEXT_MODE_COMMIT_PASTE` frame instead of per-character `KEY_DOWN/UP` bursts.
+         * - Local compositor hosts keep per-character key synthesis for short printable ASCII (<=64 chars)
+         *   and use direct commit for Unicode / long segments.
+         */
+        internal fun shouldCommitSegmentDirectly(
+            segment: String,
+            preferDirectCommitForAscii: Boolean,
+        ): Boolean {
+            if (segment.isEmpty()) return false
+            if (preferDirectCommitForAscii) return true
+            return segment.length > 64 || !segment.all { it.code in 0x20..0x7E }
+        }
     }
 
     private val keyCharMap: KeyCharacterMap? by lazy {
@@ -615,7 +639,9 @@ internal class NativeImeBridgeView(
                         clearFocus()
                         if (claimedLocalImeFocus) {
                             claimedLocalImeFocus = false
-                            BridgeClient.setLocalTextFieldFocusedOneway(false, resolveHostDisplayId())
+                            if (notifyLocalBridgeFocus) {
+                                BridgeClient.setLocalTextFieldFocusedOneway(false, resolveHostDisplayId())
+                            }
                         }
                     }
                 }
@@ -689,18 +715,28 @@ internal class NativeImeBridgeView(
     fun showIme(inputType: Int = 0) {
         activeInputType = if (inputType != 0) inputType else DEFAULT_INPUT_TYPE
         val gen = ++showAttemptGen
-        // Focus THIS view's hosting display in system_server (via synchronous Binder ack) BEFORE
-        // calling showSoftInput() so Android 14-17 IMMS never rejects or misroutes the IME onto a
-        // previously focused OpalWin-* VirtualDisplay or Display 0.
-        val hostDispId = resolveHostDisplayId()
-        claimedLocalImeFocus = true
         pendingShowAfterFocus = true
         onPendingShowChanged(true)
         requestFocus()
-        BridgeClient.setLocalTextFieldFocusedAndAwaitAck(true, hostDispId) {
-            if (!isAttachedToWindow || showAttemptGen != gen) return@setLocalTextFieldFocusedAndAwaitAck
-            if (!lastImeVisible) {
-                triggerShowNow()
+        if (notifyLocalBridgeFocus) {
+            // Focus THIS view's hosting display in system_server (via synchronous Binder ack) BEFORE
+            // calling showSoftInput() so Android 14-17 IMMS never rejects or misroutes the IME onto a
+            // previously focused OpalWin-* VirtualDisplay or Display 0.
+            val hostDispId = resolveHostDisplayId()
+            claimedLocalImeFocus = true
+            BridgeClient.setLocalTextFieldFocusedAndAwaitAck(true, hostDispId) {
+                if (!isAttachedToWindow || showAttemptGen != gen) return@setLocalTextFieldFocusedAndAwaitAck
+                if (!lastImeVisible) {
+                    triggerShowNow()
+                }
+            }
+        } else {
+            claimedLocalImeFocus = false
+            post {
+                if (!isAttachedToWindow || showAttemptGen != gen) return@post
+                if (!lastImeVisible) {
+                    triggerShowNow()
+                }
             }
         }
         postDelayed({
@@ -719,7 +755,7 @@ internal class NativeImeBridgeView(
                 clearFocus()
                 if (claimedLocalImeFocus) {
                     claimedLocalImeFocus = false
-                    if (!OpalImeFocusTracker.localComposeTextFieldFocused) {
+                    if (notifyLocalBridgeFocus && !OpalImeFocusTracker.localComposeTextFieldFocused) {
                         BridgeClient.setLocalTextFieldFocusedOneway(false, resolveHostDisplayId())
                     }
                 }
@@ -769,8 +805,11 @@ internal class NativeImeBridgeView(
         keepHardwareImeFocus = false
         onPendingShowChanged(false)
         onComposingChanged("")
+        val shouldNotifyDaemon = claimedLocalImeFocus && notifyLocalBridgeFocus
         claimedLocalImeFocus = false
-        BridgeClient.setLocalTextFieldFocusedOneway(false, resolveHostDisplayId())
+        if (shouldNotifyDaemon) {
+            BridgeClient.setLocalTextFieldFocusedOneway(false, resolveHostDisplayId())
+        }
         val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
         imm?.hideSoftInputFromWindow(windowToken, 0)
         resolveOwnDisplayWindow()?.let { win ->
@@ -801,7 +840,9 @@ internal class NativeImeBridgeView(
         val lines = raw.split('\n')
         lines.forEachIndexed { idx, segment ->
             if (segment.isNotEmpty()) {
-                if (segment.length <= 64 && segment.all { it.code in 0x20..0x7E }) {
+                if (shouldCommitSegmentDirectly(segment, preferDirectCommitForAscii)) {
+                    onCommitText(segment)
+                } else {
                     val events = keyCharMap?.getEvents(segment.toCharArray())
                     if (events != null && events.isNotEmpty()) {
                         for (ev in events) {
@@ -810,8 +851,6 @@ internal class NativeImeBridgeView(
                     } else {
                         onCommitText(segment)
                     }
-                } else {
-                    onCommitText(segment)
                 }
             }
             if (idx < lines.lastIndex) {

@@ -41,7 +41,7 @@ object OpalFaqCatalog {
     const val ID_TOUCH_UNRESPONSIVE = "touch_unresponsive"
     const val ID_MOUSE_CURSOR_MISSING = "mouse_cursor_missing"
     const val ID_CUSTOM_KEY_MOUSE_HIJACK = "custom_key_mouse_hijack"
-    const val ID_YUYAN_IME_KEYBOARD = "yuyan_ime_keyboard"
+    const val ID_DEX_IME_KEYBOARD = "dex_ime_keyboard"
     const val ID_WIRELESS_CAST_NETWORK = "wireless_cast_network"
     const val ID_ACTIVATION_PAIRING_STUCK = "activation_pairing_stuck"
     const val ID_APP_ASPECT_DPI = "app_aspect_dpi"
@@ -152,18 +152,18 @@ object OpalFaqCatalog {
             ),
         ),
         OpalFaqEntry(
-            id = ID_YUYAN_IME_KEYBOARD,
+            id = ID_DEX_IME_KEYBOARD,
             category = OpalFaqCategory.TOUCH_INPUT,
-            question = "语燕输入法或实体键盘无法正常打字 / 切换中英文",
-            summary = "检查 DeX 输入法插件与显示位置设置，并避免自定义键鼠映射与常用打字快捷键冲突。",
+            question = "DeX 输入法或实体键盘无法正常打字 / 切换中英文",
+            summary = "检查 DeX 锁定输入法、投屏直通与实体键盘策略，并避免自定义键鼠映射与常用打字快捷键冲突。",
             steps = listOf(
-                "进入控制台「显示 → DeX 输入法」，确认已启用语燕输入法插件或选择目标锁定输入法，并检查屏内候选栏显示位置。",
+                "进入控制台「显示 → DeX 输入法」，确认目标锁定输入法及实体键盘软键盘显示策略设置正确。",
                 "连接蓝牙或 USB 实体键盘后，可使用 Shift+Space、Ctrl+Space 或地球键在当前窗口内切换中英文。",
                 "若出现按键被吞或无法上屏，前往「显示 → 键盘快捷键」检查是否启用了冲突的自定义键鼠劫持映射或全局热键。",
                 "部分应用首次切窗时需点击一次输入框重新获取焦点。",
             ),
             keywords = listOf(
-                "语燕", "输入法", "实体键盘", "物理键盘", "打字", "中英文", "候选栏", "IME", "键盘",
+                "输入法", "实体键盘", "物理键盘", "打字", "中英文", "候选栏", "IME", "键盘", "锁定输入法",
             ),
         ),
         OpalFaqEntry(
@@ -291,18 +291,18 @@ object OpalFaqCatalog {
             ),
         ),
         OpalFaqEntry(
-            id = ID_YUYAN_IME_KEYBOARD,
+            id = ID_DEX_IME_KEYBOARD,
             category = OpalFaqCategory.TOUCH_INPUT,
-            question = "Yuyan IME or physical keyboard cannot type / switch language",
-            summary = "Check DeX IME placement and Yuyan plugin settings, and ensure custom key mappings do not conflict with typing shortcuts.",
+            question = "DeX IME or physical keyboard cannot type / switch language",
+            summary = "Check DeX locked IME and cast input settings, and ensure custom key mappings do not conflict with typing shortcuts.",
             steps = listOf(
-                "Open Console → Display → DeX Input Method to enable the Yuyan IME plugin (or lock your preferred IME) and verify in-display candidate bar placement.",
+                "Open Console → Display → DeX Input Method to check your locked IME, cast text pipe status, and hardware keyboard soft-IME policy.",
                 "With a Bluetooth or USB keyboard attached, press Shift+Space, Ctrl+Space, or the Globe key to toggle input languages.",
                 "If keys are swallowed or do not commit text, check Display → Keyboard Shortcuts for conflicting custom hijack mappings or global hotkeys.",
                 "Tap the target text field once after switching windows to ensure input focus.",
             ),
             keywords = listOf(
-                "yuyan", "ime", "keyboard", "physical keyboard", "typing", "chinese", "english", "language", "candidate",
+                "ime", "keyboard", "physical keyboard", "typing", "chinese", "english", "language", "candidate", "dex",
             ),
         ),
         OpalFaqEntry(

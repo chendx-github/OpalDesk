@@ -107,10 +107,16 @@ class BridgeProvider : ContentProvider() {
     private fun handleImeCommitText(extras: Bundle?): Bundle {
         val committed = if (!BridgeService.sUserStopping && extras != null) {
             val text = extras.getString(BridgeProtocol.EXTRA_IME_COMMIT_TEXT).orEmpty()
+            val expectedDisplayId = extras.getInt(BridgeProtocol.EXTRA_IME_EXPECTED_DISPLAY_ID, -1)
+            val expectedPkg = extras.getString(BridgeProtocol.EXTRA_IME_EXPECTED_PKG).orEmpty()
+            val rejectSelfPkg = extras.getBoolean(BridgeProtocol.EXTRA_IME_REJECT_SELF_PKG, false)
             if (text.isNotEmpty()) {
                 OpalDeskImeChannel.commitTextSync(
                     text = text,
-                    rejectSelfPackage = false,
+                    rejectSelfPackage = rejectSelfPkg,
+                    selfPackageName = context?.packageName.orEmpty(),
+                    expectedDisplayId = expectedDisplayId,
+                    expectedPackageName = expectedPkg,
                 )
             } else {
                 false

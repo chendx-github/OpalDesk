@@ -326,9 +326,8 @@
     <string name="display_shortcuts_active_count">%1$d Active</string>
     <string name="display_shortcuts_title">Keyboard Shortcuts</string>
     <string name="display_shortcuts_sub">Spotlight, Alt+Tab switcher, window tiling &amp; IME passthrough</string>
-    <string name="display_ime_yuyan_badge">Yuyan IME</string>
     <string name="display_ime_title">DeX Input Method</string>
-    <string name="display_ime_sub">In-display IME placement, Yuyan plugin &amp; locked keyboard</string>
+    <string name="display_ime_sub">In-display IME placement, cast text pipe &amp; locked keyboard</string>
     <string name="display_adaptive">Adaptive</string>
 
     <!-- Custom Resolution Panel -->

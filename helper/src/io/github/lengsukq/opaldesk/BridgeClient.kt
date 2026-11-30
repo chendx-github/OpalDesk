@@ -251,6 +251,7 @@ object BridgeClient {
         ioExec.execute {
             val r = refreshRemoteStatus()
             refreshStatus()
+            refreshDexImeState()
             OpalPeerCastMutex.syncDaemonSendingState(r.connected, r.peerName)
         }
     }

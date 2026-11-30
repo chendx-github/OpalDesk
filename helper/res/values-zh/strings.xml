@@ -326,9 +326,8 @@
     <string name="display_shortcuts_active_count">已启 %1$d 项</string>
     <string name="display_shortcuts_title">键盘快捷键</string>
     <string name="display_shortcuts_sub">Spotlight、Alt+Tab 切窗、分屏排版与输入法直通</string>
-    <string name="display_ime_yuyan_badge">语燕输入法</string>
     <string name="display_ime_title">DeX 输入法</string>
-    <string name="display_ime_sub">屏内显示位置、语燕插件与独立键盘锁定</string>
+    <string name="display_ime_sub">屏内显示位置、投屏直通与独立键盘锁定</string>
     <string name="display_adaptive">自适应</string>
 
     <!-- Custom Resolution Panel -->

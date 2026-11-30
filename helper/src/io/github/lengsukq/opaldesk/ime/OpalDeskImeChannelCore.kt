@@ -26,12 +26,7 @@ interface ImeConnectionAdapter {
     fun beginBatchEdit(): Boolean
     fun endBatchEdit(): Boolean
     fun commitText(text: String, newCursorPosition: Int): Boolean
-    fun setComposingText(text: String, newCursorPosition: Int): Boolean
-    fun finishComposingText(): Boolean
-    fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean
     fun sendEnterKey(): Boolean
-    fun performEditorAction(editorAction: Int): Boolean
-    fun sendKeyTap(keyCode: Int, metaState: Int = 0): Boolean = false
 }
 
 /**
@@ -62,7 +57,6 @@ class OpalDeskImeChannelCore {
             localDesktopPinned: Boolean,
             acceptingText: Boolean,
             focusedLiveWindowPkg: String?,
-            focusedLiveWindowImePolicyLocal: Boolean,
             targetPkg: String,
             hostScreenOff: Boolean = false,
             openLiveWindowPkgs: Set<String> = emptySet(),
@@ -164,6 +158,8 @@ class OpalDeskImeChannelCore {
         text: String,
         rejectSelfPackage: Boolean,
         selfPackageName: String,
+        expectedDisplayId: Int = -1,
+        expectedPackageName: String = "",
     ): Boolean {
         if (text.isEmpty() || text.length > MAX_COMMIT_CHARS) return false
         val st = synchronized(lock) {
@@ -174,6 +170,16 @@ class OpalDeskImeChannelCore {
         if (rejectSelfPackage && selfPackageName.isNotEmpty() && st.packageName == selfPackageName) {
             return false
         }
+        if (expectedDisplayId > 0 && st.imeDisplayId > 0 && st.imeDisplayId != expectedDisplayId) {
+            return false
+        }
+        if (expectedDisplayId == 0 && st.imeDisplayId > 0) {
+            return false
+        }
+        val cleanExpectedPkg = expectedPackageName.trim()
+        if (cleanExpectedPkg.isNotEmpty() && st.packageName.isNotEmpty() && st.packageName != cleanExpectedPkg) {
+            return false
+        }
         return true
     }
 
@@ -181,8 +187,12 @@ class OpalDeskImeChannelCore {
         text: String,
         rejectSelfPackage: Boolean = false,
         selfPackageName: String = "",
+        expectedDisplayId: Int = -1,
+        expectedPackageName: String = "",
     ): Boolean {
-        if (!canCommitNow(text, rejectSelfPackage, selfPackageName)) return false
+        if (!canCommitNow(text, rejectSelfPackage, selfPackageName, expectedDisplayId, expectedPackageName)) {
+            return false
+        }
         val (conn, st) = synchronized(lock) { adapter to snapshot }
         if (conn == null || !st.inputActive || !st.acceptingText) return false
 
@@ -209,39 +219,5 @@ class OpalDeskImeChannelCore {
         } finally {
             conn.endBatchEdit()
         }
-    }
-
-    fun setComposingTextDirect(text: String): Boolean {
-        val (conn, st) = synchronized(lock) { adapter to snapshot }
-        if (conn == null || !st.inputActive || !st.acceptingText) return false
-        return if (text.isEmpty()) {
-            conn.setComposingText("", 1)
-            conn.finishComposingText()
-        } else {
-            conn.setComposingText(text, 1)
-        }
-    }
-
-    fun finishComposingTextDirect(): Boolean {
-        val (conn, st) = synchronized(lock) { adapter to snapshot }
-        if (conn == null || !st.inputActive || !st.acceptingText) return false
-        return conn.finishComposingText()
-    }
-
-    fun deleteSurroundingTextDirect(beforeLength: Int, afterLength: Int): Boolean {
-        val (conn, st) = synchronized(lock) { adapter to snapshot }
-        if (conn == null || !st.inputActive || !st.acceptingText) return false
-        return conn.deleteSurroundingText(beforeLength.coerceAtLeast(0), afterLength.coerceAtLeast(0))
-    }
-
-    fun performEditorActionDirect(editorAction: Int): Boolean {
-        val (conn, st) = synchronized(lock) { adapter to snapshot }
-        if (conn == null || !st.inputActive || !st.acceptingText) return false
-        return conn.performEditorAction(editorAction)
-    }
-
-    fun sendKeyTapDirect(keyCode: Int, metaState: Int = 0): Boolean {
-        val conn = synchronized(lock) { adapter } ?: return false
-        return conn.sendKeyTap(keyCode, metaState)
     }
 }

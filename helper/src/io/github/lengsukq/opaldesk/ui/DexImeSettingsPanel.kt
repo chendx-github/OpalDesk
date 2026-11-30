@@ -176,7 +176,7 @@ fun DexImeSettingsPopover(
 
 /**
  * Flat inner content for [OpalCollapsibleSectionCard] in Tab 1 ("显示与外设") so the IME card
- * opens directly with display-position switcher, Yuyan plugin controls, and locked keyboard list.
+ * opens directly with built-in cast text pipe status, hardware keyboard policy, and locked keyboard list.
  */
 @Composable
 fun ConsoleDexImeSectionContent() {
@@ -345,7 +345,7 @@ fun ConsoleDexImeCard(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             OpalText(
-                text = if (expanded) "收起输入法锁定与语燕插件选项" else "查看语燕插件状态、锁定输入法与投屏选项",
+                text = if (expanded) "收起输入法锁定与投屏直通选项" else "查看投屏直通状态、锁定输入法与键盘选项",
                 fontSize = 12.5.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = OpalPalette.AccentBlue,

@@ -53,13 +53,15 @@ object OpalDeskImeChannel {
         text: String,
         rejectSelfPackage: Boolean = false,
         selfPackageName: String = "",
+        expectedDisplayId: Int = -1,
+        expectedPackageName: String = "",
     ): Boolean {
         if (text.isEmpty() || text.length > OpalDeskImeChannelCore.MAX_COMMIT_CHARS) return false
-        if (!core.canCommitNow(text, rejectSelfPackage, selfPackageName)) {
+        if (!core.canCommitNow(text, rejectSelfPackage, selfPackageName, expectedDisplayId, expectedPackageName)) {
             return false
         }
         return runOnMainSync {
-            core.commitTextDirect(text, rejectSelfPackage, selfPackageName)
+            core.commitTextDirect(text, rejectSelfPackage, selfPackageName, expectedDisplayId, expectedPackageName)
         }
     }
 
