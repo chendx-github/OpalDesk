@@ -9,6 +9,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
@@ -310,6 +311,7 @@ private fun BoxWithConstraintsScope.WorkspaceCanvasContent(
         }
     }
 
+    DockShortcutDragHost(ui, densityVal, enabled = dockVisible && fullscreenWin == null) {
     WorkspaceWindowLayer(
         ui = ui,
         trayInfo = trayInfo,
@@ -327,6 +329,8 @@ private fun BoxWithConstraintsScope.WorkspaceCanvasContent(
         onToggleSoftKeyboard = onToggleSoftKeyboard,
         onOpenConsole = onOpenConsole,
     )
+
+    }
 
     WorkspaceContextMenusHost(
         ui = ui,
@@ -496,6 +500,33 @@ private fun WorkspaceSpotlightHost(
             )
         }
     }
+    val drag = remember { io.github.lengsukq.opaldesk.ui.SpotlightDragController() }
+    val dockConfig by remember(ctx) { DockCustomizationStore.observe(ctx) }.collectAsState()
+    val dockBounds = if (dockVisible) SpotlightDropPolicy.dockBounds(canvasW.toFloat(), canvasH.toFloat(), maxOf(76f, effectiveDockInsetDp) * densityVal, dockConfig.position) else null
+    val grid = ui.desktopDropGrid
+    val isZh = ctx.resources.configuration.locales[0].language == "zh"
+    var settling by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<io.github.lengsukq.opaldesk.ui.SpotlightDragItem?>(null) }
+    drag.onDrop = { item ->
+        if ((item.position - item.start).getDistance() >= 12f * densityVal) {
+            when (SpotlightDropPolicy.target(item.position, grid?.bounds, dockBounds)) {
+                SpotlightDropTarget.DOCK -> {
+                    val pinned = AppPrefs.getDockPinnedPackages(ctx)
+                    if (item.appKey in pinned || AppPrefs.toggleDockPin(ctx, item.appKey) == AppPrefs.DockPinResult.ADDED) settling = item
+                    else Toast.makeText(ctx, ctx.getString(R.string.workspace_dock_limit, AppPrefs.MAX_DOCK_PINNED), Toast.LENGTH_SHORT).show()
+                }
+                SpotlightDropTarget.DESKTOP -> if (grid != null) {
+                    val (c,r) = grid.cellAt(item.position)
+                    io.github.lengsukq.opaldesk.widgets.DesktopPlacementStore.place(ctx,grid.slot,grid.cols,"app_\${item.appKey}",c,r)
+                    if (item.appKey !in AppPrefs.getDesktopShortcuts(ctx)) AppPrefs.toggleDesktopShortcut(ctx,item.appKey)
+                    settling = item
+                }
+                SpotlightDropTarget.NONE -> Unit
+            }
+        }
+    }
+    androidx.compose.runtime.SideEffect { drag.settling = settling != null }
+    LaunchedEffect(settling) { if (settling != null) { delay(180L); ui.showSpotlight = false; settling = null } }
+    androidx.compose.runtime.CompositionLocalProvider(io.github.lengsukq.opaldesk.ui.LocalSpotlightDrag provides drag) {
     OpalSpotlightOverlay(
         items = aggregatedSpotlightItems,
         recentIds = spotlightRecents,
@@ -534,23 +565,11 @@ private fun WorkspaceSpotlightHost(
                         )
                     }
                 },
-                onContextApp = { item, rootPos ->
-                    val entry = appsByKey[item.appKey]
-                        ?: InstalledAppEntry(item.pkg, item.activityClass, item.label, item.userId, item.profileType)
-                    val running = scene.windows.firstOrNull { it.pkg == entry.pkg && it.userId == entry.userId }
-                    ui.openSpotlightAppMenu(entry.appKey, running, rootPos)
-                },
+
                 modifier = drawerModifier,
             )
         },
-        onContextItem = { item, rootPos ->
-            val running = if (item.category == SpotlightCategory.RUNNING_WINDOW) {
-                scene.windows.firstOrNull { it.windowId.toString() == item.id.removePrefix("win:") }
-            } else {
-                scene.windows.firstOrNull { it.appKey == item.payload }
-            }
-            ui.openSpotlightAppMenu(item.payload, running, rootPos)
-        },
+
         onSelectItem = { chosen ->
             if (ui.contextMenuTarget == null) handleWorkspaceSpotlightSelection(
                 ctx = ctx,
@@ -578,4 +597,8 @@ private fun WorkspaceSpotlightHost(
         onDismiss = { ui.dismissSpotlightLayer() },
         modifier = Modifier.zIndex(10_048f),
     )
+    }
+    (settling ?: drag.item)?.let { item ->
+        SpotlightDropFeedback(item, dockBounds, grid, SpotlightDropPolicy.target(item.position, grid?.bounds, dockBounds), isZh, settling != null)
+    }
 }

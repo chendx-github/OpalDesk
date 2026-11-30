@@ -32,6 +32,23 @@ class WindowHeaderMenuTest {
         assertTrue(ui.showDexSettings)
     }
 
+    @Test fun escapeClosesOneOverlayAtATimeAndKeepsSettings() {
+        val ui = WorkspaceUiState(0L)
+        ui.showDexSettings = true
+        ui.dexSettingsFocused = true
+        ui.showControlCenter = true
+        ui.showWidgetStore = true
+        assertTrue(ui.dismissAnyOpenOverlay())
+        assertFalse(ui.showWidgetStore)
+        assertTrue(ui.showControlCenter)
+        assertTrue(ui.showDexSettings)
+        assertTrue(ui.dismissAnyOpenOverlay())
+        assertFalse(ui.showControlCenter)
+        assertTrue(ui.showDexSettings)
+        assertTrue(ui.dismissAnyOpenOverlay())
+        assertFalse(ui.showDexSettings)
+    }
+
     @Test fun cropPreviewIsScopedToTargetAndClearedOnDismissal() {
         val ui = WorkspaceUiState(0L)
         ui.editingAppDpiTarget = "example.app" to "Example"

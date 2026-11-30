@@ -22,6 +22,7 @@ class WorkspaceUiState(initialSpotlightPulse: Long) {
     var allApps by mutableStateOf<List<InstalledAppEntry>>(emptyList())
     var lastSpotlightTogglePulse by mutableLongStateOf(initialSpotlightPulse)
     var showSpotlight by mutableStateOf(false)
+    var desktopDropGrid by mutableStateOf<io.github.lengsukq.opaldesk.widgets.DesktopDropGrid?>(null)
     var showAppDrawer by mutableStateOf(false)
     var showExposeOverview by mutableStateOf(false)
     var showControlCenter by mutableStateOf(false)
@@ -111,6 +112,10 @@ class WorkspaceUiState(initialSpotlightPulse: Long) {
     fun localOverlayNeedsFocus(hasPendingPairing: Boolean): Boolean =
         showSpotlight ||
             showAppDrawer ||
+            showExposeOverview ||
+            contextMenuTarget != null ||
+            guideIconMenuPos != null ||
+            wallpaperMenuPos != null ||
             showControlCenter ||
             (showDexSettings && dexSettingsFocused) ||
             showDpiPopover ||
@@ -149,24 +154,31 @@ class WorkspaceUiState(initialSpotlightPulse: Long) {
             wallpaperMenuPos != null
 
     fun dismissAnyOpenOverlay(): Boolean {
-        if (!hasAnyOpenOverlay()) return false
-        if (editingAppDpiTarget != null) {
-            editingAppDpiTarget = null
-            return true
+        // Esc dismisses one layer. An independent settings window stays open behind popovers.
+        when {
+            savingOnExit && showExitSlotModal -> return true
+            editingAppDpiTarget != null -> editingAppDpiTarget = null
+            showExitSlotModal -> showExitSlotModal = false
+            windowHeaderMenu != null -> windowHeaderMenu = null
+            contextMenuTarget != null -> contextMenuTarget = null
+            wallpaperMenuPos != null -> wallpaperMenuPos = null
+            guideIconMenuPos != null -> guideIconMenuPos = null
+            showFaqModal -> showFaqModal = false
+            showFeatureGuide -> showFeatureGuide = false
+            showWidgetStore -> showWidgetStore = false
+            showShortcutsPopover -> showShortcutsPopover = false
+            showImePopover -> showImePopover = false
+            showResolutionModal -> showResolutionModal = false
+            showDpiPopover -> showDpiPopover = false
+            showNotificationCenter -> showNotificationCenter = false
+            showControlCenter -> showControlCenter = false
+            showSpotlight -> showSpotlight = false
+            showAppDrawer -> showAppDrawer = false
+            showExposeOverview -> showExposeOverview = false
+            isWidgetEditMode -> isWidgetEditMode = false
+            showDexSettings && dexSettingsFocused -> closeDexSettings()
+            else -> return false
         }
-        if (windowHeaderMenu != null) {
-            windowHeaderMenu = null
-            return true
-        }
-        if (showSpotlight && contextMenuTarget != null) {
-            dismissSpotlightLayer()
-            return true
-        }
-        dismissAllPopovers()
-        closeDexSettings()
-        isWidgetEditMode = false
-        showExitSlotModal = false
-        editingAppDpiTarget = null
         return true
     }
 

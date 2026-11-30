@@ -44,6 +44,12 @@ import io.github.lengsukq.opaldesk.ui.OpalGuideDesktopIconTile
 import io.github.lengsukq.opaldesk.ui.OpalPalette
 import io.github.lengsukq.opaldesk.ui.OpalText
 import io.github.lengsukq.opaldesk.ui.onTapOrContextAction
+import io.github.lengsukq.opaldesk.ui.LocalDesktopShortcutDrag
+import io.github.lengsukq.opaldesk.ui.spotlightDragGesture
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.PI
@@ -182,7 +188,10 @@ internal fun DesktopGridShortcutTile(
     modifier: Modifier = Modifier,
 ) {
     val ctx = LocalContext.current
-    val tileAlpha = if (isEditMode) 0.72f else 1f
+    val drag = LocalDesktopShortcutDrag.current
+    val appKey = (item as? DesktopGridShortcutItem.App)?.entry?.appKey
+    val lifted by remember(drag, appKey) { derivedStateOf { appKey != null && drag?.item?.appKey == appKey } }
+    val tileAlpha by animateFloatAsState(if (lifted) .25f else if (isEditMode) .72f else 1f, tween(130), label = "desktopLiftAlpha")
 
     Box(
         modifier = modifier.alpha(tileAlpha),
@@ -212,12 +221,16 @@ internal fun DesktopGridShortcutTile(
                     modifier = Modifier
                         .widthIn(max = 78.dp)
                         .clip(RoundedCornerShape(12.dp))
-                        .onTapOrContextAction(
+                        .then(if (drag != null) Modifier.spotlightDragGesture(app.appKey, app.label, icon, drag,
+                            onSecondaryTap = { rootPos -> if (!isEditMode) onContextApp(app.appKey, rootPos) },
+                            immediateDrag = isEditMode,
+                            onTap = { if (!isEditMode) onLaunchApp(app) },
+                        ) else Modifier.onTapOrContextAction(
                             app.appKey,
                             isEditMode,
                             onPrimaryTap = { if (!isEditMode) onLaunchApp(app) },
                             onContextAction = { rootPos -> if (!isEditMode) onContextApp(app.appKey, rootPos) },
-                        )
+                        ))
                         .padding(vertical = 4.dp, horizontal = 4.dp),
                 ) {
                     val iconShape = RoundedCornerShape(13.dp)

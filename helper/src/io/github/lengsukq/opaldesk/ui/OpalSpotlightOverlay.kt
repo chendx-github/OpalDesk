@@ -36,6 +36,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.focus.FocusRequester
@@ -184,6 +185,8 @@ fun OpalSpotlightOverlay(
     modifier: Modifier = Modifier,
     onContextItem: ((SpotlightItem, Offset) -> Unit)? = null,
 ) {
+    val drag = LocalSpotlightDrag.current
+    val dragAlpha by androidx.compose.animation.core.animateFloatAsState(if (drag?.item != null || drag?.settling == true) 0.12f else 1f, androidx.compose.animation.core.tween(160), label = "spotlightDragFade")
     val ctx = LocalContext.current
     val resolvedPlaceholder = placeholder.ifBlank { stringResource(R.string.spotlight_default_placeholder) }
     val hostView = LocalView.current
@@ -260,7 +263,7 @@ fun OpalSpotlightOverlay(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .background(OpalPalette.ScrimColor.copy(alpha = if (OpalPalette.isDark) 0.44f else 0.26f))
+            .background(OpalPalette.ScrimColor.copy(alpha = (if (OpalPalette.isDark) 0.44f else 0.26f) * dragAlpha))
             .pointerInput(Unit) { detectTapGestures { onDismiss() } },
         contentAlignment = Alignment.TopCenter,
     ) {
@@ -284,6 +287,7 @@ fun OpalSpotlightOverlay(
             modifier = Modifier
                 .padding(top = topOffset, start = 14.dp, end = 14.dp)
                 .desktopPanelEntrance(travelDp = -6f)
+                .then(Modifier.graphicsLayer { alpha = dragAlpha })
                 .widthIn(max = if (appDrawerContent != null) 620.dp else 580.dp)
                 .fillMaxWidth()
                 .heightIn(max = panelMaxH)

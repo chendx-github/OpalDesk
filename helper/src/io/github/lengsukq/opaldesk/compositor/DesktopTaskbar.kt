@@ -13,6 +13,16 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.runtime.key
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -50,6 +60,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInRoot
+import io.github.lengsukq.opaldesk.ui.LocalDockShortcutDrag
+import io.github.lengsukq.opaldesk.ui.spotlightDragGesture
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
@@ -138,6 +152,9 @@ fun DexMacTaskbar(
     onToggleDexSettings: () -> Unit = {},
 ) {
     val ctx = LocalContext.current
+    val dockDrag = LocalDockShortcutDrag.current
+    val desktopDrag = io.github.lengsukq.opaldesk.ui.LocalDesktopShortcutDrag.current
+    val desktopDragActive by remember(desktopDrag) { androidx.compose.runtime.derivedStateOf { desktopDrag?.item != null || desktopDrag?.settling == true } }
     val dockCustom by remember(ctx) { DockCustomizationStore.observe(ctx) }.collectAsState()
 
     val taskbarEntries = remember(dockPinnedPkgs, windows, allApps, dockCustom.showRunningApps) {
@@ -150,12 +167,9 @@ fun DexMacTaskbar(
         if (dockCustom.showRunningApps) {
             windows.forEach { combined.add(it.appKey) }
         }
-        if (combined.isEmpty()) {
-            allApps.take(5).forEach { combined.add(it.appKey) }
-        }
-        combined.take(AppPrefs.MAX_DOCK_PINNED + 6).map { key ->
+        combined.map { key ->
             val info = installedByKey[key]
-            val win = windows.firstOrNull { it.appKey == key }
+            val win = windows.firstOrNull { it.appKey == key && it.focused && !it.isMinimized } ?: windows.firstOrNull { it.appKey == key }
             val (parsedPkg, parsedUid) = AppProfileKey.parse(key)
             val uid = info?.userId ?: win?.userId ?: parsedUid
             val profileType = info?.profileType?.ifEmpty { win?.profileType.orEmpty() }
@@ -222,7 +236,7 @@ fun DexMacTaskbar(
     var lastDockInteractionToken by remember { mutableLongStateOf(0L) }
     val anyPopoverOpen = hasOpenOverlay || showAppDrawer || showControlCenter || showNotificationCenter || showSpotlight || showExpose
     val autoHideDelayMs = DockAppearancePolicy.autoHideDelayMs(dockCustom.autoHideDelaySec)
-    val dockShown = !dockCustom.autoHide || anyPopoverOpen || autoHideRevealed || isPointerHoveringDock || isInteractingWithDock
+    val dockShown = !dockCustom.autoHide || anyPopoverOpen || autoHideRevealed || isPointerHoveringDock || isInteractingWithDock || dockDrag?.item != null || dockDrag?.settling == true || desktopDragActive
 
     LaunchedEffect(
         dockCustom.autoHide,
@@ -348,6 +362,7 @@ fun DexMacTaskbar(
             exit = exitAnim,
         ) {
             val dockSurfaceModifier = Modifier
+                .onGloballyPositioned { coords -> dockDrag?.sourceBounds = coords.boundsInRoot() }
                 .pointerInput(dockCustom.autoHide) {
                     if (!dockCustom.autoHide) return@pointerInput
                     awaitPointerEventScope {
@@ -474,14 +489,12 @@ fun DexMacTaskbar(
                 ) {
                     leadingButtons()
                     Box(modifier = Modifier.width(metrics.dividerHeightDp.dp).height(1.dp).background(OpalPalette.BorderHairline))
-                    Column(
-                        modifier = Modifier
-                            .weight(1f, fill = false)
-                            .verticalScroll(rememberScrollState()),
+                    LazyColumn(
+                        modifier = Modifier.weight(1f, fill = false),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(metrics.itemSpacingDp.dp),
                     ) {
-                        taskbarEntries.forEach { slot ->
+                        items(taskbarEntries, key = { it.appKey }) { slot ->
                             TaskbarAppEntryTile(slot, windows, appTileSize, appIconSize, tileCorner, iconCorner, clampedScale, dockCustom.showRunningDots, onLaunchOrToggleApp, onContextApp)
                         }
                     }
@@ -513,14 +526,12 @@ fun DexMacTaskbar(
                 ) {
                     leadingButtons()
                     GlassDockDivider(height = metrics.dividerHeightDp.dp)
-                    Row(
-                        modifier = Modifier
-                            .weight(1f, fill = false)
-                            .horizontalScroll(rememberScrollState()),
+                    LazyRow(
+                        modifier = Modifier.weight(1f, fill = false),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(metrics.itemSpacingDp.dp),
                     ) {
-                        taskbarEntries.forEach { slot ->
+                        items(taskbarEntries, key = { it.appKey }) { slot ->
                             TaskbarAppEntryTile(slot, windows, appTileSize, appIconSize, tileCorner, iconCorner, clampedScale, dockCustom.showRunningDots, onLaunchOrToggleApp, onContextApp)
                         }
                     }
@@ -556,17 +567,24 @@ private fun TaskbarAppEntryTile(
     onContextApp: (String, CompositorWindow?, Offset) -> Unit,
 ) {
     val ctx = LocalContext.current
-    val icon = remember(slot.appKey) {
-        AppCatalogRepository.getAppIcon(ctx, slot.pkg, slot.userId, slot.profileType)
-    }
-    val runningWin = windows.firstOrNull { it.pkg == slot.pkg && it.userId == slot.userId }
+    val drag = LocalDockShortcutDrag.current
+    var icon by remember(slot.appKey) { mutableStateOf<ImageBitmap?>(AppCatalogRepository.getCachedIcon(slot.pkg, slot.userId)) }
+    LaunchedEffect(slot.appKey, slot.profileType) { if (icon == null) icon = AppCatalogRepository.loadAppIconAsync(ctx, slot.pkg, slot.userId, slot.profileType) }
+    val runningWindows = windows.filter { it.appKey == slot.appKey }
+    val runningWin = runningWindows.firstOrNull { it.focused && !it.isMinimized } ?: runningWindows.firstOrNull { !it.isMinimized } ?: runningWindows.firstOrNull()
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    val hoverScale by animateFloatAsState(if (hovered) 1.06f else 1f, tween(120), label = "dockIconHover")
     val isFocused = runningWin != null && runningWin.focused && !runningWin.isMinimized
+    val lifted by remember(drag, slot.appKey) { androidx.compose.runtime.derivedStateOf { drag?.item?.appKey == slot.appKey } }
+    val sourceAlpha by animateFloatAsState(if (lifted) .25f else 1f, tween(130), label = "dockLiftAlpha")
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
         modifier = Modifier
             .size(width = appTileSize, height = appTileSize)
+            .hoverable(interaction)
             .clip(RoundedCornerShape(tileCorner))
             .background(
                 when {
@@ -580,19 +598,23 @@ private fun TaskbarAppEntryTile(
                 color = if (isFocused) OpalPalette.BorderFocused else Color.Transparent,
                 shape = RoundedCornerShape(tileCorner),
             )
-            .onTapOrContextAction(
+            .then(if (drag != null) Modifier.spotlightDragGesture(slot.appKey, slot.label, icon, drag,
+                onSecondaryTap = { rootPos -> onContextApp(slot.appKey, runningWin, rootPos) },
+                onTap = { onLaunchOrToggleApp(slot.pkg, slot.cls, slot.userId) },
+            ) else Modifier.onTapOrContextAction(
                 slot.appKey, runningWin?.windowId, runningWin?.state, runningWin?.focused,
                 onPrimaryTap = { onLaunchOrToggleApp(slot.pkg, slot.cls, slot.userId) },
                 onContextAction = { rootPos -> onContextApp(slot.appKey, runningWin, rootPos) },
-            ),
+            )),
     ) {
         Box(
-            modifier = Modifier.size(appIconSize + 2.dp),
+            modifier = Modifier.size(appIconSize + 2.dp).graphicsLayer { scaleX = hoverScale; scaleY = hoverScale; alpha = sourceAlpha },
             contentAlignment = Alignment.Center,
         ) {
-            if (icon != null) {
+            val loadedIcon = icon
+            if (loadedIcon != null) {
                 Image(
-                    bitmap = icon,
+                    bitmap = loadedIcon,
                     contentDescription = slot.label,
                     alpha = if (runningWin?.isMinimized == true) 0.56f else 1f,
                     modifier = Modifier

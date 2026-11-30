@@ -58,6 +58,8 @@ data class DesktopWidgetInstance(
     val colSpan: Int,
     val rowSpan: Int,
     val configJson: String = "{}",
+    val adaptiveWidthUnits: Int = 0,
+    val adaptiveRowSpan: Int = 0,
 )
 
 data class WidgetMediaSnapshot(
@@ -462,10 +464,22 @@ object DesktopWidgetGridMath {
         }
     }
 
+    /** Store adaptive width as a fraction of a 12-unit grid, independent of the desktop layout. */
+    fun withAdaptiveSize(instance: DesktopWidgetInstance, cols: Int, rows: Int, gridCols: Int): DesktopWidgetInstance {
+        val safeCols = gridCols.coerceAtLeast(1)
+        val minCols = minOf(2, safeCols)
+        val spec = DesktopWidgetCatalog.specOf(instance.type)
+        return instance.copy(
+            adaptiveWidthUnits = (cols.coerceIn(minCols, safeCols) * 12f / safeCols).roundToInt().coerceIn(1, 12),
+            adaptiveRowSpan = rows.coerceIn(spec.minRowSpan, spec.maxRowSpan),
+        )
+    }
+
     fun computePortraitLayout(
         instances: List<DesktopWidgetInstance>,
         portraitCols: Int = PORTRAIT_GRID_COLS,
         portraitRows: Int = PORTRAIT_DEFAULT_GRID_ROWS,
+        preferred: Map<String, Pair<Int, Int>> = emptyMap(),
     ): List<DesktopWidgetInstance> {
         if (instances.isEmpty()) return emptyList()
         val safeCols = portraitCols.coerceAtLeast(1)
@@ -473,14 +487,27 @@ object DesktopWidgetGridMath {
         fun ensureRows(targetRows: Int) { while (occupied.size < targetRows) occupied.add(BooleanArray(safeCols)) }
         ensureRows(portraitRows.coerceAtLeast(1))
 
-        val ordered = instances.sortedWith(compareBy<DesktopWidgetInstance>({ it.row }, { it.col }))
+        val priorities = preferred.keys.withIndex().associate { it.value to it.index }
+        val ordered = instances.sortedWith(compareBy<DesktopWidgetInstance>({ priorities["widget_${it.id}"] ?: Int.MAX_VALUE }, { it.row }, { it.col }))
         val result = ArrayList<DesktopWidgetInstance>(ordered.size)
         for (item in ordered) {
-            val (rawSpanC, spanR) = portraitSpanFor(item.type, safeCols)
-            val spanC = rawSpanC.coerceIn(1, safeCols)
+            val (defaultC, defaultR) = portraitSpanFor(item.type, safeCols)
+            val spec = DesktopWidgetCatalog.specOf(item.type)
+            val spanC = if (item.adaptiveWidthUnits > 0) {
+                (item.adaptiveWidthUnits * safeCols / 12f).roundToInt().coerceIn(minOf(2, safeCols), safeCols)
+            } else defaultC.coerceIn(1, safeCols)
+            val spanR = if (item.adaptiveRowSpan > 0) item.adaptiveRowSpan.coerceIn(spec.minRowSpan, spec.maxRowSpan) else defaultR
             var placedCol = 0
             var placedRow = 0
             var found = false
+            preferred["widget_${item.id}"]?.let { (c, r) ->
+                val safeC = c.coerceIn(0, safeCols - spanC)
+                val safeR = r.coerceIn(0,500)
+                ensureRows(safeR + spanR)
+                if ((0 until spanR).all { dr -> (0 until spanC).all { dc -> !occupied[safeR + dr][safeC + dc] } }) {
+                    placedCol = safeC; placedRow = safeR; found = true
+                }
+            }
             var r = 0
             while (!found) {
                 ensureRows(r + spanR)
@@ -559,6 +586,8 @@ object DesktopWidgetGridMath {
             sb.append(",\"row\":").append(item.row)
             sb.append(",\"colSpan\":").append(item.colSpan)
             sb.append(",\"rowSpan\":").append(item.rowSpan)
+            sb.append(",\"adaptiveWidthUnits\":").append(item.adaptiveWidthUnits)
+            sb.append(",\"adaptiveRowSpan\":").append(item.adaptiveRowSpan)
             sb.append(",\"configJson\":")
             appendJsonString(sb, item.configJson)
             sb.append('}')
@@ -629,6 +658,8 @@ object DesktopWidgetGridMath {
             var colSpan = 4
             var rowSpan = 2
             var configJson = "{}"
+            var adaptiveWidthUnits = 0
+            var adaptiveRowSpan = 0
 
             skipWs()
             if (peek() == '}') {
@@ -649,6 +680,8 @@ object DesktopWidgetGridMath {
                     "colSpan" -> colSpan = parseInt() ?: 4
                     "rowSpan" -> rowSpan = parseInt() ?: 2
                     "configJson" -> configJson = parseString().orEmpty().ifEmpty { "{}" }
+                    "adaptiveWidthUnits" -> adaptiveWidthUnits = (parseInt() ?: 0).coerceIn(0, 12)
+                    "adaptiveRowSpan" -> adaptiveRowSpan = (parseInt() ?: 0).coerceIn(0, 12)
                     else -> skipValue()
                 }
                 skipWs()
@@ -667,6 +700,8 @@ object DesktopWidgetGridMath {
                     colSpan = colSpan,
                     rowSpan = rowSpan,
                     configJson = configJson,
+                    adaptiveWidthUnits = adaptiveWidthUnits,
+                    adaptiveRowSpan = adaptiveRowSpan,
                 ),
                 gridRows = maxOf(DEFAULT_GRID_ROWS, row.coerceIn(0, 500) + rowSpan.coerceIn(1, DEFAULT_GRID_ROWS)),
             )

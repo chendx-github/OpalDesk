@@ -21,6 +21,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -96,6 +104,7 @@ fun DesktopWidgetHostLayer(
     onRemoveWidget: (id: String) -> Unit,
     onResetDefaults: () -> Unit,
     modifier: Modifier = Modifier,
+    onDropGridChanged: ((DesktopDropGrid) -> Unit)? = null,
 ) {
     val ctx = LocalContext.current
     val density = LocalDensity.current
@@ -105,6 +114,8 @@ fun DesktopWidgetHostLayer(
         }.getOrNull() ?: Locale.getDefault().language
         lang.equals("zh", ignoreCase = true)
     }
+    val desktopDrag = io.github.lengsukq.opaldesk.ui.LocalDesktopShortcutDrag.current
+    val externalDragging by remember(desktopDrag) { androidx.compose.runtime.derivedStateOf { desktopDrag?.item != null } }
     var activeGhost by remember(isEditMode) { mutableStateOf<WidgetGhostPreview?>(null) }
     var editingConfigId by remember(isEditMode) { mutableStateOf<String?>(null) }
 
@@ -115,12 +126,15 @@ fun DesktopWidgetHostLayer(
         } else {
             DesktopWidgetGridMath.DEFAULT_GRID_COLS
         }
-        val displayInstances = remember(instances, isPortraitCompact, gridCols) {
+        val slotId by DesktopWidgetStore.activeSlotIdFlow.collectAsState()
+        val preferred by remember(ctx,slotId,gridCols) { DesktopPlacementStore.observe(ctx,slotId,gridCols) }.collectAsState()
+        val displayInstances = remember(instances, isPortraitCompact, gridCols, preferred) {
             if (isPortraitCompact) {
                 DesktopWidgetGridMath.computePortraitLayout(
                     instances = instances,
                     portraitCols = gridCols,
                     portraitRows = DesktopWidgetGridMath.PORTRAIT_DEFAULT_GRID_ROWS,
+                    preferred = preferred,
                 )
             } else {
                 instances
@@ -131,14 +145,8 @@ fun DesktopWidgetHostLayer(
         } else {
             DesktopWidgetGridMath.DEFAULT_GRID_ROWS
         }
-        val shortcutSlots = remember(desktopShortcuts.size, displayInstances, gridCols, baseGridRows, isPortraitCompact) {
-            DesktopWidgetGridMath.allocateShortcutSlots(
-                iconCount = desktopShortcuts.size,
-                occupiedWidgets = displayInstances,
-                gridCols = gridCols,
-                gridRows = baseGridRows,
-                isPortrait = isPortraitCompact,
-            )
+        val shortcutSlots = remember(desktopShortcuts, displayInstances, gridCols, baseGridRows, isPortraitCompact, preferred) {
+            DesktopPlacementMath.shortcutSlots(desktopShortcuts.map { it.stableKey }, displayInstances, preferred, gridCols, baseGridRows, isPortraitCompact)
         }
         val contentRows = remember(displayInstances, shortcutSlots, baseGridRows, isPortraitCompact) {
             val maxWidgetRow = displayInstances.maxOfOrNull { it.row + it.rowSpan } ?: 0
@@ -174,21 +182,29 @@ fun DesktopWidgetHostLayer(
             Modifier
                 .fillMaxSize()
                 .padding(top = topClearanceDp)
-                .verticalScroll(scrollState, enabled = activeGhost == null)
+                .verticalScroll(scrollState, enabled = activeGhost == null && !externalDragging)
         } else {
             Modifier
                 .fillMaxSize()
                 .padding(top = topClearanceDp)
         }
 
-        Box(modifier = gridContainerModifier) {
+        var viewportBounds by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
+        var gridOrigin by remember { mutableStateOf(Offset.Zero) }
+        val latestGridCallback by rememberUpdatedState(onDropGridChanged)
+        androidx.compose.runtime.LaunchedEffect(viewportBounds, gridOrigin, cellW, cellH, gridCols, slotId) {
+            if (viewportBounds.width > 0 && viewportBounds.height > 0) latestGridCallback?.invoke(DesktopDropGrid(viewportBounds, gridOrigin, cellW, cellH, gridCols, slotId))
+        }
+        Box(modifier = gridContainerModifier.onGloballyPositioned { viewportBounds = it.boundsInRoot() }) {
             Box(
-                modifier = if (enableVerticalScroll) {
+                modifier = (if (enableVerticalScroll) {
                     Modifier
                         .fillMaxWidth()
                         .height(totalGridHeightDp)
                 } else {
                     Modifier.fillMaxSize()
+                }).onGloballyPositioned { coords ->
+                    gridOrigin = coords.positionInRoot()
                 },
             ) {
                 if (isEditMode) {
@@ -201,7 +217,7 @@ fun DesktopWidgetHostLayer(
                     )
                 }
 
-                if (!isPortraitCompact) {
+                run {
                     activeGhost?.let { ghost ->
                         val gx = (ghost.col * cellW + cardGapPx * 0.5f).roundToInt()
                         val gy = (ghost.row * cellH + cardGapPx * 0.5f).roundToInt()
@@ -244,6 +260,14 @@ fun DesktopWidgetHostLayer(
                     key(shortcutItem.stableKey) {
                         val sx = (slot.first * cellW).roundToInt()
                         val sy = (slot.second * cellH).roundToInt()
+                        var dx by remember(slot, isEditMode) { mutableFloatStateOf(0f) }
+                        var dy by remember(slot, isEditMode) { mutableFloatStateOf(0f) }
+                        var dragging by remember(isEditMode) { mutableStateOf(false) }
+                        val shortcutAccent = OpalPalette.AccentBlue
+                        val scale by animateFloatAsState(if (dragging) 1.10f else 1f, tween(130), label = "shortcutDrag")
+                        Box(Modifier.offset { IntOffset(sx + dx.roundToInt(), sy + dy.roundToInt()) }
+                            .size(with(density) { cellW.toDp() }, with(density) { cellH.toDp() }).zIndex(if (dragging) 40f else 6f)
+                            .graphicsLayer { scaleX = scale; scaleY = scale }) {
                         DesktopGridShortcutTile(
                             item = shortcutItem,
                             isEditMode = isEditMode,
@@ -252,14 +276,22 @@ fun DesktopWidgetHostLayer(
                             onContextGuide = onContextGuide,
                             onLaunchApp = onLaunchDesktopApp,
                             onContextApp = onContextDesktopApp,
-                            modifier = Modifier
-                                .offset { IntOffset(sx, sy) }
-                                .size(
-                                    width = with(density) { cellW.toDp() },
-                                    height = with(density) { cellH.toDp() },
-                                )
-                                .zIndex(6f),
+                            modifier = Modifier.fillMaxSize(),
                         )
+                        if (isEditMode && (desktopDrag == null || shortcutItem !is DesktopGridShortcutItem.App)) Box(Modifier.fillMaxSize().pointerInput(shortcutItem.stableKey, slot, cellW, cellH) {
+                            detectDragGestures(onDragStart = { dragging = true; activeGhost = WidgetGhostPreview(slot.first,slot.second,1,1,shortcutAccent) },
+                                onDragCancel = { dragging = false; dx = 0f; dy = 0f; activeGhost = null },
+                                onDragEnd = {
+                                    val (c,r) = DesktopWidgetGridMath.snapToGrid(sx + dx, sy + dy, cellW, cellH, 1,1,gridCols,maxOf(contentRows,baseGridRows))
+                                    DesktopPlacementStore.place(ctx,slotId,gridCols,shortcutItem.stableKey,c,r)
+                                    dragging = false; dx = 0f; dy = 0f; activeGhost = null
+                                }, onDrag = { change, amount ->
+                                    change.consume(); dx += amount.x; dy += amount.y
+                                    val (c,r) = DesktopWidgetGridMath.snapToGrid(sx+dx,sy+dy,cellW,cellH,1,1,gridCols,maxOf(contentRows,baseGridRows))
+                                    activeGhost = WidgetGhostPreview(c,r,1,1,shortcutAccent)
+                                })
+                        })
+                        }
                     }
                 }
 
@@ -268,7 +300,7 @@ fun DesktopWidgetHostLayer(
                         DesktopWidgetCardSlot(
                             instance = instance,
                             isEditMode = isEditMode,
-                            allowDragResize = !isPortraitCompact,
+                            adaptiveLayout = isPortraitCompact,
                             isZh = isZh,
                             cellW = cellW,
                             cellH = cellH,
@@ -284,11 +316,13 @@ fun DesktopWidgetHostLayer(
                             onGhostChanged = { activeGhost = it },
                             onMoveCommitted = { col, row ->
                                 activeGhost = null
-                                onMoveWidget(instance.id, col, row)
+                                if (isPortraitCompact) DesktopPlacementStore.place(ctx,slotId,gridCols,"widget_${instance.id}",col,row)
+                                else onMoveWidget(instance.id, col, row)
                             },
                             onResizeCommitted = { cSpan, rSpan ->
                                 activeGhost = null
-                                onResizeWidget(instance.id, cSpan, rSpan)
+                                if (isPortraitCompact) DesktopWidgetStore.resizeAdaptiveWidget(ctx, instance.id, cSpan, rSpan, gridCols)
+                                else onResizeWidget(instance.id, cSpan, rSpan)
                             },
                             onRemove = { onRemoveWidget(instance.id) },
                             onEditConfig = { editingConfigId = instance.id },
@@ -302,7 +336,7 @@ fun DesktopWidgetHostLayer(
             WidgetEditActionPill(
                 isZh = isZh,
                 onOpenWidgetStore = onOpenWidgetStore,
-                onResetDefaults = onResetDefaults,
+                onResetDefaults = { DesktopPlacementStore.reset(ctx,slotId); onResetDefaults() },
                 onDone = onExitEditMode,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
@@ -321,7 +355,7 @@ fun DesktopWidgetHostLayer(
 private fun DesktopWidgetCardSlot(
     instance: DesktopWidgetInstance,
     isEditMode: Boolean,
-    allowDragResize: Boolean,
+    adaptiveLayout: Boolean,
     isZh: Boolean,
     cellW: Float,
     cellH: Float,
@@ -360,6 +394,7 @@ private fun DesktopWidgetCardSlot(
     val renderY = (baseY + dragDy).roundToInt()
     val renderW = (baseW + resizeDw).coerceAtLeast(96f)
     val renderH = (baseH + resizeDh).coerceAtLeast(80f)
+    val liftScale by animateFloatAsState(if (isDragging) 1.025f else 1f, tween(140), label = "widgetLift")
 
     val widthDp = with(density) { renderW.toDp() }
     val heightDp = with(density) { renderH.toDp() }
@@ -390,7 +425,8 @@ private fun DesktopWidgetCardSlot(
                 width = with(density) { renderW.toDp() },
                 height = with(density) { renderH.toDp() },
             )
-            .zIndex(if (isDragging) 30f else 10f),
+            .zIndex(if (isDragging) 30f else 10f)
+            .graphicsLayer { scaleX = liftScale; scaleY = liftScale },
     ) {
         Box(
             modifier = Modifier
@@ -403,56 +439,7 @@ private fun DesktopWidgetCardSlot(
                     borderWidth = if (isEditMode) 1.6.dp else 1.dp,
                 )
                 .then(
-                    if (isEditMode && allowDragResize) {
-                        Modifier.pointerInput(instance.id, instance.col, instance.row, instance.colSpan, instance.rowSpan, cellW, cellH) {
-                            detectDragGestures(
-                                onDragStart = {
-                                    isDragging = true
-                                    onGhostChanged(
-                                        WidgetGhostPreview(instance.col, instance.row, instance.colSpan, instance.rowSpan, accent),
-                                    )
-                                },
-                                onDragCancel = {
-                                    isDragging = false
-                                    dragDx = 0f
-                                    dragDy = 0f
-                                    onGhostChanged(null)
-                                },
-                                onDragEnd = {
-                                    val (targetCol, targetRow) = DesktopWidgetGridMath.snapToGrid(
-                                        pixelX = instance.col * cellW + dragDx,
-                                        pixelY = instance.row * cellH + dragDy,
-                                        cellWidthPx = cellW,
-                                        cellHeightPx = cellH,
-                                        colSpan = instance.colSpan,
-                                        rowSpan = instance.rowSpan,
-                                        gridCols = gridCols,
-                                        gridRows = gridRows,
-                                    )
-                                    isDragging = false
-                                    dragDx = 0f
-                                    dragDy = 0f
-                                    onMoveCommitted(targetCol, targetRow)
-                                },
-                                onDrag = { change, dragAmount ->
-                                    change.consume()
-                                    dragDx += dragAmount.x
-                                    dragDy += dragAmount.y
-                                    val (tc, tr) = DesktopWidgetGridMath.snapToGrid(
-                                        pixelX = instance.col * cellW + dragDx,
-                                        pixelY = instance.row * cellH + dragDy,
-                                        cellWidthPx = cellW,
-                                        cellHeightPx = cellH,
-                                        colSpan = instance.colSpan,
-                                        rowSpan = instance.rowSpan,
-                                        gridCols = gridCols,
-                                        gridRows = gridRows,
-                                    )
-                                    onGhostChanged(WidgetGhostPreview(tc, tr, instance.colSpan, instance.rowSpan, accent))
-                                },
-                            )
-                        }
-                    } else if (!isEditMode) {
+                    if (!isEditMode) {
                         Modifier.pointerInput(instance.id) {
                             detectTapGestures(onLongPress = { onEnterEditMode() })
                         }
@@ -557,6 +544,18 @@ private fun DesktopWidgetCardSlot(
         }
 
         if (isEditMode) {
+            Box(Modifier.fillMaxSize().pointerInput(instance.id, instance.col, instance.row, instance.colSpan, instance.rowSpan, cellW, cellH) {
+                detectDragGestures(onDragStart = { isDragging = true; onGhostChanged(WidgetGhostPreview(instance.col, instance.row, instance.colSpan, instance.rowSpan, accent)) },
+                    onDragCancel = { isDragging = false; dragDx = 0f; dragDy = 0f; onGhostChanged(null) },
+                    onDragEnd = {
+                        val (c,r) = DesktopWidgetGridMath.snapToGrid(instance.col*cellW+dragDx,instance.row*cellH+dragDy,cellW,cellH,instance.colSpan,instance.rowSpan,gridCols,gridRows)
+                        isDragging = false; dragDx = 0f; dragDy = 0f; onMoveCommitted(c,r)
+                    }, onDrag = { change, amount ->
+                        change.consume(); dragDx += amount.x; dragDy += amount.y
+                        val (c,r) = DesktopWidgetGridMath.snapToGrid(instance.col*cellW+dragDx,instance.row*cellH+dragDy,cellW,cellH,instance.colSpan,instance.rowSpan,gridCols,gridRows)
+                        onGhostChanged(WidgetGhostPreview(c,r,instance.colSpan,instance.rowSpan,accent))
+                    })
+            })
             Box(Modifier.align(Alignment.TopStart).offset(x = (-4).dp, y = (-6).dp).size(28.dp)
                 .clip(CircleShape).background(OpalPalette.GlassPopover.copy(alpha = 1f))
                 .border(1.dp, accent.copy(alpha = .6f), CircleShape).clickable(onClick = onEditConfig), contentAlignment = Alignment.Center) {
@@ -577,13 +576,13 @@ private fun DesktopWidgetCardSlot(
                 OpalGlyphIcon(glyph = ChromeGlyph.CLOSE, tint = OpalPalette.AccentDanger, size = 11.dp)
             }
 
-            // Bottom-right resize grip handle (landscape 12x7 grid only; portrait uses adaptive 4-col spans)
-            if (allowDragResize) {
+            // Adaptive grids reflow on commit; desktop retains direct free positioning.
+            run {
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .offset(x = 5.dp, y = 5.dp)
-                        .size(28.dp)
+                        .offset(x = (-2).dp, y = (-2).dp)
+                        .size(36.dp)
                         .clip(CircleShape)
                         .background(if (colors.isDark) Color(0xE0232A3C) else Color(0xF2FFFFFF))
                         .border(1.2.dp, accent.copy(alpha = 0.78f), CircleShape)
@@ -604,10 +603,14 @@ private fun DesktopWidgetCardSlot(
                                 onDragEnd = {
                                     val rawColSpan = ((instance.colSpan * cellW + resizeDw) / cellW).roundToInt()
                                     val rawRowSpan = ((instance.rowSpan * cellH + resizeDh) / cellH).roundToInt()
-                                    val clamped = DesktopWidgetGridMath.clampInstance(
+                                    val clamped = if (adaptiveLayout) {
+                                        val cols = rawColSpan.coerceIn(minOf(2, gridCols), gridCols)
+                                        val rows = rawRowSpan.coerceIn(spec.minRowSpan, spec.maxRowSpan)
+                                        instance.copy(col = instance.col.coerceAtMost(gridCols - cols), colSpan = cols, rowSpan = rows)
+                                    } else DesktopWidgetGridMath.clampInstance(
                                         instance.copy(colSpan = rawColSpan, rowSpan = rawRowSpan),
                                         gridCols = gridCols,
-                                        gridRows = gridRows,
+                                        gridRows = maxOf(gridRows, instance.row + rawRowSpan.coerceIn(spec.minRowSpan, spec.maxRowSpan)),
                                     )
                                     isDragging = false
                                     resizeDw = 0f
@@ -620,10 +623,14 @@ private fun DesktopWidgetCardSlot(
                                     resizeDh += dragAmount.y
                                     val rawColSpan = ((instance.colSpan * cellW + resizeDw) / cellW).roundToInt()
                                     val rawRowSpan = ((instance.rowSpan * cellH + resizeDh) / cellH).roundToInt()
-                                    val clamped = DesktopWidgetGridMath.clampInstance(
+                                    val clamped = if (adaptiveLayout) {
+                                        val cols = rawColSpan.coerceIn(minOf(2, gridCols), gridCols)
+                                        val rows = rawRowSpan.coerceIn(spec.minRowSpan, spec.maxRowSpan)
+                                        instance.copy(col = instance.col.coerceAtMost(gridCols - cols), colSpan = cols, rowSpan = rows)
+                                    } else DesktopWidgetGridMath.clampInstance(
                                         instance.copy(colSpan = rawColSpan, rowSpan = rawRowSpan),
                                         gridCols = gridCols,
-                                        gridRows = gridRows,
+                                        gridRows = maxOf(gridRows, instance.row + rawRowSpan.coerceIn(spec.minRowSpan, spec.maxRowSpan)),
                                     )
                                     onGhostChanged(
                                         WidgetGhostPreview(clamped.col, clamped.row, clamped.colSpan, clamped.rowSpan, accent),

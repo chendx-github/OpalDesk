@@ -156,6 +156,16 @@ object DesktopWidgetStore {
         }
     }
 
+    fun resizeAdaptiveWidget(context: Context, id: String, cols: Int, rows: Int, gridCols: Int) {
+        hydrate(context)
+        synchronized(lock) {
+            val next = _instancesFlow.value.map { item ->
+                if (item.id == id) DesktopWidgetGridMath.withAdaptiveSize(item, cols, rows, gridCols) else item
+            }
+            persistLocked(context, next)
+        }
+    }
+
     fun updateWidgetConfig(context: Context, id: String, configJson: String) {
         hydrate(context)
         synchronized(lock) {

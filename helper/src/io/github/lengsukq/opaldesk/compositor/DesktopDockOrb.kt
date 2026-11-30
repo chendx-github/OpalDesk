@@ -207,7 +207,14 @@ fun DesktopDockOrbHost(
         }
     }
 
-    val anyPopoverOpen = hasOpenOverlay || showAppDrawer || showControlCenter || showNotificationCenter || showSpotlight || showExpose
+    val dockDrag = io.github.lengsukq.opaldesk.ui.LocalDockShortcutDrag.current
+    val desktopDrag = io.github.lengsukq.opaldesk.ui.LocalDesktopShortcutDrag.current
+    val desktopDragActive by remember(desktopDrag) { androidx.compose.runtime.derivedStateOf { desktopDrag?.item != null || desktopDrag?.settling == true } }
+    LaunchedEffect(desktopDragActive) {
+        if (desktopDragActive && !orbExpanded) { orbExpanded = true; expandedByHover = true }
+    }
+    val anyPopoverOpen = hasOpenOverlay || showAppDrawer || showControlCenter || showNotificationCenter || showSpotlight || showExpose ||
+        dockDrag?.item != null || dockDrag?.settling == true || desktopDragActive
 
     // Mouse hover leave auto-collapse (~600ms)
     LaunchedEffect(orbExpanded, expandedByHover, isHoveringOrb, isHoveringExpandedDock, anyPopoverOpen) {

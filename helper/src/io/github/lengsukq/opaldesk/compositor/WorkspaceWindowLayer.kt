@@ -142,6 +142,7 @@ internal fun BoxScope.WorkspaceWindowLayer(
             ),
     )
 
+    LaunchedEffect(fullscreenWin) { if (fullscreenWin != null) ui.desktopDropGrid = null }
     // Unified Desktop Liquid Glass Widget & App Shortcut Grid Layer (above wallpaper, below live app windows)
     if (fullscreenWin == null) {
         val desktopGridShortcuts = remember(status.connected, showDesktopGuideIcon, ui.allApps, desktopPkgs) {
@@ -339,6 +340,7 @@ internal fun BoxScope.WorkspaceWindowLayer(
             onResizeWidget = { id, colSpan, rowSpan -> DesktopWidgetStore.resizeWidget(ctx, id, colSpan, rowSpan) },
             onRemoveWidget = { id -> DesktopWidgetStore.removeWidget(ctx, id) },
             onResetDefaults = { DesktopWidgetStore.resetToDefaults(ctx) },
+            onDropGridChanged = { ui.desktopDropGrid = it },
             modifier = Modifier
                 .fillMaxSize()
                 .padding(

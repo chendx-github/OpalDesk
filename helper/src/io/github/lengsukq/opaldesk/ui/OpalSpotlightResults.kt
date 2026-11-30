@@ -218,6 +218,8 @@ private fun SpotlightResultRow(
     onClick: () -> Unit,
     onContext: ((Offset) -> Unit)? = null,
 ) {
+    val dragController = LocalSpotlightDrag.current
+    val draggable = dragController != null && (item.category == SpotlightCategory.APP || item.category == SpotlightCategory.RUNNING_WINDOW) && item.payload.isNotBlank()
     val isDark = OpalPalette.isDark
     val rowShape = RoundedCornerShape(13.dp)
     val bg = if (selected) {
@@ -254,7 +256,8 @@ private fun SpotlightResultRow(
                     }
                 }
             }
-            .then(if (onContext != null) Modifier.onTapOrContextAction(
+            .then(if (draggable && dragController != null) Modifier.spotlightDragGesture(item.payload, item.title, appIcon, dragController, onTap = onClick)
+            else if (onContext != null) Modifier.onTapOrContextAction(
                 item.id, onPrimaryTap = onClick, onContextAction = onContext,
             ) else Modifier.clickable(onClick = onClick))
             .padding(horizontal = 10.dp, vertical = 8.dp),

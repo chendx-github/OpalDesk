@@ -331,7 +331,12 @@ fun UnifiedAppLauncherPanel(
                         }
                         val highlighted = app.isPinnedDesktop || app.isPinnedDock
                         val tileBg = if (highlighted) OpalPalette.ChipFill else Color.Transparent
-                        val tileModifier = if (onContextApp != null) {
+                        val dragController = LocalSpotlightDrag.current
+                        val tileModifier = if (dragController != null) {
+                            Modifier.clip(APP_TILE_SHAPE).background(tileBg)
+                                .spotlightDragGesture(app.appKey, app.label, icon, dragController) { onSelectApp(app) }
+                                .padding(vertical = 8.dp, horizontal = 4.dp)
+                        } else if (onContextApp != null) {
                             Modifier
                                 .clip(APP_TILE_SHAPE)
                                 .background(tileBg)

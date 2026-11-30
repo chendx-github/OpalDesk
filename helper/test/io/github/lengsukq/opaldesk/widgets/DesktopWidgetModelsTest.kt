@@ -603,6 +603,25 @@ class DesktopWidgetModelsTest {
         }
     }
 
+    @Test
+    fun adaptiveResizePersistsAndReflowsWithoutChangingDesktopBounds() {
+        val original = DesktopWidgetInstance("a", DesktopWidgetType.CLOCK_TIMER, 2, 0, 4, 2)
+        val other = DesktopWidgetInstance("b", DesktopWidgetType.QUICK_NOTES, 6, 0, 4, 3)
+        val resized = DesktopWidgetGridMath.withAdaptiveSize(original, 2, 4, 4)
+        assertEquals(6, resized.adaptiveWidthUnits)
+        assertEquals(4, resized.adaptiveRowSpan)
+        assertEquals(original, resized.copy(adaptiveWidthUnits = 0, adaptiveRowSpan = 0))
+        val restored = DesktopWidgetGridMath.deserializeInstances(DesktopWidgetGridMath.serializeInstances(listOf(resized, other)))
+        assertEquals(listOf(resized, other), restored)
+        for ((cols, expectedWidth) in listOf(4 to 2, 6 to 3)) {
+            val layout = DesktopWidgetGridMath.computePortraitLayout(restored, cols)
+            val widget = layout.first { it.id == "a" }
+            assertEquals(expectedWidth, widget.colSpan)
+            assertEquals(4, widget.rowSpan)
+            assertTrue(layout.all { DesktopWidgetGridMath.canPlace(it, layout) })
+        }
+    }
+
     private fun overlapsAny(
         existing: List<DesktopWidgetInstance>,
         col: Int,
