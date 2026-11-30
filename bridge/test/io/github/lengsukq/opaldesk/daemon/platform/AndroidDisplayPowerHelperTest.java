@@ -513,4 +513,45 @@ public class AndroidDisplayPowerHelperTest {
         });
         assertEquals(java.util.Arrays.asList("size:4", "rotation:4"), recoveredOps);
     }
+
+    @Test
+    public void blackoutJournalPersistsAcrossCrashAndRecoversBrightnessOnRestart() throws Exception {
+        java.io.File tmpDir = java.nio.file.Files.createTempDirectory("opaldesk_blackout_journal_").toFile();
+        java.io.File backup = new java.io.File(tmpDir, "opaldesk_blackout_backup.conf");
+        try {
+            FakeDisplayPowerBackend backend1 = new FakeDisplayPowerBackend();
+            backend1.capturedBrightness = new DisplayBrightnessRestorer.BrightnessSnapshot(204, 0.8f);
+            List<Boolean> stateChanges = new ArrayList<>();
+            HostScreenWakeMonitor monitor1 = new HostScreenWakeMonitor((gen, onWake) -> {});
+            AndroidDisplayPowerHelper crashedSession = new AndroidDisplayPowerHelper(null, backend1, monitor1);
+            crashedSession.setBlackoutBackupFile(backup);
+            crashedSession.setHostScreenPowerChangeListener(stateChanges::add);
+
+            assertTrue(crashedSession.setPrimaryPhysicalDisplayPower(false));
+            assertTrue("Blackout journal must be persisted before/during blackout", backup.isFile());
+            assertEquals(java.util.Collections.singletonList(true), stateChanges);
+
+            // Simulate daemon crash & restart with a fresh helper instance
+            FakeDisplayPowerBackend backend2 = new FakeDisplayPowerBackend();
+            HostScreenWakeMonitor monitor2 = new HostScreenWakeMonitor((gen, onWake) -> {});
+            AndroidDisplayPowerHelper restartedSession = new AndroidDisplayPowerHelper(null, backend2, monitor2);
+            restartedSession.setBlackoutBackupFile(backup);
+
+            assertTrue("Startup crash recovery must wake primary display",
+                    restartedSession.recoverHostBlackoutFromPreviousCrash());
+            assertFalse(restartedSession.isHostScreenOff());
+            assertEquals(1, backend2.surfaceOnCalls);
+            assertEquals(1, backend2.restoreScBrightnessCalls);
+            assertEquals(0.8f, backend2.lastRestoredBrightness, 0.01f);
+            assertNotNull(backend2.lastRefreshedSnapshot);
+            assertEquals(204, backend2.lastRefreshedSnapshot.rawSetting);
+            assertFalse("Blackout journal must be deleted after recovery", backup.exists());
+
+            // Second recovery without stale journal is a clean no-op
+            assertFalse(restartedSession.recoverHostBlackoutFromPreviousCrash());
+        } finally {
+            backup.delete();
+            tmpDir.delete();
+        }
+    }
 }

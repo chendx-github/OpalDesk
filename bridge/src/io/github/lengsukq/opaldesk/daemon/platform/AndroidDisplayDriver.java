@@ -65,6 +65,10 @@ public final class AndroidDisplayDriver
         return orientationCompat.recoverFromPreviousCrashIfNeeded(Build.VERSION.SDK_INT);
     }
 
+    public int reconcileOrientationCompatForActivePackages(Set<String> activePackages) {
+        return orientationCompat.reconcileActivePackages(Build.VERSION.SDK_INT, activePackages);
+    }
+
     public void setInputRouter(PerDisplayInputRouter inputRouter) {
         this.inputRouter = inputRouter;
     }

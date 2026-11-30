@@ -93,4 +93,41 @@ public class AppOrientationCompatHelperTest {
         recoveredSession.resetAllApplied(36);
         assertFalse(backup.exists());
     }
+
+    @Test
+    public void reconcileActivePackagesResetsClosedAppsAndPreservesStandaloneAndLocalApps() throws Exception {
+        java.io.File dir = java.nio.file.Files.createTempDirectory("opaldesk_compat_reconcile_").toFile();
+        java.io.File backup = new java.io.File(dir, "compat_reconcile.conf");
+        try {
+            java.util.List<String> resetPkgs = new java.util.ArrayList<>();
+            AppOrientationCompatHelper helper = new AppOrientationCompatHelper(argv -> {
+                if (argv.length >= 5 && argv[2].contains("reset --no-kill")) {
+                    resetPkgs.add(argv[4]);
+                }
+                return true;
+            }, backup);
+
+            assertTrue(helper.ensureApplied(36, "com.example.local"));
+            assertTrue(helper.ensureApplied(36, "com.example.standalone"));
+            assertTrue(helper.ensureApplied(36, "com.example.closed"));
+
+            // Keep local + standalone active; only com.example.closed should be reset
+            java.util.Set<String> active = new java.util.HashSet<>(
+                    java.util.Arrays.asList("com.example.local", "com.example.standalone"));
+            assertEquals(1, helper.reconcileActivePackages(36, active));
+            assertEquals(java.util.Collections.singletonList("com.example.closed"), resetPkgs);
+            assertTrue("Backup must remain while active packages still hold compat overrides", backup.isFile());
+
+            // When both local and standalone close, remaining overrides reset and backup file is deleted
+            resetPkgs.clear();
+            assertEquals(2, helper.reconcileActivePackages(36, java.util.Collections.emptySet()));
+            assertEquals(2, resetPkgs.size());
+            assertTrue(resetPkgs.contains("com.example.local"));
+            assertTrue(resetPkgs.contains("com.example.standalone"));
+            assertFalse("Backup must be deleted once all active packages are gone", backup.exists());
+        } finally {
+            backup.delete();
+            dir.delete();
+        }
+    }
 }

@@ -38,6 +38,8 @@ public final class DaemonConfig {
     public static final String DEFAULT_AUDIO_BACKUP_PATH = "/data/local/tmp/opaldesk_audio_backup.conf";
     public static final String DEFAULT_EXT_DISPLAY_BACKUP_PATH = "/data/local/tmp/opaldesk_ext_display_backup.conf";
     public static final String DEFAULT_EXT_IME_POLICY_BACKUP_PATH = "/data/local/tmp/opaldesk_ext_ime_policy_backup.conf";
+    public static final String DEFAULT_BLACKOUT_BACKUP_PATH = "/data/local/tmp/opaldesk_blackout_backup.conf";
+    public static final String DEFAULT_ROOT_ENHANCE_BACKUP_PATH = "/data/local/tmp/opaldesk_root_enhance_backup.conf";
     public static final String DEFAULT_INPUT_BINDINGS_PATH = "/data/local/tmp/opaldesk_input_bindings.json";
     public static final int DEFAULT_ROOTLESS_MAX_VD = 6;
     public static final int DEFAULT_ROOT_ENHANCED_MAX_VD = 10;
@@ -151,6 +153,8 @@ public final class DaemonConfig {
     private final File audioBackupFile;
     private final File extDisplayBackupFile;
     private final File extImePolicyBackupFile;
+    private final File blackoutBackupFile;
+    private final File rootEnhanceBackupFile;
     private final WindowProfileStore profileStore;
     private final Map<String, WindowProfile> appProfiles = new HashMap<>();
     private final Map<String, Integer> appLaunchCounts = new HashMap<>();
@@ -206,6 +210,10 @@ public final class DaemonConfig {
                 this.confFile, "opaldesk_ext_display_backup.conf", DEFAULT_EXT_DISPLAY_BACKUP_PATH);
         this.extImePolicyBackupFile = deriveSiblingFile(
                 this.confFile, "opaldesk_ext_ime_policy_backup.conf", DEFAULT_EXT_IME_POLICY_BACKUP_PATH);
+        this.blackoutBackupFile = deriveSiblingFile(
+                this.confFile, "opaldesk_blackout_backup.conf", DEFAULT_BLACKOUT_BACKUP_PATH);
+        this.rootEnhanceBackupFile = deriveSiblingFile(
+                this.confFile, "opaldesk_root_enhance_backup.conf", DEFAULT_ROOT_ENHANCE_BACKUP_PATH);
         this.profileStore = new WindowProfileStore(
                 lock, ioLock, resolvedProfileFile, resolvedCountsFile,
                 appDpisFile, appBoundsFile, imeConfFile, inputBindingsFile);
@@ -284,6 +292,14 @@ public final class DaemonConfig {
 
     public File getExtImePolicyBackupFile() {
         return extImePolicyBackupFile;
+    }
+
+    public File getBlackoutBackupFile() {
+        return blackoutBackupFile;
+    }
+
+    public File getRootEnhanceBackupFile() {
+        return rootEnhanceBackupFile;
     }
 
     public int getDexImeDisplayMode() {

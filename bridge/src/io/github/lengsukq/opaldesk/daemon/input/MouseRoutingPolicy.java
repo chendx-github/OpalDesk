@@ -467,11 +467,9 @@ public final class MouseRoutingPolicy {
             return 0; // BridgeProtocol.DISPLAY_IME_POLICY_LOCAL
         }
         if (remoteDesktopActive) {
-            if (dexImeDisplayMode == 1 /* DEX_IME_DISPLAY_ALWAYS_LOCAL */ && displayIsTrusted) {
+            if ((dexImeDisplayMode == 1 /* DEX_IME_DISPLAY_ALWAYS_LOCAL */ || muteHostImeOnCast)
+                    && displayIsTrusted) {
                 return 0; // BridgeProtocol.DISPLAY_IME_POLICY_LOCAL
-            }
-            if (muteHostImeOnCast && displayIsTrusted) {
-                return 2; // BridgeProtocol.DISPLAY_IME_POLICY_HIDE
             }
             return 1; // BridgeProtocol.DISPLAY_IME_POLICY_FALLBACK_DISPLAY
         }
@@ -514,14 +512,9 @@ public final class MouseRoutingPolicy {
             boolean muteHostImeOnCast,
             boolean displayIsTrusted,
             boolean bridgeImeActive) {
-        if (bridgeImeActive && displayIsTrusted) {
+        if ((bridgeImeActive || dexImeDisplayMode == 1 /* DEX_IME_DISPLAY_ALWAYS_LOCAL */ || muteHostImeOnCast)
+                && displayIsTrusted) {
             return 0; // BridgeProtocol.DISPLAY_IME_POLICY_LOCAL
-        }
-        if (dexImeDisplayMode == 1 /* DEX_IME_DISPLAY_ALWAYS_LOCAL */ && displayIsTrusted) {
-            return 0; // BridgeProtocol.DISPLAY_IME_POLICY_LOCAL
-        }
-        if (muteHostImeOnCast && displayIsTrusted) {
-            return 2; // BridgeProtocol.DISPLAY_IME_POLICY_HIDE
         }
         return 1; // BridgeProtocol.DISPLAY_IME_POLICY_FALLBACK_DISPLAY
     }

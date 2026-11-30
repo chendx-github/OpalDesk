@@ -251,11 +251,12 @@ public class ExternalMouseRouterTest {
                 MouseRoutingPolicy.resolveWindowDisplayImePolicy(
                         true, false, true, BridgeProtocol.DEX_IME_DISPLAY_FALLBACK_HOST, false));
 
-        // muteHostImeOnCast applies DISPLAY_IME_POLICY_HIDE (2) during remote cast in AUTO mode
-        assertEquals(BridgeProtocol.DISPLAY_IME_POLICY_HIDE,
+        // muteHostImeOnCast routes trusted cast displays to LOCAL (0), never HIDE (2), so apps keep
+        // valid IMMS connections and OpalDeskImeService receives show/hide/commit events cleanly.
+        assertEquals(BridgeProtocol.DISPLAY_IME_POLICY_LOCAL,
                 MouseRoutingPolicy.resolveWindowDisplayImePolicy(
                         false, true, true, BridgeProtocol.DEX_IME_DISPLAY_AUTO, true));
-        assertEquals(BridgeProtocol.DISPLAY_IME_POLICY_HIDE,
+        assertEquals(BridgeProtocol.DISPLAY_IME_POLICY_LOCAL,
                 MouseRoutingPolicy.resolveRemoteOuterDisplayImePolicy(
                         BridgeProtocol.DEX_IME_DISPLAY_AUTO, true, true));
         assertEquals(BridgeProtocol.DISPLAY_IME_POLICY_LOCAL,

@@ -291,11 +291,19 @@ public final class HelperClientBridge {
     }
 
     public boolean commitTextViaBridgeIme(String text) {
+        return commitTextViaBridgeIme(text, -1, "", false);
+    }
+
+    public boolean commitTextViaBridgeIme(
+            String text, int expectedDisplayId, String expectedPkg, boolean rejectSelfPackage) {
         if (config.shuttingDown || !isHelperAlive() || text == null || text.isEmpty() || text.length() > 65_536) {
             return false;
         }
         Bundle extras = new Bundle();
         extras.putString(BridgeProtocol.EXTRA_IME_COMMIT_TEXT, text);
+        extras.putInt(BridgeProtocol.EXTRA_IME_EXPECTED_DISPLAY_ID, expectedDisplayId);
+        extras.putString(BridgeProtocol.EXTRA_IME_EXPECTED_PKG, expectedPkg != null ? expectedPkg : "");
+        extras.putBoolean(BridgeProtocol.EXTRA_IME_REJECT_SELF_PKG, rejectSelfPackage);
         Bundle res = callHelperProvider(BridgeProtocol.PROVIDER_METHOD_IME_COMMIT_TEXT, extras);
         return res != null && res.getBoolean(BridgeProtocol.EXTRA_IME_COMMITTED, false);
     }

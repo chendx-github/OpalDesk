@@ -8,11 +8,17 @@ import android.view.Display;
 
 import io.github.lengsukq.opaldesk.daemon.DisplayGeometryUtil;
 import io.github.lengsukq.opaldesk.daemon.ipc.BridgeProtocol;
+import io.github.lengsukq.opaldesk.daemon.util.AtomicFiles;
 import io.github.lengsukq.opaldesk.daemon.util.ShellCommand;
 
 import java.io.File;
+import java.io.IOException;
 import java.lang.reflect.Method;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.List;
 import java.util.Locale;
+import java.util.function.Consumer;
 
 /**
  * Manages primary physical display power state (blackout / wake) and secondary external display
@@ -52,6 +58,8 @@ final class AndroidDisplayPowerHelper {
     private final ExternalDisplayOverrideJournal overrideJournal = new ExternalDisplayOverrideJournal();
     private final DisplayPowerBackend powerBackend;
     private final HostScreenWakeMonitor wakeMonitor;
+    private volatile File blackoutBackupFile;
+    private volatile Consumer<Boolean> hostScreenPowerChangeListener;
     private volatile boolean hostScreenOff = false;
     private volatile boolean displayControlResolved = false;
     private volatile Class<?> displayControlClass;
@@ -77,8 +85,64 @@ final class AndroidDisplayPowerHelper {
         overrideJournal.setBackupFile(backupFile);
     }
 
+    void setBlackoutBackupFile(File backupFile) {
+        this.blackoutBackupFile = backupFile;
+    }
+
+    void setHostScreenPowerChangeListener(Consumer<Boolean> listener) {
+        this.hostScreenPowerChangeListener = listener;
+    }
+
     int recoverExternalDisplayOverridesFromPreviousCrash() {
         return overrideJournal.recoverFromPreviousCrash(createOverrideResetter());
+    }
+
+    /**
+     * Startup crash recovery: if a previous daemon crashed while primary physical display blackout
+     * was active, restores the recorded brightness and wakes Display 0 immediately.
+     */
+    boolean recoverHostBlackoutFromPreviousCrash() {
+        File file = this.blackoutBackupFile;
+        if (file == null || !file.isFile()) {
+            return false;
+        }
+        boolean active = false;
+        int rawBrightness = DisplayBrightnessRestorer.INVALID_RAW_BRIGHTNESS;
+        float normalizedBrightness = DisplayBrightnessRestorer.DEFAULT_BRIGHTNESS;
+        try {
+            List<String> lines = Files.readAllLines(file.toPath(), StandardCharsets.UTF_8);
+            for (String rawLine : lines) {
+                if (rawLine == null) continue;
+                String line = rawLine.trim();
+                int eq = line.indexOf('=');
+                if (eq <= 0) continue;
+                String key = line.substring(0, eq).trim();
+                String val = line.substring(eq + 1).trim();
+                if ("active".equals(key)) {
+                    active = "1".equals(val) || "true".equalsIgnoreCase(val);
+                } else if ("rawBrightness".equals(key)) {
+                    try { rawBrightness = Integer.parseInt(val); } catch (NumberFormatException ignored) {}
+                } else if ("normalizedBrightness".equals(key)) {
+                    try { normalizedBrightness = Float.parseFloat(val); } catch (NumberFormatException ignored) {}
+                }
+            }
+        } catch (IOException | RuntimeException e) {
+            System.err.println("OPALDESK_BLACKOUT_BACKUP_LOAD_WARN: " + e.getMessage());
+            active = true;
+        }
+        if (!active) {
+            deleteBlackoutBackupQuietly();
+            return false;
+        }
+        synchronized (displayPowerLock) {
+            savedBrightness = new DisplayBrightnessRestorer.BrightnessSnapshot(rawBrightness, normalizedBrightness);
+            hostScreenOff = true;
+        }
+        boolean recovered = setPrimaryPhysicalDisplayPower(true);
+        if (recovered) {
+            System.out.println("OPALDESK_HOST_BLACKOUT_RECOVERED rawBrightness=" + rawBrightness);
+        }
+        return recovered;
     }
 
     boolean isHostScreenOff() {
@@ -93,8 +157,11 @@ final class AndroidDisplayPowerHelper {
         boolean userActivityOk = false;
         boolean keyEventOk = false;
         boolean ok;
+        boolean stateChanged = false;
+        boolean newHostScreenOff;
         int api = powerBackend.sdkInt();
         synchronized (displayPowerLock) {
+            boolean prevHostScreenOff = hostScreenOff;
             if (!screenOn) {
                 try {
                     DisplayBrightnessRestorer.BrightnessSnapshot snap = powerBackend.captureCurrentBrightness();
@@ -104,6 +171,8 @@ final class AndroidDisplayPowerHelper {
                 } catch (RuntimeException ignored) {
                     savedBrightness = DisplayBrightnessRestorer.BrightnessSnapshot.defaultSnapshot();
                 }
+                // Write-ahead crash-recovery journal BEFORE turning off the physical panel.
+                persistBlackoutBackupQuietly(savedBrightness);
             }
             surfaceControlOk = powerBackend.setSurfaceControlPowerMode(screenOn);
             if (screenOn) {
@@ -120,12 +189,20 @@ final class AndroidDisplayPowerHelper {
                 }
                 powerManagerOk = wakeUpOk || userActivityOk || keyEventOk;
                 ok = surfaceControlOk || powerManagerOk;
+                if (ok) {
+                    deleteBlackoutBackupQuietly();
+                }
             } else {
                 ok = surfaceControlOk;
+                if (!ok) {
+                    deleteBlackoutBackupQuietly();
+                }
             }
             if (ok) {
                 hostScreenOff = !screenOn;
+                stateChanged = (prevHostScreenOff != hostScreenOff);
             }
+            newHostScreenOff = hostScreenOff;
         }
         if (ok) {
             if (!screenOn) {
@@ -137,9 +214,18 @@ final class AndroidDisplayPowerHelper {
             System.err.println("OPALDESK_HOST_SCREEN_WAKE_FAILED surfaceControl=" + surfaceControlOk
                     + " wakeUp=" + wakeUpOk + " userActivity=" + userActivityOk
                     + " keyEvent=" + keyEventOk + " brightOk=" + brightnessOk
-                    + " hostScreenOff=" + hostScreenOff);
-            if (hostScreenOff && !wakeMonitor.isActive()) {
+                    + " hostScreenOff=" + newHostScreenOff);
+            if (newHostScreenOff && !wakeMonitor.isActive()) {
                 startWakeMonitor();
+            }
+        }
+        if (stateChanged) {
+            Consumer<Boolean> listener = this.hostScreenPowerChangeListener;
+            if (listener != null) {
+                try {
+                    listener.accept(newHostScreenOff);
+                } catch (RuntimeException ignored) {
+                }
             }
         }
         System.out.println("OPALDESK_HOST_SCREEN_POWER on=" + screenOn
@@ -149,6 +235,28 @@ final class AndroidDisplayPowerHelper {
                 + " brightOk=" + brightnessOk
                 + " ok=" + ok);
         return ok;
+    }
+
+    private void persistBlackoutBackupQuietly(DisplayBrightnessRestorer.BrightnessSnapshot snap) {
+        File file = this.blackoutBackupFile;
+        if (file == null) return;
+        DisplayBrightnessRestorer.BrightnessSnapshot safe =
+                (snap != null) ? snap : DisplayBrightnessRestorer.BrightnessSnapshot.defaultSnapshot();
+        String content = "active=1\n"
+                + "rawBrightness=" + safe.rawSetting + "\n"
+                + "normalizedBrightness=" + String.format(Locale.US, "%.4f", safe.normalized) + "\n";
+        try {
+            AtomicFiles.writeAtomicUtf8(file, content, AtomicFiles.MODE_OWNER_RW);
+        } catch (IOException e) {
+            System.err.println("OPALDESK_BLACKOUT_BACKUP_SAVE_WARN: " + e.getMessage());
+        }
+    }
+
+    private void deleteBlackoutBackupQuietly() {
+        File file = this.blackoutBackupFile;
+        if (file != null && file.exists() && !file.delete()) {
+            System.err.println("OPALDESK_BLACKOUT_BACKUP_DELETE_WARN path=" + file.getAbsolutePath());
+        }
     }
 
     private void startWakeMonitor() {

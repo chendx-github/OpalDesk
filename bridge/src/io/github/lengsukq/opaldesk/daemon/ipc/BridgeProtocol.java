@@ -47,6 +47,9 @@ public final class BridgeProtocol {
     public static final String EXTRA_IME_INPUT_TYPE = "inputType";
     public static final String EXTRA_IME_COMMIT_TEXT = "text";
     public static final String EXTRA_IME_COMMITTED = "committed";
+    public static final String EXTRA_IME_EXPECTED_DISPLAY_ID = "expectedDisplayId";
+    public static final String EXTRA_IME_EXPECTED_PKG = "expectedPkg";
+    public static final String EXTRA_IME_REJECT_SELF_PKG = "rejectSelfPkg";
     public static final String EXTRA_NOTIF_ACTION_OP = "op";
     public static final String EXTRA_NOTIF_ACTION_KEY = "key";
     public static final String EXTRA_NOTIF_ACTION_REPLY_TEXT = "replyText";
@@ -121,7 +124,7 @@ public final class BridgeProtocol {
     public static final int INPUT_CAPTURE_OP_START = 1;
     public static final int INPUT_CAPTURE_OP_POLL = 2;
 
-    // ---- Built-in / Companion Plugin IME Event Codes (TX_NOTIFY_BRIDGE_IME_EVENT) ----
+    // ---- Built-in Cast Bridge IME Event Codes (TX_NOTIFY_BRIDGE_IME_EVENT) ----
     public static final int BRIDGE_IME_EVT_START_INPUT = 1;
     public static final int BRIDGE_IME_EVT_SHOW_REQUESTED = 2;
     public static final int BRIDGE_IME_EVT_HIDE_OR_FINISH = 3;

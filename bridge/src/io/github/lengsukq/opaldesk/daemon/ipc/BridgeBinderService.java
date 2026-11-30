@@ -24,11 +24,20 @@ import io.github.lengsukq.opaldesk.daemon.stream.OpalCastCompositorBridge;
 import io.github.lengsukq.opaldesk.daemon.stream.RemoteStreamServer;
 import io.github.lengsukq.opaldesk.daemon.util.DaemonLogBuffer;
 
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+
 /**
  * Binder IPC dispatcher for the OpalDesk Universal Compositor, External Display EDID controls,
  * physical mouse display routing, and MacOS OpalCast v1.1 remote streaming.
  */
 public final class BridgeBinderService extends Binder {
+    private static final long HOTSPOT_IPC_TIMEOUT_MS = 8_000L;
+
     private final AndroidServices services;
     private final DaemonConfig config;
     private final HelperClientBridge helperBridge;
@@ -38,6 +47,11 @@ public final class BridgeBinderService extends Binder {
     private final TaskApiAdapter taskApi;
     private final OpalCastCompositorBridge remoteBridge;
     private final Runnable shutdownTrigger;
+    private final ExecutorService hotspotExecutor = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "OpalBinderHotspot");
+        t.setDaemon(true);
+        return t;
+    });
     private volatile AndroidDisplayDriver displayDriver;
     private volatile DexImeManager imeManager;
     private volatile Runnable imePolicySyncTrigger;
@@ -334,6 +348,7 @@ public final class BridgeBinderService extends Binder {
                     reply.writeString(st.usbTetherIp);
                     reply.writeString(st.usbTetherInterface);
                     reply.writeInt(st.tlsBindScope);
+                    reply.writeString(st.standalonePackagesCsv);
                 }
                 return true;
             }
@@ -468,11 +483,19 @@ public final class BridgeBinderService extends Binder {
                 int hostDisplayId = (data.dataAvail() >= 4)
                         ? data.readInt()
                         : android.view.Display.DEFAULT_DISPLAY;
+                int remoteDispId = (remoteBridge != null) ? remoteBridge.getActiveDesktopDisplayId() : -1;
+                boolean isRemoteHostDisplay = (remoteDispId > 0 && hostDisplayId == remoteDispId);
                 if (inputRouter != null) {
-                    inputRouter.setLocalImeActive(focused);
+                    if (remoteDispId <= 0 || !isRemoteHostDisplay) {
+                        inputRouter.setLocalImeActive(focused);
+                    }
                 }
                 if (remoteBridge != null) {
-                    remoteBridge.setLocalHostTextFieldFocused(focused);
+                    if (isRemoteHostDisplay) {
+                        remoteBridge.setLocalHostTextFieldFocused(focused);
+                    } else if (!focused && remoteDispId <= 0) {
+                        remoteBridge.setLocalHostTextFieldFocused(false);
+                    }
                 }
                 if (focused && services != null) {
                     int targetDisplay = (hostDisplayId >= 0)
@@ -665,7 +688,8 @@ public final class BridgeBinderService extends Binder {
                 String yieldedImeId = "";
                 if (evtType == BridgeProtocol.BRIDGE_IME_EVT_YIELD_TO_DISPLAY0) {
                     boolean localDesktopPinned = mouseRouter != null && mouseRouter.isLocalDesktopPinned();
-                    if (!localDesktopPinned && mgr != null) {
+                    boolean hostScreenOff = services != null && services.isHostScreenOff();
+                    if (!localDesktopPinned && !hostScreenOff && mgr != null) {
                         yieldedImeId = mgr.yieldToDisplay0OriginalIme();
                         Runnable sync = this.imePolicySyncTrigger;
                         if (sync != null && !yieldedImeId.isEmpty()) {
@@ -728,9 +752,7 @@ public final class BridgeBinderService extends Binder {
                 String clientId = data.readString();
                 String nonceHex = data.readString();
                 String hmacHex = data.readString();
-                String resultJson = (remoteBridge != null)
-                        ? remoteBridge.triggerHotspotForBleClient(clientId, nonceHex, hmacHex)
-                        : HotspotController.HotspotResult.unauthorized(RemoteStreamServer.DEFAULT_WIFI_PORT).toJson();
+                String resultJson = executeHotspotTriggerBounded(clientId, nonceHex, hmacHex);
                 if (reply != null) reply.writeString(resultJson);
                 return true;
             }
@@ -793,6 +815,43 @@ public final class BridgeBinderService extends Binder {
             }
             default:
                 return super.onTransact(code, data, reply, flags);
+        }
+    }
+
+    private String executeHotspotTriggerBounded(String clientId, String nonceHex, String hmacHex) {
+        if (remoteBridge == null) {
+            return HotspotController.HotspotResult.unauthorized(RemoteStreamServer.DEFAULT_WIFI_PORT).toJson();
+        }
+        Future<String> future = hotspotExecutor.submit(
+                () -> remoteBridge.triggerHotspotForBleClient(clientId, nonceHex, hmacHex));
+        try {
+            return future.get(HOTSPOT_IPC_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+        } catch (TimeoutException te) {
+            future.cancel(true);
+            System.err.println("OPALDESK_HOTSPOT_IPC_TIMEOUT ms=" + HOTSPOT_IPC_TIMEOUT_MS);
+            return new HotspotController.HotspotResult(
+                    HotspotController.STATUS_NEEDS_USER_TOGGLE,
+                    "",
+                    "",
+                    RemoteStreamServer.DEFAULT_WIFI_PORT,
+                    HotspotController.MSG_NEEDS_USER_TOGGLE).toJson();
+        } catch (InterruptedException ie) {
+            Thread.currentThread().interrupt();
+            future.cancel(true);
+            return new HotspotController.HotspotResult(
+                    HotspotController.STATUS_NEEDS_USER_TOGGLE,
+                    "",
+                    "",
+                    RemoteStreamServer.DEFAULT_WIFI_PORT,
+                    HotspotController.MSG_NEEDS_USER_TOGGLE).toJson();
+        } catch (ExecutionException | RuntimeException e) {
+            System.err.println("OPALDESK_HOTSPOT_IPC_ERR: " + e.getMessage());
+            return new HotspotController.HotspotResult(
+                    HotspotController.STATUS_NEEDS_USER_TOGGLE,
+                    "",
+                    "",
+                    RemoteStreamServer.DEFAULT_WIFI_PORT,
+                    HotspotController.MSG_NEEDS_USER_TOGGLE).toJson();
         }
     }
 }

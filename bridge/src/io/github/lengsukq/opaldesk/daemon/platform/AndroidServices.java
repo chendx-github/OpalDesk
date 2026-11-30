@@ -225,6 +225,9 @@ public final class AndroidServices {
 
     public boolean isHostScreenOff() { return displayPowerHelper.isHostScreenOff(); }
     public boolean setPrimaryPhysicalDisplayPower(boolean screenOn) { return displayPowerHelper.setPrimaryPhysicalDisplayPower(screenOn); }
+    public void setHostScreenPowerChangeListener(java.util.function.Consumer<Boolean> listener) {
+        displayPowerHelper.setHostScreenPowerChangeListener(listener);
+    }
     public boolean setExternalDisplayMode(int displayId, int width, int height, float fps) {
         return setExternalDisplayMode(displayId, width, height, fps, BridgeProtocol.EXTERNAL_SCALING_SMART_AUTO);
     }
@@ -242,12 +245,22 @@ public final class AndroidServices {
     public void clearAllForcedExternalDisplaySizes() { displayPowerHelper.clearAllForcedExternalDisplaySizes(); }
 
     public void configureCrashRecoveryBackups(File audioBackupFile, File extDisplayBackupFile) {
+        configureCrashRecoveryBackups(audioBackupFile, extDisplayBackupFile, null);
+    }
+
+    public void configureCrashRecoveryBackups(
+            File audioBackupFile, File extDisplayBackupFile, File blackoutBackupFile) {
         audioRouteHelper.setBackupFile(audioBackupFile);
         displayPowerHelper.setOverrideBackupFile(extDisplayBackupFile);
+        displayPowerHelper.setBlackoutBackupFile(blackoutBackupFile);
     }
 
     public int recoverExternalDisplayOverridesFromPreviousCrash() {
         return displayPowerHelper.recoverExternalDisplayOverridesFromPreviousCrash();
+    }
+
+    public boolean recoverHostBlackoutFromPreviousCrash() {
+        return displayPowerHelper.recoverHostBlackoutFromPreviousCrash();
     }
 
     // ---- Host audio output route delegates ----

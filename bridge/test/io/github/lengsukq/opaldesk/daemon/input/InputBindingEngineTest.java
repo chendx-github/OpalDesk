@@ -246,7 +246,7 @@ public final class InputBindingEngineTest {
     }
 
     @Test
-    public void testHasEnabledKeyBindingAndYuyanImeCoexistenceRoutingPolicy() {
+    public void testHasEnabledKeyBindingAndPhysicalKeyboardRoutingPolicy() {
         assertFalse(InputBindingEngine.hasEnabledKeyBinding(InputBindingRule.defaultRules()));
         List<InputBindingRule> disabledKey = Collections.singletonList(
                 new InputBindingRule("k_off", false, InputBindingRule.TRIGGER_KEY, 131, 0,

@@ -155,6 +155,40 @@ public final class AppOrientationCompatHelper {
         return resetCount;
     }
 
+    /**
+     * Resets any previously applied packages that are no longer active across either local
+     * compositor windows or remote standalone cast sessions.
+     */
+    public int reconcileActivePackages(int sdkInt, Set<String> activePackages) {
+        if (appliedPackages.isEmpty()) return 0;
+        List<String> stale = new ArrayList<>();
+        for (String pkg : appliedPackages) {
+            if (activePackages == null || !activePackages.contains(pkg)) {
+                stale.add(pkg);
+            }
+        }
+        if (stale.isEmpty()) return 0;
+        int resetCount = 0;
+        for (String pkg : stale) {
+            if (!appliedPackages.remove(pkg)) continue;
+            if (sdkInt >= MIN_COMPAT_SDK) {
+                try {
+                    executor.run(buildResetCommand(sdkInt, pkg));
+                    resetCount++;
+                } catch (RuntimeException ignored) {
+                }
+            } else {
+                resetCount++;
+            }
+        }
+        syncBackupAfterMutation();
+        if (resetCount > 0) {
+            System.out.println("OPALDESK_APP_ORIENTATION_COMPAT_RECONCILED reset=" + resetCount
+                    + " remaining=" + appliedPackages.size());
+        }
+        return resetCount;
+    }
+
     /** Resets all compat overrides applied during this daemon session on clean shutdown. */
     public void resetAllApplied(int sdkInt) {
         if (sdkInt < MIN_COMPAT_SDK || appliedPackages.isEmpty()) {
