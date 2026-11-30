@@ -247,9 +247,8 @@ public final class PerDisplayInputRouter {
             if (!localImeActive) {
                 // Establish top display focus BEFORE ACTION_DOWN reaches the app window so
                 // WindowManagerService.hasInputMethodClientFocus() is 100% true when EditText
-                // invokes IMM.showSoftInput() on ACTION_UP! Because all compositor host windows
-                // carry FLAG_NOT_FOCUSABLE and physical mice are display-associated, focusing
-                // ws.displayId here never hijacks hardware cursors or gets stolen back mid-click.
+                // invokes IMM.showSoftInput() on ACTION_UP, and unassociated physical keyboards
+                // deliver keystrokes directly into the focused OpalWin-* display.
                 services.focusDisplay(ws.displayId);
             }
         } else if (masked == MotionEvent.ACTION_MOVE && ws.windowId == lastDownWinId && !tapMovedTooFar) {

@@ -343,120 +343,34 @@ public final class MouseRoutingPolicy {
     }
 
     /**
-     * Returns {@code true} when pure physical keyboards should be associated directly with the
-     * focused {@code OpalWin-*} VirtualDisplay instead of the outer desktop/external display.
-     */
-    public static boolean shouldRoutePhysicalKeyboardToFocusedWindow(
-            boolean workstationDisplayActive,
-            boolean remoteDesktopActive,
-            boolean localImeActive,
-            int dexImeDisplayMode,
-            int focusedWindowDisplayId,
-            boolean hasFocusedWindowUniqueId) {
-        return shouldRoutePhysicalKeyboardToFocusedWindow(
-                workstationDisplayActive,
-                remoteDesktopActive,
-                localImeActive,
-                dexImeDisplayMode,
-                focusedWindowDisplayId,
-                hasFocusedWindowUniqueId,
-                false);
-    }
-
-    /**
-     * Returns {@code true} when pure physical keyboards should be associated directly with the
-     * focused {@code OpalWin-*} VirtualDisplay.
-     *
-     * <p>Even when {@code bridgeImeActive} ({@code OpalYuyanImeService} / {@code OpalDeskImeService})
-     * is active, physical Bluetooth/USB keyboards MUST be associated directly with the focused
-     * {@code OpalWin-*} VirtualDisplay while a DeX window is active: on Android 14–17 / HyperOS,
-     * leaving Bluetooth keyboards unassociated while {@code DesktopActivity} carries
-     * {@code FLAG_NOT_FOCUSABLE} causes keystrokes to route to Display 0 ({@code mCurrentFocus=null})
-     * instead of entering the VirtualDisplay's {@code InputMethodService.onKeyDown()}.
-     * Whenever {@code localImeActive} becomes {@code true} (e.g. OpalDesk search box) or the
-     * workstation exits, this returns {@code false} and immediately unbinds back to Display 0.
-     */
-    public static boolean shouldRoutePhysicalKeyboardToFocusedWindow(
-            boolean workstationDisplayActive,
-            boolean remoteDesktopActive,
-            boolean localImeActive,
-            int dexImeDisplayMode,
-            int focusedWindowDisplayId,
-            boolean hasFocusedWindowUniqueId,
-            boolean bridgeImeActive) {
-        return shouldRoutePhysicalKeyboardToFocusedWindow(
-                workstationDisplayActive,
-                remoteDesktopActive,
-                localImeActive,
-                dexImeDisplayMode,
-                focusedWindowDisplayId,
-                hasFocusedWindowUniqueId,
-                bridgeImeActive,
-                false);
-    }
-
-    /**
-     * When {@code hasEnabledKeyBindings} is {@code true}, keeps physical keyboards routed to the
-     * outer compositor display instead of directly binding them to {@code OpalWin-*} so the
-     * compositor can intercept custom keyboard bindings first and forward all non-mapped typing
-     * keys into {@code OpalWin-*} via kernel {@code /dev/uhid} (allowing Yuyan IME typing and
-     * custom key remapping to work simultaneously without opening the control center).
-     */
-    public static boolean shouldRoutePhysicalKeyboardToFocusedWindow(
-            boolean workstationDisplayActive,
-            boolean remoteDesktopActive,
-            boolean localImeActive,
-            int dexImeDisplayMode,
-            int focusedWindowDisplayId,
-            boolean hasFocusedWindowUniqueId,
-            boolean bridgeImeActive,
-            boolean hasEnabledKeyBindings) {
-        if (hasEnabledKeyBindings) {
-            return false;
-        }
-        if (!workstationDisplayActive || remoteDesktopActive || localImeActive) {
-            return false;
-        }
-        if (dexImeDisplayMode == 2 /* BridgeProtocol.DEX_IME_DISPLAY_FALLBACK_HOST */) {
-            return false;
-        }
-        return focusedWindowDisplayId > 0 && hasFocusedWindowUniqueId;
-    }
-
-    /**
      * Decides whether a candidate peripheral should be bound to {@code outerDisplayId} via
      * {@code UniqueIdAssociation}.
      *
-     * <p>When {@code bridgeImeActive} is {@code true} (and the host compositor window carries
-     * {@code FLAG_NOT_FOCUSABLE}), ONLY pointer-bearing devices that are NOT standalone/composite
-     * window keyboards (i.e. dedicated mice, or sole-pointer keyboard+touchpad combos) bind to
-     * {@code outerDisplayId}; pure/composite alphabetic keyboards stay unassociated so their keys
-     * follow {@code mTopFocusedDisplayId} directly instead of dropping on an unfocusable host.
+     * <p>Strictly pointer-only across ALL displays (both Display 0 and external monitors):
+     * dedicated mice and sole-pointer keyboard+touchpad combos ({@code isMouse && !isWindowKbd})
+     * bind to {@code outerDisplayId} so cursors stay on the desktop surface without duplicating;
+     * pure physical keyboards and composite mechanical keyboards ({@code isWindowKbd == true})
+     * NEVER receive a {@code UniqueIdAssociation}, preventing stranded keyboards on crash/exit
+     * and avoiding dropped keystrokes on non-focusable Presentation windows.
      */
-    public static boolean shouldAssociateDeviceToOuterDisplay(
-            boolean isMouse,
-            boolean isWindowKbd,
-            boolean isExternal,
-            int keyboardType,
-            boolean bridgeImeActive) {
-        return shouldAssociateDeviceToOuterDisplay(
-                isMouse, isWindowKbd, isExternal, keyboardType, bridgeImeActive, false);
+    public static boolean shouldAssociateDeviceToOuterDisplay(boolean isMouse, boolean isWindowKbd) {
+        return isMouse && !isWindowKbd;
     }
 
-    public static boolean shouldAssociateDeviceToOuterDisplay(
-            boolean isMouse,
-            boolean isWindowKbd,
-            boolean isExternal,
-            int keyboardType,
-            boolean bridgeImeActive,
-            boolean hasEnabledKeyBindings) {
-        if (hasEnabledKeyBindings) {
-            return isMouse || (isExternal && keyboardType == KEYBOARD_TYPE_ALPHABETIC);
-        }
-        if (bridgeImeActive) {
-            return isMouse && !isWindowKbd;
-        }
-        return isMouse || (isExternal && keyboardType == KEYBOARD_TYPE_ALPHABETIC);
+    /**
+     * Returns {@code true} only when the daemon should eagerly pre-warm a per-display kernel
+     * {@code /dev/uhid} keyboard on window focus change.
+     *
+     * <p>Pure and composite physical keyboards are never display-associated and therefore follow
+     * {@code mTopFocusedDisplayId} directly into the focused {@code OpalWin-*} without needing a
+     * UHID keyboard device (avoiding unnecessary kernel HID creation and topology resync churn).
+     * Only sole-pointer keyboard+touchpad combos pinned to the outer display rely on host-to-UHID
+     * key forwarding, and any ad-hoc forwarded key still lazily opens UHID on demand.
+     */
+    public static boolean shouldPrewarmUhidKeyboardForFocusedWindow(
+            boolean hasComboKeyboardBoundToOuter,
+            boolean remoteDesktopActive) {
+        return hasComboKeyboardBoundToOuter && !remoteDesktopActive;
     }
 
     /**
@@ -572,9 +486,6 @@ public final class MouseRoutingPolicy {
         }
         if (dexImeDisplayMode == 2 /* DEX_IME_DISPLAY_FALLBACK_HOST */) {
             return 1; // BridgeProtocol.DISPLAY_IME_POLICY_FALLBACK_DISPLAY
-        }
-        if (hasPhysicalKeyboard && showImeWithHardKeyboard == 0 /* HARD_KBD_SOFT_IME_HIDE */) {
-            return 2; // BridgeProtocol.DISPLAY_IME_POLICY_HIDE
         }
         return hasPhysicalKeyboard
                 ? 0 // BridgeProtocol.DISPLAY_IME_POLICY_LOCAL
@@ -831,16 +742,10 @@ public final class MouseRoutingPolicy {
             int dexImeDisplayMode,
             boolean lastTapWasTouch,
             int showImeWithHardKeyboardMode) {
-        if (remoteDesktopActive) return true;
-        if (!hasPhysicalExternalDisplay) return false;
-        boolean allowSoftWithHardKbd = !hasPhysicalKeyboard
-                || showImeWithHardKeyboardMode == 1 /* BridgeProtocol.HARD_KBD_SOFT_IME_SHOW */
-                || (showImeWithHardKeyboardMode != 0 /* BridgeProtocol.HARD_KBD_SOFT_IME_HIDE */
-                        && lastTapWasTouch);
-        if (!allowSoftWithHardKbd) return false;
-        if (dexImeDisplayMode == 1 /* DEX_IME_DISPLAY_ALWAYS_LOCAL */) return true;
-        if (dexImeDisplayMode == 2 /* DEX_IME_DISPLAY_FALLBACK_HOST */) return false;
-        return hasExternalTouchscreen || lastTapWasTouch;
+        // Only remote cast sessions summon the remote receiver's own IME when Display 0 has already
+        // shown a soft keyboard. Local DeX and wired external monitors rely on the host phone's
+        // native IME directly instead of stealing focus into an overlay/Presentation bridge.
+        return remoteDesktopActive;
     }
 
     /**

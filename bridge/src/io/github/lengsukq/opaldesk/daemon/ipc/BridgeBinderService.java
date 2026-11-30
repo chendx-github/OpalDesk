@@ -471,9 +471,6 @@ public final class BridgeBinderService extends Binder {
                 if (inputRouter != null) {
                     inputRouter.setLocalImeActive(focused);
                 }
-                if (mouseRouter != null) {
-                    mouseRouter.setLocalImeActive(focused);
-                }
                 if (remoteBridge != null) {
                     remoteBridge.setLocalHostTextFieldFocused(focused);
                 }
@@ -675,21 +672,10 @@ public final class BridgeBinderService extends Binder {
                             sync.run();
                         }
                     }
-                } else if (evtType == BridgeProtocol.BRIDGE_IME_EVT_PLUGIN_PKG_CHANGED) {
-                    if (helperBridge != null) {
-                        helperBridge.invalidateImePluginCache();
-                    }
-                    if (mgr != null) {
-                        mgr.onPluginPackageChanged();
-                    }
-                    Runnable sync = this.imePolicySyncTrigger;
-                    if (sync != null) {
-                        sync.run();
-                    }
                 } else if (evtType == BridgeProtocol.BRIDGE_IME_EVT_SHOW_REQUESTED) {
                     boolean handledRemote = remoteBridge != null
                             && remoteBridge.onBridgeImeShowRequested(imeDisplayId, pkg != null ? pkg : "", inputType);
-                    if (!handledRemote && mgr != null && !mgr.isPluginImeInstalledSafe()) {
+                    if (!handledRemote) {
                         WindowSession focused = compositor.getFocusedLiveWindow();
                         if (focused != null && focused.isLive()
                                 && (imeDisplayId <= 0 || focused.displayId == imeDisplayId)) {
@@ -701,7 +687,7 @@ public final class BridgeBinderService extends Binder {
                 } else if (evtType == BridgeProtocol.BRIDGE_IME_EVT_HIDE_OR_FINISH) {
                     boolean handledRemote = remoteBridge != null
                             && remoteBridge.onBridgeImeHideRequested(imeDisplayId, pkg != null ? pkg : "");
-                    if (!handledRemote && mgr != null && !mgr.isPluginImeInstalledSafe()) {
+                    if (!handledRemote) {
                         WindowSession focused = compositor.getFocusedLiveWindow();
                         if (focused != null && (imeDisplayId <= 0 || focused.displayId == imeDisplayId)) {
                             helperBridge.pushImeRequest(focused.windowId, false, 0);
@@ -764,10 +750,6 @@ public final class BridgeBinderService extends Binder {
                 String normalized = config.setInputBindingsJson(rulesJson);
                 if (remoteBridge != null) {
                     remoteBridge.reloadInputBindings(normalized);
-                }
-                if (mouseRouter != null) {
-                    mouseRouter.setHasEnabledKeyBindings(
-                            io.github.lengsukq.opaldesk.daemon.input.InputBindingEngine.hasEnabledKeyBindingJson(normalized));
                 }
                 if (reply != null) {
                     reply.writeInt(1);
