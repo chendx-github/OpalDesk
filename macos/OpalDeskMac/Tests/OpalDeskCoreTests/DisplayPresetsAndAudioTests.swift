@@ -196,19 +196,13 @@ struct DisplayPresetsAndAudioTests {
         #expect(Array(esds[24...26]) == [0x06, 0x01, 0x02]) // SLConfigDescriptor
     }
 
-    @Test("WindowActionPayload encodes every WindowActionKind case with exact wire JSON and omits nil fields")
+    @Test("WindowActionPayload encodes every active WindowActionKind case with exact wire JSON and omits nil fields")
     func windowActionTypedKindEncoding() throws {
         let expectedRawValues: [(WindowActionKind, String)] = [
-            (.setAdaptiveSingle, "set_adaptive_single"),
-            (.setSingleWidth, "set_single_width"),
             (.launchApp, "launch_app"),
-            (.setTiling, "set_tiling"),
             (.reloadAppDpi, "reload_app_dpi"),
             (.returnToDesktop, "return_to_desktop"),
-            (.setInputBackend, "set_input_backend"),
-            (.focusWindow, "focus_window"),
-            (.minimizeWindow, "minimize_window"),
-            (.closeWindow, "close_window")
+            (.setInputBackend, "set_input_backend")
         ]
         #expect(WindowActionKind.allCases.count == expectedRawValues.count)
         for (kind, raw) in expectedRawValues {
@@ -216,17 +210,10 @@ struct DisplayPresetsAndAudioTests {
         }
 
         let cases: [(WindowActionPayload, String, Set<String>)] = [
-            (.setAdaptiveSingle(enabled: false, defaultWidthDp: 10), "set_adaptive_single", ["action", "enabled", "defaultWidthDp"]),
-            (.setSingleWidth(pkg: "com.demo", widthPct: 999, remember: false), "set_single_width", ["action", "pkg", "widthPct", "remember"]),
             (.launchApp(pkg: "com.demo", cls: ".Main", mode: .split, slot: 1), "launch_app", ["action", "pkg", "cls", "mode", "slot"]),
-            (.setTiling(topology: .split3Cols, pkgs: ["a", "b", "c"]), "set_tiling", ["action", "topology", "pkgs", "ratios"]),
             (.reloadAppDpi(pkg: "com.demo"), "reload_app_dpi", ["action", "pkg"]),
             (.returnToDesktop(pkg: "com.demo", taskId: 42), "return_to_desktop", ["action", "pkg", "taskId"]),
-            (.setInputBackend(.inject), "set_input_backend", ["action", "backend"]),
-            (.focusWindow(taskId: 77, pkg: "com.demo"), "focus_window", ["action", "taskId", "pkg"]),
-            (.focusWindow(taskId: 77), "focus_window", ["action", "taskId"]),
-            (.minimizeWindow(taskId: 88, pkg: "com.demo"), "minimize_window", ["action", "taskId", "pkg"]),
-            (.closeWindow(taskId: 99, pkg: "com.demo"), "close_window", ["action", "taskId", "pkg"])
+            (.setInputBackend(.inject), "set_input_backend", ["action", "backend"])
         ]
 
         for (payload, expectedAction, expectedKeys) in cases {
@@ -235,14 +222,6 @@ struct DisplayPresetsAndAudioTests {
             #expect(json["action"] as? String == expectedAction)
             #expect(Set(json.keys) == expectedKeys)
         }
-
-        // Verify tiling default ratios for every topology and custom ratio override.
-        for topology in OpalCastTilingTopology.allCases {
-            let defaultTiling = WindowActionPayload.setTiling(topology: topology)
-            #expect(defaultTiling.ratios == topology.defaultRatios)
-        }
-        let customTiling = WindowActionPayload.setTiling(topology: .split2H, pkgs: ["a", "b"], ratios: [65, 35])
-        #expect(customTiling.ratios == [65, 35])
     }
 
     @Test("FileTransferChunkPayload honors 65535-byte UTF-8 boundary and throws fieldTooLong on overflow")

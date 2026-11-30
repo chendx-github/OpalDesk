@@ -141,7 +141,6 @@ public final class AppModel {
     @ObservationIgnored public lazy var finderServicesProvider: FinderServicesProvider = makeFinderServicesProvider()
     @ObservationIgnored let mainSessionAuthLock = OSAllocatedUnfairLock<Bool>(initialState: false)
     @ObservationIgnored var isClipboardSyncRunning: Bool = false
-    @ObservationIgnored var nextCompanionClipboardSeq: Int64 = 1
     @ObservationIgnored var fileBrowserThumbnailCache: [String: Data] = [:]
     @ObservationIgnored var inFlightThumbnailPaths: Set<String> = []
     @ObservationIgnored var fileBrowserDirectoryTask: Task<Void, Never>?
@@ -161,9 +160,11 @@ public final class AppModel {
 
     @ObservationIgnored var isUserInitiatedDisconnect: Bool = false
     @ObservationIgnored var activeSessionGeneration: UInt64 = 0
+    @ObservationIgnored var isTogglingMicrophone: Bool = false
+    @ObservationIgnored var isTogglingCamera: Bool = false
 
     @ObservationIgnored var activeAdbForward: AdbForwardHandle?
-    @ObservationIgnored var popoutAdbForwards: [String: AdbForwardHandle] = [:]
+    @ObservationIgnored var ephemeralTempFilesByTransferId: [UInt32: URL] = [:]
     @ObservationIgnored var activeSessionEndpoint: OpalCastEndpoint?
     @ObservationIgnored var pendingAuth = PendingConnectionAuth()
     @ObservationIgnored var resizeDebounceTask: Task<Void, Never>?
@@ -178,7 +179,10 @@ public final class AppModel {
         let prefs = PreferencesStore()
         let discoveryCoord = DiscoveryCoordinator(customAdbPath: prefs.customAdbPath)
         let extSession = OpalCastSession(trustStore: discoveryCoord.trustStore)
-        let notifBridge = NotificationBridgeManager()
+        let clipSync = ClipboardSyncManager()
+        let notifBridge = NotificationBridgeManager(
+            clipboardWriter: SuppressingClipboardWriter(clipboardSync: clipSync)
+        )
         let mediaRemoteBridge = MediaRemoteBridge()
         let telephonyBridge = CallBridgeManager()
         let remoteFileClient = RemoteFileBrowserClient()
@@ -206,12 +210,18 @@ public final class AppModel {
         self.discovery = discoveryCoord
         self.wifiUpgrade = WifiUpgradeCoordinator()
         self.session = extSession
-        self.streamBridge = StreamSessionBridge(session: extSession, logger: OpalDeskLog.app)
+        self.streamBridge = StreamSessionBridge(
+            session: extSession,
+            logger: OpalDeskLog.app,
+            onCommittedText: { [weak clipSync] text in
+                clipSync?.recordCommittedText(text)
+            }
+        )
         self.videoRenderer = VideoDisplayRenderer()
         self.audioPlayer = AudioStreamPlayer()
         self.micCapturer = MicrophoneStreamCapturer()
         self.cameraCapturer = CameraStreamCapturer()
-        self.clipboardSync = ClipboardSyncManager()
+        self.clipboardSync = clipSync
         self.fileSender = FileSender()
         self.companionManager = companionMgr
         self.notificationBridge = notifBridge
@@ -258,6 +268,11 @@ public final class AppModel {
             self.companionManager.updateDiscoveredDevices(self.discovery.bonjourDevices)
         }
         OpalDeskLog.info("app", "OpalDesk macOS v\(fbConfig.appVersion) initialized")
+        Task.detached(priority: .utility) { [finderMountMgr, adbMgr = discoveryCoord.adbManager] in
+            await finderMountMgr.recoverOrphanedMounts()
+            await adbMgr.recoverOrphanedForwardsOnStartup()
+            PasteboardFileExtractor.sweepStaleMaterializedTempFiles()
+        }
         discoveryCoord.start(
             customAdbPath: { [weak self] in self?.preferences.customAdbPath ?? "" },
             isCanvasActive: { [weak self] in self?.isShowingDisplayCanvas ?? false },
@@ -531,6 +546,8 @@ public final class AppModel {
         fileBrowserDownloadTasks.removeAll()
         activeApkInstallTask?.cancel()
         activeApkInstallTask = nil
+        fileSender.cancelAll()
+        fileBrowserUploadTransferMap.removeAll()
         cancelPendingFileTransferWaiters(reason: OpalL10n.text("app.terminating"))
 
         quickLookCoordinator.closeIfVisible()
@@ -554,7 +571,10 @@ public final class AppModel {
         companionManager.disconnect()
         notificationBridge.stop(clearDelivered: false)
         mediaBridge.stop()
-        fileBrowserClient.handleSessionDisconnected(reason: OpalL10n.text("app.terminating"))
+        fileBrowserClient.handleSessionDisconnected(
+            reason: OpalL10n.text("app.terminating"),
+            synchronousFileCleanup: true
+        )
 
         micCapturer.stop()
         isMicEnabled = false
@@ -564,14 +584,16 @@ public final class AppModel {
         videoRenderer.reset()
         session.disconnect()
 
-        var forwardsToClean = wifiUpgrade.reset()
-        if let active = activeAdbForward {
-            forwardsToClean.append(active)
-            activeAdbForward = nil
+        for tempURL in ephemeralTempFilesByTransferId.values {
+            try? FileManager.default.removeItem(at: tempURL)
         }
-        forwardsToClean.append(contentsOf: popoutAdbForwards.values)
-        popoutAdbForwards.removeAll()
-        Self.detachAdbForwardRemoval(forwardsToClean, adbPath: discovery.adbManager.locateAdb())
+        ephemeralTempFilesByTransferId.removeAll()
+        Self.purgeQuickLookCache()
+        PasteboardFileExtractor.sweepStaleMaterializedTempFiles()
+
+        _ = wifiUpgrade.reset()
+        activeAdbForward = nil
+        discovery.adbManager.detachRemoveAllForwardsForTermination()
     }
 
     // MARK: - Internal Session Lifecycle Helpers

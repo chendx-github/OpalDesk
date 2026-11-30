@@ -8,34 +8,11 @@ import os
 extension AppModel {
     // MARK: - Window Layout & Input Engine Controls (`0x2B WINDOW_ACTION`)
 
-    public func setAdaptiveSingle(enabled: Bool, defaultWidthDp: Int) {
-        let clampedDp = DisplayPresets.clampSingleWidthDp(defaultWidthDp)
-        preferences.adaptiveSingleEnabled = enabled
-        preferences.defaultSingleWidthDp = clampedDp
-        deviceState.adaptiveSingleEnabled = enabled
-        deviceState.defaultSingleWidthDp = clampedDp
-        streamBridge.sendWindowAction(.setAdaptiveSingle(enabled: enabled, defaultWidthDp: clampedDp), isAuthenticated: isAuthenticated)
-    }
-
-    public func setSingleWidthPreset(widthPct: Int, remember: Bool = true) {
-        let clampedPct = DisplayPresets.clampSingleWidthPct(widthPct)
-        streamBridge.sendWindowAction(
-            .setSingleWidth(pkg: deviceState.topAppPackage, widthPct: clampedPct, remember: remember),
-            isAuthenticated: isAuthenticated
-        )
-        showToast(OpalL10n.format("app.controls.width_fmt", clampedPct))
-    }
-
     public func launchApp(_ app: RemoteAppInfo, mode: OpalCastLaunchMode = .adaptive, slot: Int = 0) {
         streamBridge.sendWindowAction(
             .launchApp(pkg: app.pkg, cls: app.cls, mode: mode, slot: slot, userId: app.userId),
             isAuthenticated: isAuthenticated
         )
-    }
-
-    public func setTilingTopology(_ topology: OpalCastTilingTopology, pkgs: [String] = [], ratios: [Int]? = nil) {
-        streamBridge.sendWindowAction(.setTiling(topology: topology, pkgs: pkgs, ratios: ratios), isAuthenticated: isAuthenticated)
-        showToast(topology == .exit ? OpalL10n.text("app.controls.exit_split") : OpalL10n.format("app.controls.switched_layout_fmt", topology.displayName))
     }
 
     public func reloadCurrentAppDPI() {
@@ -132,14 +109,23 @@ extension AppModel {
             disableMicrophone(notifyServer: true)
             return
         }
-        Task { [weak self] in
+        guard !isTogglingMicrophone else { return }
+        isTogglingMicrophone = true
+        let sessionGeneration = activeSessionGeneration
+        Task { @MainActor [weak self] in
             guard let self else { return }
+            defer { self.isTogglingMicrophone = false }
             let granted = await MicrophoneStreamCapturer.requestPermission()
             guard granted else {
                 self.showToast(OpalL10n.text("app.controls.mic_perm"))
                 return
             }
-            guard self.isAuthenticated else { return }
+            guard self.isAuthenticated,
+                  self.activeSessionGeneration == sessionGeneration,
+                  !self.isMicEnabled
+            else {
+                return
+            }
             do {
                 let activeSession = self.session
                 try self.micCapturer.start(sampleRate: MicrophoneStreamCapturer.defaultSampleRate) { pcmData in
@@ -176,14 +162,23 @@ extension AppModel {
             disableCamera(notifyServer: true)
             return
         }
-        Task { [weak self] in
+        guard !isTogglingCamera else { return }
+        isTogglingCamera = true
+        let sessionGeneration = activeSessionGeneration
+        Task { @MainActor [weak self] in
             guard let self else { return }
+            defer { self.isTogglingCamera = false }
             let granted = await CameraStreamCapturer.requestPermission()
             guard granted else {
                 self.showToast(OpalL10n.text("app.controls.cam_perm"))
                 return
             }
-            guard self.isAuthenticated else { return }
+            guard self.isAuthenticated,
+                  self.activeSessionGeneration == sessionGeneration,
+                  !self.isCameraEnabled
+            else {
+                return
+            }
             do {
                 let activeSession = self.session
                 try self.cameraCapturer.start(fps: CameraStreamCapturer.defaultFps) { jpegData in
@@ -236,6 +231,7 @@ extension AppModel {
 
     public func sendFiles(_ urls: [URL], remoteDirectory: String? = nil) {
         guard isAnyChannelConnected else {
+            Self.unlinkEphemeralFinderServiceFiles(urls)
             let msg = OpalL10n.text("app.controls.file_disconnected")
             bannerError = msg
             showToast(msg)
@@ -249,7 +245,7 @@ extension AppModel {
                 overrideName = nil
             }
             do {
-                try fileSender.sendFile(
+                let transferId = try fileSender.sendFile(
                     at: url,
                     remoteFileNameOverride: overrideName,
                     sendFrame: { [weak self] frame in
@@ -260,7 +256,13 @@ extension AppModel {
                         Task { @MainActor [weak self] in self?.handleFileSenderProgress(progress) }
                     }
                 )
+                if Self.isEphemeralFinderServiceFile(url) {
+                    ephemeralTempFilesByTransferId[transferId] = url
+                }
             } catch {
+                if Self.isEphemeralFinderServiceFile(url) {
+                    try? FileManager.default.removeItem(at: url)
+                }
                 OpalDeskLog.file.error("Failed to start file transfer for \(url.lastPathComponent, privacy: .public): \(error.localizedDescription, privacy: .public)")
                 bannerError = error.localizedDescription
             }
@@ -325,12 +327,11 @@ extension AppModel {
             width: max(visible.width - edgePadding * 2, minContentSize.width),
             height: max(visible.height - edgePadding * 2 - titlebarHeight, minContentSize.height)
         )
-        let dockTrayHeight = effectiveDockTrayHeight
         let targetContentSize = CoordinateMapper.adaptedWindowContentSize(
             currentCanvasSize: lastCanvasSize,
             targetVideoWidth: fixed.width,
             targetVideoHeight: fixed.height,
-            taskbarHeight: dockTrayHeight,
+            taskbarHeight: 0,
             maxContentSize: maxContentSize,
             minContentSize: minContentSize
         )
@@ -352,12 +353,10 @@ extension AppModel {
         window.setFrame(NSRect(origin: newOrigin, size: targetFrameSize), display: true, animate: true)
         lastCanvasSize = CGSize(
             width: targetContentSize.width,
-            height: max(targetContentSize.height - dockTrayHeight, 1)
+            height: max(targetContentSize.height, 1)
         )
         lastBackingScale = window.backingScaleFactor
     }
-
-    var effectiveDockTrayHeight: CGFloat { 0 }
 
     private func resolvedMainDisplayWindow() -> NSWindow? {
         if let mainDisplayWindow { return mainDisplayWindow }

@@ -29,6 +29,9 @@ public final class DisplayCanvasNSView: NSView {
 
     public var config: DisplayCanvasConfig {
         didSet {
+            if oldValue.isCanvasInteractive && !config.isCanvasInteractive {
+                releaseAllActiveInputs()
+            }
             if oldValue.enableEdgeNavigationGestures != config.enableEdgeNavigationGestures {
                 let cancelled = edgeGestureSynthesizer.setEnabled(config.enableEdgeNavigationGestures)
                 for payload in cancelled {
@@ -67,9 +70,10 @@ public final class DisplayCanvasNSView: NSView {
     var imeHandledCurrentKeyDown: Bool = false
     var didReceiveDoCommandInCurrentKeyDown: Bool = false
     var didReceivePlainAsciiInsertInCurrentKeyDown: Bool = false
+    var isInKeyDownEvent: Bool = false
+    var didCommitTextInCurrentKeyDown: Bool = false
     var lastModifierFlags: NSEvent.ModifierFlags = []
-    var consumedShortcutKeyCodes: Set<UInt16> = []
-    var imeConsumedKeyCodes: Set<UInt16> = []
+    var pressedAndroidKeysByMacKeyCode: [UInt16: Int32] = [:]
     var lastClickLocalPoint: CGPoint?
     nonisolated(unsafe) private var windowObservers: [NSObjectProtocol] = []
 
@@ -86,7 +90,7 @@ public final class DisplayCanvasNSView: NSView {
         )
         super.init(frame: .zero)
         wantsLayer = true
-        layer?.backgroundColor = DeXTheme.canvasNSColor.cgColor
+        layer?.backgroundColor = CanvasTheme.canvasNSColor.cgColor
         allowedTouchTypes = [.indirect]
         wantsRestingTouches = false
         videoLayer.frame = bounds
@@ -130,7 +134,7 @@ public final class DisplayCanvasNSView: NSView {
         }
         let accepted = super.becomeFirstResponder()
         if accepted {
-            lastModifierFlags = NSEvent.modifierFlags.intersection(.deviceIndependentFlagsMask)
+            lastModifierFlags = NSEvent.modifierFlags
             if window?.isKeyWindow == true {
                 inputContext?.activate()
             }
@@ -139,8 +143,64 @@ public final class DisplayCanvasNSView: NSView {
     }
 
     public override func resignFirstResponder() -> Bool {
+        releaseAllActiveInputs()
         deactivateInputContextIfNeeded()
         return super.resignFirstResponder()
+    }
+
+    /// Synthesizes clean release events for every held Android key/modifier, mouse button,
+    /// and in-flight multi-touch/edge gesture so focus loss, sheet presentation, or disconnect
+    /// never leaves stuck inputs on Android.
+    public func releaseAllActiveInputs() {
+        if !pressedAndroidKeysByMacKeyCode.isEmpty {
+            let held = pressedAndroidKeysByMacKeyCode
+            pressedAndroidKeysByMacKeyCode.removeAll()
+            let nonModifiers = held.filter { !KeyCodeMapper.isModifierKeyCode($0.key) }
+            let modifiers = held.filter { KeyCodeMapper.isModifierKeyCode($0.key) }
+            for (_, androidKeyCode) in nonModifiers {
+                callbacks.onKey(InputKeyPayload(action: .up, androidKeyCode: androidKeyCode, metaState: 0, repeatCount: 0))
+            }
+            for (_, androidKeyCode) in modifiers {
+                callbacks.onKey(InputKeyPayload(action: .up, androidKeyCode: androidKeyCode, metaState: 0, repeatCount: 0))
+            }
+        }
+
+        if !pressedButtons.isEmpty {
+            let remainingMask = pressedButtons.rawValue
+            for bit in 0...OpalCastMouseButtons.maxExtendedButtonNumber {
+                let buttonMask = UInt32(1) << UInt32(bit)
+                guard (remainingMask & buttonMask) != 0 else { continue }
+                let button = OpalCastMouseButtons(rawValue: buttonMask)
+                pressedButtons.remove(button)
+                callbacks.onMouse(InputMousePayload(
+                    action: .buttonUp,
+                    x: Float(lastDisplayPoint.x),
+                    y: Float(lastDisplayPoint.y),
+                    buttons: pressedButtons,
+                    actionButton: buttonMask
+                ))
+            }
+            pressedButtons = []
+        }
+
+        if twoFingerTransform.isActive {
+            let cancelled = twoFingerTransform.cancel(videoWidth: config.videoWidth, videoHeight: config.videoHeight)
+            for payload in cancelled {
+                callbacks.onTouch(payload)
+            }
+        }
+
+        let edgeCancelled = edgeGestureSynthesizer.cancel()
+        for payload in edgeCancelled {
+            callbacks.onTouch(payload)
+        }
+        if lastReportedEdgeZone != nil {
+            lastReportedEdgeZone = nil
+            callbacks.onEdgeGestureChange?(nil)
+        }
+        threeFingerStartCentroid = nil
+        threeFingerDidTrigger = false
+        suppressMomentumScrollUntilIdle = false
     }
 
     public func deactivateInputContextIfNeeded() {
@@ -148,15 +208,20 @@ public final class DisplayCanvasNSView: NSView {
             inputContext?.discardMarkedText()
             unmarkText()
         }
-        imeConsumedKeyCodes.removeAll()
         inputContext?.deactivate()
     }
 
     public func relinquishFirstResponderForModal() {
+        releaseAllActiveInputs()
         deactivateInputContextIfNeeded()
         if let window, window.firstResponder === self {
             window.makeFirstResponder(nil)
         }
+    }
+
+    private func handleWindowResignedKey() {
+        releaseAllActiveInputs()
+        deactivateInputContextIfNeeded()
     }
 
     public func claimFirstResponderIfNeeded() {
@@ -187,6 +252,10 @@ public final class DisplayCanvasNSView: NSView {
     }
 
     public override func viewWillMove(toWindow newWindow: NSWindow?) {
+        if newWindow == nil {
+            releaseAllActiveInputs()
+            deactivateInputContextIfNeeded()
+        }
         super.viewWillMove(toWindow: newWindow)
         removeWindowObservers()
     }
@@ -201,7 +270,7 @@ public final class DisplayCanvasNSView: NSView {
                 Task { @MainActor [weak self] in self?.claimFirstResponderIfNeeded() }
             },
             center.addObserver(forName: NSWindow.didResignKeyNotification, object: window, queue: .main) { [weak self] _ in
-                Task { @MainActor [weak self] in self?.deactivateInputContextIfNeeded() }
+                Task { @MainActor [weak self] in self?.handleWindowResignedKey() }
             },
             center.addObserver(forName: NSWindow.willBeginSheetNotification, object: window, queue: .main) { [weak self] _ in
                 Task { @MainActor [weak self] in self?.relinquishFirstResponderForModal() }
@@ -319,15 +388,22 @@ public final class DisplayCanvasNSView: NSView {
         ))
     }
 
+    private func discardMarkedTextIfNeeded() {
+        if hasMarkedText() {
+            inputContext?.discardMarkedText()
+            unmarkText()
+        }
+    }
+
     public override func mouseDown(with event: NSEvent) {
         lastClickLocalPoint = convert(event.locationInWindow, from: nil)
         claimFirstResponderIfNeeded()
         if hasMarkedText() {
             let handled = inputContext?.handleEvent(event) ?? false
-            if !handled && hasMarkedText() {
-                inputContext?.discardMarkedText()
-                unmarkText()
+            if handled {
+                return
             }
+            discardMarkedTextIfNeeded()
         }
         callbacks.onCanvasInteract?()
         handleButton(event: event, button: .primary, isDown: true)
@@ -340,6 +416,7 @@ public final class DisplayCanvasNSView: NSView {
     public override func rightMouseDown(with event: NSEvent) {
         lastClickLocalPoint = convert(event.locationInWindow, from: nil)
         claimFirstResponderIfNeeded()
+        discardMarkedTextIfNeeded()
         callbacks.onCanvasInteract?()
         handleButton(event: event, button: .secondary, isDown: true)
     }
@@ -351,6 +428,7 @@ public final class DisplayCanvasNSView: NSView {
     public override func otherMouseDown(with event: NSEvent) {
         lastClickLocalPoint = convert(event.locationInWindow, from: nil)
         claimFirstResponderIfNeeded()
+        discardMarkedTextIfNeeded()
         handleButton(event: event, button: mapOtherMouseButton(event.buttonNumber), isDown: true)
     }
 
@@ -383,6 +461,9 @@ public final class DisplayCanvasNSView: NSView {
     }
 
     private func handleButton(event: NSEvent, button: OpalCastMouseButtons, isDown: Bool) {
+        if !isDown && !pressedButtons.contains(button) {
+            return
+        }
         let pt = mapEventPoint(event)
         if isDown {
             pressedButtons.insert(button)

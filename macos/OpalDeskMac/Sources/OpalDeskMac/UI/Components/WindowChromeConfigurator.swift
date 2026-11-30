@@ -49,7 +49,7 @@ struct WindowChromeConfigurator: NSViewRepresentable {
             if !isImmersiveCanvas {
                 window.styleMask.insert(.fullSizeContentView)
             }
-            window.backgroundColor = isImmersiveCanvas ? DeXTheme.canvasNSColor : .clear
+            window.backgroundColor = isImmersiveCanvas ? CanvasTheme.canvasNSColor : .clear
             window.appearance = isImmersiveCanvas ? NSAppearance(named: .darkAqua) : nil
             window.isMovableByWindowBackground = !isImmersiveCanvas
         }

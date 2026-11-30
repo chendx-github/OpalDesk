@@ -24,7 +24,7 @@ public struct DisplayWindowView: View {
         canvasStage
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .clipped()
-            .background(DeXTheme.canvasBackground)
+            .background(CanvasTheme.canvasBackground)
             .preferredColorScheme(.dark)
             .background(WindowChromeConfigurator(isImmersiveCanvas: true) { window in
                 model.mainDisplayWindow = window
@@ -74,7 +74,7 @@ public struct DisplayWindowView: View {
 
     private var canvasStage: some View {
         ZStack {
-            DeXTheme.canvasBackground
+            CanvasTheme.canvasBackground
 
             InteractiveDisplayNSView(
                 videoRenderer: model.videoRenderer,
@@ -317,7 +317,10 @@ public struct DisplayWindowView: View {
             isActive: model.preferences.hideLocalCursor,
             tint: .cyan,
             help: OpalL10n.text("display.cursor.help")
-        ) { model.preferences.hideLocalCursor.toggle() }
+        ) {
+            model.preferences.hideLocalCursor.toggle()
+            model.popoutManager.updateHideLocalCursor(model.preferences.hideLocalCursor)
+        }
 
         Menu {
             ForEach(DisplayPresets.bitrateOptionsKbps, id: \.self) { kbps in
