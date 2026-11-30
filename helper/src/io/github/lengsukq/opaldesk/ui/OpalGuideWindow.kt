@@ -155,6 +155,7 @@ fun GuideIconContextMenu(
     val shape = RoundedCornerShape(16.dp)
     Column(
         modifier = modifier
+            .desktopPanelEntrance()
             .width(214.dp)
             .liquidGlassSurface(
                 shape = shape,
@@ -252,6 +253,7 @@ fun DexFeatureGuideWindow(
 
     Column(
         modifier = modifier
+            .desktopPanelEntrance()
             .widthIn(max = 640.dp)
             .fillMaxWidth()
             .heightIn(max = maxHeight)

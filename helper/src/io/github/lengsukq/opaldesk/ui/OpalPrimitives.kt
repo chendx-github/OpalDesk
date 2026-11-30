@@ -387,7 +387,7 @@ fun OpalButton(
             .clip(shape)
             .background(bg)
             .border(0.8.dp, borderCol, shape)
-            .then(if (enabled) Modifier.clickable(onClick = onClick) else Modifier)
+            .then(if (enabled) Modifier.desktopMotionClick(onClick = onClick) else Modifier)
             .padding(
                 horizontal = if (compact) 12.dp else 16.dp,
                 vertical = if (compact) 7.dp else 10.dp,

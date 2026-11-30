@@ -1,6 +1,8 @@
 package io.github.lengsukq.opaldesk.compositor
 
 import android.os.SystemClock
+import io.github.lengsukq.opaldesk.ui.desktopPanelEntrance
+import io.github.lengsukq.opaldesk.ui.desktopMotionClick
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -36,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -86,6 +89,7 @@ fun WindowTilingPopover(
     Column(
         modifier = modifier
             .width(344.dp)
+            .desktopPanelEntrance()
             .liquidGlassSurface(
                 shape = shape,
                 fill = OpalPalette.LiquidPopoverFill,
@@ -148,7 +152,7 @@ internal fun TilingPresetTile(
             .clip(tileShape)
             .background(OpalPalette.ChipFill)
             .border(0.75.dp, OpalPalette.BorderHairline, tileShape)
-            .then(if (enabled) Modifier.clickable(onClick = onClick) else Modifier)
+            .then(if (enabled) Modifier.desktopMotionClick(onClick = onClick) else Modifier)
             .padding(vertical = 10.dp, horizontal = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -200,6 +204,7 @@ fun TaskbarContextMenuPopover(
     Column(
         modifier = modifier
             .width(244.dp)
+            .desktopPanelEntrance()
             .liquidGlassSurface(
                 shape = shape,
                 fill = OpalPalette.LiquidPopoverFill,
@@ -357,6 +362,7 @@ fun DesktopWallpaperContextMenu(
     Column(
         modifier = modifier
             .width(248.dp)
+            .desktopPanelEntrance()
             .heightIn(max = 560.dp)
             .liquidGlassSurface(
                 shape = shape,
@@ -489,7 +495,7 @@ private fun ContextMenuRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
-            .clickable(onClick = onClick)
+            .desktopMotionClick(onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 8.dp),
     ) {
         OpalText(text = title, fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = textColor)
@@ -518,6 +524,9 @@ fun FullscreenExitOverlay(
     onReturnToDesktop: () -> Unit,
     onOpenControlCenter: () -> Unit,
     modifier: Modifier = Modifier,
+    onOpenAppDpi: (() -> Unit)? = null,
+    onOpenMoreMenu: (Offset, List<WindowHeaderAction>) -> Unit = { _, _ -> },
+    moreMenuOpen: Boolean = false,
 ) {
     var expanded by remember { mutableStateOf(true) }
     var initialReveal by remember { mutableStateOf(true) }
@@ -525,8 +534,8 @@ fun FullscreenExitOverlay(
     var manualCollapseAtMs by remember { mutableLongStateOf(0L) }
     val swapHeaderButtons by AppPrefs.swapWindowHeaderButtonsFlow.collectAsState()
 
-    LaunchedEffect(expanded, isPointerHovering, initialReveal) {
-        if (!expanded || isPointerHovering) return@LaunchedEffect
+    LaunchedEffect(expanded, isPointerHovering, initialReveal, moreMenuOpen) {
+        if (!expanded || isPointerHovering || moreMenuOpen) return@LaunchedEffect
         delay(if (initialReveal) FULLSCREEN_INITIAL_REVEAL_MS else FULLSCREEN_AUTO_HIDE_MS)
         initialReveal = false
         expanded = false
@@ -685,31 +694,6 @@ fun FullscreenExitOverlay(
                 )
                 OpalTopPillDivider()
                 OpalTopPillChip(
-                    label = stringResource(R.string.taskbar_fs_exit),
-                    glyph = ChromeGlyph.EXIT_FULLSCREEN,
-                    filled = true,
-                    activeColor = OpalPalette.AccentBlue,
-                    onClick = {
-                        isPointerHovering = false
-                        expanded = false
-                        onExitFullscreen()
-                    },
-                )
-                if (onToggleOrientation != null) {
-                    OpalTopPillChip(
-                        label = stringResource(R.string.taskbar_fs_rotate),
-                        glyph = ChromeGlyph.ORIENTATION,
-                        tint = OpalPalette.AccentEmerald,
-                        active = true,
-                        activeColor = OpalPalette.AccentEmerald,
-                        onClick = {
-                            isPointerHovering = false
-                            expanded = false
-                            onToggleOrientation()
-                        },
-                    )
-                }
-                OpalTopPillChip(
                     label = stringResource(R.string.taskbar_fs_desktop),
                     glyph = ChromeGlyph.HOME_HOUSE,
                     tint = OpalPalette.AccentCyan,
@@ -734,15 +718,24 @@ fun FullscreenExitOverlay(
                         },
                     )
                 }
-                OpalTopPillIconButton(
-                    glyph = ChromeGlyph.CONTROL_CENTER,
-                    contentDescription = stringResource(R.string.taskbar_cc_title),
-                    onClick = {
+                if (onOpenAppDpi != null) {
+                    OpalTopPillChip(label = "DPI", onClick = {
                         isPointerHovering = false
                         expanded = false
-                        onOpenControlCenter()
-                    },
-                )
+                        onOpenAppDpi()
+                    })
+                }
+                val rotateLabel = stringResource(R.string.taskbar_fs_rotate)
+                val controlCenterLabel = stringResource(R.string.taskbar_cc_title)
+                HeaderMoreButton(focused = true) { anchor ->
+                    val actions = buildList {
+                        if (onToggleOrientation != null) {
+                            add(WindowHeaderAction(rotateLabel, icon = WindowMenuIcon.ROTATE) { expanded = false; onToggleOrientation() })
+                        }
+                        add(WindowHeaderAction(controlCenterLabel, icon = WindowMenuIcon.CONTROL_CENTER) { expanded = false; onOpenControlCenter() })
+                    }
+                    onOpenMoreMenu(anchor, actions)
+                }
                 OpalTopPillIconButton(
                     glyph = ChromeGlyph.CHEVRON_UP,
                     contentDescription = stringResource(R.string.taskbar_fs_collapse),

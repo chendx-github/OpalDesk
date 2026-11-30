@@ -36,6 +36,8 @@ import io.github.lengsukq.opaldesk.widgets.DesktopWidgetCallbacks
 import io.github.lengsukq.opaldesk.widgets.DesktopWidgetInstance
 import io.github.lengsukq.opaldesk.widgets.WidgetAppShortcut
 import io.github.lengsukq.opaldesk.widgets.WidgetSizeClass
+import io.github.lengsukq.opaldesk.widgets.options
+import io.github.lengsukq.opaldesk.widgets.stringList
 import io.github.lengsukq.opaldesk.widgets.WidgetWorkstationSnapshot
 
 private data class QuickTileAction(
@@ -172,13 +174,14 @@ fun QuickActionTilesWidgetContent(
         ),
     )
 
-    val (gridCols, gridRows) = when {
-        instance.colSpan >= 4 -> 4 to 2
-        instance.colSpan == 3 -> 3 to 2
-        instance.rowSpan >= 3 -> 2 to 3
-        else -> 2 to 2
+    val (gridCols, gridRows) = when (sizeClass) {
+        WidgetSizeClass.COMPACT -> 2 to 2
+        WidgetSizeClass.MEDIUM -> 3 to 2
+        WidgetSizeClass.EXPANDED -> 4 to 2
     }
-    val visibleTiles = allTiles.take(gridCols * gridRows)
+    val config = instance.options()
+    val orderedTiles = config.stringList("tiles")?.mapNotNull { id -> allTiles.firstOrNull { it.id == id } } ?: allTiles
+    val visibleTiles = orderedTiles.take(gridCols * gridRows)
     val rows = visibleTiles.chunked(gridCols)
     val showSubtitle = sizeClass != WidgetSizeClass.COMPACT && instance.rowSpan >= 3
 

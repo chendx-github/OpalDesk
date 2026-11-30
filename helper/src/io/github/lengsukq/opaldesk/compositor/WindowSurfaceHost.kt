@@ -58,10 +58,11 @@ fun WindowSurfaceHost(
     resizeCommitToken: Long = 0L,
     resizeCommitShrink: Boolean = false,
     modifier: Modifier = Modifier,
+    topCropPreviewDp: Int? = null,
 ) {
     val hostCtx = LocalContext.current
     val profileState by ProfileConfigStore.stateFlow.collectAsState()
-    val cropDp = profileState.workingConfig.appTopCropDps[window.pkg] ?: 0
+    val cropDp = topCropPreviewDp ?: profileState.workingConfig.appTopCropDps[window.pkg] ?: 0
     val cropTopDisplayPx = if (cropDp > 0) {
         val dpi = window.contentDpi.coerceAtLeast(120)
         val maxCrop = (window.contentHeight * 0.14f).roundToInt().coerceAtLeast(0)

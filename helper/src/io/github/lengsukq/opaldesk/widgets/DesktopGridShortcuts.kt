@@ -3,6 +3,7 @@ package io.github.lengsukq.opaldesk.widgets
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import io.github.lengsukq.opaldesk.ui.desktopMotionClick
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -284,7 +285,7 @@ private fun DexSettingsDesktopIconTile(
         modifier = modifier
             .width(74.dp)
             .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onOpen)
+            .desktopMotionClick(onClick = onOpen)
             .padding(vertical = 6.dp, horizontal = 4.dp),
     ) {
         val isDark = OpalPalette.isDark

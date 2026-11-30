@@ -1,6 +1,7 @@
 package io.github.lengsukq.opaldesk.compositor
 
 import android.os.SystemClock
+import io.github.lengsukq.opaldesk.ui.desktopMotionClick
 import android.view.InputDevice
 import android.view.MotionEvent
 import androidx.compose.foundation.Canvas
@@ -37,6 +38,11 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.res.stringResource
+import io.github.lengsukq.opaldesk.R
+import io.github.lengsukq.opaldesk.ui.OpalText
 import androidx.compose.ui.zIndex
 import io.github.lengsukq.opaldesk.BridgeClient
 import io.github.lengsukq.opaldesk.protocol.BridgeProtocol
@@ -60,7 +66,7 @@ internal fun HeaderSubtleIconButton(
         modifier = Modifier
             .size(24.dp)
             .clip(RoundedCornerShape(6.dp))
-            .clickable(onClick = onClick),
+            .desktopMotionClick(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         OpalGlyphIcon(
@@ -68,6 +74,23 @@ internal fun HeaderSubtleIconButton(
             tint = if (focused) OpalPalette.TextSecondary else OpalPalette.TextMuted,
             size = 13.dp,
         )
+    }
+}
+
+@Composable
+internal fun HeaderDpiButton(focused: Boolean, onClick: () -> Unit) {
+    val description = stringResource(R.string.taskbar_ctx_custom_dpi)
+    Box(
+        modifier = Modifier
+            .size(width = 28.dp, height = 24.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .background(if (focused) OpalPalette.ChipFill else Color.Transparent)
+            .semantics { contentDescription = description }
+            .desktopMotionClick(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        OpalText(text = "DPI", fontSize = 9.sp, fontWeight = FontWeight.SemiBold,
+            color = if (focused) OpalPalette.TextSecondary else OpalPalette.TextMuted, maxLines = 1)
     }
 }
 
@@ -92,7 +115,7 @@ internal fun HeaderPinIconButton(
                 color = if (pinned) OpalPalette.AccentBlue.copy(alpha = 0.50f) else Color.Transparent,
                 shape = RoundedCornerShape(6.dp),
             )
-            .clickable(onClick = onClick),
+            .desktopMotionClick(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Canvas(modifier = Modifier.size(12.dp)) {
@@ -127,7 +150,7 @@ internal fun HeaderProfileIconButton(
             .background(if (focused) OpalPalette.ChipFill else Color.Transparent)
             .border(0.6.dp, OpalPalette.BorderHairline, RoundedCornerShape(6.dp))
             .semantics { this.contentDescription = contentDescription }
-            .clickable(onClick = onClick),
+            .desktopMotionClick(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Canvas(modifier = Modifier.size(13.dp)) {

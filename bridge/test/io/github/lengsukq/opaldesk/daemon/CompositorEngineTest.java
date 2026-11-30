@@ -763,4 +763,66 @@ public class CompositorEngineTest {
         assertTrue(engine.switchNextWindow());
         assertTrue(engine.getWindowSnapshot(w2).focused);
     }
+
+    @Test
+    public void testSwitchingToAndFromTabletProfileColdRelaunchesOnSw600dpDisplayAndSkipsSettings() throws Exception {
+        File confF = new File(tmpDir.getRoot(), "tablet_dual_main.conf");
+        File profF = new File(tmpDir.getRoot(), "tablet_dual_prof.conf");
+        DaemonConfig cfg = new DaemonConfig(confF, profF);
+        cfg.updateRuntimeConfig(BridgeProtocol.INPUT_BACKEND_AUTO, 4, 2560, 1600, 360);
+        cfg.updateDisplayPrefs(cfg.getTargetFps(), 130);
+        assertEquals(130, cfg.getWindowDpiScalePct());
+
+        RecordingDriver driver = new RecordingDriver();
+        VirtualDisplayPool pool = new VirtualDisplayPool(driver, 4, false);
+        FakeRuntime runtime = new FakeRuntime(driver.events);
+        CompositorEngine engine = new CompositorEngine(cfg, pool, runtime, null);
+
+        // 1. Third-party app starts in PORTRAIT -> switch to TABLET triggers sw600dp resize + cold relaunch
+        int w1 = engine.openOrFocusWindow("com.tencent.mm", "", BridgeProtocol.PROFILE_PORTRAIT, 0, 0, 0, 0);
+        int d1 = engine.attachWindowSurface(w1, new Object(), 720, 1440, 280, 60f);
+        int oldTid = engine.getWindowSnapshot(w1).taskId;
+        int launchesBefore = runtime.launchCount;
+        driver.events.clear();
+        runtime.forceStoppedPackages.clear();
+
+        assertTrue(engine.performWindowAction(w1, BridgeProtocol.WIN_ACTION_SET_PROFILE_TABLET, null));
+        WindowSession tabletWs = engine.getWindowSnapshot(w1);
+        assertEquals(WindowProfile.TABLET, tabletWs.profile);
+        assertEquals("VirtualDisplay must stay alive across TABLET profile cold relaunch", d1, tabletWs.displayId);
+        float swDp = (Math.min(tabletWs.contentWidth, tabletWs.contentHeight) * 160f) / tabletWs.contentDpi;
+        assertTrue("TABLET profile must guarantee sw >= 600dp even at 130% DPI scale, got " + swDp, swDp >= 600f);
+        assertTrue("Entering TABLET profile must remove old task", runtime.removedTasks.contains(oldTid));
+        assertTrue("Entering TABLET profile must force-stop to clear cached phone layout",
+                runtime.forceStoppedPackages.contains("com.tencent.mm"));
+        assertEquals("Entering TABLET profile must relaunch fresh on the sw600dp VirtualDisplay",
+                launchesBefore + 1, runtime.launchCount);
+
+        // 2. Switching away from TABLET to PORTRAIT also cold-relaunches cleanly
+        runtime.forceStoppedPackages.clear();
+        int launchesBeforePortrait = runtime.launchCount;
+        assertTrue(engine.performWindowAction(w1, BridgeProtocol.WIN_ACTION_SET_PROFILE_PORTRAIT, null));
+        assertEquals(WindowProfile.PORTRAIT, engine.getWindowSnapshot(w1).profile);
+        assertTrue("Leaving TABLET profile must force-stop so app exits tablet mode cleanly",
+                runtime.forceStoppedPackages.contains("com.tencent.mm"));
+        assertEquals(launchesBeforePortrait + 1, runtime.launchCount);
+
+        // 3. Switching PORTRAIT -> DESKTOP (non-TABLET) must NOT force-stop or cold-relaunch
+        runtime.forceStoppedPackages.clear();
+        int launchesBeforeDesktop = runtime.launchCount;
+        assertTrue(engine.performWindowAction(w1, BridgeProtocol.WIN_ACTION_SET_PROFILE_DESKTOP, null));
+        assertEquals(WindowProfile.DESKTOP, engine.getWindowSnapshot(w1).profile);
+        assertFalse("PORTRAIT -> DESKTOP should resize live without force-stop",
+                runtime.forceStoppedPackages.contains("com.tencent.mm"));
+        assertEquals(launchesBeforeDesktop, runtime.launchCount);
+
+        // 4. Protected system package (com.android.settings) must NOT be force-stopped when switching to TABLET
+        int wSettings = engine.openOrFocusWindow("com.android.settings", "", BridgeProtocol.PROFILE_DESKTOP, 0, 0, 0, 0);
+        engine.attachWindowSurface(wSettings, new Object(), 1200, 800, 240, 60f);
+        runtime.forceStoppedPackages.clear();
+        assertTrue(engine.performWindowAction(wSettings, BridgeProtocol.WIN_ACTION_SET_PROFILE_TABLET, null));
+        assertEquals(WindowProfile.TABLET, engine.getWindowSnapshot(wSettings).profile);
+        assertFalse("com.android.settings must never be force-stopped on TABLET profile switch",
+                runtime.forceStoppedPackages.contains("com.android.settings"));
+    }
 }

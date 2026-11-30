@@ -538,14 +538,21 @@ private fun WorkspaceSpotlightHost(
                     val entry = appsByKey[item.appKey]
                         ?: InstalledAppEntry(item.pkg, item.activityClass, item.label, item.userId, item.profileType)
                     val running = scene.windows.firstOrNull { it.pkg == entry.pkg && it.userId == entry.userId }
-                    ui.showSpotlight = false
-                    ui.contextMenuTarget = Triple(entry.appKey, running, rootPos)
+                    ui.openSpotlightAppMenu(entry.appKey, running, rootPos)
                 },
                 modifier = drawerModifier,
             )
         },
+        onContextItem = { item, rootPos ->
+            val running = if (item.category == SpotlightCategory.RUNNING_WINDOW) {
+                scene.windows.firstOrNull { it.windowId.toString() == item.id.removePrefix("win:") }
+            } else {
+                scene.windows.firstOrNull { it.appKey == item.payload }
+            }
+            ui.openSpotlightAppMenu(item.payload, running, rootPos)
+        },
         onSelectItem = { chosen ->
-            handleWorkspaceSpotlightSelection(
+            if (ui.contextMenuTarget == null) handleWorkspaceSpotlightSelection(
                 ctx = ctx,
                 scope = scope,
                 ui = ui,
@@ -568,7 +575,7 @@ private fun WorkspaceSpotlightHost(
                 onOpenConsoleSection = onOpenConsoleSection,
             )
         },
-        onDismiss = { ui.showSpotlight = false },
+        onDismiss = { ui.dismissSpotlightLayer() },
         modifier = Modifier.zIndex(10_048f),
     )
 }

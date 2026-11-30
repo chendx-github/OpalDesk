@@ -1,6 +1,8 @@
 package io.github.lengsukq.opaldesk.compositor
 
 import androidx.compose.animation.AnimatedVisibility
+import io.github.lengsukq.opaldesk.ui.desktopMotionClick
+import io.github.lengsukq.opaldesk.ui.DesktopMotion
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -131,6 +133,9 @@ fun DexMacTaskbar(
     onContextApp: (String, CompositorWindow?, Offset) -> Unit,
     onCollapseToOrb: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
+    dexSettingsRunning: Boolean = false,
+    dexSettingsActive: Boolean = false,
+    onToggleDexSettings: () -> Unit = {},
 ) {
     val ctx = LocalContext.current
     val dockCustom by remember(ctx) { DockCustomizationStore.observe(ctx) }.collectAsState()
@@ -414,6 +419,10 @@ fun DexMacTaskbar(
             }
 
             val trailingButtons: @Composable () -> Unit = {
+                if (dexSettingsRunning) {
+                    GlassDockButton(glyph = ChromeGlyph.CONTROL_CENTER, active = dexSettingsActive,
+                        size = navBtnSize, onClick = onToggleDexSettings)
+                }
                 if (onToggleSoftKeyboard != null) {
                     GlassDockButton(
                         glyph = ChromeGlyph.KEYBOARD,
@@ -647,7 +656,7 @@ private fun GlassDockButton(
                 color = if (active) OpalPalette.AccentBlue else OpalPalette.BorderHairline,
                 shape = shape,
             )
-            .clickable(onClick = onClick),
+            .desktopMotionClick(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         OpalGlyphIcon(
@@ -676,7 +685,7 @@ private fun GlassDockNotificationButton(
                 color = if (active) OpalPalette.AccentBlue else OpalPalette.BorderHairline,
                 shape = shape,
             )
-            .clickable(onClick = onClick),
+            .desktopMotionClick(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         OpalGlyphIcon(
@@ -752,7 +761,7 @@ private fun GlassDockSettingButton(
             .clip(shape)
             .background(fill)
             .border(width = if (active) 1.1.dp else 0.8.dp, brush = borderBrush, shape = shape)
-            .clickable(onClick = onClick),
+            .desktopMotionClick(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Canvas(modifier = Modifier.size(size * 0.48f)) {

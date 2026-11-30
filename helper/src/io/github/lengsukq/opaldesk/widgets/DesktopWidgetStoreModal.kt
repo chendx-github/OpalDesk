@@ -1,6 +1,7 @@
 package io.github.lengsukq.opaldesk.widgets
 
 import androidx.compose.foundation.background
+import io.github.lengsukq.opaldesk.ui.desktopPanelEntrance
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -132,6 +133,7 @@ fun DesktopWidgetStoreModal(
         val modalShape = RoundedCornerShape(28.dp)
         Column(
             modifier = Modifier
+                .desktopPanelEntrance()
                 .widthIn(max = 880.dp)
                 .fillMaxWidth()
                 .heightIn(min = 320.dp, max = maxHeight)

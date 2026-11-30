@@ -3,6 +3,7 @@ package io.github.lengsukq.opaldesk.compositor
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import io.github.lengsukq.opaldesk.ui.desktopPanelEntrance
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -90,6 +91,7 @@ internal fun ExposeWindowSwitcherOverlay(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .desktopPanelEntrance()
                 .widthIn(max = 1120.dp)
                 .align(Alignment.TopCenter),
         ) {

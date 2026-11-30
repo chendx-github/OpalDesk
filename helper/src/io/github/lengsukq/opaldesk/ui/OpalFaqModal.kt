@@ -82,6 +82,7 @@ fun OpalFaqWindow(
     val shape = RoundedCornerShape(22.dp)
     Column(
         modifier = modifier
+            .desktopPanelEntrance()
             .widthIn(max = 640.dp)
             .fillMaxWidth()
             .heightIn(max = maxHeight)

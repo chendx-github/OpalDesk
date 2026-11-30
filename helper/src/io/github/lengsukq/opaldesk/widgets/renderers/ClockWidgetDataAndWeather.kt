@@ -249,7 +249,7 @@ internal fun HubWeatherMiniCard(
         ),
     )
     val cityLabel = weather.cityName.ifBlank { if (isZh) "本地天气" else "Local" }
-    val condLabel = WidgetWeatherRepository.describeWeatherCode(weather.weatherCode, isZh)
+    val condLabel = if (weather.isPlaceholder) (if (isZh) "天气未更新" else "Unavailable") else WidgetWeatherRepository.describeWeatherCode(weather.weatherCode, isZh)
 
     Row(
         modifier = modifier
@@ -275,7 +275,7 @@ internal fun HubWeatherMiniCard(
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 BasicText(
-                    text = "${weather.temperatureC}°",
+                    text = if (weather.isPlaceholder) "—°" else "${weather.temperatureC}°",
                     maxLines = 1,
                     style = TextStyle(
                         color = colors.textPrimary,

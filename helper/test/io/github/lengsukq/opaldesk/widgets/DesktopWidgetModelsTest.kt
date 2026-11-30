@@ -251,11 +251,11 @@ class DesktopWidgetModelsTest {
         assertEquals(1 to 2, nextSlot)
         assertFalse(overlapsAny(existing, nextSlot.first, nextSlot.second, 4, 2))
 
-        // When all cells are occupied, falls back safely to (0, 0)
+        // When all cells are occupied, grow below the existing desktop.
         val full = listOf(
             DesktopWidgetInstance("full", DesktopWidgetType.QUICK_NOTES, col = 0, row = 0, colSpan = 12, rowSpan = 7),
         )
-        assertEquals(0 to 0, DesktopWidgetGridMath.findNextAvailableSlot(full, 4, 2))
+        assertEquals(0 to 7, DesktopWidgetGridMath.findNextAvailableSlot(full, 4, 2))
     }
 
     @Test
@@ -377,21 +377,22 @@ class DesktopWidgetModelsTest {
 
         val byId = portrait.associateBy { it.id }
         assertEquals(4, byId.getValue("hub").colSpan)
-        assertEquals(2, byId.getValue("hub").rowSpan)
+        assertEquals(3, byId.getValue("hub").rowSpan)
         assertEquals(4, byId.getValue("clock").colSpan)
         assertEquals(2, byId.getValue("clock").rowSpan)
         assertEquals(4, byId.getValue("media").colSpan)
         assertEquals(2, byId.getValue("media").rowSpan)
 
-        // Square widgets pack side-by-side in 2x2 pairs on the same row
+        // Text-heavy widgets get full-width, three-row cards on small screens.
         val notes = byId.getValue("notes")
         val todo = byId.getValue("todo")
-        assertEquals(2, notes.colSpan)
-        assertEquals(2, notes.rowSpan)
-        assertEquals(2, todo.colSpan)
-        assertEquals(2, todo.rowSpan)
-        assertEquals(notes.row, todo.row)
-        assertEquals(setOf(0, 2), setOf(notes.col, todo.col))
+        assertEquals(4, notes.colSpan)
+        assertEquals(3, notes.rowSpan)
+        assertEquals(4, todo.colSpan)
+        assertEquals(3, todo.rowSpan)
+        assertTrue(notes.row != todo.row)
+        assertEquals(0, notes.col)
+        assertEquals(0, todo.col)
 
         // All portrait widgets stay within 4 columns and never overlap each other
         for (i in portrait.indices) {
@@ -566,6 +567,40 @@ class DesktopWidgetModelsTest {
         assertEquals(90, ninetySlots.size)
         assertEquals(90, ninetySlots.toSet().size)
         assertEquals((0 until 6).map { it to 7 }, ninetySlots.drop(84))
+    }
+
+    @Test
+    fun physicalSizeClassesAndAdaptiveLayoutUseActualAvailableDp() {
+        assertEquals(WidgetSizeClass.COMPACT, DesktopWidgetGridMath.computePhysicalSizeClass(170f, 170f))
+        assertEquals(WidgetSizeClass.COMPACT, DesktopWidgetGridMath.computePhysicalSizeClass(400f, 110f))
+        assertEquals(WidgetSizeClass.MEDIUM, DesktopWidgetGridMath.computePhysicalSizeClass(280f, 180f))
+        assertEquals(WidgetSizeClass.EXPANDED, DesktopWidgetGridMath.computePhysicalSizeClass(360f, 260f))
+        assertTrue(DesktopWidgetGridMath.useAdaptiveGrid(390f, 844f))
+        assertTrue(DesktopWidgetGridMath.useAdaptiveGrid(844f, 390f))
+        assertFalse(DesktopWidgetGridMath.useAdaptiveGrid(1280f, 800f))
+    }
+
+    @Test
+    fun fullDesktopSpillsAndRoundTripsWithoutOverlap() {
+        val original = DesktopWidgetInstance("a", DesktopWidgetType.QUICK_NOTES, 0, 6, 4, 3)
+        val restored = DesktopWidgetGridMath.deserializeInstances(DesktopWidgetGridMath.serializeInstances(listOf(original)))
+        assertEquals(listOf(original), restored)
+        assertFalse(DesktopWidgetGridMath.canPlace(original.copy(id = "b", row = 7), listOf(original)))
+        assertTrue(DesktopWidgetGridMath.canPlace(original.copy(id = "b", row = 9), listOf(original)))
+    }
+
+    @Test
+    fun allTwelveWidgetTypesFitAdaptivePhoneAndTabletGrids() {
+        val widgets = DesktopWidgetType.entries.mapIndexed { index, type ->
+            val spec = DesktopWidgetCatalog.specOf(type)
+            DesktopWidgetInstance("w$index", type, 0, index * 3, spec.defaultColSpan, spec.defaultRowSpan)
+        }
+        for (cols in listOf(4, 6)) {
+            val layout = DesktopWidgetGridMath.computePortraitLayout(widgets, cols)
+            assertEquals(widgets.size, layout.size)
+            assertTrue(layout.all { it.col >= 0 && it.col + it.colSpan <= cols && it.row >= 0 })
+            assertTrue(layout.all { DesktopWidgetGridMath.canPlace(it, layout) })
+        }
     }
 
     private fun overlapsAny(

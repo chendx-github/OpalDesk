@@ -18,6 +18,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
@@ -255,6 +256,8 @@ private fun DockStoreWidgetCard(
 ) {
     val colors = LocalOpalColors.current
     val accent = Color(type.accentColorHex)
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val options by remember(ctx) { DockWidgetOptionsStore.observe(ctx) }.collectAsState()
     val shape = RoundedCornerShape(20.dp)
     Column(
         modifier = modifier
@@ -268,7 +271,7 @@ private fun DockStoreWidgetCard(
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        DockWidgetStorePreview(type = type, isZh = isZh)
+        DockWidgetStorePreview(type = type, isZh = isZh, optionIndex = options[type.id] ?: 0)
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -311,6 +314,11 @@ private fun DockStoreWidgetCard(
             fontSize = 11.5.sp,
             color = OpalPalette.TextSecondary,
             maxLines = 2,
+        )
+        io.github.lengsukq.opaldesk.ui.OpalSegmentedRow(
+            options = DockWidgetOptionsStore.labels(type, isZh),
+            selectedIndex = options[type.id] ?: 0,
+            onSelect = { DockWidgetOptionsStore.set(ctx, type, it) },
         )
     }
 }

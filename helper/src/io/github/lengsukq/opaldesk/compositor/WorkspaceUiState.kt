@@ -27,6 +27,10 @@ class WorkspaceUiState(initialSpotlightPulse: Long) {
     var showControlCenter by mutableStateOf(false)
     var controlCenterInitialTab by mutableIntStateOf(0)
     var showDexSettings by mutableStateOf(false)
+    var dexSettingsMinimized by mutableStateOf(false)
+        private set
+    var dexSettingsFocused by mutableStateOf(false)
+    val dexSettingsRunning: Boolean get() = showDexSettings || dexSettingsMinimized
     var dexSettingsInitialCategory by mutableStateOf(DexSettingsCategory.APPEARANCE)
     var showDpiPopover by mutableStateOf(false)
     var showResolutionModal by mutableStateOf(false)
@@ -39,9 +43,31 @@ class WorkspaceUiState(initialSpotlightPulse: Long) {
     var isWidgetEditMode by mutableStateOf(false)
     var showExitSlotModal by mutableStateOf(false)
     var savingOnExit by mutableStateOf(false)
-    var editingAppDpiTarget by mutableStateOf<Pair<String, String>?>(null)
+    private var appDisplayTarget by mutableStateOf<Pair<String, String>?>(null)
+    private var appCropPreviewDp by mutableStateOf<Int?>(null)
+    var editingAppDpiTarget: Pair<String, String>?
+        get() = appDisplayTarget
+        set(value) {
+            if (appDisplayTarget != value) appCropPreviewDp = null
+            appDisplayTarget = value
+        }
+
+    fun previewAppTopCrop(pkg: String, dp: Int) {
+        if (appDisplayTarget?.first == pkg) {
+            appCropPreviewDp = dp.coerceIn(0, io.github.lengsukq.opaldesk.prefs.ProfileConfigStore.MAX_TOP_CROP_DP)
+        }
+    }
+
+    fun appTopCropPreviewFor(pkg: String): Int? =
+        if (appDisplayTarget?.first == pkg) appCropPreviewDp else null
     var autoRestoredOnce by mutableStateOf(false)
     var contextMenuTarget by mutableStateOf<Triple<String, CompositorWindow?, Offset>?>(null)
+    var windowHeaderMenu by mutableStateOf<WindowHeaderMenuRequest?>(null)
+
+    fun openWindowHeaderMenu(request: WindowHeaderMenuRequest) {
+        dismissAllPopovers()
+        windowHeaderMenu = request
+    }
     var guideIconMenuPos by mutableStateOf<Offset?>(null)
     var wallpaperMenuPos by mutableStateOf<Offset?>(null)
     var snapPreviewRect by mutableStateOf<WindowRect?>(null)
@@ -50,15 +76,43 @@ class WorkspaceUiState(initialSpotlightPulse: Long) {
 
     fun openDexSettings(category: DexSettingsCategory = DexSettingsCategory.APPEARANCE) {
         dismissAllPopovers()
-        dexSettingsInitialCategory = category
+        if (!dexSettingsMinimized || category != DexSettingsCategory.APPEARANCE) {
+            dexSettingsInitialCategory = category
+        }
+        dexSettingsMinimized = false
+        dexSettingsFocused = true
         showDexSettings = true
+    }
+
+    fun minimizeDexSettings(category: DexSettingsCategory) {
+        dexSettingsInitialCategory = category
+        dexSettingsMinimized = true
+        dexSettingsFocused = false
+        showDexSettings = false
+    }
+
+    fun closeDexSettings() {
+        dexSettingsMinimized = false
+        dexSettingsFocused = false
+        showDexSettings = false
+    }
+
+    fun openSpotlightAppMenu(appKey: String, window: CompositorWindow?, anchor: Offset) {
+        if (showSpotlight && appKey.isNotBlank()) {
+            contextMenuTarget = Triple(appKey, window, anchor)
+        }
+    }
+
+    fun dismissSpotlightLayer() {
+        if (contextMenuTarget != null) contextMenuTarget = null
+        else showSpotlight = false
     }
 
     fun localOverlayNeedsFocus(hasPendingPairing: Boolean): Boolean =
         showSpotlight ||
             showAppDrawer ||
             showControlCenter ||
-            showDexSettings ||
+            (showDexSettings && dexSettingsFocused) ||
             showDpiPopover ||
             showResolutionModal ||
             showImePopover ||
@@ -69,6 +123,7 @@ class WorkspaceUiState(initialSpotlightPulse: Long) {
             showWidgetStore ||
             showExitSlotModal ||
             editingAppDpiTarget != null ||
+            windowHeaderMenu != null ||
             hasPendingPairing
 
     fun hasAnyOpenOverlay(): Boolean =
@@ -89,12 +144,26 @@ class WorkspaceUiState(initialSpotlightPulse: Long) {
             showExitSlotModal ||
             editingAppDpiTarget != null ||
             contextMenuTarget != null ||
+            windowHeaderMenu != null ||
             guideIconMenuPos != null ||
             wallpaperMenuPos != null
 
     fun dismissAnyOpenOverlay(): Boolean {
         if (!hasAnyOpenOverlay()) return false
+        if (editingAppDpiTarget != null) {
+            editingAppDpiTarget = null
+            return true
+        }
+        if (windowHeaderMenu != null) {
+            windowHeaderMenu = null
+            return true
+        }
+        if (showSpotlight && contextMenuTarget != null) {
+            dismissSpotlightLayer()
+            return true
+        }
         dismissAllPopovers()
+        closeDexSettings()
         isWidgetEditMode = false
         showExitSlotModal = false
         editingAppDpiTarget = null
@@ -106,7 +175,6 @@ class WorkspaceUiState(initialSpotlightPulse: Long) {
         showAppDrawer = false
         showExposeOverview = false
         showControlCenter = false
-        showDexSettings = false
         showDpiPopover = false
         showResolutionModal = false
         showImePopover = false
@@ -116,6 +184,7 @@ class WorkspaceUiState(initialSpotlightPulse: Long) {
         showNotificationCenter = false
         showWidgetStore = false
         contextMenuTarget = null
+        windowHeaderMenu = null
         guideIconMenuPos = null
         wallpaperMenuPos = null
         orbDockCollapsePulse = SystemClock.uptimeMillis()

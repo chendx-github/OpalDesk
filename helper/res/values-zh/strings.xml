@@ -751,7 +751,7 @@
 
     <!-- Compositor, Desktop Taskbar, Notification Center, Spotlight & Guide -->
     <string name="window_profile_portrait">竖屏</string>
-    <string name="window_profile_tablet">平板</string>
+    <string name="window_profile_tablet">平板双栏</string>
     <string name="window_profile_desktop">桌面</string>
     <string name="window_action_close">关闭</string>
     <string name="window_action_minimize">最小化</string>
@@ -1037,4 +1037,16 @@
     <string name="dash_faq_entry_title">常见问题（FAQ）</string>
     <string name="dash_faq_entry_sub">无法触控、外接鼠标、无线投屏与激活快速排查</string>
     <string name="dash_faq_entry_btn">查看 ›</string>
+    <string name="window_header_more">更多窗口操作</string>
+    <string name="window_header_pin">窗口置顶</string>
+    <string name="window_header_reload">重新加载应用</string>
+    <string name="app_display_editor_title">应用显示设置</string>
+    <string name="app_display_editor_density">应用 DPI</string>
+    <string name="app_display_editor_follow_global">跟随全局</string>
+    <string name="app_display_editor_custom">自定义</string>
+    <string name="app_display_editor_crop">顶部空间裁切</string>
+    <string name="app_display_editor_crop_hint">拖动时实时预览顶部裁切</string>
+    <string name="app_display_editor_crop_height">裁切高度</string>
+    <string name="app_display_editor_reset">恢复默认</string>
+    <string name="app_display_editor_apply">立即应用</string>
 </resources>

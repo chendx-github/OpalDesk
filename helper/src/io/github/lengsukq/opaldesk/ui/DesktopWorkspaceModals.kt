@@ -28,6 +28,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -88,6 +89,7 @@ fun ExitSaveSlotModal(
         val modalMaxH = (maxHeight - 16.dp).coerceAtLeast(240.dp)
         OpalGlassCard(
             modifier = Modifier
+                .desktopPanelEntrance()
                 .widthIn(max = 440.dp)
                 .fillMaxWidth()
                 .heightIn(max = modalMaxH)
@@ -269,8 +271,8 @@ private fun ExitSlotPickerList(
 }
 
 /**
- * Compact modal for adjusting a single app's custom DPI directly from the Desktop Workspace
- * (App Context Menu). Applies live to the running session; saved permanently when user saves to a slot.
+ * One per-app display editor. Crop is a transient TextureView preview until Apply;
+ * DPI is staged so dragging never triggers repeated VirtualDisplay configuration changes.
  */
 @Composable
 fun PerAppDpiEditorModal(
@@ -278,103 +280,151 @@ fun PerAppDpiEditorModal(
     appLabel: String,
     currentCustomDpi: Int,
     globalCustomDpi: Int,
-    onApplyDpi: (Int) -> Unit,
+    effectiveWindowDpi: Int,
+    currentTopCropDp: Int,
+    onPreviewTopCrop: (Int) -> Unit,
+    onApply: (Int, Int) -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    isOpen: Boolean = true,
+    panelModifier: Modifier = Modifier,
 ) {
-    var dpiVal by remember(pkg, currentCustomDpi) {
-        mutableStateOf(
-            when {
-                currentCustomDpi in ProfileConfigStore.MIN_DPI..ProfileConfigStore.MAX_DPI -> currentCustomDpi
-                globalCustomDpi in ProfileConfigStore.MIN_DPI..ProfileConfigStore.MAX_DPI -> globalCustomDpi
-                else -> 260
-            },
-        )
+    val range = ProfileConfigStore.MIN_DPI..ProfileConfigStore.MAX_DPI
+    val autoDpi = when {
+        effectiveWindowDpi in range -> effectiveWindowDpi
+        globalCustomDpi in range -> globalCustomDpi
+        else -> 260
     }
-
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(OpalPalette.ScrimColor)
-            .clickable(onClick = onDismiss)
-            .padding(24.dp),
+    var custom by remember(pkg) { mutableStateOf(currentCustomDpi > 0) }
+    var dpiVal by remember(pkg) { mutableIntStateOf(if (currentCustomDpi in range) currentCustomDpi else autoDpi) }
+    var cropEnabled by remember(pkg) { mutableStateOf(currentTopCropDp > 0) }
+    var cropDp by remember(pkg) {
+        mutableIntStateOf(if (currentTopCropDp > 0) currentTopCropDp else ProfileConfigStore.DEFAULT_TOP_CROP_DP)
+    }
+    val dismiss by rememberUpdatedState(onDismiss)
+    val acceptsInput by rememberUpdatedState(isOpen)
+    val displayDpi = if (custom) dpiVal else autoDpi
+    val displayCrop = if (cropEnabled) cropDp else 0
+    BoxWithConstraints(
+        modifier = modifier.fillMaxSize(),
         contentAlignment = Alignment.Center,
     ) {
+        Box(Modifier.fillMaxSize().pointerInput(Unit) {
+            detectTapGestures { if (acceptsInput) dismiss() }
+        })
         OpalGlassCard(
-            modifier = Modifier
-                .widthIn(max = 420.dp)
+            modifier = panelModifier
+                .padding(horizontal = 16.dp)
+                .widthIn(max = 440.dp)
                 .fillMaxWidth()
+                .heightIn(max = (maxHeight - 24.dp).coerceAtLeast(1.dp))
                 .pointerInput(Unit) { detectTapGestures {} },
             cornerRadius = 22.dp,
-            fillColor = OpalPalette.GlassPopover,
-            contentPadding = PaddingValues(18.dp),
+            fillColor = OpalPalette.GlassPopover.copy(alpha = 1f),
+            contentPadding = PaddingValues(16.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+            Column(
+                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    OpalText(text = "自定义应用 DPI", fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                    OpalText(text = "$appLabel · $pkg", fontSize = 11.sp, color = OpalPalette.TextSecondary, maxLines = 1)
+                val ctx = LocalContext.current
+                val appIcon = remember(pkg) { AppCatalogRepository.getAppIcon(ctx, pkg) }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (appIcon != null) {
+                        Image(bitmap = appIcon, contentDescription = appLabel,
+                            modifier = Modifier.size(34.dp).clip(RoundedCornerShape(8.dp)))
+                    }
+                    Column(Modifier.weight(1f)) {
+                        OpalText(stringResource(R.string.app_display_editor_title), fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                        OpalText(appLabel, fontSize = 11.5.sp, color = OpalPalette.TextSecondary, maxLines = 1)
+                    }
                 }
-                OpalText(
-                    text = "$dpiVal DPI",
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Monospace,
-                    color = OpalPalette.AccentBlue,
-                )
-            }
-            Spacer(Modifier.height(12.dp))
-            OpalGlassSlider(
-                value = dpiVal.toFloat(),
-                valueRange = ProfileConfigStore.MIN_DPI.toFloat()..ProfileConfigStore.MAX_DPI.toFloat(),
-                onValueChange = { v -> dpiVal = snapDpiStep(v) },
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Spacer(Modifier.height(8.dp))
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                DPI_PRESET_OPTIONS.forEach { preset ->
-                    OpalButton(
-                        label = "$preset",
-                        compact = true,
-                        filled = dpiVal == preset,
-                        accent = if (dpiVal == preset) OpalPalette.AccentBlue else OpalPalette.TextSecondary,
-                        onClick = { dpiVal = preset },
-                        modifier = Modifier.weight(1f),
+                Column(
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                        .background(OpalPalette.ChipFill).padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(7.dp),
+                ) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween) {
+                        OpalText(stringResource(R.string.app_display_editor_density), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        OpalText(if (custom) "$displayDpi DPI" else stringResource(R.string.app_display_editor_follow_global),
+                            fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = OpalPalette.AccentBlue)
+                    }
+                    OpalSegmentedRow(
+                        options = listOf(stringResource(R.string.app_display_editor_follow_global), stringResource(R.string.app_display_editor_custom)),
+                        selectedIndex = if (custom) 1 else 0,
+                        onSelect = { if (isOpen) custom = it == 1 },
                     )
+                    if (custom) {
+                        OpalGlassSlider(value = dpiVal.toFloat(), valueRange = range.first.toFloat()..range.last.toFloat(),
+                            onValueChange = { if (isOpen) dpiVal = snapDpiStep(it) }, modifier = Modifier.fillMaxWidth())
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            DPI_PRESET_OPTIONS.forEach { preset ->
+                                OpalButton(label = "$preset", compact = true, filled = dpiVal == preset, enabled = isOpen,
+                                    accent = if (dpiVal == preset) OpalPalette.AccentBlue else OpalPalette.TextSecondary,
+                                    onClick = { dpiVal = preset }, modifier = Modifier.weight(1f))
+                            }
+                        }
+                    }
                 }
-            }
-            Spacer(Modifier.height(14.dp))
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OpalButton(
-                    label = "跟随全局",
-                    compact = true,
-                    filled = false,
-                    accent = OpalPalette.AccentAmber,
-                    onClick = {
-                        onApplyDpi(0)
-                        onDismiss()
-                    },
-                    modifier = Modifier.weight(1f),
-                )
-                OpalButton(
-                    label = "取消",
-                    compact = true,
-                    filled = false,
-                    onClick = onDismiss,
-                    modifier = Modifier.weight(0.8f),
-                )
-                OpalButton(
-                    label = "立即应用",
-                    compact = true,
-                    onClick = {
-                        onApplyDpi(dpiVal)
-                        onDismiss()
-                    },
-                    modifier = Modifier.weight(1.2f),
-                )
+                Column(
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                        .background(OpalPalette.ChipFill).padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    OpalSwitchRow(
+                        title = stringResource(R.string.app_display_editor_crop),
+                        subtitle = stringResource(R.string.app_display_editor_crop_hint),
+                        checked = cropEnabled,
+                        onCheckedChange = { enabled ->
+                            if (isOpen) {
+                                cropEnabled = enabled
+                                onPreviewTopCrop(if (enabled) cropDp else 0)
+                            }
+                        },
+                    )
+                    if (cropEnabled) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            OpalText(stringResource(R.string.app_display_editor_crop_height), fontSize = 11.5.sp, color = OpalPalette.TextSecondary)
+                            OpalText("$displayCrop dp", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = OpalPalette.AccentBlue)
+                        }
+                        OpalGlassSlider(
+                            value = cropDp.toFloat(),
+                            valueRange = 1f..ProfileConfigStore.MAX_TOP_CROP_DP.toFloat(),
+                            onValueChange = { value ->
+                                if (isOpen) {
+                                    cropDp = value.roundToInt().coerceIn(1, ProfileConfigStore.MAX_TOP_CROP_DP)
+                                    onPreviewTopCrop(cropDp)
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            listOf(16, 24, 28, 40, 48).forEach { preset ->
+                                OpalButton(label = "$preset", compact = true, filled = cropDp == preset, enabled = isOpen,
+                                    accent = if (cropDp == preset) OpalPalette.AccentBlue else OpalPalette.TextSecondary,
+                                    onClick = { cropDp = preset; onPreviewTopCrop(preset) }, modifier = Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OpalButton(label = stringResource(R.string.app_display_editor_reset), enabled = isOpen, compact = true, filled = false,
+                        onClick = {
+                            custom = false
+                            dpiVal = autoDpi
+                            cropEnabled = false
+                            cropDp = ProfileConfigStore.DEFAULT_TOP_CROP_DP
+                            onPreviewTopCrop(0)
+                        }, modifier = Modifier.weight(1.15f))
+                    OpalButton(label = stringResource(R.string.common_cancel), enabled = isOpen, compact = true, filled = false,
+                        onClick = onDismiss, modifier = Modifier.weight(.85f))
+                    OpalButton(label = stringResource(R.string.app_display_editor_apply), enabled = isOpen, compact = true,
+                        onClick = {
+                            onApply(if (custom) dpiVal else 0, displayCrop)
+                            onDismiss()
+                        }, modifier = Modifier.weight(1.2f))
+                }
             }
         }
     }
@@ -407,6 +457,7 @@ fun DexDpiSettingsPopover(
 
     Column(
         modifier = modifier
+            .desktopPanelEntrance()
             .widthIn(max = 344.dp)
             .fillMaxWidth()
             .heightIn(max = maxHeight)

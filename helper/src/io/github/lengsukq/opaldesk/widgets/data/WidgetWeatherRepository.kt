@@ -19,6 +19,8 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.roundToInt
 
 data class HourlyWeatherPoint(
@@ -55,6 +57,8 @@ data class WeatherSnapshot(
     val daily: List<DailyWeatherPoint>,
     val isLoading: Boolean = false,
     val isPlaceholder: Boolean = false,
+    val updatedAtMs: Long = 0L,
+    val failed: Boolean = false,
 )
 
 object WidgetWeatherRepository {
@@ -69,6 +73,39 @@ object WidgetWeatherRepository {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val isFetching = AtomicBoolean(false)
     private val initialized = AtomicBoolean(false)
+    private val generation = AtomicLong(0)
+    private val cityStates = ConcurrentHashMap<String, MutableStateFlow<WeatherSnapshot>>()
+    private val cityLoading = ConcurrentHashMap.newKeySet<String>()
+
+    fun emptySnapshot(isZh: Boolean): WeatherSnapshot = defaultPlaceholder(isZh)
+
+    private fun cityKey(city: WeatherCityOption, isZh: Boolean): String =
+        "${city.latitude},${city.longitude},${city.name},$isZh"
+
+    fun observeCity(context: Context, city: WeatherCityOption): StateFlow<WeatherSnapshot> {
+        val isZh = isContextZh(context)
+        val key = cityKey(city, isZh)
+        val flow = cityStates.computeIfAbsent(key) { MutableStateFlow(defaultPlaceholder(isZh).copy(cityName = city.name)) }
+        refreshCity(context, city)
+        return flow.asStateFlow()
+    }
+
+    fun refreshCity(context: Context, city: WeatherCityOption, force: Boolean = false) {
+        val isZh = isContextZh(context)
+        val key = cityKey(city, isZh)
+        val flow = cityStates.computeIfAbsent(key) { MutableStateFlow(defaultPlaceholder(isZh).copy(cityName = city.name)) }
+        if (!force && flow.value.updatedAtMs > 0 && System.currentTimeMillis() - flow.value.updatedAtMs < CACHE_TTL_MS) return
+        if (!cityLoading.add(key)) return
+        flow.value = flow.value.copy(isLoading = true, failed = false)
+        scope.launch {
+            try {
+                val result = fetchOpenMeteoForecast(city, isZh)
+                flow.value = result ?: flow.value.copy(isLoading = false, failed = true)
+            } catch (_: Throwable) {
+                flow.value = flow.value.copy(isLoading = false, failed = true)
+            } finally { cityLoading.remove(key) }
+        }
+    }
     @Volatile
     private var lastSuccessMs: Long = 0L
 
@@ -109,57 +146,61 @@ object WidgetWeatherRepository {
         return state.asStateFlow()
     }
 
+    @Synchronized
     fun refresh(context: Context, force: Boolean = false) {
         val appCtx = context.applicationContext
         val now = System.currentTimeMillis()
-        if (!force && !state.value.isPlaceholder && now - lastSuccessMs < CACHE_TTL_MS) {
-            return
-        }
-        if (!isFetching.compareAndSet(false, true)) {
-            return
-        }
-        state.value = state.value.copy(isLoading = true)
+        if (!force && !state.value.isPlaceholder && now - lastSuccessMs < CACHE_TTL_MS) return
+        if (!isFetching.compareAndSet(false, true)) return
+        val request = generation.incrementAndGet()
+        state.value = state.value.copy(isLoading = true, failed = false)
         scope.launch {
             try {
                 val isZh = isContextZh(appCtx)
                 val city = resolveCity(appCtx, isZh)
-                val snapshot = fetchOpenMeteoForecast(city, isZh)
-                if (snapshot != null) {
-                    state.value = snapshot
-                    lastSuccessMs = System.currentTimeMillis()
-                } else {
-                    state.value = state.value.copy(cityName = city.name, isLoading = false)
-                }
+                val result = fetchOpenMeteoForecast(city, isZh)
+                finishRequest(request, city, result)
             } catch (_: Throwable) {
-                state.value = state.value.copy(isLoading = false)
-            } finally {
-                isFetching.set(false)
+                finishRequest(request, null, null)
             }
         }
     }
 
+    @Synchronized
     fun selectCity(context: Context, city: WeatherCityOption) {
         val appCtx = context.applicationContext
+        val request = generation.incrementAndGet()
         saveCity(appCtx, city)
         lastSuccessMs = 0L
-        state.value = state.value.copy(cityName = city.name, isLoading = true)
+        state.value = defaultPlaceholder(isContextZh(appCtx)).copy(cityName = city.name, isLoading = true)
+        isFetching.set(true)
         scope.launch {
-            isFetching.set(true)
-            try {
-                val isZh = isContextZh(appCtx)
-                val snapshot = fetchOpenMeteoForecast(city, isZh)
-                if (snapshot != null) {
-                    state.value = snapshot
-                    lastSuccessMs = System.currentTimeMillis()
-                } else {
-                    state.value = state.value.copy(cityName = city.name, isLoading = false)
-                }
-            } catch (_: Throwable) {
-                state.value = state.value.copy(isLoading = false)
-            } finally {
-                isFetching.set(false)
-            }
+            val result = runCatching { fetchOpenMeteoForecast(city, isContextZh(appCtx)) }.getOrNull()
+            finishRequest(request, city, result)
         }
+    }
+
+    @Synchronized
+    private fun finishRequest(request: Long, city: WeatherCityOption?, result: WeatherSnapshot?) {
+        if (generation.get() != request) return
+        if (result != null) {
+            state.value = result
+            lastSuccessMs = result.updatedAtMs
+        } else {
+            state.value = state.value.copy(isLoading = false, failed = true)
+        }
+        isFetching.set(false)
+    }
+
+    @Synchronized
+    fun useAutomaticCity(context: Context) {
+        val appCtx = context.applicationContext
+        generation.incrementAndGet()
+        appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().clear().apply()
+        lastSuccessMs = 0L
+        state.value = defaultPlaceholder(isContextZh(appCtx))
+        isFetching.set(false)
+        refresh(appCtx, true)
     }
 
     suspend fun searchCities(query: String, isZh: Boolean): List<WeatherCityOption> = withContext(Dispatchers.IO) {
@@ -245,7 +286,6 @@ object WidgetWeatherRepository {
     private fun resolveCity(context: Context, isZh: Boolean): WeatherCityOption {
         loadSavedCity(context)?.let { return it }
         detectCityByIp()?.let { detected ->
-            saveCity(context, detected)
             return detected
         }
         return if (isZh) {
@@ -348,6 +388,7 @@ object WidgetWeatherRepository {
             daily = dailyPoints,
             isLoading = false,
             isPlaceholder = false,
+            updatedAtMs = System.currentTimeMillis(),
         )
     }
 

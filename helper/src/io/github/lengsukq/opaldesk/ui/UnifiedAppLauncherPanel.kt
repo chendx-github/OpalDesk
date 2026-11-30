@@ -169,6 +169,7 @@ fun UnifiedAppLauncherPanel(
             .padding(horizontal = 14.dp, vertical = 4.dp)
     } else {
         modifier
+            .desktopPanelEntrance()
             .widthIn(max = maxWidth)
             .fillMaxWidth()
             .heightIn(max = maxHeight)
@@ -344,7 +345,7 @@ fun UnifiedAppLauncherPanel(
                             Modifier
                                 .clip(APP_TILE_SHAPE)
                                 .background(tileBg)
-                                .clickable { onSelectApp(app) }
+                                .desktopMotionClick { onSelectApp(app) }
                                 .padding(vertical = 8.dp, horizontal = 4.dp)
                         }
 

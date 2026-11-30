@@ -160,7 +160,7 @@ fun QuickNotesWidgetContent(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 WidgetGlassBadge(
-                    text = if (isZh) "速记便签" else "Quick Note",
+                    text = instance.options().optString("customTitle").ifBlank { if (isZh) "速记便签" else "Quick Note" },
                     accent = accent,
                     dotColor = accent,
                 )
@@ -235,7 +235,7 @@ fun QuickNotesWidgetContent(
                         },
                     textStyle = TextStyle(
                         color = colors.textPrimary,
-                        fontSize = if (sizeClass == WidgetSizeClass.COMPACT) 12.sp else 13.sp,
+                        fontSize = instance.options().optInt("noteFont", if (sizeClass == WidgetSizeClass.COMPACT) 12 else 13).coerceIn(11,17).sp,
                         lineHeight = if (sizeClass == WidgetSizeClass.COMPACT) 17.sp else 19.sp,
                         fontWeight = FontWeight.Normal,
                     ),
@@ -335,18 +335,20 @@ fun AppGroupLauncherWidgetContent(
 ) {
     val colors = LocalOpalColors.current
     val columns = when (sizeClass) {
-        WidgetSizeClass.COMPACT -> 4
+        WidgetSizeClass.COMPACT -> 3
         WidgetSizeClass.MEDIUM -> 4
         WidgetSizeClass.EXPANDED -> 4
     }
     val maxApps = when (sizeClass) {
-        WidgetSizeClass.COMPACT -> 4
+        WidgetSizeClass.COMPACT -> 6
         WidgetSizeClass.MEDIUM -> 8
         WidgetSizeClass.EXPANDED -> 12
     }
-    val visibleApps = remember(apps, maxApps) { apps.take(maxApps) }
+    val config = remember(instance.configJson) { instance.options() }
+    val configuredApps = remember(apps, instance.configJson) { config.stringList("apps")?.mapNotNull { pkg -> apps.firstOrNull { it.packageName == pkg } } ?: apps }
+    val visibleApps = remember(configuredApps, maxApps) { configuredApps.take(maxApps) }
     val rows = remember(visibleApps, columns) { visibleApps.chunked(columns) }
-    val canSplit = sizeClass != WidgetSizeClass.COMPACT && apps.size >= 2
+    val canSplit = sizeClass != WidgetSizeClass.COMPACT && configuredApps.size >= 2
 
     Box(modifier = modifier.fillMaxSize()) {
         WidgetAmbientGlow(
@@ -374,14 +376,14 @@ fun AppGroupLauncherWidgetContent(
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         WidgetGlassBadge(
-                            text = if (isZh) "常用应用" else "Quick Launch",
+                            text = config.optString("groupName").ifBlank { if (isZh) "常用应用" else "Quick Launch" },
                             accent = colors.accentBlue,
                             leadingIcon = { tint -> OpalGlyphIcon(ChromeGlyph.APPS_GRID, tint = tint, size = 11.dp) },
                         )
                         if (canSplit) {
                             WidgetGlassActionButton(
                                 onClick = {
-                                    callbacks.onSplitLaunchApps(apps[0].packageName, apps[1].packageName)
+                                    callbacks.onSplitLaunchApps(configuredApps[0].packageName, configuredApps[1].packageName)
                                 },
                                 label = if (isZh) "一键左右分屏" else "Split Screen",
                                 accent = colors.accentCyan,
@@ -394,16 +396,7 @@ fun AppGroupLauncherWidgetContent(
                     }
                 }
 
-                val gridModifier = if (sizeClass == WidgetSizeClass.EXPANDED) {
-                    Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                        .verticalScroll(rememberScrollState())
-                } else {
-                    Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                }
+                val gridModifier = Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())
                 Column(
                     modifier = gridModifier,
                     verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -583,6 +576,8 @@ fun TodoChecklistWidgetContent(
         updateItems(items + newItem)
     }
 
+    val todoConfig = remember(instance.configJson) { instance.options() }
+    val visibleItems = if (todoConfig.optBoolean("hideDone",false)) items.filterNot { it.done } else items
     val doneCount = items.count { it.done }
     val totalCount = items.size
     val allDone = totalCount > 0 && doneCount == totalCount
@@ -606,7 +601,7 @@ fun TodoChecklistWidgetContent(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 WidgetGlassBadge(
-                    text = if (isZh) "待办 $doneCount/$totalCount" else "Tasks $doneCount/$totalCount",
+                    text = todoConfig.optString("customTitle").ifBlank { if (isZh) "待办" else "Tasks" } + " $doneCount/$totalCount",
                     accent = progressAccent,
                     dotColor = progressAccent,
                 )
@@ -622,7 +617,7 @@ fun TodoChecklistWidgetContent(
             }
 
             // Scrollable checklist body
-            if (items.isEmpty()) {
+            if (visibleItems.isEmpty()) {
                 Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
                     WidgetEmptyState(
                         title = if (isZh) "暂无待办事项" else "No Tasks Yet",
@@ -636,7 +631,7 @@ fun TodoChecklistWidgetContent(
                     modifier = Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    items.forEach { item ->
+                    visibleItems.forEach { item ->
                         TodoRowItem(
                             item = item,
                             compact = sizeClass == WidgetSizeClass.COMPACT,

@@ -2,6 +2,8 @@ package io.github.lengsukq.opaldesk.compositor
 
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -22,6 +24,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -284,29 +289,36 @@ internal fun BoxScope.WorkspaceOverlayHost(
 
     // Dedicated Full-Featured DeX Settings App Overlay
     if (ui.showDexSettings) {
-        Box(modifier = Modifier.fillMaxSize().zIndex(10_029f)) {
+        Box(modifier = Modifier.fillMaxSize()
+            .padding(
+                top = (CompositorGeometry.TOP_BAR_DP + dockEdgeInsets.top + 8f).dp,
+                bottom = (dockEdgeInsets.bottom + 8f).dp,
+                start = (dockEdgeInsets.left + 8f).dp,
+                end = (dockEdgeInsets.right + 8f).dp,
+            )
+            .zIndex(if (ui.dexSettingsFocused) 10_008f else 0.5f)) {
             DexSettingsOverlay(
                 bridge = BridgeClient,
                 uiState = ui,
                 initialCategory = ui.dexSettingsInitialCategory,
                 onOpenWidgetStore = {
-                    ui.showDexSettings = false
+                    ui.closeDexSettings()
                     ui.showWidgetStore = true
                 },
                 onToggleWidgetEdit = {
-                    ui.showDexSettings = false
+                    ui.closeDexSettings()
                     ui.isWidgetEditMode = !ui.isWidgetEditMode
                 },
                 onOpenKeyBindings = {
-                    ui.showDexSettings = false
+                    ui.closeDexSettings()
                     ui.showShortcutsPopover = true
                 },
                 onOpenFaq = {
-                    ui.showDexSettings = false
+                    ui.closeDexSettings()
                     ui.showFaqModal = true
                 },
                 onUploadLogs = {
-                    ui.showDexSettings = false
+                    ui.closeDexSettings()
                     openConsoleSectionAction(
                         ctx = ctx,
                         isExternalMonitor = isExternalMonitor,
@@ -315,7 +327,7 @@ internal fun BoxScope.WorkspaceOverlayHost(
                         sectionKey = ConsoleSectionKeys.DIAGNOSTICS_LOGS,
                     )
                 },
-                onDismiss = { ui.showDexSettings = false },
+                onDismiss = { ui.closeDexSettings() },
             )
         }
     }
@@ -667,27 +679,58 @@ private fun BoxScope.WorkspaceUtilityModalsHost(
         }
     }
 
-    // Per-app custom DPI editor modal (live preview; saved when user commits to a slot on exit)
-    ui.editingAppDpiTarget?.let { (pkg, appLabel) ->
-        val profileState by io.github.lengsukq.opaldesk.prefs.ProfileConfigStore.stateFlow.collectAsState()
-        val working = profileState.workingConfig
-        io.github.lengsukq.opaldesk.ui.PerAppDpiEditorModal(
-            pkg = pkg,
-            appLabel = appLabel,
-            currentCustomDpi = working.appCustomDpis[pkg] ?: 0,
-            globalCustomDpi = working.globalCustomDpi,
-            onApplyDpi = { nextDpi ->
-                BridgeClient.setAppCustomDpiAsync(ctx, pkg, nextDpi)
-                val tip = if (nextDpi > 0) {
-                    ctx.getString(R.string.workspace_app_dpi_applied, nextDpi, appLabel)
-                } else {
-                    ctx.getString(R.string.display_dpi_reset_toast, appLabel)
-                }
-                Toast.makeText(ctx, tip, Toast.LENGTH_SHORT).show()
-            },
-            onDismiss = { ui.editingAppDpiTarget = null },
-            modifier = Modifier.zIndex(10_055f),
-        )
+    // Retain the editor data through its exit transition; only animate the small card,
+    // never the desktop or the live TextureView surfaces underneath it.
+    val dpiTarget = ui.editingAppDpiTarget
+    var retainedDpiTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
+    SideEffect { if (dpiTarget != null) retainedDpiTarget = dpiTarget }
+    AnimatedVisibility(
+        visible = dpiTarget != null,
+        enter = EnterTransition.None,
+        exit = ExitTransition.None,
+        modifier = Modifier.zIndex(10_055f),
+    ) {
+        (dpiTarget ?: retainedDpiTarget)?.let { (pkg, appLabel) ->
+            val profileState by io.github.lengsukq.opaldesk.prefs.ProfileConfigStore.stateFlow.collectAsState()
+            val working = profileState.workingConfig
+            io.github.lengsukq.opaldesk.ui.PerAppDpiEditorModal(
+                pkg = pkg,
+                appLabel = appLabel,
+                currentCustomDpi = working.appCustomDpis[pkg] ?: 0,
+                globalCustomDpi = working.globalCustomDpi,
+                effectiveWindowDpi = scene.windows.firstOrNull { it.pkg == pkg && it.focused }?.contentDpi
+                    ?: scene.windows.firstOrNull { it.pkg == pkg }?.contentDpi ?: 0,
+                currentTopCropDp = working.appTopCropDps[pkg] ?: 0,
+                onPreviewTopCrop = { dp -> ui.previewAppTopCrop(pkg, dp) },
+                onApply = { nextDpi, nextCropDp ->
+                    if (ui.editingAppDpiTarget == dpiTarget && dpiTarget != null &&
+                        nextCropDp != (io.github.lengsukq.opaldesk.prefs.ProfileConfigStore.stateFlow.value.workingConfig.appTopCropDps[pkg] ?: 0)
+                    ) {
+                        io.github.lengsukq.opaldesk.prefs.ProfileConfigStore.setWorkingAppTopCropDp(pkg, nextCropDp)
+                    }
+                    // Re-applying the same override is a dismissal, not a display resize.
+                    if (ui.editingAppDpiTarget == dpiTarget && dpiTarget != null &&
+                        nextDpi != (io.github.lengsukq.opaldesk.prefs.ProfileConfigStore.stateFlow.value.workingConfig.appCustomDpis[pkg] ?: 0)
+                    ) {
+                        BridgeClient.setAppCustomDpiAsync(ctx, pkg, nextDpi)
+                        val tip = if (nextDpi > 0) {
+                            ctx.getString(R.string.workspace_app_dpi_applied, nextDpi, appLabel)
+                        } else {
+                            ctx.getString(R.string.display_dpi_reset_toast, appLabel)
+                        }
+                        Toast.makeText(ctx, tip, Toast.LENGTH_SHORT).show()
+                    }
+                },
+                onDismiss = {
+                    if (ui.editingAppDpiTarget == dpiTarget) ui.editingAppDpiTarget = null
+                },
+                isOpen = dpiTarget != null,
+                panelModifier = Modifier.animateEnterExit(
+                    enter = fadeIn(tween(160)) + scaleIn(tween(160), initialScale = 0.98f),
+                    exit = fadeOut(tween(140)) + scaleOut(tween(140), targetScale = 0.98f),
+                ),
+            )
+        }
     }
 
     // Exit DeX modal: lets user pick which of the 5 slots to save current config & layout into

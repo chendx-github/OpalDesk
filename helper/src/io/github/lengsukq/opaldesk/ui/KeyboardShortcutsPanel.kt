@@ -291,6 +291,7 @@ fun DexKeyboardShortcutsPopover(
 
     Column(
         modifier = modifier
+            .desktopPanelEntrance()
             .widthIn(max = 368.dp)
             .fillMaxWidth()
             .heightIn(max = maxHeight)

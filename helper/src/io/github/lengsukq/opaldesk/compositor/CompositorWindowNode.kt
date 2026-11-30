@@ -75,11 +75,16 @@ fun CompositorWindowFrameNode(
     occludedByFullscreen: Boolean = false,
     onSnapPreviewChanged: (WindowRect?) -> Unit,
     modifier: Modifier = Modifier,
+    onWindowInteraction: () -> Unit = {},
+    onOpenAppDpi: (() -> Unit)? = null,
+    onOpenHeaderMenu: (WindowHeaderMenuRequest) -> Unit = {},
+    topCropPreviewDp: Int? = null,
 ) {
     val ctx = LocalContext.current
     val density = LocalDensity.current
     val densityVal = density.density
     val currentWin by rememberUpdatedState(window)
+    val currentWindowInteraction by rememberUpdatedState(onWindowInteraction)
     val currentDockInsetDp by rememberUpdatedState(dockInsetDp)
 
     var isInteracting by remember(window.windowId) { mutableStateOf(false) }
@@ -126,8 +131,7 @@ fun CompositorWindowFrameNode(
     val frameWidthDp = with(density) { activeFrame.width.coerceAtLeast(220).toDp() }
     val frameHeightDp = with(density) { activeFrame.height.coerceAtLeast(220).toDp() }
     val headerHeightPx = if (isFullscreen) 0 else with(density) { CompositorGeometry.HEADER_HEIGHT_DP.dp.roundToPx() }
-    val showSnapTools = frameWidthDp >= 540.dp
-    val showReloadButton = frameWidthDp >= 360.dp
+    val showInlineDpi = WindowHeaderPolicy.showInlineDpi(frameWidthDp.value)
     val swapHeaderButtons by AppPrefs.swapWindowHeaderButtonsFlow.collectAsState()
 
     var frameCoords by remember(window.windowId) { mutableStateOf<LayoutCoordinates?>(null) }
@@ -143,6 +147,7 @@ fun CompositorWindowFrameNode(
             .pointerInput(window.windowId, "focus_and_shield") {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    currentWindowInteraction()
                     if (!currentWin.focused) {
                         val pt = down.position
                         val occluded = CompositorGeometry.isPointOccludedByHigherWindow(
@@ -348,11 +353,6 @@ fun CompositorWindowFrameNode(
             ) {
                 val pinnedIds by io.github.lengsukq.opaldesk.protocol.OpalWindowPinStore.pinnedIdsFlow.collectAsState()
                 val isPinned = pinnedIds.contains(window.windowId)
-                val profileLabel = when (window.profileCode) {
-                    BridgeProtocol.Profile.PORTRAIT -> ctx.getString(io.github.lengsukq.opaldesk.R.string.window_profile_portrait)
-                    BridgeProtocol.Profile.TABLET -> ctx.getString(io.github.lengsukq.opaldesk.R.string.window_profile_tablet)
-                    else -> ctx.getString(io.github.lengsukq.opaldesk.R.string.window_profile_desktop)
-                }
                 val renderTrafficLights: @Composable () -> Unit = {
                     WindowTrafficLightCluster(
                         focused = window.focused,
@@ -371,60 +371,64 @@ fun CompositorWindowFrameNode(
                     )
                 }
                 val renderUtilityButtons: @Composable () -> Unit = {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(3.dp),
-                    ) {
-                        if (showSnapTools) {
-                            HeaderSubtleIconButton(glyph = ChromeGlyph.TILE_LEFT, focused = window.focused) {
-                                val rect = CompositorGeometry.computeSnapPreviewRect(
-                                    BridgeProtocol.Presentation.SNAP_LEFT, canvasW, canvasH, densityVal, currentDockInsetDp,
-                                )
-                                armResizeBridge(shrinking = rect.width < window.frame.width || rect.height < window.frame.height)
-                                BridgeClient.updateWindowFrameAsync(
-                                    window.windowId, rect.left, rect.top, rect.right, rect.bottom,
-                                    BridgeProtocol.Presentation.SNAP_LEFT,
-                                )
-                            }
-                            HeaderSubtleIconButton(glyph = ChromeGlyph.TILE_RIGHT, focused = window.focused) {
-                                val rect = CompositorGeometry.computeSnapPreviewRect(
-                                    BridgeProtocol.Presentation.SNAP_RIGHT, canvasW, canvasH, densityVal, currentDockInsetDp,
-                                )
-                                armResizeBridge(shrinking = rect.width < window.frame.width || rect.height < window.frame.height)
-                                BridgeClient.updateWindowFrameAsync(
-                                    window.windowId, rect.left, rect.top, rect.right, rect.bottom,
-                                    BridgeProtocol.Presentation.SNAP_RIGHT,
-                                )
-                            }
+                    Row(verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                        if (showInlineDpi && onOpenAppDpi != null) {
+                            HeaderDpiButton(focused = window.focused, onClick = onOpenAppDpi)
                         }
-                        HeaderPinIconButton(
-                            pinned = isPinned,
-                            focused = window.focused,
-                        ) {
-                            io.github.lengsukq.opaldesk.protocol.OpalWindowPinStore.toggle(window.windowId)
-                        }
-                        HeaderProfileIconButton(
-                            profileCode = window.profileCode,
-                            contentDescription = profileLabel,
-                            focused = window.focused,
-                        ) {
-                            armResizeBridge(shrinking = true)
-                            val nextAct = when (window.profileCode) {
-                                BridgeProtocol.Profile.DESKTOP -> BridgeProtocol.WinAction.SET_PROFILE_TABLET
-                                BridgeProtocol.Profile.TABLET -> BridgeProtocol.WinAction.SET_PROFILE_PORTRAIT
-                                else -> BridgeProtocol.WinAction.SET_PROFILE_DESKTOP
+                        HeaderMoreButton(focused = window.focused) { anchor ->
+                            val actions = buildList {
+                                if (!showInlineDpi && onOpenAppDpi != null) {
+                                    add(WindowHeaderAction(ctx.getString(io.github.lengsukq.opaldesk.R.string.taskbar_ctx_custom_dpi), icon = WindowMenuIcon.DPI, run = onOpenAppDpi))
+                                }
+                                add(WindowHeaderAction(ctx.getString(io.github.lengsukq.opaldesk.R.string.window_header_pin), selected = isPinned, icon = WindowMenuIcon.PIN) {
+                                    io.github.lengsukq.opaldesk.protocol.OpalWindowPinStore.toggle(currentWin.windowId)
+                                })
+                                fun snap(presentation: String) {
+                                    val rect = CompositorGeometry.computeSnapPreviewRect(
+                                        presentation, canvasW, canvasH, densityVal, currentDockInsetDp,
+                                    )
+                                    armResizeBridge(shrinking = rect.width < currentWin.frame.width || rect.height < currentWin.frame.height)
+                                    BridgeClient.updateWindowFrameAsync(currentWin.windowId, rect.left, rect.top, rect.right, rect.bottom, presentation)
+                                }
+                                add(WindowHeaderAction(ctx.getString(io.github.lengsukq.opaldesk.R.string.taskbar_ctx_snap_left), icon = WindowMenuIcon.SNAP_LEFT) {
+                                    snap(BridgeProtocol.Presentation.SNAP_LEFT)
+                                })
+                                add(WindowHeaderAction(ctx.getString(io.github.lengsukq.opaldesk.R.string.taskbar_ctx_snap_right), icon = WindowMenuIcon.SNAP_RIGHT) {
+                                    snap(BridgeProtocol.Presentation.SNAP_RIGHT)
+                                })
+                                add(WindowHeaderAction(ctx.getString(if (window.isMaximized)
+                                    io.github.lengsukq.opaldesk.R.string.taskbar_ctx_restore_size else io.github.lengsukq.opaldesk.R.string.taskbar_ctx_maximize), icon = if (window.isMaximized) WindowMenuIcon.RESTORE else WindowMenuIcon.MAXIMIZE) {
+                                    armResizeBridge(shrinking = currentWin.isMaximized)
+                                    BridgeClient.sendWindowActionAsync(currentWin.windowId, BridgeProtocol.WinAction.TOGGLE_MAXIMIZE)
+                                })
+                                listOf(
+                                    Triple(BridgeProtocol.Profile.DESKTOP, BridgeProtocol.WinAction.SET_PROFILE_DESKTOP, io.github.lengsukq.opaldesk.R.string.window_profile_desktop),
+                                    Triple(BridgeProtocol.Profile.TABLET, BridgeProtocol.WinAction.SET_PROFILE_TABLET, io.github.lengsukq.opaldesk.R.string.window_profile_tablet),
+                                    Triple(BridgeProtocol.Profile.PORTRAIT, BridgeProtocol.WinAction.SET_PROFILE_PORTRAIT, io.github.lengsukq.opaldesk.R.string.window_profile_portrait),
+                                ).forEachIndexed { index, (profile, command, label) ->
+                                    add(WindowHeaderAction(ctx.getString(label), selected = window.profileCode == profile, dividerBefore = index == 0, icon = when (profile) {
+                                        BridgeProtocol.Profile.DESKTOP -> WindowMenuIcon.DESKTOP
+                                        BridgeProtocol.Profile.TABLET -> WindowMenuIcon.TABLET
+                                        else -> WindowMenuIcon.PHONE
+                                    }) {
+                                        if (currentWin.profileCode != profile) {
+                                            armResizeBridge(shrinking = true)
+                                            BridgeClient.sendWindowActionAsync(currentWin.windowId, command)
+                                        }
+                                    })
+                                }
+                                add(WindowHeaderAction(ctx.getString(io.github.lengsukq.opaldesk.R.string.window_header_reload), dividerBefore = true, icon = WindowMenuIcon.RELOAD) {
+                                    BridgeClient.sendWindowActionAsync(currentWin.windowId, BridgeProtocol.WinAction.RELOAD_APP)
+                                })
+
                             }
-                            BridgeClient.sendWindowActionAsync(window.windowId, nextAct)
-                        }
-                        if (showReloadButton) {
-                            HeaderSubtleIconButton(glyph = ChromeGlyph.RELOAD, focused = window.focused) {
-                                BridgeClient.sendWindowActionAsync(window.windowId, BridgeProtocol.WinAction.RELOAD_APP)
-                            }
+                            onOpenHeaderMenu(WindowHeaderMenuRequest(window.windowId, anchor, actions))
                         }
                     }
                 }
 
-                // Left Cluster: default = Traffic Lights (3) | Back; swapped = Back | Utility Buttons (5)
+                // Left cluster: traffic lights and Back, or Back and utility controls when swapped.
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -476,7 +480,7 @@ fun CompositorWindowFrameNode(
                         )
                         Spacer(Modifier.width(6.dp))
                     }
-                    if (frameWidthDp >= 250.dp) {
+                    if (WindowHeaderPolicy.showTitle(frameWidthDp.value)) {
                         OpalText(
                             text = window.title,
                             fontSize = 12.5.sp,
@@ -511,7 +515,7 @@ fun CompositorWindowFrameNode(
                     }
                 }
 
-                // Right Cluster: default = Utility Buttons (5); swapped = Traffic Lights (3, right-aligned)
+                // Right cluster: DPI / More, or traffic lights when swapped.
                 if (!swapHeaderButtons) {
                     renderUtilityButtons()
                 } else {
@@ -538,6 +542,7 @@ fun CompositorWindowFrameNode(
                 occludedByFullscreen = occludedByFullscreen,
                 resizeCommitToken = resizeCommitToken,
                 resizeCommitShrink = resizeCommitShrink,
+                topCropPreviewDp = topCropPreviewDp,
                 modifier = Modifier.weight(1f),
             )
         }

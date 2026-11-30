@@ -106,11 +106,12 @@ fun DesktopWidgetHostLayer(
         lang.equals("zh", ignoreCase = true)
     }
     var activeGhost by remember(isEditMode) { mutableStateOf<WidgetGhostPreview?>(null) }
+    var editingConfigId by remember(isEditMode) { mutableStateOf<String?>(null) }
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        val isPortraitCompact = maxWidth < maxHeight && maxWidth < 600.dp
+        val isPortraitCompact = DesktopWidgetGridMath.useAdaptiveGrid(maxWidth.value, maxHeight.value)
         val gridCols = if (isPortraitCompact) {
-            DesktopWidgetGridMath.PORTRAIT_GRID_COLS
+            if (maxWidth >= 600.dp) 6 else DesktopWidgetGridMath.PORTRAIT_GRID_COLS
         } else {
             DesktopWidgetGridMath.DEFAULT_GRID_COLS
         }
@@ -273,7 +274,7 @@ fun DesktopWidgetHostLayer(
                             cellH = cellH,
                             cardGapPx = cardGapPx,
                             gridCols = gridCols,
-                            gridRows = baseGridRows,
+                            gridRows = maxOf(baseGridRows, contentRows),
                             mediaSnapshot = mediaSnapshot,
                             workstationSnapshot = workstationSnapshot,
                             notifications = notifications,
@@ -290,6 +291,7 @@ fun DesktopWidgetHostLayer(
                                 onResizeWidget(instance.id, cSpan, rSpan)
                             },
                             onRemove = { onRemoveWidget(instance.id) },
+                            onEditConfig = { editingConfigId = instance.id },
                         )
                     }
                 }
@@ -307,6 +309,10 @@ fun DesktopWidgetHostLayer(
                     .padding(top = 6.dp)
                     .zIndex(50f),
             )
+        }
+        instances.firstOrNull { it.id == editingConfigId }?.let { target ->
+            WidgetConfigEditor(target, appShortcuts, isZh, onSave = { callbacks.onUpdateWidgetConfig(target.id, it) },
+                onDismiss = { editingConfigId = null }, modifier = Modifier.zIndex(100f))
         }
     }
 }
@@ -332,6 +338,7 @@ private fun DesktopWidgetCardSlot(
     onMoveCommitted: (Int, Int) -> Unit,
     onResizeCommitted: (Int, Int) -> Unit,
     onRemove: () -> Unit,
+    onEditConfig: () -> Unit,
 ) {
     val density = LocalDensity.current
     val colors = LocalOpalColors.current
@@ -354,14 +361,18 @@ private fun DesktopWidgetCardSlot(
     val renderW = (baseW + resizeDw).coerceAtLeast(96f)
     val renderH = (baseH + resizeDh).coerceAtLeast(80f)
 
-    val sizeClass = remember(instance.colSpan, instance.rowSpan) {
-        DesktopWidgetGridMath.computeSizeClass(instance.colSpan, instance.rowSpan)
-    }
+    val widthDp = with(density) { renderW.toDp() }
+    val heightDp = with(density) { renderH.toDp() }
+    val contentPadding = if (widthDp < 200.dp || heightDp < 140.dp) 7.dp else 12.dp
+    val options = remember(instance.configJson) { instance.options() }
+    val sizeClass = if (options.optBoolean("compactStyle", false)) WidgetSizeClass.COMPACT else DesktopWidgetGridMath.computePhysicalSizeClass(
+        (widthDp - contentPadding * 2).value, (heightDp - contentPadding * 2).value,
+    )
     val cardShape = RoundedCornerShape(24.dp)
     val glassFill = Brush.verticalGradient(
         listOf(
-            if (colors.isDark) Color(0x7A242D42) else Color(0xA4FFFFFF),
-            if (colors.isDark) Color(0x6C131826) else Color(0x7AEAF1FC),
+            (if (colors.isDark) Color(0xFF242D42) else Color(0xFFFFFFFF)).copy(alpha = when(options.optInt("cardOpacity",1)) { 0 -> .35f; 2 -> .98f; else -> if (colors.isDark) .48f else .64f }),
+            (if (colors.isDark) Color(0xFF131826) else Color(0xFFEAF1FC)).copy(alpha = when(options.optInt("cardOpacity",1)) { 0 -> .32f; 2 -> .98f; else -> .45f }),
         ),
     )
     val editRim = Brush.linearGradient(
@@ -449,7 +460,7 @@ private fun DesktopWidgetCardSlot(
                         Modifier
                     },
                 )
-                .padding(12.dp),
+                .padding(contentPadding),
         ) {
             when (instance.type) {
                 DesktopWidgetType.DESKTOP_HUB -> DesktopHubCarouselWidgetContent(
@@ -517,6 +528,7 @@ private fun DesktopWidgetCardSlot(
                 DesktopWidgetType.WEATHER_FORECAST -> WeatherWidgetContent(
                     instance = instance,
                     sizeClass = sizeClass,
+                    callbacks = callbacks,
                     isZh = isZh,
                     modifier = Modifier.fillMaxSize(),
                 )
@@ -545,6 +557,11 @@ private fun DesktopWidgetCardSlot(
         }
 
         if (isEditMode) {
+            Box(Modifier.align(Alignment.TopStart).offset(x = (-4).dp, y = (-6).dp).size(28.dp)
+                .clip(CircleShape).background(OpalPalette.GlassPopover.copy(alpha = 1f))
+                .border(1.dp, accent.copy(alpha = .6f), CircleShape).clickable(onClick = onEditConfig), contentAlignment = Alignment.Center) {
+                OpalGlyphIcon(ChromeGlyph.CONTROL_CENTER, tint = accent, size = 14.dp)
+            }
             // Top-right frosted delete button
             Box(
                 modifier = Modifier

@@ -53,6 +53,8 @@ import io.github.lengsukq.opaldesk.ui.OpalPalette
 import io.github.lengsukq.opaldesk.ui.OpalText
 import io.github.lengsukq.opaldesk.ui.OpalTextInput
 import io.github.lengsukq.opaldesk.widgets.DesktopWidgetInstance
+import io.github.lengsukq.opaldesk.widgets.DesktopWidgetCallbacks
+import org.json.JSONObject
 import io.github.lengsukq.opaldesk.widgets.WidgetSizeClass
 import io.github.lengsukq.opaldesk.widgets.data.DailyWeatherPoint
 import io.github.lengsukq.opaldesk.widgets.data.HourlyWeatherPoint
@@ -70,12 +72,48 @@ fun WeatherWidgetContent(
     sizeClass: WidgetSizeClass,
     isZh: Boolean,
     modifier: Modifier = Modifier,
+    callbacks: DesktopWidgetCallbacks? = null,
 ) {
     val ctx = LocalContext.current
-    val weatherFlow = remember(ctx) { WidgetWeatherRepository.observe(ctx) }
-    val snapshot by weatherFlow.collectAsState()
+    val config = remember(instance.configJson) { runCatching { JSONObject(instance.configJson) }.getOrDefault(JSONObject()) }
+    val city = remember(instance.configJson) {
+        config.optJSONObject("city")?.let { c ->
+            val lat = c.optDouble("lat", Double.NaN)
+            val lon = c.optDouble("lon", Double.NaN)
+            if (lat in -90.0..90.0 && lon in -180.0..180.0)
+                WeatherCityOption(c.optString("name"), c.optString("admin"), lat, lon) else null
+        }
+    }
+    val fahrenheit = config.optBoolean("fahrenheit", false)
+    val showDaily = config.optBoolean("daily", false)
+    fun updateConfig(update: (JSONObject) -> Unit) {
+        val next = runCatching { JSONObject(instance.configJson) }.getOrDefault(JSONObject())
+        update(next)
+        callbacks?.onUpdateWidgetConfig?.invoke(instance.id, next.toString())
+    }
+    val weatherFlow = remember(ctx, city, isZh) {
+        if (city == null) WidgetWeatherRepository.observe(ctx) else WidgetWeatherRepository.observeCity(ctx, city)
+    }
+    val rawSnapshot by androidx.compose.runtime.key(city, isZh) { weatherFlow.collectAsState() }
+    fun refresh(force: Boolean = false) {
+        if (city == null) WidgetWeatherRepository.refresh(ctx, force) else WidgetWeatherRepository.refreshCity(ctx, city, force)
+    }
+    LaunchedEffect(ctx, city) {
+        while (true) {
+            delay(30L * 60_000L)
+            refresh()
+        }
+    }
+    val snapshot = remember(rawSnapshot, fahrenheit) {
+        if (!fahrenheit) rawSnapshot else {
+            fun f(c: Int) = kotlin.math.round(c * 1.8 + 32).toInt()
+            rawSnapshot.copy(temperatureC = f(rawSnapshot.temperatureC), apparentTempC = f(rawSnapshot.apparentTempC),
+                highC = f(rawSnapshot.highC), lowC = f(rawSnapshot.lowC),
+                hourly = rawSnapshot.hourly.map { it.copy(tempC = f(it.tempC)) },
+                daily = rawSnapshot.daily.map { it.copy(maxC = f(it.maxC), minC = f(it.minC)) })
+        }
+    }
     var showCityPicker by remember(instance.id) { mutableStateOf(false) }
-    var showDaily by remember(instance.id) { mutableStateOf(false) }
 
     val atmosphere = remember(snapshot.weatherCode, snapshot.isDay) {
         weatherAtmosphereAccent(snapshot.weatherCode, snapshot.isDay)
@@ -101,10 +139,15 @@ fun WeatherWidgetContent(
                 isZh = isZh,
                 currentCity = snapshot.cityName,
                 accent = atmosphere,
-                onSelectCity = { city ->
-                    WidgetWeatherRepository.selectCity(ctx, city)
+                onSelectCity = { selected ->
+                    if (callbacks == null) WidgetWeatherRepository.selectCity(ctx, selected)
+                    else updateConfig { it.put("city", JSONObject().put("name", selected.name).put("admin", selected.admin).put("lat", selected.latitude).put("lon", selected.longitude)) }
                     showCityPicker = false
                 },
+                onUseGlobal = { updateConfig { it.remove("city") }; showCityPicker = false },
+                onAutomatic = { WidgetWeatherRepository.useAutomaticCity(ctx); updateConfig { it.remove("city") }; showCityPicker = false },
+                fahrenheit = fahrenheit,
+                onToggleUnit = { updateConfig { it.put("fahrenheit", !fahrenheit) } },
                 onClose = { showCityPicker = false },
                 modifier = Modifier.fillMaxSize(),
             )
@@ -115,9 +158,10 @@ fun WeatherWidgetContent(
                 isZh = isZh,
                 accent = atmosphere,
                 showDaily = showDaily,
-                onToggleForecastMode = { showDaily = !showDaily },
+                onToggleForecastMode = { updateConfig { it.put("daily", !showDaily) } },
+                unit = if (fahrenheit) "F" else "C",
                 onOpenCityPicker = { showCityPicker = true },
-                onRefresh = { WidgetWeatherRepository.refresh(ctx, force = true) },
+                onRefresh = { refresh(true) },
                 modifier = Modifier.fillMaxSize(),
             )
         }
@@ -131,6 +175,7 @@ private fun WeatherMainView(
     isZh: Boolean,
     accent: Color,
     showDaily: Boolean,
+    unit: String,
     onToggleForecastMode: () -> Unit,
     onOpenCityPicker: () -> Unit,
     onRefresh: () -> Unit,
@@ -153,6 +198,7 @@ private fun WeatherMainView(
         ) {
             Row(
                 modifier = Modifier
+                    .weight(1f, fill = false)
                     .clip(CircleShape)
                     .background(accent.copy(alpha = if (colors.isDark) 0.20f else 0.13f))
                     .border(0.8.dp, accent.copy(alpha = if (colors.isDark) 0.44f else 0.30f), CircleShape)
@@ -220,6 +266,13 @@ private fun WeatherMainView(
             }
         }
 
+        if (snapshot.isPlaceholder) {
+            Column(Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+                OpalText("—°$unit", fontSize = 28.sp, color = colors.textPrimary)
+                OpalText(if (snapshot.isLoading) (if (isZh) "正在更新天气…" else "Updating weather…") else (if (isZh) "天气不可用，点击刷新" else "Weather unavailable · Retry"), color = colors.textSecondary, fontSize = 11.sp, maxLines = 2)
+            }
+            return@Column
+        }
         // Center hero: temperature + condition + hand-drawn weather icon
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -238,7 +291,7 @@ private fun WeatherMainView(
                 Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                     Row(verticalAlignment = Alignment.Top) {
                         OpalText(
-                            text = "${snapshot.temperatureC}°",
+                            text = "${snapshot.temperatureC}°$unit",
                             color = colors.textPrimary,
                             fontSize = if (isCompact) 28.sp else if (isExpanded) 42.sp else 34.sp,
                             fontWeight = FontWeight.Light,
@@ -249,7 +302,7 @@ private fun WeatherMainView(
                         text = if (snapshot.isLoading) {
                             if (isZh) "更新中…" else "Updating…"
                         } else {
-                            conditionText
+                            if (snapshot.failed) (if (isZh) "$conditionText · 缓存" else "$conditionText · Cached") else conditionText
                         },
                         color = colors.textSecondary,
                         fontSize = if (isCompact) 10.5.sp else 12.sp,
@@ -458,6 +511,10 @@ private fun WeatherCityPickerOverlay(
     currentCity: String,
     accent: Color,
     onSelectCity: (WeatherCityOption) -> Unit,
+    onUseGlobal: () -> Unit,
+    onAutomatic: () -> Unit,
+    fahrenheit: Boolean,
+    onToggleUnit: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -509,6 +566,11 @@ private fun WeatherCityPickerOverlay(
         }
 
         if (query.trim().isEmpty()) {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                OpalText(if (isZh) "跟随全局" else "Shared city", modifier = Modifier.clip(CircleShape).clickable(onClick = onUseGlobal).padding(6.dp), fontSize = 11.sp, color = accent)
+                OpalText(if (isZh) "IP 自动定位" else "Auto (IP)", modifier = Modifier.clip(CircleShape).clickable(onClick = onAutomatic).padding(6.dp), fontSize = 11.sp, color = accent)
+                OpalText(if (fahrenheit) "°F → °C" else "°C → °F", modifier = Modifier.clip(CircleShape).clickable(onClick = onToggleUnit).padding(6.dp), fontSize = 11.sp, color = accent)
+            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()

@@ -3,6 +3,7 @@ package io.github.lengsukq.opaldesk.compositor
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -43,8 +44,14 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import io.github.lengsukq.opaldesk.ui.desktopPanelEntrance
+import io.github.lengsukq.opaldesk.ui.desktopMotionClick
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.runtime.key
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -90,6 +97,49 @@ fun DesktopBellIcon(
             size = Size(w * 0.22f, h * 0.18f),
             style = stroke,
         )
+    }
+}
+
+/** Real package icon; use the shared memory cache first and decode only on IO. */
+@Composable
+private fun NotificationAppIcon(
+    item: DesktopNotificationItem,
+    iconSize: Dp,
+    modifier: Modifier = Modifier,
+) {
+    val ctx = LocalContext.current
+    val pkg = item.packageName
+    var bitmap by remember(pkg) { mutableStateOf<ImageBitmap?>(AppCatalogRepository.getCachedIcon(pkg)) }
+    LaunchedEffect(ctx, pkg) {
+        if (bitmap == null && pkg.isNotBlank()) {
+            bitmap = AppCatalogRepository.loadAppIconAsync(ctx, pkg)
+        }
+    }
+    val shape = RoundedCornerShape(iconSize * 0.28f)
+    Box(
+        modifier = modifier.size(iconSize).clip(shape),
+        contentAlignment = Alignment.Center,
+    ) {
+        val icon = bitmap
+        if (icon != null) {
+            Image(
+                bitmap = icon,
+                contentDescription = null, // The adjacent app name already identifies the source.
+                modifier = Modifier.size(iconSize),
+                contentScale = ContentScale.Fit,
+            )
+        } else {
+            Box(
+                modifier = Modifier.size(iconSize)
+                    .background(OpalPalette.AccentBlue.copy(alpha = if (OpalPalette.isDark) 0.22f else 0.13f), shape),
+                contentAlignment = Alignment.Center,
+            ) {
+                DesktopBellIcon(
+                    tint = OpalPalette.AccentBlue,
+                    modifier = Modifier.size(iconSize * 0.55f),
+                )
+            }
+        }
     }
 }
 
@@ -189,7 +239,7 @@ fun DesktopNotificationBanner(
             onOpenApp(item.packageName)
         },
         onSwipeDismiss = onDismiss,
-        modifier = modifier.widthIn(min = 240.dp, max = 340.dp),
+        modifier = modifier.desktopPanelEntrance(travelDp = -6f).widthIn(min = 240.dp, max = 340.dp),
     ) {
         Row(
             modifier = Modifier
@@ -204,21 +254,7 @@ fun DesktopNotificationBanner(
             verticalAlignment = Alignment.Top,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-        Box(
-            modifier = Modifier
-                .padding(top = 2.dp)
-                .size(32.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(OpalPalette.AccentBlue.copy(alpha = if (OpalPalette.isDark) 0.24f else 0.14f)),
-            contentAlignment = Alignment.Center,
-        ) {
-            OpalText(
-                text = item.appLabel.take(1).uppercase(),
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Bold,
-                color = OpalPalette.AccentBlue,
-            )
-        }
+        NotificationAppIcon(item, 36.dp, Modifier.padding(top = 2.dp))
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -263,7 +299,7 @@ fun DesktopNotificationBanner(
                 .size(20.dp)
                 .clip(CircleShape)
                 .background(OpalPalette.ChipFill)
-                .clickable(onClick = onDismiss),
+                .desktopMotionClick(onClick = onDismiss),
             contentAlignment = Alignment.Center,
         ) {
             OpalText(text = "×", fontSize = 12.sp, color = OpalPalette.TextMuted)
@@ -411,6 +447,7 @@ fun DesktopNotificationCenterPopover(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 notifications.forEach { item ->
+                    key(item.key) {
                     val itemShape = RoundedCornerShape(15.dp)
                     SwipeableNotificationContainer(
                         itemKey = item.key,
@@ -429,21 +466,7 @@ fun DesktopNotificationCenterPopover(
                             verticalAlignment = Alignment.Top,
                             horizontalArrangement = Arrangement.spacedBy(9.dp),
                         ) {
-                        Box(
-                            modifier = Modifier
-                                .padding(top = 2.dp)
-                                .size(28.dp)
-                                .clip(RoundedCornerShape(9.dp))
-                                .background(OpalPalette.AccentBlue.copy(alpha = if (OpalPalette.isDark) 0.22f else 0.13f)),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            OpalText(
-                                text = item.appLabel.take(1).uppercase(),
-                                fontSize = 12.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = OpalPalette.AccentBlue,
-                            )
-                        }
+                        NotificationAppIcon(item, 32.dp, Modifier.padding(top = 2.dp))
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -494,6 +517,7 @@ fun DesktopNotificationCenterPopover(
                             }
                         }
                         }
+                    }
                     }
                 }
             }

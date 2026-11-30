@@ -208,7 +208,7 @@ fun MediaPlayerWidgetContent(
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         MediaRhythmVisualizer(
-                            isPlaying = media.isPlaying,
+                            isPlaying = media.isPlaying && instance.options().optBoolean("mediaMotion",true),
                             accent = accent,
                             barCount = 12,
                             modifier = Modifier
@@ -281,7 +281,7 @@ fun MediaPlayerWidgetContent(
                         }
                     }
                     MediaRhythmVisualizer(
-                        isPlaying = media.isPlaying,
+                        isPlaying = media.isPlaying && instance.options().optBoolean("mediaMotion",true),
                         accent = accent,
                         barCount = 24,
                         modifier = Modifier
@@ -529,11 +529,15 @@ fun ClockTimerWidgetContent(
     val colors = LocalOpalColors.current
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
+    val timerConfig = remember(instance.configJson) { instance.options() }
+    val focusSeconds = timerConfig.optInt("focusMinutes",25).coerceIn(1,120)*60
+    val breakSeconds = timerConfig.optInt("breakMinutes",5).coerceIn(1,60)*60
     var isTimerMode by rememberSaveable(instance.id) { mutableStateOf(false) }
     var isAnalogDial by rememberSaveable(instance.id) { mutableStateOf(false) }
     var isBreakPhase by rememberSaveable(instance.id) { mutableStateOf(false) }
-    var remainingSeconds by rememberSaveable(instance.id) { mutableIntStateOf(POMODORO_FOCUS_SECONDS) }
+    var remainingSeconds by rememberSaveable(instance.id) { mutableIntStateOf(focusSeconds) }
     var isTimerRunning by rememberSaveable(instance.id) { mutableStateOf(false) }
+    var timerDeadlineMs by rememberSaveable(instance.id) { mutableLongStateOf(0L) }
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var quote by remember(instance.id, isZh) {
         mutableStateOf(HitokotoRepository.loadInitial(ctx, isZh))
@@ -555,14 +559,17 @@ fun ClockTimerWidgetContent(
         }
     }
 
-    LaunchedEffect(isTimerRunning, isBreakPhase) {
+    LaunchedEffect(isTimerRunning, timerDeadlineMs) {
         if (!isTimerRunning) return@LaunchedEffect
-        while (isTimerRunning && remainingSeconds > 0) {
-            delay(1000L)
-            remainingSeconds = (remainingSeconds - 1).coerceAtLeast(0)
-        }
-        if (remainingSeconds == 0) {
-            isTimerRunning = false
+        while (isTimerRunning) {
+            remainingSeconds = ((timerDeadlineMs - android.os.SystemClock.elapsedRealtime() + 999L) / 1000L)
+                .coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
+            if (remainingSeconds == 0) {
+                isTimerRunning = false
+                timerDeadlineMs = 0L
+                break
+            }
+            delay(250L)
         }
     }
 
@@ -589,7 +596,15 @@ fun ClockTimerWidgetContent(
         val pattern = if (isZh) "M月d日 · EEEE" else "EEE, MMM d"
         SimpleDateFormat(pattern, locale).format(Date(nowMs))
     }
-    val timerTotal = if (isBreakPhase) POMODORO_BREAK_SECONDS else POMODORO_FOCUS_SECONDS
+    val timerTotal = if (isBreakPhase) breakSeconds else focusSeconds
+    var previousFocus by rememberSaveable(instance.id) { mutableIntStateOf(focusSeconds) }
+    var previousBreak by rememberSaveable(instance.id) { mutableIntStateOf(breakSeconds) }
+    LaunchedEffect(focusSeconds, breakSeconds) {
+        if (previousFocus != focusSeconds || previousBreak != breakSeconds) {
+            if (!isTimerRunning) remainingSeconds = timerTotal
+            previousFocus = focusSeconds; previousBreak = breakSeconds
+        }
+    }
     val timerProgress = ((timerTotal - remainingSeconds).toFloat() / timerTotal.toFloat()).coerceIn(0f, 1f)
     val timerText = remember(remainingSeconds) {
         val mins = remainingSeconds / 60
@@ -723,16 +738,24 @@ fun ClockTimerWidgetContent(
                             if (remainingSeconds == 0) {
                                 remainingSeconds = timerTotal
                             }
-                            isTimerRunning = !isTimerRunning
+                            if (!isTimerRunning) {
+                                timerDeadlineMs = android.os.SystemClock.elapsedRealtime() + remainingSeconds * 1000L
+                                isTimerRunning = true
+                            } else {
+                                isTimerRunning = false
+                                timerDeadlineMs = 0L
+                            }
                         },
                         onReset = {
                             isTimerRunning = false
+                            timerDeadlineMs = 0L
                             remainingSeconds = timerTotal
                         },
                         onTogglePhase = {
                             isBreakPhase = !isBreakPhase
                             isTimerRunning = false
-                            remainingSeconds = if (isBreakPhase) POMODORO_BREAK_SECONDS else POMODORO_FOCUS_SECONDS
+                            timerDeadlineMs = 0L
+                            remainingSeconds = if (isBreakPhase) breakSeconds else focusSeconds
                         },
                     )
                 }

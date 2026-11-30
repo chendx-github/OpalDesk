@@ -96,6 +96,16 @@ class DockWidgetAndPositionTest {
         assertEquals("4.6M", DockTelemetryMath.formatNetSpeed(4_850_000L))
         assertEquals("512K", DockTelemetryMath.formatNetSpeed(512 * 1024L))
         assertEquals("600B", DockTelemetryMath.formatNetSpeed(600L))
+        assertEquals("—W", DockTelemetryMath.formatWatts(Float.NaN, false))
+        assertEquals("—°", DockTelemetryMath.formatTemp(Float.NaN))
+        assertEquals("—", DockTelemetryMath.formatNetSpeed(-1L))
+        assertEquals("—", DockTelemetrySnapshot().batteryText)
+        assertEquals("—", DockTelemetrySnapshot().cpuText)
+        assertEquals("—", DockTelemetrySnapshot().refreshText)
+        for (type in DockWidgetType.entries) {
+            assertEquals(2, DockWidgetOptionsStore.labels(type, true).size)
+            assertEquals(2, DockWidgetOptionsStore.labels(type, false).size)
+        }
 
         // Microamps vs milliamps OEM normalization
         val wattsFromMicroA = DockTelemetryMath.computePowerWatts(currentNowRaw = -1_500_000, voltageMv = 4000)

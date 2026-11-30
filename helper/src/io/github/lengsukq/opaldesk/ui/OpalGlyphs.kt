@@ -73,7 +73,7 @@ fun OpalGlyphButton(
             .size(size)
             .clip(RoundedCornerShape(8.dp))
             .background(bg)
-            .clickable(onClick = onClick),
+            .desktopMotionClick(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         OpalGlyphIcon(glyph = glyph, tint = tint, size = size * 0.50f)

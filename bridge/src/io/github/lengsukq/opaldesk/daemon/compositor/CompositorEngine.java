@@ -521,20 +521,32 @@ public final class CompositorEngine {
                     markDirtyAndNotifyLocked();
                     break;
                 case BridgeProtocol.WIN_ACTION_SET_PROFILE_DESKTOP:
-                    layoutManager.applyProfileChangeLocked(ws, WindowProfile.DESKTOP);
-                    layoutManager.focusWindowLocked(sessionsById.values(), ws, now);
-                    markDirtyAndNotifyLocked();
-                    return true;
                 case BridgeProtocol.WIN_ACTION_SET_PROFILE_PORTRAIT:
-                    layoutManager.applyProfileChangeLocked(ws, WindowProfile.PORTRAIT);
+                case BridgeProtocol.WIN_ACTION_SET_PROFILE_TABLET: {
+                    WindowProfile nextProfile = (action == BridgeProtocol.WIN_ACTION_SET_PROFILE_TABLET)
+                            ? WindowProfile.TABLET
+                            : (action == BridgeProtocol.WIN_ACTION_SET_PROFILE_PORTRAIT
+                                    ? WindowProfile.PORTRAIT : WindowProfile.DESKTOP);
+                    WindowProfile prevProfile = ws.profile;
+                    layoutManager.applyProfileChangeLocked(ws, nextProfile);
                     layoutManager.focusWindowLocked(sessionsById.values(), ws, now);
+                    if (shouldColdRelaunchOnProfileChangeLocked(ws, prevProfile, nextProfile)) {
+                        pkgToReload = ws.pkg;
+                        reloadUserId = ws.userId;
+                        reloadCls = ws.activityClass;
+                        reloadDisplayId = ws.displayId;
+                        reloadOldTaskId = ws.taskId;
+                        ws.taskId = -1;
+                        ws.lastLaunchAtMs = now;
+                        ws.lastActiveAtMs = now;
+                        ws.emptyDisplayTicks = 0;
+                        ws.emptySinceMs = 0L;
+                        markDirtyAndNotifyLocked();
+                        break;
+                    }
                     markDirtyAndNotifyLocked();
                     return true;
-                case BridgeProtocol.WIN_ACTION_SET_PROFILE_TABLET:
-                    layoutManager.applyProfileChangeLocked(ws, WindowProfile.TABLET);
-                    layoutManager.focusWindowLocked(sessionsById.values(), ws, now);
-                    markDirtyAndNotifyLocked();
-                    return true;
+                }
                 case BridgeProtocol.WIN_ACTION_TOGGLE_ORIENTATION:
                     layoutManager.applyToggleOrientationLocked(sessionsById.values(), ws, now);
                     markDirtyAndNotifyLocked();
@@ -746,6 +758,30 @@ public final class CompositorEngine {
             if (pkg.equals(ws.pkg)) return true;
         }
         return false;
+    }
+
+    private boolean hasOtherWindowForSameAppLocked(WindowSession target) {
+        if (target == null || target.pkg == null || target.pkg.isEmpty()) return false;
+        for (WindowSession other : sessionsById.values()) {
+            if (other != target && target.pkg.equals(other.pkg) && target.userId == other.userId) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Apps that cache tablet 2-pane / Activity Embedding eligibility during cold process start
+     * (e.g. WeChat Pad, Bilibili, Feishu) need a clean relaunch on the newly resized sw600dp
+     * VirtualDisplay when entering or leaving {@link WindowProfile#TABLET}.
+     */
+    private boolean shouldColdRelaunchOnProfileChangeLocked(
+            WindowSession ws, WindowProfile prevProfile, WindowProfile nextProfile) {
+        if (ws == null || prevProfile == nextProfile) return false;
+        if (nextProfile != WindowProfile.TABLET && prevProfile != WindowProfile.TABLET) return false;
+        if (ws.displayId <= 0 || ws.pkg == null || ws.pkg.isEmpty()) return false;
+        if (PackagePolicy.shouldSkipForceStopOnClose(ws.pkg)) return false;
+        return !hasOtherWindowForSameAppLocked(ws);
     }
 
     private void markDirtyAndNotifyLocked() {

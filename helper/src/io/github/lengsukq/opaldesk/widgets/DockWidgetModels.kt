@@ -69,11 +69,11 @@ enum class DockWidgetType(
     NET_FPS(
         id = "dock_net_fps",
         accentColorHex = 0xFFA855F7,
-        titleZh = "实时网速与帧率",
+        titleZh = "实时网速与刷新率",
         titleEn = "Net Speed & Refresh",
         subtitleZh = "实时下行/上行吞吐速率 + 当前桌面刷新率 (Hz)",
         subtitleEn = "Live download/upload throughput alongside display Hz",
-        badgeZh = "网络 · 帧率",
+        badgeZh = "网络 · 刷新率",
         badgeEn = "Net & Hz",
     );
 

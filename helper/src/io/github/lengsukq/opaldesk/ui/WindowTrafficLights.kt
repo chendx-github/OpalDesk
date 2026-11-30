@@ -174,7 +174,7 @@ fun MacTrafficLightButton(
                 contentDescription = labelText
                 role = Role.Button
             }
-            .clickable(onClick = onClick),
+            .desktopMotionClick(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Box(

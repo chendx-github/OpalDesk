@@ -46,7 +46,7 @@ final class CompositorLayoutManager {
             WindowSession ws, IntRect frame, boolean fullscreen, WindowProfile profile) {
         int[] rawSpec = computeWindowSpecLocked(frame, fullscreen, profile, ws.pkg);
         return DisplayGeometryUtil.stabilizeResizeBufferSpec(
-                rawSpec, ws.contentDpi, config.resolveEffectiveCustomDpi(ws.pkg));
+                rawSpec, ws.contentDpi, config.resolveEffectiveCustomDpi(ws.pkg), profile);
     }
 
     boolean reapplyWindowDpiScaleLocked(Collection<WindowSession> sessions) {

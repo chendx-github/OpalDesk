@@ -30,23 +30,26 @@ import kotlin.math.roundToInt
  * Compact real-time telemetry snapshot backing Dock 2-slot widgets.
  */
 data class DockTelemetrySnapshot(
-    val timeText: String = "09:41",
-    val dateShortZh: String = "11/29 周日",
-    val dateShortEn: String = "Nov 29",
-    val batteryPercent: Int = 82,
+    val timeText: String = "--:--",
+    val dateShortZh: String = "—",
+    val dateShortEn: String = "—",
+    val batteryPercent: Int = -1,
     val isCharging: Boolean = false,
-    val powerWatts: Float = 3.8f,
-    val tempCelsius: Float = 34.5f,
-    val cpuPercent: Int = 28,
+    val powerWatts: Float = Float.NaN,
+    val tempCelsius: Float = Float.NaN,
+    val cpuPercent: Int = -1,
     val gpuPercent: Int? = null,
-    val ramPercent: Int = 54,
-    val rxBytesPerSec: Long = 0L,
-    val txBytesPerSec: Long = 0L,
-    val refreshRateHz: Int = 60,
-    val networkOnline: Boolean = true,
+    val ramPercent: Int = -1,
+    val rxBytesPerSec: Long = -1L,
+    val txBytesPerSec: Long = -1L,
+    val refreshRateHz: Int = 0,
+    val networkOnline: Boolean = false,
 ) {
     val secondaryLoadLabel: String get() = if (gpuPercent != null) "GPU" else "RAM"
-    val secondaryLoadPercent: Int get() = (gpuPercent ?: ramPercent).coerceIn(0, 100)
+    val secondaryLoadPercent: Int get() = (gpuPercent ?: ramPercent).coerceIn(-1, 100)
+    val batteryText: String get() = if (batteryPercent < 0) "—" else "$batteryPercent%"
+    val cpuText: String get() = if (cpuPercent < 0) "—" else "$cpuPercent%"
+    val refreshText: String get() = if (refreshRateHz <= 0) "—" else "${refreshRateHz}Hz"
 
     companion object {
         /** Sample snapshot used for live visual previews in the Widget Store. */
@@ -79,7 +82,8 @@ internal data class CpuTicks(
  */
 object DockTelemetryMath {
     fun formatWatts(watts: Float, isCharging: Boolean): String {
-        val safe = if (watts.isFinite()) abs(watts).coerceIn(0f, 240f) else 0f
+        if (!watts.isFinite()) return "—W"
+        val safe = abs(watts).coerceIn(0f, 240f)
         val prefix = if (isCharging && safe >= 0.05f) "+" else ""
         return if (safe >= 10f) {
             String.format(Locale.US, "%s%.1fW", prefix, safe)
@@ -89,12 +93,14 @@ object DockTelemetryMath {
     }
 
     fun formatTemp(celsius: Float): String {
-        val safe = if (celsius.isFinite()) celsius.coerceIn(0f, 99f) else 0f
+        if (!celsius.isFinite()) return "—°"
+        val safe = celsius.coerceIn(0f, 99f)
         return String.format(Locale.US, "%.0f°", safe)
     }
 
     fun formatNetSpeed(bytesPerSec: Long): String {
-        val safe = bytesPerSec.coerceAtLeast(0L)
+        if (bytesPerSec < 0L) return "—"
+        val safe = bytesPerSec
         return when {
             safe >= 100L * 1024L * 1024L -> String.format(Locale.US, "%.0fM", safe / (1024f * 1024f))
             safe >= 1024L * 1024L -> String.format(Locale.US, "%.1fM", safe / (1024f * 1024f))
@@ -156,8 +162,8 @@ fun rememberDockTelemetrySnapshot(enabled: Boolean): DockTelemetrySnapshot {
     LaunchedEffect(enabled) {
         if (!enabled) return@LaunchedEffect
         var prevCpu: CpuTicks? = null
-        var prevRx = TrafficStats.getTotalRxBytes().coerceAtLeast(0L)
-        var prevTx = TrafficStats.getTotalTxBytes().coerceAtLeast(0L)
+        var prevRx = TrafficStats.getTotalRxBytes()
+        var prevTx = TrafficStats.getTotalTxBytes()
         var prevTimeMs = SystemClock.elapsedRealtime()
         val timeFmt = SimpleDateFormat("HH:mm", Locale.getDefault())
         val zhDateFmt = SimpleDateFormat("M/d EEE", Locale.SIMPLIFIED_CHINESE)
@@ -175,16 +181,16 @@ fun rememberDockTelemetrySnapshot(enabled: Boolean): DockTelemetrySnapshot {
                 }.getOrNull()
                 val level = intent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
                 val scale = intent?.getIntExtra(BatteryManager.EXTRA_SCALE, 100)?.coerceAtLeast(1) ?: 100
-                val pct = if (level >= 0) ((level * 100f) / scale).roundToInt().coerceIn(0, 100) else 80
+                val pct = if (level >= 0) ((level * 100f) / scale).roundToInt().coerceIn(0, 100) else -1
                 val status = intent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
                 val charging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
                     status == BatteryManager.BATTERY_STATUS_FULL
-                val voltageMv = intent?.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 3900) ?: 3900
-                val tempTenths = intent?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 340) ?: 340
+                val voltageMv = intent?.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0) ?: 0
+                val tempTenths = intent?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE) ?: Int.MIN_VALUE
                 val currentNow = runCatching {
-                    bm?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW) ?: 0
-                }.getOrDefault(0)
-                val watts = DockTelemetryMath.computePowerWatts(currentNow, voltageMv)
+                    bm?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW) ?: Int.MIN_VALUE
+                }.getOrDefault(Int.MIN_VALUE)
+                val watts = if (currentNow == Int.MIN_VALUE || voltageMv <= 0) Float.NaN else DockTelemetryMath.computePowerWatts(currentNow, voltageMv)
 
                 val curCpu = runCatching {
                     File("/proc/stat").useLines { it.firstOrNull() }
@@ -194,19 +200,19 @@ fun rememberDockTelemetrySnapshot(enabled: Boolean): DockTelemetrySnapshot {
 
                 val gpuPct = readGpuUtilizationPercent()
                 val ramPct = readRamPercent(ctx)
-                val effectiveCpu = cpuPct ?: (ramPct * 0.65f).roundToInt().coerceIn(8, 95)
+                val effectiveCpu = cpuPct ?: -1
 
-                val curRx = TrafficStats.getTotalRxBytes().coerceAtLeast(0L)
-                val curTx = TrafficStats.getTotalTxBytes().coerceAtLeast(0L)
-                val rxRate = ((curRx - prevRx).coerceAtLeast(0L) / dtSec).toLong()
-                val txRate = ((curTx - prevTx).coerceAtLeast(0L) / dtSec).toLong()
+                val curRx = TrafficStats.getTotalRxBytes()
+                val curTx = TrafficStats.getTotalTxBytes()
+                val rxRate = if (curRx >= prevRx && prevRx >= 0) ((curRx - prevRx) / dtSec).toLong() else -1L
+                val txRate = if (curTx >= prevTx && prevTx >= 0) ((curTx - prevTx) / dtSec).toLong() else -1L
                 prevRx = curRx
                 prevTx = curTx
                 prevTimeMs = nowMs
 
                 val hz = runCatching {
                     ctx.display?.refreshRate?.roundToInt()?.coerceIn(24, 240)
-                }.getOrNull() ?: 60
+                }.getOrNull() ?: 0
                 val online = isNetworkOnline(ctx)
 
                 DockTelemetrySnapshot(
@@ -216,7 +222,7 @@ fun rememberDockTelemetrySnapshot(enabled: Boolean): DockTelemetrySnapshot {
                     batteryPercent = pct,
                     isCharging = charging,
                     powerWatts = watts,
-                    tempCelsius = (tempTenths / 10f).coerceIn(0f, 99f),
+                    tempCelsius = if (tempTenths == Int.MIN_VALUE) Float.NaN else tempTenths / 10f,
                     cpuPercent = effectiveCpu,
                     gpuPercent = gpuPct,
                     ramPercent = ramPct,
@@ -249,7 +255,7 @@ private fun readGpuUtilizationPercent(): Int? {
 }
 
 private fun readRamPercent(context: Context): Int {
-    val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return 48
+    val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return -1
     val info = ActivityManager.MemoryInfo()
     am.getMemoryInfo(info)
     val total = info.totalMem.coerceAtLeast(1L)
@@ -258,7 +264,7 @@ private fun readRamPercent(context: Context): Int {
 }
 
 private fun isNetworkOnline(context: Context): Boolean {
-    val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return true
+    val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
     val caps = runCatching { cm.getNetworkCapabilities(cm.activeNetwork) }.getOrNull() ?: return false
     return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
 }

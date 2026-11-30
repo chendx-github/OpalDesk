@@ -55,6 +55,7 @@ import io.github.lengsukq.opaldesk.ui.OpalPalette
 import io.github.lengsukq.opaldesk.ui.OpalText
 import io.github.lengsukq.opaldesk.widgets.DesktopWidgetInstance
 import io.github.lengsukq.opaldesk.widgets.WidgetSizeClass
+import io.github.lengsukq.opaldesk.widgets.options
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -93,7 +94,8 @@ fun SystemMonitorWidgetContent(
     val colors = LocalOpalColors.current
     var sample by remember(instance.id) { mutableStateOf(SystemMonitorSample()) }
 
-    LaunchedEffect(ctx, instance.id) {
+    val sampleSeconds = instance.options().optInt("sampleSeconds",5).coerceIn(2,30)
+    LaunchedEffect(ctx, instance.id, sampleSeconds) {
         var prevRx = safeTrafficBytes { TrafficStats.getTotalRxBytes() }
         var prevTx = safeTrafficBytes { TrafficStats.getTotalTxBytes() }
         var prevTimeMs = SystemClock.elapsedRealtime()
@@ -120,7 +122,7 @@ fun SystemMonitorWidgetContent(
                 collectSystemMetrics(ctx, rxRate, txRate)
             }
             sample = next
-            delay(5_000L)
+            delay(sampleSeconds * 1000L)
         }
     }
 
@@ -470,7 +472,15 @@ fun CalendarWidgetContent(
 ) {
     val colors = LocalOpalColors.current
     val accent = Color(0xFF5E5CE6)
-    val todayCal = remember { Calendar.getInstance() }
+    var todayCal by remember { mutableStateOf(Calendar.getInstance()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(30_000L)
+            val now = Calendar.getInstance()
+            if (now.get(Calendar.YEAR) != todayCal.get(Calendar.YEAR) ||
+                now.get(Calendar.DAY_OF_YEAR) != todayCal.get(Calendar.DAY_OF_YEAR)) todayCal = now
+        }
+    }
     val todayYear = todayCal.get(Calendar.YEAR)
     val todayMonth = todayCal.get(Calendar.MONTH)
     val todayDay = todayCal.get(Calendar.DAY_OF_MONTH)
@@ -490,19 +500,20 @@ fun CalendarWidgetContent(
     val displayMonth = displayCal.get(Calendar.MONTH)
     val isCurrentMonth = displayYear == todayYear && displayMonth == todayMonth
 
-    val cells = remember(displayYear, displayMonth, isZh, todayYear, todayMonth, todayDay) {
+    val mondayFirst = instance.options().optBoolean("mondayFirst",isZh)
+    val cells = remember(displayYear, displayMonth, mondayFirst, todayYear, todayMonth, todayDay) {
         buildMonthGridCells(
             year = displayYear,
             month = displayMonth,
-            mondayFirst = isZh,
+            mondayFirst = mondayFirst,
             todayYear = todayYear,
             todayMonth = todayMonth,
             todayDay = todayDay,
         )
     }
-    val weekHeaders = remember(isZh) {
-        if (isZh) listOf("一", "二", "三", "四", "五", "六", "日")
-        else listOf("S", "M", "T", "W", "T", "F", "S")
+    val weekHeaders = remember(isZh, mondayFirst) {
+        val headers = if (isZh) listOf("一","二","三","四","五","六","日") else listOf("M","T","W","T","F","S","S")
+        if (mondayFirst) headers else listOf(headers.last()) + headers.dropLast(1)
     }
     val monthTitle = remember(displayYear, displayMonth, isZh) {
         if (isZh) {

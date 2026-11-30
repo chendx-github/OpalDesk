@@ -532,6 +532,7 @@ fun DexCustomResolutionWindow(
     val shape = RoundedCornerShape(22.dp)
     Column(
         modifier = modifier
+            .desktopPanelEntrance()
             .widthIn(max = 580.dp)
             .fillMaxWidth()
             .heightIn(max = maxHeight)

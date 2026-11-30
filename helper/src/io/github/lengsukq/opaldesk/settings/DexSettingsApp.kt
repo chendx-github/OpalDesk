@@ -4,6 +4,19 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import io.github.lengsukq.opaldesk.protocol.CompositorGeometry
+import io.github.lengsukq.opaldesk.ui.WindowTrafficLightCluster
+import io.github.lengsukq.opaldesk.ui.desktopPanelEntrance
+import io.github.lengsukq.opaldesk.ui.desktopMotionClick
+import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -80,6 +93,10 @@ internal fun DexSettingsOverlay(
     var selectedCategory by remember(initialCategory) { mutableStateOf(initialCategory) }
     var searchQuery by remember { mutableStateOf("") }
     var phoneInDetail by remember(initialCategory) { mutableStateOf(false) }
+    val swapHeaderButtons by AppPrefs.swapWindowHeaderButtonsFlow.collectAsState()
+    var maximized by remember { mutableStateOf(false) }
+    var dragOffset by remember { mutableStateOf(Offset.Zero) }
+    val density = LocalDensity.current
 
     val filteredCategories = remember(searchQuery) { filterDexSettingsCategories(searchQuery) }
 
@@ -99,42 +116,93 @@ internal fun DexSettingsOverlay(
     }
 
     BoxWithConstraints(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(OpalPalette.ScrimColor.copy(alpha = if (OpalPalette.isDark) 0.56f else 0.36f))
-            .pointerInput(Unit) { detectTapGestures { onDismiss() } }
-            .padding(horizontal = 14.dp, vertical = 14.dp),
+        modifier = Modifier.fillMaxSize(),
         contentAlignment = Alignment.Center,
     ) {
-        val layoutMode = computeDexSettingsLayoutMode(maxWidth.value)
-        val outerShape = RoundedCornerShape(28.dp)
-
-        val containerModifier = when (layoutMode) {
-            DexSettingsLayoutMode.EXPANDED_PC -> Modifier
-                .widthIn(max = 980.dp)
-                .fillMaxWidth(0.92f)
-                .heightIn(max = 680.dp)
-                .fillMaxHeight(0.88f)
-            DexSettingsLayoutMode.MEDIUM_TABLET -> Modifier
-                .widthIn(max = 700.dp)
-                .fillMaxWidth(0.96f)
-                .fillMaxHeight(0.90f)
-            DexSettingsLayoutMode.COMPACT_PHONE -> Modifier
-                .fillMaxWidth()
-                .fillMaxHeight(0.94f)
+        val desktopLayout = computeDexSettingsLayoutMode(maxWidth.value)
+        val windowWidth = if (maximized) maxWidth else when (desktopLayout) {
+            DexSettingsLayoutMode.EXPANDED_PC -> (maxWidth * 0.84f).coerceAtMost(980.dp)
+            DexSettingsLayoutMode.MEDIUM_TABLET -> (maxWidth * 0.94f).coerceAtMost(700.dp)
+            DexSettingsLayoutMode.COMPACT_PHONE -> maxWidth
         }
+        val windowHeight = if (maximized) maxHeight else (maxHeight * 0.88f).coerceAtMost(680.dp)
+        val layoutMode = computeDexSettingsLayoutMode(windowWidth.value)
+        val outerShape = RoundedCornerShape(if (maximized) 8.dp else 14.dp)
+        val limitX = with(density) { ((maxWidth - windowWidth) / 2f).toPx() }.coerceAtLeast(0f)
+        val limitY = with(density) { ((maxHeight - windowHeight) / 2f).toPx() }.coerceAtLeast(0f)
+        val containerModifier = Modifier
+            .offset {
+                if (maximized) IntOffset.Zero else IntOffset(
+                    dragOffset.x.coerceIn(-limitX, limitX).roundToInt(),
+                    dragOffset.y.coerceIn(-limitY, limitY).roundToInt(),
+                )
+            }
+            .width(windowWidth)
+            .height(windowHeight)
+            .desktopPanelEntrance()
 
-        Box(
+        Column(
             modifier = containerModifier
                 .liquidGlassSurface(
                     shape = outerShape,
                     fill = OpalPalette.SolidPopoverFill,
                     rim = OpalPalette.LiquidGlassRim,
-                    elevation = 28.dp,
-                    borderWidth = 1.1.dp,
+                    elevation = if (maximized) 0.dp else 24.dp,
+                    borderWidth = 0.9.dp,
                 )
-                .pointerInput(Unit) { detectTapGestures {} },
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                        uiState.dexSettingsFocused = true
+                    }
+                },
         ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(CompositorGeometry.HEADER_HEIGHT_DP.dp)
+                    .background(if (uiState.dexSettingsFocused) OpalPalette.GlassHeaderFocused else OpalPalette.GlassHeaderUnfocused)
+                    .padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (!swapHeaderButtons) {
+                    WindowTrafficLightCluster(
+                        focused = uiState.dexSettingsFocused, isFullscreen = maximized,
+                        onClose = onDismiss, onMinimize = { uiState.minimizeDexSettings(selectedCategory) },
+                        onToggleFullscreen = { maximized = !maximized },
+                    )
+                }
+                Row(
+                    modifier = Modifier.weight(1f).fillMaxHeight()
+                        .pointerInput(maximized, limitX, limitY) {
+                            detectDragGestures { change, amount ->
+                                if (!maximized) {
+                                    change.consume()
+                                    dragOffset = Offset(
+                                        (dragOffset.x + amount.x).coerceIn(-limitX, limitX),
+                                        (dragOffset.y + amount.y).coerceIn(-limitY, limitY),
+                                    )
+                                }
+                            }
+                        },
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    OpalGlyphIcon(glyph = ChromeGlyph.CONTROL_CENTER, tint = OpalPalette.TextSecondary, size = 14.dp)
+                    Spacer(Modifier.width(7.dp))
+                    OpalText(text = if (isZh) "DeX 设置" else "DeX Settings",
+                        fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                }
+                if (swapHeaderButtons) {
+                    WindowTrafficLightCluster(
+                        focused = uiState.dexSettingsFocused, isFullscreen = maximized, rightAligned = true,
+                        onClose = onDismiss, onMinimize = { uiState.minimizeDexSettings(selectedCategory) },
+                        onToggleFullscreen = { maximized = !maximized },
+                    )
+                }
+            }
+            Box(Modifier.fillMaxWidth().height(0.8.dp).background(OpalPalette.DividerColor))
+            Box(Modifier.weight(1f).fillMaxWidth()) {
             when (layoutMode) {
                 DexSettingsLayoutMode.EXPANDED_PC,
                 DexSettingsLayoutMode.MEDIUM_TABLET,
@@ -194,6 +262,7 @@ internal fun DexSettingsOverlay(
                         )
                     }
                 }
+            }
             }
         }
     }
@@ -285,7 +354,7 @@ private fun DexSettingsDualPaneLayout(
                                     color = if (selected) OpalPalette.AccentBlue.copy(alpha = 0.36f) else Color.Transparent,
                                     shape = itemShape,
                                 )
-                                .clickable { onSelectCategory(cat) }
+                                .desktopMotionClick { onSelectCategory(cat) }
                                 .padding(horizontal = 9.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(9.dp),
@@ -354,11 +423,6 @@ private fun DexSettingsDualPaneLayout(
                     }
                 }
                 Spacer(Modifier.width(10.dp))
-                OpalGlyphButton(
-                    glyph = ChromeGlyph.CLOSE,
-                    size = 30.dp,
-                    onClick = onDismiss,
-                )
             }
 
             Spacer(Modifier.height(12.dp))
@@ -418,7 +482,7 @@ private fun DexSettingsPhoneLayout(
                         fontWeight = FontWeight.Bold,
                     )
                 }
-                OpalGlyphButton(glyph = ChromeGlyph.CLOSE, size = 30.dp, onClick = onDismiss)
+                Spacer(Modifier.width(8.dp))
             }
 
             Spacer(Modifier.height(10.dp))
@@ -453,7 +517,7 @@ private fun DexSettingsPhoneLayout(
                                 .clip(cardShape)
                                 .background(OpalPalette.GlassSurface)
                                 .border(0.85.dp, OpalPalette.BorderSubtle, cardShape)
-                                .clickable { onOpenCategory(cat) }
+                                .desktopMotionClick { onOpenCategory(cat) }
                                 .padding(horizontal = 14.dp, vertical = 13.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -504,7 +568,6 @@ private fun DexSettingsPhoneLayout(
                     )
                 }
                 Spacer(Modifier.width(8.dp))
-                OpalGlyphButton(glyph = ChromeGlyph.CLOSE, size = 30.dp, onClick = onDismiss)
             }
 
             Spacer(Modifier.height(10.dp))

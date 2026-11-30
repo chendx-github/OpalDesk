@@ -10,6 +10,8 @@ import android.view.KeyEvent
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
@@ -132,7 +134,7 @@ internal fun BoxScope.WorkspaceWindowLayer(
                 ui.showDpiPopover, ui.showResolutionModal, ui.showShortcutsPopover, ui.showFeatureGuide,
                 ui.showDexSettings, ui.showFaqModal,
                 ui.contextMenuTarget, ui.guideIconMenuPos, ui.wallpaperMenuPos,
-                onPrimaryTap = { ui.dismissAllPopovers() },
+                onPrimaryTap = { ui.dexSettingsFocused = false; ui.dismissAllPopovers() },
                 onContextAction = { pos ->
                     ui.dismissAllPopovers()
                     ui.wallpaperMenuPos = pos
@@ -203,7 +205,7 @@ internal fun BoxScope.WorkspaceWindowLayer(
             }
         }
         val widgetAppShortcuts = remember(ui.allApps) {
-            ui.allApps.take(24).map { entry ->
+            ui.allApps.distinctBy { it.pkg }.map { entry ->
                 val bmp = runCatching { AppCatalogRepository.getCachedIcon(entry.pkg, entry.userId)?.asAndroidBitmap() }.getOrNull()
                 WidgetAppShortcut(packageName = entry.pkg, label = entry.label, iconBitmap = bmp)
             }
@@ -378,6 +380,13 @@ internal fun BoxScope.WorkspaceWindowLayer(
                 dockInsetDp = effectiveDockInsetDp,
                 occludedByFullscreen = (fullscreenWin != null && win.windowId != fullscreenWin.windowId),
                 onSnapPreviewChanged = { ui.snapPreviewRect = it },
+                onWindowInteraction = { ui.dexSettingsFocused = false },
+                onOpenAppDpi = {
+                    ui.dismissAllPopovers()
+                    ui.editingAppDpiTarget = win.pkg to win.title
+                },
+                onOpenHeaderMenu = ui::openWindowHeaderMenu,
+                topCropPreviewDp = ui.appTopCropPreviewFor(win.pkg),
                 modifier = Modifier.zIndex(CompositorGeometry.effectiveZOrder(win, pinnedWindowIds).toFloat()),
             )
         }
@@ -389,6 +398,10 @@ internal fun BoxScope.WorkspaceWindowLayer(
         FullscreenExitOverlay(
             windowTitle = fullscreenWin.title,
             imeActive = imeActive,
+            onOpenMoreMenu = { anchor, actions ->
+                ui.openWindowHeaderMenu(WindowHeaderMenuRequest(fullscreenWin.windowId, anchor, actions))
+            },
+            moreMenuOpen = ui.windowHeaderMenu?.windowId == fullscreenWin.windowId,
             onToggleSoftKeyboard = onToggleSoftKeyboard,
             onCloseWindow = {
                 ui.dismissAllPopovers()
@@ -429,6 +442,10 @@ internal fun BoxScope.WorkspaceWindowLayer(
                     BridgeProtocol.WinAction.MINIMIZE,
                 )
             },
+            onOpenAppDpi = {
+                ui.dismissAllPopovers()
+                ui.editingAppDpiTarget = fullscreenWin.pkg to fullscreenWin.title
+            },
             onOpenControlCenter = {
                 val next = !ui.showControlCenter
                 ui.dismissAllPopovers()
@@ -455,6 +472,12 @@ internal fun BoxScope.WorkspaceWindowLayer(
             showSpotlight = ui.showSpotlight,
             showControlCenter = ui.showControlCenter,
             showNotificationCenter = ui.showNotificationCenter,
+            dexSettingsRunning = ui.dexSettingsRunning,
+            dexSettingsActive = ui.showDexSettings && ui.dexSettingsFocused,
+            onToggleDexSettings = {
+                if (ui.showDexSettings && ui.dexSettingsFocused) ui.minimizeDexSettings(ui.dexSettingsInitialCategory)
+                else ui.openDexSettings(ui.dexSettingsInitialCategory)
+            },
             unreadNotificationCount = notifications.size,
             hasOpenOverlay = ui.hasAnyOpenOverlay(),
             collapsePulse = ui.orbDockCollapsePulse,
@@ -503,6 +526,7 @@ internal fun BoxScope.WorkspaceWindowLayer(
                 }
             },
             onShowDesktopToggle = {
+                if (ui.showDexSettings) ui.minimizeDexSettings(ui.dexSettingsInitialCategory)
                 ui.dismissAllPopovers()
                 if (scene.visibleWindows.isNotEmpty()) {
                     minimizeAllVisibleWindows(scene)
@@ -514,6 +538,7 @@ internal fun BoxScope.WorkspaceWindowLayer(
                 }
             },
             onLaunchOrToggleApp = { pkg, cls, userId ->
+                ui.dexSettingsFocused = false
                 launchOrToggleDockAppAction(ctx, scope, ui, scene, pkg, cls, userId)
             },
             onContextApp = { appKey, win, rootPos ->
@@ -661,8 +686,36 @@ internal fun WorkspaceContextMenusHost(
         )
     }
 
+    // Header menus live above app surfaces, not inside a clipped TextureView/window.
+    ui.windowHeaderMenu?.let { request ->
+        val menuScene by BridgeClient.sceneFlow.collectAsState()
+        val visible = menuScene.visibleWindows.any { it.windowId == request.windowId }
+        LaunchedEffect(visible, request.windowId) {
+            if (!visible && ui.windowHeaderMenu == request) ui.windowHeaderMenu = null
+        }
+        if (visible) {
+            val width = with(density) { canvasW.toDp() }.minus(20.dp).coerceIn(1.dp, 224.dp)
+            val maxHeight = with(density) { canvasH.toDp() }.minus(24.dp).coerceAtLeast(1.dp)
+            val height = (request.actions.size * 34 + request.actions.count { it.dividerBefore } * 9 + 12).dp.coerceAtMost(maxHeight)
+            val (x, y) = CompositorGeometry.computeAnchoredMenuPosition(
+                request.anchor.x.roundToInt(), request.anchor.y.roundToInt(),
+                with(density) { width.roundToPx() }, with(density) { height.roundToPx() },
+                canvasW, canvasH, densityVal,
+            )
+            Box(Modifier.fillMaxSize().zIndex(10_051f)
+                .pointerInput(Unit) { detectTapGestures { ui.windowHeaderMenu = null } })
+            WindowHeaderMenu(request, width, maxHeight, onDismiss = { ui.windowHeaderMenu = null },
+                modifier = Modifier.offset { IntOffset(x, y) }.zIndex(10_052f))
+        }
+    }
+
     // Unified App Context Menu anchored right at cursor / finger position (auto-flips near edges!)
     ui.contextMenuTarget?.let { (appKey, win, anchorPos) ->
+        val aboveSpotlight = ui.showSpotlight
+        if (aboveSpotlight) {
+            Box(Modifier.fillMaxSize().zIndex(10_049f)
+                .pointerInput(Unit) { detectTapGestures { ui.dismissSpotlightLayer() } })
+        }
         val desktopPkgs by AppPrefs.desktopShortcutsFlow.collectAsState()
         val dockPinnedPkgs by AppPrefs.dockPinnedFlow.collectAsState()
 
@@ -697,6 +750,7 @@ internal fun WorkspaceContextMenusHost(
             isPinnedToDock = dockPinnedPkgs.contains(appKey),
             dockPinnedCount = dockPinnedPkgs.size,
             onFocusOrLaunch = {
+                ui.showSpotlight = false
                 ui.showAppDrawer = false
                 if (win != null) {
                     BridgeClient.sendWindowActionAsync(win.windowId, BridgeProtocol.WinAction.FOCUS)
@@ -740,6 +794,7 @@ internal fun WorkspaceContextMenusHost(
                 }
             },
             onEditAppDpi = {
+                ui.showSpotlight = false
                 ui.editingAppDpiTarget = targetPkg to baseLabel
             },
             onToggleDesktopShortcut = {
@@ -774,7 +829,7 @@ internal fun WorkspaceContextMenusHost(
             onDismiss = { ui.contextMenuTarget = null },
             modifier = Modifier
                 .offset { IntOffset(xPx, yPx) }
-                .zIndex(10_026f),
+                .zIndex(if (aboveSpotlight) 10_050f else 10_026f),
         )
     }
 }

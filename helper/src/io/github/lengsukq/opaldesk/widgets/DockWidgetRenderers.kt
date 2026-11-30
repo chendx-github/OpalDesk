@@ -96,8 +96,19 @@ fun DockWidgetsStripHost(
         activeWidgets.any { it != DockWidgetType.MINI_MEDIA }
     }
     val telemetry = rememberDockTelemetrySnapshot(enabled = needsTelemetry)
+    val widgetOptions by remember(ctx) { DockWidgetOptionsStore.observe(ctx) }.collectAsState()
     val mediaSnap by OpalMediaSessionMonitor.snapshotFlow.collectAsState()
-    val weatherSnap by remember(ctx) { WidgetWeatherRepository.observe(ctx) }.collectAsState()
+    val needsWeather = activeWidgets.contains(DockWidgetType.TIME_WEATHER)
+    val weatherSnap = if (needsWeather) {
+        val snapshot by remember(ctx) { WidgetWeatherRepository.observe(ctx) }.collectAsState()
+        androidx.compose.runtime.LaunchedEffect(ctx) {
+            while (true) {
+                kotlinx.coroutines.delay(30L * 60_000L)
+                WidgetWeatherRepository.refresh(ctx)
+            }
+        }
+        snapshot
+    } else remember { WidgetWeatherRepository.emptySnapshot(isZh) }
 
     var activeIndex by remember(activeWidgets) { mutableIntStateOf(0) }
     var slideDir by remember { mutableIntStateOf(1) }
@@ -210,6 +221,8 @@ fun DockWidgetsStripHost(
                 isZh = isZh,
                 interactive = true,
                 reserveDotsInset = canSwipe,
+                optionIndex = widgetOptions[widgetType.id] ?: 0,
+                onPreviousTrack = { OpalMediaSessionMonitor.handleRemoteAction("previous", 0L) },
                 onOpenControlCenter = onOpenControlCenter,
                 onPlayPause = { OpalMediaSessionMonitor.handleRemoteAction("toggle", 0L) },
                 onNextTrack = { OpalMediaSessionMonitor.handleRemoteAction("next", 0L) },
@@ -272,6 +285,7 @@ fun DockWidgetStorePreview(
     type: DockWidgetType,
     isZh: Boolean,
     modifier: Modifier = Modifier,
+    optionIndex: Int = 0,
 ) {
     val colors = LocalOpalColors.current
     val sampleTelemetry = remember { DockTelemetrySnapshot.previewSample() }
@@ -338,6 +352,7 @@ fun DockWidgetStorePreview(
                 mediaArtworkBase64 = "",
                 isZh = isZh,
                 interactive = false,
+                optionIndex = optionIndex,
                 onOpenControlCenter = {},
                 onPlayPause = {},
                 onNextTrack = {},
@@ -367,13 +382,15 @@ private fun DockWidgetCapsule(
     isZh: Boolean,
     interactive: Boolean = true,
     reserveDotsInset: Boolean = false,
+    optionIndex: Int = 0,
+    onPreviousTrack: () -> Unit = {},
     onOpenControlCenter: () -> Unit,
     onPlayPause: () -> Unit,
     onNextTrack: () -> Unit,
 ) {
     val colors = LocalOpalColors.current
     val accent = Color(type.accentColorHex)
-    val shape = RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape((minOf(width.value, height.value) * 0.25f).coerceIn(8f, 14f).dp)
     val fillBrush = Brush.verticalGradient(
         listOf(
             if (colors.isDark) Color(0x4228354E) else Color(0xB8FFFFFF),
@@ -411,10 +428,18 @@ private fun DockWidgetCapsule(
             ),
         contentAlignment = Alignment.Center,
     ) {
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        val compactScale = (if (vertical) minOf(width.value / 46f, height.value / 110f)
+            else minOf(width.value / 132f, height.value / 46f)).coerceIn(0.75f, 1.12f)
+        androidx.compose.runtime.CompositionLocalProvider(
+            androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(
+                density = density.density * compactScale, fontScale = density.fontScale,
+            ),
+        ) {
         when (type) {
-            DockWidgetType.PERF_POWER -> PerfPowerCapsuleBody(telemetry, vertical, accent)
-            DockWidgetType.TIME_STATUS_COMBO -> TimeStatusCapsuleBody(telemetry, vertical, accent)
-            DockWidgetType.BATTERY_CHARGE -> BatteryChargeCapsuleBody(telemetry, vertical)
+            DockWidgetType.PERF_POWER -> PerfPowerCapsuleBody(if (optionIndex == 1) telemetry.copy(gpuPercent = null) else telemetry, vertical, accent)
+            DockWidgetType.TIME_STATUS_COMBO -> TimeStatusCapsuleBody(telemetry, vertical, accent, showTemperature = optionIndex == 1)
+            DockWidgetType.BATTERY_CHARGE -> BatteryChargeCapsuleBody(telemetry, vertical, showStatus = optionIndex == 1, isZh = isZh)
             DockWidgetType.MINI_MEDIA -> MiniMediaCapsuleBody(
                 title = mediaTitle,
                 isPlaying = mediaPlaying,
@@ -424,9 +449,12 @@ private fun DockWidgetCapsule(
                 interactive = interactive,
                 onPlayPause = onPlayPause,
                 onNextTrack = onNextTrack,
+                onPreviousTrack = onPreviousTrack,
+                showPrevious = optionIndex == 0,
             )
-            DockWidgetType.TIME_WEATHER -> TimeWeatherCapsuleBody(telemetry, weather, vertical, isZh, accent)
-            DockWidgetType.NET_FPS -> NetFpsCapsuleBody(telemetry, vertical, accent)
+            DockWidgetType.TIME_WEATHER -> TimeWeatherCapsuleBody(telemetry, weather, vertical, isZh, accent, fahrenheit = optionIndex == 1)
+            DockWidgetType.NET_FPS -> NetFpsCapsuleBody(telemetry, vertical, accent, showRefresh = optionIndex == 0)
+        }
         }
     }
 }
@@ -501,14 +529,14 @@ private fun MicroLoadBarRow(
             Box(
                 modifier = Modifier
                     .fillMaxHeight()
-                    .fillMaxWidth(fraction = (clamped / 100f).coerceIn(0.06f, 1f))
+                    .fillMaxWidth(fraction = clamped / 100f)
                     .clip(CircleShape)
                     .background(barColor),
             )
         }
         if (!compact) {
             OpalText(
-                text = "$clamped%",
+                text = if (percent < 0) "—" else "$clamped%",
                 fontSize = 8.sp,
                 color = OpalPalette.TextSecondary,
                 fontFamily = FontFamily.Monospace,
@@ -522,7 +550,9 @@ private fun TimeStatusCapsuleBody(
     t: DockTelemetrySnapshot,
     vertical: Boolean,
     accent: Color,
+    showTemperature: Boolean,
 ) {
+    val metricText = if (showTemperature) DockTelemetryMath.formatTemp(t.tempCelsius) else "C ${t.cpuText}"
     val wattText = DockTelemetryMath.formatWatts(t.powerWatts, t.isCharging)
     val batColor = if (t.isCharging) OpalPalette.AccentEmerald else OpalPalette.TextSecondary
     if (vertical) {
@@ -538,9 +568,9 @@ private fun TimeStatusCapsuleBody(
                     .height(1.dp)
                     .background(OpalPalette.BorderHairline),
             )
-            OpalText("${t.batteryPercent}%", fontSize = 9.sp, fontWeight = FontWeight.SemiBold, color = batColor, fontFamily = FontFamily.Monospace)
+            OpalText(t.batteryText, fontSize = 9.sp, fontWeight = FontWeight.SemiBold, color = batColor, fontFamily = FontFamily.Monospace)
             OpalText(wattText, fontSize = 8.5.sp, color = accent, fontFamily = FontFamily.Monospace)
-            OpalText("C${t.cpuPercent}%", fontSize = 8.sp, color = OpalPalette.TextSecondary, fontFamily = FontFamily.Monospace)
+            OpalText(metricText, fontSize = 8.sp, color = OpalPalette.TextSecondary, fontFamily = FontFamily.Monospace)
         }
     } else {
         Row(
@@ -560,7 +590,7 @@ private fun TimeStatusCapsuleBody(
                 verticalArrangement = Arrangement.spacedBy(1.dp),
             ) {
                 OpalText(
-                    text = "${if (t.isCharging) "⚡" else ""}${t.batteryPercent}%·$wattText",
+                    text = "${if (t.isCharging) "⚡" else ""}${t.batteryText}·$wattText",
                     fontSize = 8.5.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = batColor,
@@ -568,7 +598,7 @@ private fun TimeStatusCapsuleBody(
                     maxLines = 1,
                 )
                 OpalText(
-                    text = "C ${t.cpuPercent}%",
+                    text = metricText,
                     fontSize = 8.sp,
                     color = accent,
                     fontFamily = FontFamily.Monospace,
@@ -583,7 +613,10 @@ private fun TimeStatusCapsuleBody(
 private fun BatteryChargeCapsuleBody(
     t: DockTelemetrySnapshot,
     vertical: Boolean,
+    showStatus: Boolean,
+    isZh: Boolean,
 ) {
+    val chargeStatus = if (t.batteryPercent < 0) "—" else if (t.isCharging) (if (isZh) "充电" else "Charge") else (if (isZh) "放电" else "Discharge")
     val ringColor = when {
         t.isCharging -> OpalPalette.AccentEmerald
         t.batteryPercent <= 15 -> OpalPalette.AccentDanger
@@ -591,7 +624,7 @@ private fun BatteryChargeCapsuleBody(
         else -> OpalPalette.AccentBlue
     }
     val wattText = DockTelemetryMath.formatWatts(t.powerWatts, t.isCharging)
-    val tempText = DockTelemetryMath.formatTemp(t.tempCelsius)
+    val tempText = if (showStatus) chargeStatus else DockTelemetryMath.formatTemp(t.tempCelsius)
     if (vertical) {
         Column(
             modifier = Modifier.fillMaxSize(),
@@ -612,7 +645,7 @@ private fun BatteryChargeCapsuleBody(
             Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 OpalText(wattText, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = ringColor, fontFamily = FontFamily.Monospace, maxLines = 1)
                 OpalText(
-                    text = "${t.batteryPercent}% · $tempText",
+                    text = "${t.batteryText} · $tempText",
                     fontSize = 8.5.sp,
                     color = OpalPalette.TextSecondary,
                     fontFamily = FontFamily.Monospace,
@@ -656,7 +689,7 @@ private fun MiniBatteryRing(
             )
         }
         OpalText(
-            text = if (isCharging) "⚡" else "$percent",
+            text = if (isCharging) "⚡" else if (percent < 0) "—" else "$percent",
             fontSize = if (isCharging) 9.sp else 8.sp,
             fontWeight = FontWeight.Bold,
             color = ringColor,
@@ -675,6 +708,8 @@ private fun MiniMediaCapsuleBody(
     interactive: Boolean,
     onPlayPause: () -> Unit,
     onNextTrack: () -> Unit,
+    onPreviousTrack: () -> Unit,
+    showPrevious: Boolean,
 ) {
     val artBitmap = remember(artworkBase64) {
         if (artworkBase64.isBlank()) {
@@ -689,7 +724,7 @@ private fun MiniMediaCapsuleBody(
     val artBox: @Composable () -> Unit = {
         Box(
             modifier = Modifier
-                .size(28.dp)
+                .size(if (showPrevious && vertical) 21.dp else 28.dp)
                 .clip(RoundedCornerShape(8.dp))
                 .background(Brush.linearGradient(listOf(accent.copy(alpha = 0.72f), OpalPalette.AccentBlue.copy(alpha = 0.65f))))
                 .border(0.6.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(8.dp)),
@@ -715,6 +750,7 @@ private fun MiniMediaCapsuleBody(
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
             artBox()
+            if (showPrevious) MiniMediaIconButton(isPause = false, isNext = false, isPrevious = true, interactive = interactive, onClick = onPreviousTrack)
             MiniMediaIconButton(isPause = isPlaying, isNext = false, interactive = interactive, onClick = onPlayPause)
             MiniMediaIconButton(isPause = false, isNext = true, interactive = interactive, onClick = onNextTrack)
         }
@@ -725,7 +761,8 @@ private fun MiniMediaCapsuleBody(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             artBox()
-            Spacer(Modifier.width(4.dp))
+            if (showPrevious) MiniMediaIconButton(isPause = false, isNext = false, isPrevious = true, interactive = interactive, onClick = onPreviousTrack)
+            else Spacer(Modifier.width(4.dp))
             MiniMediaIconButton(isPause = isPlaying, isNext = false, interactive = interactive, onClick = onPlayPause)
             MiniMediaIconButton(isPause = false, isNext = true, interactive = interactive, onClick = onNextTrack)
         }
@@ -738,11 +775,12 @@ private fun MiniMediaIconButton(
     isNext: Boolean,
     interactive: Boolean,
     onClick: () -> Unit,
+    isPrevious: Boolean = false,
 ) {
     val tint = OpalPalette.TextPrimary
     Box(
         modifier = Modifier
-            .size(24.dp)
+            .size(22.dp)
             .clip(CircleShape)
             .background(OpalPalette.ChipFill)
             .then(if (interactive) Modifier.clickable(onClick = onClick) else Modifier),
@@ -751,7 +789,16 @@ private fun MiniMediaIconButton(
         Canvas(modifier = Modifier.size(11.dp)) {
             val w = size.width
             val h = size.height
-            if (isNext) {
+            if (isPrevious) {
+                val tri = Path().apply {
+                    moveTo(w * 0.86f, h * 0.15f)
+                    lineTo(w * 0.32f, h * 0.50f)
+                    lineTo(w * 0.86f, h * 0.85f)
+                    close()
+                }
+                drawPath(tri, color = tint)
+                drawRoundRect(tint, Offset(w * 0.10f, h * 0.16f), Size(w * 0.16f, h * 0.68f), CornerRadius(1.5f, 1.5f))
+            } else if (isNext) {
                 val tri = Path().apply {
                     moveTo(w * 0.14f, h * 0.15f)
                     lineTo(w * 0.68f, h * 0.50f)
@@ -798,8 +845,10 @@ private fun TimeWeatherCapsuleBody(
     vertical: Boolean,
     isZh: Boolean,
     accent: Color,
+    fahrenheit: Boolean,
 ) {
-    val weatherGlyph = when (w.weatherCode) {
+    val tempText = if (w.isPlaceholder) "—°" else if (fahrenheit) "${kotlin.math.round(w.temperatureC * 1.8 + 32).toInt()}°F" else "${w.temperatureC}°C"
+    val weatherGlyph = if (w.isPlaceholder) "—" else when (w.weatherCode) {
         0 -> if (w.isDay) "☀" else "☾"
         1, 2 -> "⛅"
         3, 45, 48 -> "☁"
@@ -817,7 +866,7 @@ private fun TimeWeatherCapsuleBody(
         ) {
             OpalText(t.timeText, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
             OpalText(weatherGlyph, fontSize = 14.sp)
-            OpalText("${w.temperatureC}°", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = accent, fontFamily = FontFamily.Monospace)
+            OpalText(tempText, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = accent, fontFamily = FontFamily.Monospace)
         }
     } else {
         Row(
@@ -831,7 +880,7 @@ private fun TimeWeatherCapsuleBody(
             }
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(0.dp)) {
                 OpalText(weatherGlyph, fontSize = 12.sp)
-                OpalText("${w.temperatureC}°", fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold, color = accent, fontFamily = FontFamily.Monospace)
+                OpalText(tempText, fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold, color = accent, fontFamily = FontFamily.Monospace)
             }
         }
     }
@@ -842,7 +891,9 @@ private fun NetFpsCapsuleBody(
     t: DockTelemetrySnapshot,
     vertical: Boolean,
     accent: Color,
+    showRefresh: Boolean,
 ) {
+    val statusText = if (showRefresh) t.refreshText else if (t.networkOnline) "ON" else "OFF"
     val downText = DockTelemetryMath.formatNetSpeed(t.rxBytesPerSec)
     val upText = DockTelemetryMath.formatNetSpeed(t.txBytesPerSec)
     val dotColor = if (t.networkOnline) OpalPalette.AccentEmerald else OpalPalette.AccentAmber
@@ -854,7 +905,7 @@ private fun NetFpsCapsuleBody(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                 Box(modifier = Modifier.size(5.dp).clip(CircleShape).background(dotColor))
-                OpalText("${t.refreshRateHz}", fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = accent, fontFamily = FontFamily.Monospace)
+                OpalText(statusText, fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = accent, fontFamily = FontFamily.Monospace)
             }
             OpalText("↓$downText", fontSize = 8.5.sp, fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Monospace)
             OpalText("↑$upText", fontSize = 8.sp, color = OpalPalette.TextSecondary, fontFamily = FontFamily.Monospace)
@@ -871,7 +922,7 @@ private fun NetFpsCapsuleBody(
             }
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Box(modifier = Modifier.size(5.5.dp).clip(CircleShape).background(dotColor))
-                OpalText("${t.refreshRateHz}Hz", fontSize = 8.5.sp, fontWeight = FontWeight.Bold, color = accent, fontFamily = FontFamily.Monospace)
+                OpalText(statusText, fontSize = 8.5.sp, fontWeight = FontWeight.Bold, color = accent, fontFamily = FontFamily.Monospace)
             }
         }
     }

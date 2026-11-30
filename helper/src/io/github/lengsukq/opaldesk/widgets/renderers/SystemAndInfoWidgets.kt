@@ -135,7 +135,7 @@ fun WorkstationStatusWidgetContent(
                             null
                         },
                     )
-                    if (sizeClass != WidgetSizeClass.COMPACT) {
+                    if (sizeClass != WidgetSizeClass.COMPACT && instance.options().optBoolean("windowCount",true)) {
                         WidgetGlassBadge(text = windowLabel)
                     }
                 }
@@ -419,11 +419,12 @@ fun NotificationOtpWidgetContent(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalOpalColors.current
-    val sorted = remember(notifications) {
-        notifications.sortedByDescending { it.timestampMs }
+    val hideOtp = instance.options().optBoolean("hideOtp",false)
+    val sorted = remember(notifications, hideOtp) {
+        notifications.filterNot { hideOtp && extractOtpCode("${it.title} ${it.text}") != null }.sortedByDescending { it.timestampMs }
     }
-    val otpMatch = remember(sorted) {
-        sorted.firstNotNullOfOrNull { item ->
+    val otpMatch = remember(sorted, hideOtp) {
+        if (hideOtp) null else sorted.firstNotNullOfOrNull { item ->
             val code = extractOtpCode("${item.title} ${item.text}")
             if (code != null) Pair(code, item) else null
         }

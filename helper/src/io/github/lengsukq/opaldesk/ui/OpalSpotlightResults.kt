@@ -113,6 +113,7 @@ internal fun SpotlightResultsList(
     iconProvider: (@Composable (SpotlightItem) -> ImageBitmap?)?,
     onSelectItem: (SpotlightItem) -> Unit,
     modifier: Modifier = Modifier,
+    onContextItem: ((SpotlightItem, Offset) -> Unit)? = null,
 ) {
     LazyColumn(
         state = listState,
@@ -163,6 +164,10 @@ internal fun SpotlightResultsList(
                         appIcon = iconProvider?.invoke(entry.item),
                         onHover = { controller.selectIndex(entry.flatIndex) },
                         onClick = { onSelectItem(entry.item) },
+                        onContext = if (onContextItem != null &&
+                            (entry.item.category == SpotlightCategory.APP ||
+                                entry.item.category == SpotlightCategory.RUNNING_WINDOW)
+                        ) { pos -> onContextItem(entry.item, pos) } else null,
                     )
                 }
             }
@@ -211,6 +216,7 @@ private fun SpotlightResultRow(
     appIcon: ImageBitmap?,
     onHover: () -> Unit,
     onClick: () -> Unit,
+    onContext: ((Offset) -> Unit)? = null,
 ) {
     val isDark = OpalPalette.isDark
     val rowShape = RoundedCornerShape(13.dp)
@@ -248,7 +254,9 @@ private fun SpotlightResultRow(
                     }
                 }
             }
-            .clickable(onClick = onClick)
+            .then(if (onContext != null) Modifier.onTapOrContextAction(
+                item.id, onPrimaryTap = onClick, onContextAction = onContext,
+            ) else Modifier.clickable(onClick = onClick))
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),

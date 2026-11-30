@@ -12,12 +12,25 @@ public enum WindowProfile {
     PORTRAIT(BridgeProtocol.PROFILE_PORTRAIT, 300),
     TABLET(BridgeProtocol.PROFILE_TABLET, 210);
 
+    /** Minimum Android {@code smallestScreenWidthDp} required to trigger tablet 2-pane / Activity Embedding. */
+    public static final int TABLET_MIN_SMALLEST_WIDTH_DP = 600;
+    public static final int TABLET_TARGET_SHORT_DP = 640;
+
     public final int code;
     public final int recommendedDpi;
 
     WindowProfile(int code, int recommendedDpi) {
         this.code = code;
         this.recommendedDpi = recommendedDpi;
+    }
+
+    /**
+     * Maximum integer DPI that guarantees {@code min(contentW, contentH) * 160 / dpi >= minSmallestWidthDp}.
+     */
+    public static int maxDpiForSmallestWidthDp(int contentW, int contentH, int minSmallestWidthDp) {
+        int shortEdge = Math.min(Math.max(240, contentW), Math.max(240, contentH));
+        int targetDp = Math.max(240, minSmallestWidthDp);
+        return Math.max(120, (int) Math.floor((shortEdge * 160.0) / targetDp));
     }
 
     public int resolveContentDpi(int contentW, int contentH) {
@@ -33,8 +46,8 @@ public enum WindowProfile {
                 baseDpi = Math.round(shortEdge * 160f / 412f);
                 break;
             case TABLET:
-                // Target ~640dp short edge for tablet 2-pane layouts
-                baseDpi = Math.round(shortEdge * 160f / 640f);
+                // Target ~640dp short edge for tablet 2-pane / Activity Embedding layouts
+                baseDpi = Math.round(shortEdge * 160f / TABLET_TARGET_SHORT_DP);
                 break;
             case DESKTOP:
             default:
@@ -54,7 +67,13 @@ public enum WindowProfile {
                 break;
         }
         int clampedPct = Math.max(70, Math.min(140, dpiScalePct <= 0 ? 100 : dpiScalePct));
-        return clampDpi(Math.round(baseDpi * (clampedPct / 100f)));
+        int scaledDpi = Math.round(baseDpi * (clampedPct / 100f));
+        if (this == TABLET) {
+            // Never let dpiScalePct push a TABLET VirtualDisplay below sw600dp (breaks native 2-pane / Activity Embedding).
+            int maxSw600Dpi = maxDpiForSmallestWidthDp(contentW, contentH, TABLET_MIN_SMALLEST_WIDTH_DP);
+            scaledDpi = Math.min(scaledDpi, maxSw600Dpi);
+        }
+        return clampDpi(scaledDpi);
     }
 
     private static int clampDpi(int dpi) {

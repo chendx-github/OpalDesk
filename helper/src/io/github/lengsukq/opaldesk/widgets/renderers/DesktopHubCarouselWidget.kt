@@ -54,6 +54,7 @@ import io.github.lengsukq.opaldesk.widgets.DesktopWidgetInstance
 import io.github.lengsukq.opaldesk.widgets.WidgetMediaSnapshot
 import io.github.lengsukq.opaldesk.widgets.WidgetNotificationItem
 import io.github.lengsukq.opaldesk.widgets.WidgetSizeClass
+import io.github.lengsukq.opaldesk.widgets.options
 import io.github.lengsukq.opaldesk.widgets.WidgetWorkstationSnapshot
 import io.github.lengsukq.opaldesk.widgets.data.WidgetWeatherRepository
 import kotlinx.coroutines.delay
@@ -86,15 +87,20 @@ fun DesktopHubCarouselWidgetContent(
 ) {
     val colors = LocalOpalColors.current
     val scope = rememberCoroutineScope()
-    val initialVirtualPage = remember {
+    val configuredPage = instance.options().optInt("hubPage",0).coerceIn(0,HUB_PAGE_COUNT - 1)
+    val initialVirtualPage = remember(instance.id) {
         val mid = HUB_VIRTUAL_COUNT / 2
-        mid - (mid % HUB_PAGE_COUNT)
+        mid - (mid % HUB_PAGE_COUNT) + configuredPage
     }
     val pagerState = rememberPagerState(
         initialPage = initialVirtualPage,
         pageCount = { HUB_VIRTUAL_COUNT },
     )
     val realPage = ((pagerState.currentPage % HUB_PAGE_COUNT) + HUB_PAGE_COUNT) % HUB_PAGE_COUNT
+    LaunchedEffect(configuredPage) {
+        val base = pagerState.currentPage - (pagerState.currentPage % HUB_PAGE_COUNT)
+        pagerState.scrollToPage(base + configuredPage)
+    }
 
     val pageNames = remember(isZh) {
         if (isZh) {
@@ -136,7 +142,7 @@ fun DesktopHubCarouselWidgetContent(
         ) {
             HorizontalPager(
                 state = pagerState,
-                beyondViewportPageCount = 1,
+                beyondViewportPageCount = 0,
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f),
@@ -210,6 +216,9 @@ private fun HubOverviewPage(
     val ctx = LocalContext.current
     val weatherFlow = remember(ctx) { WidgetWeatherRepository.observe(ctx) }
     val weather by weatherFlow.collectAsState()
+    LaunchedEffect(ctx) {
+        while (true) { delay(30L * 60_000L); WidgetWeatherRepository.refresh(ctx) }
+    }
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
         while (true) {

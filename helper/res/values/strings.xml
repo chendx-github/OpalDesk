@@ -751,7 +751,7 @@
 
     <!-- Compositor, Desktop Taskbar, Notification Center, Spotlight & Guide -->
     <string name="window_profile_portrait">Portrait</string>
-    <string name="window_profile_tablet">Tablet</string>
+    <string name="window_profile_tablet">Tablet (Dual-Pane)</string>
     <string name="window_profile_desktop">Desktop</string>
     <string name="window_action_close">Close</string>
     <string name="window_action_minimize">Minimize</string>
@@ -1037,4 +1037,16 @@
     <string name="dash_faq_entry_title">Frequently Asked Questions (FAQ)</string>
     <string name="dash_faq_entry_sub">Unresponsive touch, external mouse, wireless cast &amp; activation fixes</string>
     <string name="dash_faq_entry_btn">View ›</string>
+    <string name="window_header_more">More window actions</string>
+    <string name="window_header_pin">Keep on top</string>
+    <string name="window_header_reload">Reload app</string>
+    <string name="app_display_editor_title">App display settings</string>
+    <string name="app_display_editor_density">App DPI</string>
+    <string name="app_display_editor_follow_global">Follow global</string>
+    <string name="app_display_editor_custom">Custom</string>
+    <string name="app_display_editor_crop">Crop top space</string>
+    <string name="app_display_editor_crop_hint">Preview the top crop while adjusting</string>
+    <string name="app_display_editor_crop_height">Crop height</string>
+    <string name="app_display_editor_reset">Reset</string>
+    <string name="app_display_editor_apply">Apply</string>
 </resources>

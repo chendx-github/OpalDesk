@@ -259,7 +259,7 @@ object DesktopWidgetCatalog {
             maxColSpan = 6,
             maxRowSpan = 4,
             accentColorHex = 0xFF38BDF8L,
-            allowMultiple = false,
+            allowMultiple = true,
         ),
         DesktopWidgetSpec(
             type = DesktopWidgetType.SYSTEM_MONITOR,
@@ -372,6 +372,23 @@ object DesktopWidgetGridMath {
         return col to row
     }
 
+    /** Renderer density is based on actual available dp, not the desktop grid cell count. */
+    fun computePhysicalSizeClass(widthDp: Float, heightDp: Float): WidgetSizeClass = when {
+        widthDp < 225f || heightDp < 144f -> WidgetSizeClass.COMPACT
+        widthDp >= 340f && heightDp >= 220f -> WidgetSizeClass.EXPANDED
+        else -> WidgetSizeClass.MEDIUM
+    }
+
+    fun useAdaptiveGrid(widthDp: Float, heightDp: Float): Boolean =
+        widthDp < 760f || heightDp < 440f || widthDp < heightDp
+
+    fun overlaps(a: DesktopWidgetInstance, b: DesktopWidgetInstance): Boolean =
+        a.id != b.id && a.col < b.col + b.colSpan && a.col + a.colSpan > b.col &&
+            a.row < b.row + b.rowSpan && a.row + a.rowSpan > b.row
+
+    fun canPlace(candidate: DesktopWidgetInstance, existing: List<DesktopWidgetInstance>): Boolean =
+        existing.none { overlaps(candidate, it) }
+
     fun computeSizeClass(colSpan: Int, rowSpan: Int): WidgetSizeClass {
         val area = colSpan.coerceAtLeast(1) * rowSpan.coerceAtLeast(1)
         return when {
@@ -428,19 +445,20 @@ object DesktopWidgetGridMath {
                 if (fits) return c to r
             }
         }
-        return 0 to 0
+        // A full desktop grows by one row instead of silently overlapping its first widget.
+        return 0 to maxOf(safeRows, existing.maxOfOrNull { it.row + it.rowSpan } ?: 0)
     }
 
     fun portraitSpanFor(type: DesktopWidgetType, portraitCols: Int = PORTRAIT_GRID_COLS): Pair<Int, Int> {
         val safeCols = portraitCols.coerceAtLeast(1)
         val halfCols = (safeCols / 2).coerceAtLeast(1)
+        val compactCols = if (safeCols >= 6) halfCols else safeCols
         return when (type) {
-            DesktopWidgetType.TODO_CHECKLIST,
-            DesktopWidgetType.QUICK_NOTES,
-            DesktopWidgetType.QUICK_ACTION_TILES,
-            DesktopWidgetType.CALENDAR_MONTH,
-            -> halfCols to 2
-            else -> safeCols to 2
+            DesktopWidgetType.CALENDAR_MONTH -> safeCols to 3
+            DesktopWidgetType.QUICK_NOTES, DesktopWidgetType.TODO_CHECKLIST -> safeCols to 3
+            DesktopWidgetType.DESKTOP_HUB, DesktopWidgetType.APP_GROUP_LAUNCHER -> safeCols to 3
+            DesktopWidgetType.QUICK_ACTION_TILES -> compactCols to 2
+            else -> compactCols to 2
         }
     }
 
@@ -650,6 +668,7 @@ object DesktopWidgetGridMath {
                     rowSpan = rowSpan,
                     configJson = configJson,
                 ),
+                gridRows = maxOf(DEFAULT_GRID_ROWS, row.coerceIn(0, 500) + rowSpan.coerceIn(1, DEFAULT_GRID_ROWS)),
             )
         }
 

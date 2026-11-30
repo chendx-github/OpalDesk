@@ -89,10 +89,12 @@ object DesktopWidgetStore {
             if (!spec.allowMultiple && current.any { it.type == type }) {
                 return null
             }
+            val gridRows = maxOf(DesktopWidgetGridMath.DEFAULT_GRID_ROWS, current.maxOfOrNull { it.row + it.rowSpan } ?: 0)
             val (col, row) = DesktopWidgetGridMath.findNextAvailableSlot(
                 existing = current,
                 colSpan = spec.defaultColSpan,
                 rowSpan = spec.defaultRowSpan,
+                gridRows = gridRows,
             )
             val id = "w_${type.name.lowercase(Locale.ROOT)}_${System.currentTimeMillis()}_${idSeq.getAndIncrement()}"
             val created = DesktopWidgetGridMath.clampInstance(
@@ -105,6 +107,7 @@ object DesktopWidgetStore {
                     rowSpan = spec.defaultRowSpan,
                     configJson = "{}",
                 ),
+                gridRows = maxOf(gridRows, row + spec.defaultRowSpan),
             )
             persistLocked(context, current + created)
             return created
@@ -126,7 +129,9 @@ object DesktopWidgetStore {
         synchronized(lock) {
             val next = _instancesFlow.value.map { item ->
                 if (item.id == id) {
-                    DesktopWidgetGridMath.clampInstance(item.copy(col = col, row = row))
+                    val candidate = DesktopWidgetGridMath.clampInstance(item.copy(col = col, row = row),
+                        gridRows = maxOf(DesktopWidgetGridMath.DEFAULT_GRID_ROWS, row + item.rowSpan))
+                    if (DesktopWidgetGridMath.canPlace(candidate, _instancesFlow.value)) candidate else item
                 } else {
                     item
                 }
@@ -140,7 +145,9 @@ object DesktopWidgetStore {
         synchronized(lock) {
             val next = _instancesFlow.value.map { item ->
                 if (item.id == id) {
-                    DesktopWidgetGridMath.clampInstance(item.copy(colSpan = colSpan, rowSpan = rowSpan))
+                    val candidate = DesktopWidgetGridMath.clampInstance(item.copy(colSpan = colSpan, rowSpan = rowSpan),
+                        gridRows = maxOf(DesktopWidgetGridMath.DEFAULT_GRID_ROWS, item.row + rowSpan))
+                    if (DesktopWidgetGridMath.canPlace(candidate, _instancesFlow.value)) candidate else item
                 } else {
                     item
                 }
@@ -154,7 +161,16 @@ object DesktopWidgetStore {
         synchronized(lock) {
             val safeJson = configJson.ifBlank { "{}" }
             val next = _instancesFlow.value.map { item ->
-                if (item.id == id) item.copy(configJson = safeJson) else item
+                if (item.id == id) {
+                    // Notes and todo renderers write only their content fields. Preserve editor settings.
+                    val merged = if (item.type == DesktopWidgetType.QUICK_NOTES || item.type == DesktopWidgetType.TODO_CHECKLIST) runCatching {
+                        val existing = org.json.JSONObject(item.configJson)
+                        val incoming = org.json.JSONObject(safeJson)
+                        incoming.keys().forEach { key -> existing.put(key, incoming.get(key)) }
+                        existing.toString()
+                    }.getOrDefault(safeJson) else safeJson
+                    item.copy(configJson = merged)
+                } else item
             }
             persistLocked(context, next)
         }

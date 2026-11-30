@@ -110,6 +110,9 @@ fun DesktopDockOrbHost(
     onLaunchOrToggleApp: (String, String, Int) -> Unit,
     onContextApp: (String, CompositorWindow?, Offset) -> Unit,
     modifier: Modifier = Modifier,
+    dexSettingsRunning: Boolean = false,
+    dexSettingsActive: Boolean = false,
+    onToggleDexSettings: () -> Unit = {},
 ) {
     val ctx = LocalContext.current
     val density = LocalDensity.current
@@ -138,6 +141,9 @@ fun DesktopDockOrbHost(
                 showSpotlight = showSpotlight,
                 showControlCenter = showControlCenter,
                 showNotificationCenter = showNotificationCenter,
+                dexSettingsRunning = dexSettingsRunning,
+                dexSettingsActive = dexSettingsActive,
+                onToggleDexSettings = onToggleDexSettings,
                 unreadNotificationCount = unreadNotificationCount,
                 hasOpenOverlay = hasOpenOverlay,
                 isCompactWidth = isCompactWidth,
@@ -337,6 +343,9 @@ fun DesktopDockOrbHost(
                 showSpotlight = showSpotlight,
                 showControlCenter = showControlCenter,
                 showNotificationCenter = showNotificationCenter,
+                dexSettingsRunning = dexSettingsRunning,
+                dexSettingsActive = dexSettingsActive,
+                onToggleDexSettings = onToggleDexSettings,
                 unreadNotificationCount = unreadNotificationCount,
                 hasOpenOverlay = true,
                 isCompactWidth = isCompactWidth,

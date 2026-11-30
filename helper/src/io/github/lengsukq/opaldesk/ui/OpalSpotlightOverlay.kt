@@ -37,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -181,6 +182,7 @@ fun OpalSpotlightOverlay(
     onSelectItem: (SpotlightItem) -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    onContextItem: ((SpotlightItem, Offset) -> Unit)? = null,
 ) {
     val ctx = LocalContext.current
     val resolvedPlaceholder = placeholder.ifBlank { stringResource(R.string.spotlight_default_placeholder) }
@@ -281,6 +283,7 @@ fun OpalSpotlightOverlay(
         Column(
             modifier = Modifier
                 .padding(top = topOffset, start = 14.dp, end = 14.dp)
+                .desktopPanelEntrance(travelDp = -6f)
                 .widthIn(max = if (appDrawerContent != null) 620.dp else 580.dp)
                 .fillMaxWidth()
                 .heightIn(max = panelMaxH)
@@ -338,6 +341,7 @@ fun OpalSpotlightOverlay(
                         controller = controller,
                         iconProvider = iconProvider,
                         onSelectItem = onSelectItem,
+                        onContextItem = onContextItem,
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f, fill = false),
