@@ -75,13 +75,12 @@ fun DexImeSettingsPopover(
         refreshAll()
     }
 
-    val options = remember(localImes, imeState.enabledImeIds, lockedImeId, imeState.currentImeId, imeState.pluginImeInstalled) {
+    val options = remember(localImes, imeState.enabledImeIds, lockedImeId, imeState.currentImeId) {
         DexImeCatalog.mergeOptions(
             localOptions = localImes,
             daemonEnabledIds = imeState.enabledImeIds,
             lockedImeId = lockedImeId,
             currentSystemImeId = imeState.currentImeId,
-            pluginImeInstalled = imeState.pluginImeInstalled,
         )
     }
 
@@ -200,13 +199,12 @@ fun ConsoleDexImeSectionContent() {
         }
     }
 
-    val options = remember(localImes, imeState.enabledImeIds, lockedImeId, imeState.currentImeId, imeState.pluginImeInstalled) {
+    val options = remember(localImes, imeState.enabledImeIds, lockedImeId, imeState.currentImeId) {
         DexImeCatalog.mergeOptions(
             localOptions = localImes,
             daemonEnabledIds = imeState.enabledImeIds,
             lockedImeId = lockedImeId,
             currentSystemImeId = imeState.currentImeId,
-            pluginImeInstalled = imeState.pluginImeInstalled,
         )
     }
 
@@ -270,13 +268,12 @@ fun ConsoleDexImeCard(
         refreshAll()
     }
 
-    val options = remember(localImes, imeState.enabledImeIds, lockedImeId, imeState.currentImeId, imeState.pluginImeInstalled) {
+    val options = remember(localImes, imeState.enabledImeIds, lockedImeId, imeState.currentImeId) {
         DexImeCatalog.mergeOptions(
             localOptions = localImes,
             daemonEnabledIds = imeState.enabledImeIds,
             lockedImeId = lockedImeId,
             currentSystemImeId = imeState.currentImeId,
-            pluginImeInstalled = imeState.pluginImeInstalled,
         )
     }
 
@@ -296,17 +293,8 @@ fun ConsoleDexImeCard(
             }
             Spacer(Modifier.width(8.dp))
             OpalStatusBadge(
-                label = when {
-                    imeState.pluginImeActive -> "语燕插件接管"
-                    imeState.pluginImeInstalled -> "语燕插件已装"
-                    displayMode == BridgeProtocol.DexImeDisplayMode.ALWAYS_LOCAL || lockedImeId.isNotBlank() -> "已自定义"
-                    else -> "智能自动"
-                },
-                color = when {
-                    imeState.pluginImeActive || imeState.pluginImeInstalled -> OpalPalette.AccentEmerald
-                    displayMode == BridgeProtocol.DexImeDisplayMode.ALWAYS_LOCAL || lockedImeId.isNotBlank() -> OpalPalette.AccentEmerald
-                    else -> OpalPalette.AccentBlue
-                },
+                label = if (displayMode == BridgeProtocol.DexImeDisplayMode.ALWAYS_LOCAL || lockedImeId.isNotBlank()) "已自定义" else "智能自动",
+                color = if (displayMode == BridgeProtocol.DexImeDisplayMode.ALWAYS_LOCAL || lockedImeId.isNotBlank()) OpalPalette.AccentEmerald else OpalPalette.AccentBlue,
             )
         }
 

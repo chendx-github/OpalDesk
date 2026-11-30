@@ -57,12 +57,6 @@ internal fun buildWorkspaceConsoleSpotlightState(
         globalShortcutsEnabled,
         disabledShortcutIds,
     )
-    val yuyanActive = imeState.pluginImeActive || DexImeCatalog.isYuyanPluginEnabledForDex(
-        pluginInstalled = imeState.pluginImeInstalled,
-        lockedImeId = dexLockedImeId,
-        autoBridgeOnCast = autoBridgeImeOnCast,
-        displayMode = dexImeDisplayMode,
-    )
     val backendShort = when (status.inputBackendMode) {
         BridgeProtocol.InputBackend.SYSTEM -> ctx.getString(R.string.settings_backend_system)
         BridgeProtocol.InputBackend.UHID -> "UHID"
@@ -96,10 +90,10 @@ internal fun buildWorkspaceConsoleSpotlightState(
             else -> ctx.getString(R.string.display_dpi_auto)
         },
         peripheralsSummary = String.format(Locale.US, "%.2f×", trackpadSens),
-        imeSummary = when {
-            yuyanActive -> ctx.getString(R.string.display_ime_yuyan_badge)
-            dexLockedImeId.isNotBlank() -> DexImeCatalog.fallbackLabelForImeId(dexLockedImeId).substringBefore(" (").take(10)
-            else -> DexImeCatalog.displayModeTitle(dexImeDisplayMode)
+        imeSummary = if (dexLockedImeId.isNotBlank()) {
+            DexImeCatalog.fallbackLabelForImeId(dexLockedImeId).substringBefore(" (").take(10)
+        } else {
+            DexImeCatalog.displayModeTitle(dexImeDisplayMode)
         },
         shortcutsSummary = if (!globalShortcutsEnabled || activeShortcuts == 0) {
             ctx.getString(R.string.common_disabled)

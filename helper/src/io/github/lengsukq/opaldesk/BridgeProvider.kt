@@ -15,8 +15,7 @@ import io.github.lengsukq.opaldesk.protocol.IpcTrustVerifier
 import io.github.lengsukq.opaldesk.ui.WorkstationKeyDispatcher
 
 /**
- * Receives daemon Binder handshakes (`setBinder`), zero-roundtrip compositor scene pushes (`syncScene`),
- * and cert-verified companion YuyanIme plugin state syncs (`pluginImeSync`).
+ * Receives daemon Binder handshakes (`setBinder`) and zero-roundtrip compositor scene pushes (`syncScene`).
  */
 class BridgeProvider : ContentProvider() {
     companion object {
@@ -28,15 +27,6 @@ class BridgeProvider : ContentProvider() {
 
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle {
         val callerUid = Binder.getCallingUid()
-        if (method == BridgeProtocol.PROVIDER_METHOD_PLUGIN_IME_SYNC) {
-            if (!IpcTrustVerifier.isTrustedSameCertPluginUid(context, callerUid) &&
-                !IpcTrustVerifier.isTrustedCallerUid(callerUid)
-            ) {
-                Log.w(TAG, "Rejected pluginImeSync from untrusted uid=$callerUid")
-                return Bundle().apply { putBoolean("ok", false) }
-            }
-            return OpalDeskImeChannel.handlePluginProviderSync(arg.orEmpty(), extras)
-        }
         if (!IpcTrustVerifier.isTrustedCallerUid(callerUid)) {
             Log.w(TAG, "Rejected BridgeProvider.call($method) from untrusted uid=$callerUid")
             if (method == BridgeProtocol.PROVIDER_METHOD_SET_BINDER) {

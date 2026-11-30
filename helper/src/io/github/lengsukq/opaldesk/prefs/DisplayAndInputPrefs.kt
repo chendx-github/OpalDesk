@@ -193,14 +193,11 @@ internal object DisplayAndInputPrefs {
         val savedFps = p.getInt(KEY_DEFAULT_CUSTOM_RES_FPS, CustomResolutionPolicy.DEFAULT_CUSTOM_SPEC.fps)
         _defaultCustomResolutionFlow.value = CustomResolutionPolicy.sanitize(savedW, savedH, savedFps)
             ?: CustomResolutionPolicy.DEFAULT_CUSTOM_SPEC
-        _dexImeDisplayModeFlow.value = p.getInt(
-            KEY_DEX_IME_DISPLAY_MODE,
-            BridgeProtocol.DexImeDisplayMode.AUTO,
-        ).coerceIn(
-            BridgeProtocol.DexImeDisplayMode.AUTO,
-            BridgeProtocol.DexImeDisplayMode.FALLBACK_HOST,
-        )
-        _dexLockedImeIdFlow.value = p.getString(KEY_DEX_LOCKED_IME_ID, "").orEmpty().trim()
+        // Converged IME policy: display mode is always AUTO; drop any stale Yuyan plugin lock.
+        _dexImeDisplayModeFlow.value = BridgeProtocol.DexImeDisplayMode.AUTO
+        val rawLocked = p.getString(KEY_DEX_LOCKED_IME_ID, "").orEmpty().trim()
+        _dexLockedImeIdFlow.value =
+            if (BridgeProtocol.isManagedOpalImeId(rawLocked)) "" else rawLocked
         _muteHostImeOnCastFlow.value = p.getBoolean(KEY_MUTE_HOST_IME_ON_CAST, false)
         val rawHardKbd = p.getInt(KEY_HARD_KBD_SOFT_IME_MODE, BridgeProtocol.HardKbdSoftIme.SYSTEM)
         _hardKbdSoftImeModeFlow.value = when (rawHardKbd) {
@@ -556,12 +553,9 @@ internal object DisplayAndInputPrefs {
     }
 
     fun setDexImeDisplayMode(ctx: Context?, mode: Int) {
-        val clamped = mode.coerceIn(
-            BridgeProtocol.DexImeDisplayMode.AUTO,
-            BridgeProtocol.DexImeDisplayMode.FALLBACK_HOST,
-        )
-        AppPrefs.sharedPrefs(ctx)?.edit()?.putInt(KEY_DEX_IME_DISPLAY_MODE, clamped)?.apply()
-        _dexImeDisplayModeFlow.value = clamped
+        val fixed = BridgeProtocol.DexImeDisplayMode.AUTO
+        AppPrefs.sharedPrefs(ctx)?.edit()?.putInt(KEY_DEX_IME_DISPLAY_MODE, fixed)?.apply()
+        _dexImeDisplayModeFlow.value = fixed
     }
 
     fun getDexLockedImeId(ctx: Context?): String {
@@ -570,7 +564,8 @@ internal object DisplayAndInputPrefs {
     }
 
     fun setDexLockedImeId(ctx: Context?, imeId: String) {
-        val clean = imeId.trim()
+        val raw = imeId.trim()
+        val clean = if (BridgeProtocol.isManagedOpalImeId(raw)) "" else raw
         AppPrefs.sharedPrefs(ctx)?.edit()?.putString(KEY_DEX_LOCKED_IME_ID, clean)?.apply()
         _dexLockedImeIdFlow.value = clean
     }

@@ -389,7 +389,6 @@ class BridgeService : Service() {
     private var mediaRouter: MediaRouter? = null
     private var mediaRouterRegistered = false
     private var screenWakeReceiverRegistered = false
-    private var imePackageReceiverRegistered = false
 
     @Volatile
     private var foregroundPromoted = false
@@ -429,33 +428,6 @@ class BridgeService : Service() {
                 if (BridgeClient.statusFlow.value.hostScreenOff) {
                     BridgeClient.setHostScreenPowerAsync(true)
                 }
-            }
-        }
-    }
-
-    private val imePackageReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context?, intent: Intent?) {
-            val action = intent?.action ?: return
-            if (action != Intent.ACTION_PACKAGE_ADDED &&
-                action != Intent.ACTION_PACKAGE_REPLACED &&
-                action != Intent.ACTION_PACKAGE_REMOVED
-            ) {
-                return
-            }
-            val pkg = intent.data?.schemeSpecificPart?.trim().orEmpty()
-            if (pkg == BridgeProtocol.OPALDESK_IME_PLUGIN_PACKAGE ||
-                pkg.startsWith("com.yuyan.pinyin")
-            ) {
-                OpalLogStore.i("IME", "Detected IME package change ($action): $pkg -> syncing daemon IME state")
-                BridgeClient.notifyBridgeImeEventAsync(
-                    eventType = BridgeProtocol.BridgeImeEvent.PLUGIN_PKG_CHANGED,
-                    imeDisplayId = 0,
-                    inputType = 0,
-                    pkg = pkg,
-                )
-                handler.postDelayed({
-                    BridgeClient.refreshDexImeStateAsync()
-                }, 280L)
             }
         }
     }
@@ -513,20 +485,6 @@ class BridgeService : Service() {
                 registerReceiver(screenWakeReceiver, filter)
             }
             screenWakeReceiverRegistered = true
-        }
-        runCatching {
-            val pkgFilter = IntentFilter().apply {
-                addAction(Intent.ACTION_PACKAGE_ADDED)
-                addAction(Intent.ACTION_PACKAGE_REPLACED)
-                addAction(Intent.ACTION_PACKAGE_REMOVED)
-                addDataScheme("package")
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                registerReceiver(imePackageReceiver, pkgFilter, Context.RECEIVER_NOT_EXPORTED)
-            } else {
-                registerReceiver(imePackageReceiver, pkgFilter)
-            }
-            imePackageReceiverRegistered = true
         }
         senderWifiLowLatencyLock = WifiLowLatencyLock(this, "OpalDesk:WifiCastTx")
         AppPrefs.hydrateFlows(this)
@@ -592,10 +550,6 @@ class BridgeService : Service() {
         if (screenWakeReceiverRegistered) {
             runCatching { unregisterReceiver(screenWakeReceiver) }
             screenWakeReceiverRegistered = false
-        }
-        if (imePackageReceiverRegistered) {
-            runCatching { unregisterReceiver(imePackageReceiver) }
-            imePackageReceiverRegistered = false
         }
         if (mediaRouterRegistered) {
             @Suppress("DEPRECATION")

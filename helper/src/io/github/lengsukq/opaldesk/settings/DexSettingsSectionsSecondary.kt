@@ -191,11 +191,7 @@ internal fun DexInputImeSettingsSection(
     val ctx = LocalContext.current
     val imeState by bridge.imeStateFlow.collectAsState()
     val inputBindings by bridge.inputBindingsFlow.collectAsState()
-    val displayMode by AppPrefs.dexImeDisplayModeFlow.collectAsState()
     val lockedImeId by AppPrefs.dexLockedImeIdFlow.collectAsState()
-    val muteHostOnCast by AppPrefs.muteHostImeOnCastFlow.collectAsState()
-    val hardKbdMode by AppPrefs.hardKbdSoftImeModeFlow.collectAsState()
-    val autoBridgeOnCast by AppPrefs.autoBridgeImeOnCastFlow.collectAsState()
     val trackpadSensitivity by AppPrefs.trackpadSensitivityFlow.collectAsState()
     val mouseTarget by AppPrefs.mouseTargetFlow.collectAsState()
     val globalShortcuts by AppPrefs.globalShortcutsEnabledFlow.collectAsState()
@@ -205,95 +201,44 @@ internal fun DexInputImeSettingsSection(
         localImes = DexImeCatalog.loadLocalEnabledImes(ctx)
         bridge.refreshDexImeStateAsync()
     }
-    val imeOptions = remember(localImes, imeState.enabledImeIds, lockedImeId, imeState.currentImeId, imeState.pluginImeInstalled) {
+    val imeOptions = remember(localImes, imeState.enabledImeIds, lockedImeId, imeState.currentImeId) {
         DexImeCatalog.mergeOptions(
             localOptions = localImes,
             daemonEnabledIds = imeState.enabledImeIds,
             lockedImeId = lockedImeId,
             currentSystemImeId = imeState.currentImeId,
-            pluginImeInstalled = imeState.pluginImeInstalled,
         )
     }
-    val yuyanEnabled = DexImeCatalog.isYuyanPluginEnabledForDex(
-        pluginInstalled = imeState.pluginImeInstalled,
-        lockedImeId = lockedImeId,
-        autoBridgeOnCast = autoBridgeOnCast,
-        displayMode = displayMode,
-    )
 
-    // 1. DeX IME Mode & Yuyan Synergy
+    // 1. Converged Input Method (Auto vs Locked System IME)
     DexSettingsGroupCard(
-        title = if (isZh) "输入法与语燕协同" else "IME & Yuyan",
+        title = if (isZh) "输入法" else "Input Method",
     ) {
-        OpalText(text = if (isZh) "输入法显示位置" else "IME Display Mode", fontSize = 12.5.sp, color = OpalPalette.TextSecondary)
-        val modeIdx = displayMode.coerceIn(
-            BridgeProtocol.DexImeDisplayMode.AUTO,
-            BridgeProtocol.DexImeDisplayMode.FALLBACK_HOST,
-        )
-        OpalSegmentedRow(
-            options = if (isZh) listOf("智能跟随", "DeX 桌面", "手机主屏") else listOf("Auto", "DeX", "Host"),
-            selectedIndex = modeIdx,
-            onSelect = { nextMode ->
-                bridge.setDexImeConfigAsync(ctx, displayMode = nextMode)
+        OpalText(
+            text = if (isZh) {
+                "自动：投屏用对端输入法，本机 DeX 与外接屏直调本机输入法（优先推荐微信输入法）"
+            } else {
+                "Auto uses receiver IME on cast and host IME locally (WeType recommended)"
             },
+            fontSize = 12.sp,
+            color = OpalPalette.TextSecondary,
         )
-        OpalSwitchRow(
-            title = if (isZh) "语燕输入法协同" else "Yuyan IME Synergy",
-            subtitle = if (imeState.pluginImeInstalled) "" else (if (isZh) "未安装语燕插件" else "Plugin not installed"),
-            checked = yuyanEnabled,
-            onCheckedChange = { enabled ->
-                if (enabled) {
-                    bridge.setDexImeConfigAsync(
-                        ctx = ctx,
-                        lockedImeId = BridgeProtocol.OPALDESK_IME_PLUGIN_ID,
-                        autoBridgeImeOnCast = true,
-                    )
-                } else {
-                    val nextLocked = if (DexImeCatalog.isYuyanPluginIme(lockedImeId)) "" else lockedImeId
-                    bridge.setDexImeConfigAsync(
-                        ctx = ctx,
-                        lockedImeId = nextLocked,
-                        autoBridgeImeOnCast = false,
-                    )
-                }
-            },
-        )
-        if (imeOptions.isNotEmpty()) {
-            OpalText(text = if (isZh) "DeX 锁定输入法" else "Locked IME in DeX", fontSize = 12.5.sp, color = OpalPalette.TextSecondary)
-            val displayChoices = listOf("" to (if (isZh) "不锁定（跟随系统）" else "Follow System")) +
-                imeOptions.take(3).map { it.id to it.label }
-            val selectedImeIdx = displayChoices.indexOfFirst { it.first == lockedImeId }.let { if (it >= 0) it else 0 }
-            OpalSegmentedRow(
-                options = displayChoices.map { it.second.take(8) },
-                selectedIndex = selectedImeIdx,
-                onSelect = { idx ->
-                    bridge.setDexImeConfigAsync(ctx, lockedImeId = displayChoices[idx].first)
-                },
-            )
-        }
-        OpalSwitchRow(
-            title = if (isZh) "投屏时自动接管输入" else "Auto-bridge IME on Cast",
-            subtitle = "",
-            checked = autoBridgeOnCast,
-            onCheckedChange = { enabled -> bridge.setDexImeConfigAsync(ctx, autoBridgeImeOnCast = enabled) },
-        )
-        OpalSwitchRow(
-            title = if (isZh) "投屏时隐藏手机软键盘" else "Mute Host Soft Keyboard",
-            subtitle = "",
-            checked = muteHostOnCast,
-            onCheckedChange = { enabled -> bridge.setDexImeConfigAsync(ctx, muteHostOnCast = enabled) },
-        )
-        OpalText(text = if (isZh) "实体键盘连接时软键盘策略" else "Soft IME with Hardware Keyboard", fontSize = 12.5.sp, color = OpalPalette.TextSecondary)
-        val hardKbdValues = listOf(
-            BridgeProtocol.HardKbdSoftIme.SYSTEM,
-            BridgeProtocol.HardKbdSoftIme.HIDE,
-            BridgeProtocol.HardKbdSoftIme.SHOW,
-        )
-        val hardKbdIdx = hardKbdValues.indexOf(hardKbdMode).let { if (it >= 0) it else 0 }
+        val displayChoices = listOf("" to (if (isZh) "自动（推荐）" else "Auto")) +
+            imeOptions.take(3).map { it.id to it.label }
+        val selectedImeIdx = displayChoices.indexOfFirst { it.first == lockedImeId }.let { if (it >= 0) it else 0 }
         OpalSegmentedRow(
-            options = if (isZh) listOf("跟随系统", "隐藏软键盘", "保持显示") else listOf("System", "Hide", "Show"),
-            selectedIndex = hardKbdIdx,
-            onSelect = { idx -> bridge.setDexImeConfigAsync(ctx, showWithHardKbd = hardKbdValues[idx]) },
+            options = displayChoices.map { it.second.take(8) },
+            selectedIndex = selectedImeIdx,
+            onSelect = { idx ->
+                bridge.setDexImeConfigAsync(
+                    ctx = ctx,
+                    displayMode = BridgeProtocol.DexImeDisplayMode.AUTO,
+                    lockedImeId = displayChoices[idx].first,
+                    muteHostOnCast = false,
+                    showWithHardKbd = BridgeProtocol.HardKbdSoftIme.SYSTEM,
+                    autoBridgeImeOnCast = true,
+                )
+            },
         )
     }
 

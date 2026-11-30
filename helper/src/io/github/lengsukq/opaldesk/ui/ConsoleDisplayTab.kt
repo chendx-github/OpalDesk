@@ -347,16 +347,10 @@ fun ConsoleDisplaySettingsTab(
         }
 
         // 8. Collapsible: DeX Input Method (IME)
-        val yuyanActive = imeState.pluginImeActive || DexImeCatalog.isYuyanPluginEnabledForDex(
-            pluginInstalled = imeState.pluginImeInstalled,
-            lockedImeId = dexLockedImeId,
-            autoBridgeOnCast = autoBridgeImeOnCast,
-            displayMode = dexImeDisplayMode,
-        )
-        val imeSummary = when {
-            yuyanActive -> stringResource(R.string.display_ime_yuyan_badge)
-            dexLockedImeId.isNotBlank() -> DexImeCatalog.fallbackLabelForImeId(dexLockedImeId).substringBefore(" (").take(10)
-            else -> DexImeCatalog.displayModeTitle(dexImeDisplayMode)
+        val imeSummary = if (dexLockedImeId.isNotBlank()) {
+            DexImeCatalog.fallbackLabelForImeId(dexLockedImeId).substringBefore(" (").take(10)
+        } else {
+            DexImeCatalog.displayModeTitle(dexImeDisplayMode)
         }
         OpalCollapsibleSectionCard(
             title = stringResource(R.string.display_ime_title),
@@ -364,7 +358,7 @@ fun ConsoleDisplaySettingsTab(
             sectionKey = ConsoleSectionKeys.DEX_IME,
             controller = navController,
             summaryText = imeSummary,
-            summaryAccent = if (yuyanActive || dexLockedImeId.isNotBlank()) {
+            summaryAccent = if (dexLockedImeId.isNotBlank()) {
                 OpalPalette.AccentEmerald
             } else {
                 OpalPalette.AccentBlue

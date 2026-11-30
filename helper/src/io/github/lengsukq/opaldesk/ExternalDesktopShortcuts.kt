@@ -161,11 +161,8 @@ internal fun commitTextToFocusedExternalWindow(ctx: Context, text: String) {
 internal fun DirectExtendedImeAndFocusEffects(
     activity: ComponentActivity,
     runningInPresentationMode: Boolean,
-    directLocalOverlayNeedsFocus: Boolean,
-    localTextFieldFocused: Boolean,
     directImeVisible: Boolean,
     status: DaemonStatus,
-    imeState: DexImeRuntimeState,
     scene: CompositorScene,
     imeRequest: BridgeClient.ImeBridgeRequest?,
     overscanPct: Float,
@@ -175,26 +172,6 @@ internal fun DirectExtendedImeAndFocusEffects(
     getDirectComposeView: () -> ComposeView?,
     imeController: NativeImeHostController,
 ) {
-    val inputBindings by BridgeClient.inputBindingsFlow.collectAsState()
-    val directImePendingShow by imeController.pendingShowFlow.collectAsState()
-    val focusedLiveDisplayId = scene.focusedWindow
-        ?.takeIf { !it.isMinimized && it.isLive }
-        ?.displayId ?: -1
-    val directNotFocusable = !runningInPresentationMode &&
-        WorkstationKeyDispatcher.shouldSetCompositorWindowNotFocusable(
-            focusedWindowDisplayId = focusedLiveDisplayId,
-            keyboardRoutedDisplayId = scene.keyboardRoutedDisplayId,
-            bridgeImeActive = imeState.bridgeImeActive ||
-                imeState.effectiveWindowImePolicy == BridgeProtocol.DisplayImePolicy.LOCAL,
-            localOverlayNeedsFocus = directLocalOverlayNeedsFocus,
-            localTextFieldFocused = localTextFieldFocused,
-            hostSoftImeVisible = directImeVisible || directImePendingShow,
-            hasEnabledKeyBindings = io.github.lengsukq.opaldesk.input.hasEnabledKeyBinding(inputBindings),
-            isForegroundActivityWindow = true,
-        )
-    LaunchedEffect(directNotFocusable) {
-        setDirectWindowNotFocusable(activity.window, directNotFocusable)
-    }
     LaunchedEffect(status.targetFps) {
         applyPreferredPeakDisplayMode(activity.window, activity.display, status.targetFps)
     }
@@ -217,13 +194,6 @@ internal fun DirectExtendedImeAndFocusEffects(
         val req = imeRequest ?: return@LaunchedEffect
         if (req.seq <= lastHandledImeSeq) return@LaunchedEffect
         lastHandledImeSeq = req.seq
-        if (io.github.lengsukq.opaldesk.ime.OpalDeskImeChannel.isPluginSessionConnected) {
-            if (!req.show) {
-                io.github.lengsukq.opaldesk.ime.OpalDeskImeChannel.hideSoftKeyboard()
-                if (directImeVisible) imeController.hideKeyboard()
-            }
-            return@LaunchedEffect
-        }
         if (req.show) {
             val activeHere = !activity.isFinishing && !activity.isDestroyed && !runningInPresentationMode &&
                 activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
@@ -233,7 +203,6 @@ internal fun DirectExtendedImeAndFocusEffects(
                 (req.windowId <= 0 || req.windowId == focused.windowId) &&
                 !OpalImeFocusTracker.localComposeTextFieldFocused
             ) {
-                setDirectWindowNotFocusable(activity.window, false)
                 imeController.showKeyboard(req.inputType)
             }
         } else if (directImeVisible) {
@@ -243,7 +212,6 @@ internal fun DirectExtendedImeAndFocusEffects(
     LaunchedEffect(scene.focusedWindow?.windowId, scene.focusedWindow?.isMinimized) {
         val focused = scene.focusedWindow
         if (focused == null || focused.isMinimized) {
-            io.github.lengsukq.opaldesk.ime.OpalDeskImeChannel.hideSoftKeyboard()
             if (directImeVisible && !OpalImeFocusTracker.localComposeTextFieldFocused) {
                 imeController.hideKeyboard()
             }

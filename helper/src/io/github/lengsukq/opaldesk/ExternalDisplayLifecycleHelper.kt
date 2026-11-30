@@ -338,16 +338,6 @@ internal fun openConsoleSectionOnPrimaryDisplay(
     }
 }
 
-internal fun setDirectWindowNotFocusable(window: Window, notFocusable: Boolean) {
-    val hasFlag = (window.attributes.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE) != 0
-    if (notFocusable == hasFlag) return
-    if (notFocusable) {
-        window.addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
-    } else {
-        window.clearFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
-    }
-}
-
 internal fun applyImmersiveFullscreen(window: Window) {
     WindowCompat.setDecorFitsSystemWindows(window, false)
     val decor = window.decorView

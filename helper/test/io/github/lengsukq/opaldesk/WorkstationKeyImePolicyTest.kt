@@ -104,41 +104,29 @@ class WorkstationKeyImePolicyTest {
     }
 
     @Test
-    fun `external presentation avoids stealing focus steadily while keyboard is routed to live windows`() {
+    fun `external presentation avoids focus steal for local window IME and yields for local overlays`() {
         assertTrue(
-            WorkstationKeyDispatcher.shouldAvoidPresentationFocusSteal(
+            WorkstationKeyDispatcher.shouldSetCompositorWindowNotFocusable(
                 focusedWindowDisplayId = 85,
-                keyboardRoutedDisplayId = 85,
-                localOverlayNeedsFocus = false,
-                localTextFieldFocused = false,
-                hostSoftImeVisible = false,
-            ),
-        )
-        // Switching focus between two live windows must keep FLAG_NOT_FOCUSABLE steady rather than
-        // flapping mid-click while keyboard routing updates (~10ms), avoiding WM input cancellation.
-        assertTrue(
-            WorkstationKeyDispatcher.shouldAvoidPresentationFocusSteal(
-                focusedWindowDisplayId = 85,
-                keyboardRoutedDisplayId = 82,
-                localOverlayNeedsFocus = false,
-                localTextFieldFocused = false,
-                hostSoftImeVisible = false,
-            ),
-        )
-        // Must stay focusable when no physical keyboard is routed or no live window is focused
-        assertFalse(
-            WorkstationKeyDispatcher.shouldAvoidPresentationFocusSteal(
-                focusedWindowDisplayId = 85,
-                keyboardRoutedDisplayId = -1,
+                bridgeImeActive = true,
                 localOverlayNeedsFocus = false,
                 localTextFieldFocused = false,
                 hostSoftImeVisible = false,
             ),
         )
         assertFalse(
-            WorkstationKeyDispatcher.shouldAvoidPresentationFocusSteal(
+            WorkstationKeyDispatcher.shouldSetCompositorWindowNotFocusable(
                 focusedWindowDisplayId = -1,
-                keyboardRoutedDisplayId = 82,
+                bridgeImeActive = true,
+                localOverlayNeedsFocus = false,
+                localTextFieldFocused = false,
+                hostSoftImeVisible = false,
+            ),
+        )
+        assertFalse(
+            WorkstationKeyDispatcher.shouldSetCompositorWindowNotFocusable(
+                focusedWindowDisplayId = 85,
+                bridgeImeActive = false,
                 localOverlayNeedsFocus = false,
                 localTextFieldFocused = false,
                 hostSoftImeVisible = false,
@@ -146,71 +134,30 @@ class WorkstationKeyImePolicyTest {
         )
         // Must immediately become focusable when App Drawer / Control Center / local search / soft IME opens
         assertFalse(
-            WorkstationKeyDispatcher.shouldAvoidPresentationFocusSteal(
+            WorkstationKeyDispatcher.shouldSetCompositorWindowNotFocusable(
                 focusedWindowDisplayId = 85,
-                keyboardRoutedDisplayId = 85,
+                bridgeImeActive = true,
                 localOverlayNeedsFocus = true,
                 localTextFieldFocused = false,
                 hostSoftImeVisible = false,
             ),
         )
         assertFalse(
-            WorkstationKeyDispatcher.shouldAvoidPresentationFocusSteal(
+            WorkstationKeyDispatcher.shouldSetCompositorWindowNotFocusable(
                 focusedWindowDisplayId = 85,
-                keyboardRoutedDisplayId = 85,
+                bridgeImeActive = true,
                 localOverlayNeedsFocus = false,
                 localTextFieldFocused = true,
                 hostSoftImeVisible = false,
             ),
         )
         assertFalse(
-            WorkstationKeyDispatcher.shouldAvoidPresentationFocusSteal(
+            WorkstationKeyDispatcher.shouldSetCompositorWindowNotFocusable(
                 focusedWindowDisplayId = 85,
-                keyboardRoutedDisplayId = 85,
+                bridgeImeActive = true,
                 localOverlayNeedsFocus = false,
                 localTextFieldFocused = false,
                 hostSoftImeVisible = true,
-            ),
-        )
-    }
-
-    @Test
-    fun `compositor scene defaults keyboardRoutedDisplayId to -1 and matches focused live display`() {
-        val defaultScene = io.github.lengsukq.opaldesk.protocol.CompositorScene()
-        assertEquals(-1, defaultScene.keyboardRoutedDisplayId)
-
-        val routedScene = io.github.lengsukq.opaldesk.protocol.CompositorScene(
-            keyboardRoutedDisplayId = 85,
-        )
-        assertEquals(85, routedScene.keyboardRoutedDisplayId)
-        assertTrue(
-            WorkstationKeyDispatcher.shouldAvoidPresentationFocusSteal(
-                focusedWindowDisplayId = 85,
-                keyboardRoutedDisplayId = routedScene.keyboardRoutedDisplayId,
-                localOverlayNeedsFocus = false,
-                localTextFieldFocused = false,
-                hostSoftImeVisible = false,
-            ),
-        )
-
-        assertTrue(
-            WorkstationKeyDispatcher.shouldSetCompositorWindowNotFocusable(
-                focusedWindowDisplayId = 85,
-                keyboardRoutedDisplayId = -1,
-                bridgeImeActive = true,
-                localOverlayNeedsFocus = false,
-                localTextFieldFocused = false,
-                hostSoftImeVisible = false,
-            ),
-        )
-        assertFalse(
-            WorkstationKeyDispatcher.shouldSetCompositorWindowNotFocusable(
-                focusedWindowDisplayId = 85,
-                keyboardRoutedDisplayId = -1,
-                bridgeImeActive = true,
-                localOverlayNeedsFocus = true,
-                localTextFieldFocused = false,
-                hostSoftImeVisible = false,
             ),
         )
     }
@@ -453,11 +400,10 @@ class WorkstationKeyImePolicyTest {
     }
 
     @Test
-    fun `custom keyboard bindings keep compositor focusable alongside Yuyan IME without opening console`() {
+    fun `custom keyboard bindings keep compositor focusable`() {
         assertFalse(
             WorkstationKeyDispatcher.shouldSetCompositorWindowNotFocusable(
                 focusedWindowDisplayId = 85,
-                keyboardRoutedDisplayId = 85,
                 bridgeImeActive = true,
                 localOverlayNeedsFocus = false,
                 localTextFieldFocused = false,
@@ -472,7 +418,6 @@ class WorkstationKeyImePolicyTest {
         assertFalse(
             WorkstationKeyDispatcher.shouldSetCompositorWindowNotFocusable(
                 focusedWindowDisplayId = 85,
-                keyboardRoutedDisplayId = 85,
                 bridgeImeActive = true,
                 localOverlayNeedsFocus = false,
                 localTextFieldFocused = false,
@@ -481,16 +426,32 @@ class WorkstationKeyImePolicyTest {
                 isForegroundActivityWindow = true,
             ),
         )
+    }
+
+    @Test
+    fun `external presentation stays focusable when a sole-pointer combo keyboard is bound to outer display`() {
         assertFalse(
             WorkstationKeyDispatcher.shouldSetCompositorWindowNotFocusable(
-                focusedWindowDisplayId = 82,
-                keyboardRoutedDisplayId = -1,
+                focusedWindowDisplayId = 85,
                 bridgeImeActive = true,
                 localOverlayNeedsFocus = false,
                 localTextFieldFocused = false,
                 hostSoftImeVisible = false,
                 hasEnabledKeyBindings = false,
-                isForegroundActivityWindow = true,
+                isForegroundActivityWindow = false,
+                comboKeyboardBoundToOuter = true,
+            ),
+        )
+        assertTrue(
+            WorkstationKeyDispatcher.shouldSetCompositorWindowNotFocusable(
+                focusedWindowDisplayId = 85,
+                bridgeImeActive = true,
+                localOverlayNeedsFocus = false,
+                localTextFieldFocused = false,
+                hostSoftImeVisible = false,
+                hasEnabledKeyBindings = false,
+                isForegroundActivityWindow = false,
+                comboKeyboardBoundToOuter = false,
             ),
         )
     }

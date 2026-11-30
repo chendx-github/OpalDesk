@@ -1,7 +1,6 @@
 package io.github.lengsukq.opaldesk.ime
 
 import io.github.lengsukq.opaldesk.protocol.BridgeProtocol
-import io.github.lengsukq.opaldesk.protocol.CompositorWindow
 
 enum class InputModality {
     UNKNOWN,
@@ -10,55 +9,7 @@ enum class InputModality {
     KEYBOARD,
 }
 
-enum class ImeLanguageMode {
-    CHINESE,
-    ENGLISH,
-}
-
-data class WindowTapAnchor(
-    val windowId: Int = -1,
-    val displayId: Int = -1,
-    val canvasX: Float = 0f,
-    val canvasY: Float = 0f,
-    val modality: InputModality = InputModality.UNKNOWN,
-    val uptimeMs: Long = 0L,
-)
-
-/** Canvas-space caret rectangle used to anchor the Compositor Floating Candidate Bar. */
-data class CanvasCaretAnchor(
-    val valid: Boolean = false,
-    val x: Float = 0f,
-    val topY: Float = 0f,
-    val bottomY: Float = 0f,
-)
-
-/** Live composition & candidate state streamed from the optional YuyanIme companion plugin APK. */
-data class PluginCompositionSnapshot(
-    val pluginConnected: Boolean = false,
-    val languageMode: ImeLanguageMode = ImeLanguageMode.CHINESE,
-    val schemaId: String = "pinyin",
-    val schemaLabel: String = "语燕全拼",
-    val rawBuffer: String = "",
-    val displayComposing: String = "",
-    val candidates: List<String> = emptyList(),
-    val pageIndex: Int = 0,
-    val pageSize: Int = 7,
-    val highlightedInPage: Int = 0,
-) {
-    val isComposing: Boolean get() = rawBuffer.isNotEmpty() || displayComposing.isNotEmpty()
-    val pageCount: Int
-        get() = if (candidates.isEmpty()) 0 else ((candidates.size + pageSize - 1) / pageSize)
-    val visibleCandidates: List<String>
-        get() {
-            if (candidates.isEmpty()) return emptyList()
-            val safePage = pageIndex.coerceIn(0, (pageCount - 1).coerceAtLeast(0))
-            val from = safePage * pageSize
-            val to = (from + pageSize).coerceAtMost(candidates.size)
-            return if (from < to) candidates.subList(from, to) else emptyList()
-        }
-}
-
-/** Immutable snapshot of the editor currently attached to [OpalDeskImeService] or `OpalYuyanImeService`. */
+/** Immutable snapshot of the editor currently attached to [OpalDeskImeService]. */
 data class ImeEditorSnapshot(
     val serviceBound: Boolean = false,
     val inputActive: Boolean = false,
@@ -67,19 +18,6 @@ data class ImeEditorSnapshot(
     val imeOptions: Int = 0,
     val fieldId: Int = 0,
     val acceptingText: Boolean = false,
-    val imeDisplayId: Int = -1,
-)
-
-/**
- * Caret anchor coordinates in the target app's display space (transformed via `CursorAnchorInfo.matrix`),
- * captured via `InputMethodService.onUpdateCursorAnchorInfo` for floating candidate-bar positioning.
- */
-data class ImeCursorAnchorSnapshot(
-    val valid: Boolean = false,
-    val insertionMarkerHorizontal: Float = 0f,
-    val insertionMarkerTop: Float = 0f,
-    val insertionMarkerBaseline: Float = 0f,
-    val insertionMarkerBottom: Float = 0f,
     val imeDisplayId: Int = -1,
 )
 
@@ -97,13 +35,8 @@ interface ImeConnectionAdapter {
 }
 
 /**
- * Pure JVM-testable state machine, policy evaluator, and text-commit engine behind [OpalDeskImeChannel].
- *
- * Keeps the main `:helper` APK 100% free of embedded dictionary/Pinyin bloat while orchestrating:
- * 1) Zero-clipboard UTF-8 commits (`OpalDeskImeService` pipe or external `OpalYuyanImeService` plugin),
- * 2) Display 0 native phone IME smart handoff,
- * 3) Touch vs Bluetooth mouse soft-keyboard popup policy, and
- * 4) `CursorAnchorInfo` VirtualDisplay-to-Canvas coordinate projection.
+ * Pure JVM-testable state machine, policy evaluator, and text-commit engine behind
+ * [OpalDeskImeChannel] and the lightweight in-process [OpalDeskImeService] remote-cast pipe.
  */
 class OpalDeskImeChannelCore {
     companion object {
@@ -120,9 +53,9 @@ class OpalDeskImeChannelCore {
         }
 
         /**
-         * Decides whether the managed DeX/Plugin IME should yield back to the user's original phone
-         * IME (`switchInputMethod(originalImeId)`) because the user tapped an editable text box on
-         * Phone Display 0 while DeX is running on an external monitor or wireless cast.
+         * Decides whether [OpalDeskImeService] should yield back to the user's original phone IME
+         * (`switchInputMethod(originalImeId)`) because the user tapped an editable text box on
+         * Phone Display 0 while remote casting or external desktop is active in the background.
          */
         fun shouldYieldToDisplay0OriginalIme(
             imeDisplayId: Int,
@@ -138,9 +71,6 @@ class OpalDeskImeChannelCore {
             if (localDesktopPinned) return false
             if (hostScreenOff) return false
             if (imeDisplayId > 0) return false
-            // During InputMethodService.onStartInput(), IMMS has not always moved the IME window
-            // to the OpalWin-* VirtualDisplay yet, so imeDisplayId can momentarily report 0.
-            // Never yield away from Yuyan/OpalDesk IME when targetPkg is already a live DeX window.
             if (!focusedLiveWindowPkg.isNullOrEmpty() && focusedLiveWindowPkg == targetPkg) {
                 return false
             }
@@ -151,12 +81,11 @@ class OpalDeskImeChannelCore {
         }
 
         /**
-         * Universal soft-keyboard popup policy shared across Local DeX, External Monitor,
-         * Yuyan Compositor Soft Keyboard, and Remote Cast Receivers:
+         * Soft-keyboard popup policy shared by remote cast receivers:
          * - No physical keyboard -> always show.
          * - Explicit user SHOW -> always show; explicit HIDE -> never auto-show.
-         * - Physical/Bluetooth keyboard connected in AUTO/SYSTEM mode -> show if and only if the
-         *   user's most recent interaction was a fresh touchscreen tap ([InputModality.TOUCH]).
+         * - Physical/Bluetooth keyboard connected in AUTO/SYSTEM mode -> show only after a fresh
+         *   touchscreen tap ([InputModality.TOUCH]).
          */
         fun shouldAutoShowSoftKeyboardForModality(
             physicalKeyboardDetected: Boolean,
@@ -170,94 +99,13 @@ class OpalDeskImeChannelCore {
             return lastModality == InputModality.TOUCH &&
                 msSinceLastPointerDown in 0L..TOUCH_TAP_FRESH_WINDOW_MS
         }
-
-        /**
-         * Decides whether `OpalCompositorWorkspace` should automatically display the Yuyan plugin's
-         * Compositor Desktop Soft Keyboard when an editable field requests soft input.
-         */
-        fun shouldAutoShowCompositorSoftKeyboard(
-            acceptingText: Boolean,
-            isRemoteCastDisplay: Boolean,
-            physicalKeyboardDetected: Boolean,
-            showImeWithHardKeyboardMode: Int,
-            lastModality: InputModality,
-            msSinceLastPointerDown: Long,
-        ): Boolean {
-            if (!acceptingText || isRemoteCastDisplay) return false
-            return shouldAutoShowSoftKeyboardForModality(
-                physicalKeyboardDetected = physicalKeyboardDetected,
-                showImeWithHardKeyboardMode = showImeWithHardKeyboardMode,
-                lastModality = lastModality,
-                msSinceLastPointerDown = msSinceLastPointerDown,
-            )
-        }
-
-        /**
-         * Maps a `CursorAnchorInfo` caret position (in `OpalWin-*` VirtualDisplay pixel space) or
-         * fallback last-tap anchor into `OpalCompositorWorkspace` canvas coordinates.
-         */
-        fun mapDisplayAnchorToCanvas(
-            window: CompositorWindow?,
-            cursorAnchor: ImeCursorAnchorSnapshot,
-            tapAnchor: WindowTapAnchor,
-            headerHeightPx: Int,
-            cropTopDisplayPx: Int = 0,
-        ): CanvasCaretAnchor {
-            if (window == null || window.isMinimized) {
-                return CanvasCaretAnchor(valid = false)
-            }
-            val effectiveHeader = if (window.isFullscreen) 0 else headerHeightPx.coerceAtLeast(0)
-            val contentLeft = window.frame.left.toFloat()
-            val contentTop = (window.frame.top + effectiveHeader).toFloat()
-            val viewW = window.frame.width.coerceAtLeast(1).toFloat()
-            val viewH = (window.frame.height - effectiveHeader).coerceAtLeast(1).toFloat()
-
-            val cursorMatchesWindow = cursorAnchor.valid &&
-                (cursorAnchor.imeDisplayId <= 0 || cursorAnchor.imeDisplayId == window.displayId)
-            if (cursorMatchesWindow && window.contentWidth > 0 && window.contentHeight > 0) {
-                val cw = window.contentWidth.coerceAtLeast(1).toFloat()
-                val safeCrop = cropTopDisplayPx.coerceIn(0, (window.contentHeight - 2).coerceAtLeast(0))
-                val visibleCh = (window.contentHeight - safeCrop).coerceAtLeast(1).toFloat()
-
-                val normX = (cursorAnchor.insertionMarkerHorizontal / cw).coerceIn(0f, 1f)
-                val normTop = ((cursorAnchor.insertionMarkerTop - safeCrop) / visibleCh).coerceIn(0f, 1f)
-                val normBot = ((cursorAnchor.insertionMarkerBottom - safeCrop) / visibleCh).coerceIn(normTop, 1f)
-
-                return CanvasCaretAnchor(
-                    valid = true,
-                    x = contentLeft + normX * viewW,
-                    topY = contentTop + normTop * viewH,
-                    bottomY = contentTop + normBot * viewH,
-                )
-            }
-
-            if (tapAnchor.windowId == window.windowId) {
-                val clampedX = tapAnchor.canvasX.coerceIn(contentLeft, contentLeft + viewW)
-                val clampedY = tapAnchor.canvasY.coerceIn(contentTop, contentTop + viewH)
-                return CanvasCaretAnchor(
-                    valid = true,
-                    x = clampedX,
-                    topY = (clampedY - 22f).coerceAtLeast(contentTop),
-                    bottomY = (clampedY + 8f).coerceAtMost(contentTop + viewH),
-                )
-            }
-
-            return CanvasCaretAnchor(
-                valid = true,
-                x = contentLeft + viewW * 0.35f,
-                topY = contentTop + viewH * 0.72f,
-                bottomY = contentTop + viewH * 0.78f,
-            )
-        }
     }
 
     private val lock = Any()
     private var adapter: ImeConnectionAdapter? = null
     private var snapshot = ImeEditorSnapshot()
-    private var cursorAnchor = ImeCursorAnchorSnapshot()
 
     fun currentEditorSnapshot(): ImeEditorSnapshot = synchronized(lock) { snapshot }
-    fun currentCursorAnchor(): ImeCursorAnchorSnapshot = synchronized(lock) { cursorAnchor }
 
     fun onServiceAttached(connectionAdapter: ImeConnectionAdapter) {
         synchronized(lock) {
@@ -271,7 +119,6 @@ class OpalDeskImeChannelCore {
             if (adapter === connectionAdapter) {
                 adapter = null
                 snapshot = ImeEditorSnapshot()
-                cursorAnchor = ImeCursorAnchorSnapshot()
             }
         }
     }
@@ -296,7 +143,6 @@ class OpalDeskImeChannelCore {
                 acceptingText = accepting,
                 imeDisplayId = imeDisplayId,
             )
-            cursorAnchor = ImeCursorAnchorSnapshot()
         }
     }
 
@@ -311,15 +157,6 @@ class OpalDeskImeChannelCore {
                 acceptingText = false,
                 imeDisplayId = -1,
             )
-            cursorAnchor = ImeCursorAnchorSnapshot()
-        }
-    }
-
-    fun onCursorAnchorUpdated(next: ImeCursorAnchorSnapshot) {
-        synchronized(lock) {
-            if (snapshot.inputActive) {
-                cursorAnchor = next
-            }
         }
     }
 

@@ -376,17 +376,6 @@ internal fun BoxScope.WorkspaceOverlayHost(
         )
     }
 
-    // Cross-display Yuyan companion plugin Floating Candidate Bar + Desktop Soft Keyboard
-    // Keep strictly above Spotlight (10_048f) and modal scrims (10_055f..10_060f) so typing in
-    // Spotlight or any local modal input never renders the IME behind a backdrop scrim.
-    io.github.lengsukq.opaldesk.ime.OpalCompositorImeOverlay(
-        focusedWindow = scene.focusedWindow,
-        canvasW = canvasW,
-        canvasH = canvasH,
-        dockInsetDp = if (!hasFullscreenWindow && dockVisible) effectiveDockInsetDp else 0f,
-        modifier = Modifier.zIndex(10_065f),
-    )
-
     // Crisp macOS Arrow Cursor Overlay (for External Monitor Presentation Trackpad / Mouse mode)
     virtualCursorPx?.let { pos ->
         Box(modifier = Modifier.fillMaxSize().zIndex(10_070f)) {

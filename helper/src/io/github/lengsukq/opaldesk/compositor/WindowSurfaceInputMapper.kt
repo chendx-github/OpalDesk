@@ -296,19 +296,6 @@ internal fun forwardMotionEventToWindow(
     }
     if (masked == MotionEvent.ACTION_DOWN) {
         WindowSmoothScrollDispatcher.cancelWindow(win.windowId)
-        val isMouseDown = isMouseMotionEvent(ev)
-        io.github.lengsukq.opaldesk.ime.OpalDeskImeChannel.recordWindowPointerDown(
-            windowId = win.windowId,
-            displayId = win.displayId,
-            canvasX = canvasX,
-            canvasY = canvasY,
-            modality = if (isMouseDown) {
-                io.github.lengsukq.opaldesk.ime.InputModality.MOUSE
-            } else {
-                io.github.lengsukq.opaldesk.ime.InputModality.TOUCH
-            },
-            uptimeMs = ev.eventTime.takeIf { it > 0L } ?: SystemClock.uptimeMillis(),
-        )
     }
     if (!win.isLive || win.displayId <= 0) {
         if (!win.focused && masked == MotionEvent.ACTION_DOWN) {

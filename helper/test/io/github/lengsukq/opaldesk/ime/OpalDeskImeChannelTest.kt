@@ -159,21 +159,8 @@ class OpalDeskImeChannelTest {
             conn.log,
         )
 
-        core.onCursorAnchorUpdated(
-            ImeCursorAnchorSnapshot(
-                valid = true,
-                insertionMarkerHorizontal = 320f,
-                insertionMarkerTop = 180f,
-                insertionMarkerBaseline = 204f,
-                insertionMarkerBottom = 210f,
-            ),
-        )
-        assertTrue(core.currentCursorAnchor().valid)
-        assertEquals(320f, core.currentCursorAnchor().insertionMarkerHorizontal, 0.01f)
-
         core.onFinishInput()
         assertFalse(core.currentEditorSnapshot().inputActive)
-        assertFalse(core.currentCursorAnchor().valid)
         assertTrue(core.currentEditorSnapshot().serviceBound)
 
         core.onServiceDetached(conn)
@@ -181,7 +168,7 @@ class OpalDeskImeChannelTest {
     }
 
     @Test
-    fun `evaluates Display 0 yield, touch vs mouse soft keyboard popup, and canvas caret mapping`() {
+    fun `evaluates Display 0 yield and touch vs keyboard soft keyboard popup policy`() {
         assertTrue(
             OpalDeskImeChannelCore.shouldYieldToDisplay0OriginalIme(
                 imeDisplayId = 0,
@@ -212,8 +199,6 @@ class OpalDeskImeChannelTest {
                 targetPkg = "com.tencent.mm",
             ),
         )
-        // Even if IMMS transiently reports imeDisplayId=0 during onStartInput(), never yield
-        // when targetPkg is already the focused or open live DeX window or host screen is off.
         assertFalse(
             OpalDeskImeChannelCore.shouldYieldToDisplay0OriginalIme(
                 imeDisplayId = 0,
@@ -236,26 +221,6 @@ class OpalDeskImeChannelTest {
             ),
         )
 
-        assertTrue(
-            OpalDeskImeChannelCore.shouldAutoShowCompositorSoftKeyboard(
-                acceptingText = true,
-                isRemoteCastDisplay = false,
-                physicalKeyboardDetected = true,
-                showImeWithHardKeyboardMode = io.github.lengsukq.opaldesk.protocol.BridgeProtocol.HardKbdSoftIme.SYSTEM,
-                lastModality = InputModality.TOUCH,
-                msSinceLastPointerDown = 180L,
-            ),
-        )
-        assertFalse(
-            OpalDeskImeChannelCore.shouldAutoShowCompositorSoftKeyboard(
-                acceptingText = true,
-                isRemoteCastDisplay = false,
-                physicalKeyboardDetected = true,
-                showImeWithHardKeyboardMode = io.github.lengsukq.opaldesk.protocol.BridgeProtocol.HardKbdSoftIme.SYSTEM,
-                lastModality = InputModality.MOUSE,
-                msSinceLastPointerDown = 120L,
-            ),
-        )
         // Unified modality helper: fresh touch (<5s) shows soft keyboard even with physical keyboard,
         // while keyboard modality or explicit HIDE suppresses it.
         assertTrue(
@@ -282,42 +247,5 @@ class OpalDeskImeChannelTest {
                 msSinceLastPointerDown = 100L,
             ),
         )
-
-        val win = io.github.lengsukq.opaldesk.protocol.CompositorWindow(
-            windowId = 7,
-            pkg = "com.tencent.mm",
-            activityClass = ".ui.LauncherUI",
-            title = "微信",
-            profileName = "DESKTOP",
-            profileCode = io.github.lengsukq.opaldesk.protocol.BridgeProtocol.Profile.DESKTOP,
-            state = io.github.lengsukq.opaldesk.protocol.BridgeProtocol.WinState.LIVE,
-            presentation = io.github.lengsukq.opaldesk.protocol.BridgeProtocol.Presentation.FLOATING,
-            frame = io.github.lengsukq.opaldesk.protocol.WindowRect(100, 60, 900, 696),
-            contentWidth = 1600,
-            contentHeight = 1200,
-            contentDpi = 240,
-            displayId = 42,
-            taskId = 10,
-            zOrder = 1,
-            focused = true,
-            snapshotVersion = 0L,
-            hasSnapshot = false,
-        )
-        val anchor = OpalDeskImeChannelCore.mapDisplayAnchorToCanvas(
-            window = win,
-            cursorAnchor = ImeCursorAnchorSnapshot(
-                valid = true,
-                insertionMarkerHorizontal = 800f,
-                insertionMarkerTop = 600f,
-                insertionMarkerBaseline = 628f,
-                insertionMarkerBottom = 640f,
-                imeDisplayId = 42,
-            ),
-            tapAnchor = WindowTapAnchor(),
-            headerHeightPx = 36,
-        )
-        assertTrue(anchor.valid)
-        assertEquals(500f, anchor.x, 0.5f)
-        assertEquals(396f, anchor.topY, 0.5f)
     }
 }

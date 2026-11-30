@@ -158,16 +158,14 @@ object WorkstationKeyDispatcher {
         hostSoftImeVisible: Boolean = false,
         onHideHostSoftIme: (() -> Unit)? = null,
     ): Boolean {
-        val pluginSoftKbd = io.github.lengsukq.opaldesk.ime.OpalDeskImeChannel.softKeyboardVisibleFlow.value
         val focusedLive = BridgeClient.sceneFlow.value.focusedWindow?.takeIf { !it.isMinimized && it.isLive }
         when (resolveDesktopBackAction(
             hasLocalOverlay = hasActiveLocalOverlay(),
-            hasSoftImeVisible = hostSoftImeVisible || pluginSoftKbd,
+            hasSoftImeVisible = hostSoftImeVisible,
             hasFocusedLiveWindow = focusedLive != null,
         )) {
             DesktopBackAction.DISMISS_OVERLAY -> dismissActiveLocalOverlay()
             DesktopBackAction.HIDE_SOFT_IME -> {
-                if (pluginSoftKbd) io.github.lengsukq.opaldesk.ime.OpalDeskImeChannel.hideSoftKeyboard()
                 if (hostSoftImeVisible) onHideHostSoftIme?.invoke()
             }
             DesktopBackAction.FORWARD_TO_WINDOW -> focusedLive?.let {
@@ -301,32 +299,6 @@ object WorkstationKeyDispatcher {
     ): Boolean = !localComposeTextFieldFocused && !hostSoftImeVisible && isPhysicalKeyEvent
 
     /**
-     * Pure JVM-testable policy deciding whether an external monitor [android.app.Presentation]
-     * window should set `FLAG_NOT_FOCUSABLE` while a physical keyboard is routed to a live
-     * `OpalWin-*` VirtualDisplay, so hardware mouse clicks inside the app or on CJK IME
-     * candidate bars never steal top display focus onto the outer Presentation and dismiss the IME.
-     *
-     * Checks `keyboardRoutedDisplayId > 0` (rather than exact equality with
-     * `focusedWindowDisplayId`) so switching focus between two live windows never momentarily
-     * flaps `FLAG_NOT_FOCUSABLE` mid-click while the daemon rebinds keyboard routing (~10ms),
-     * which otherwise triggers a WindowManager transition that cancels active pointer input.
-     */
-    fun shouldAvoidPresentationFocusSteal(
-        focusedWindowDisplayId: Int,
-        keyboardRoutedDisplayId: Int,
-        localOverlayNeedsFocus: Boolean,
-        localTextFieldFocused: Boolean,
-        hostSoftImeVisible: Boolean,
-    ): Boolean = shouldSetCompositorWindowNotFocusable(
-        focusedWindowDisplayId = focusedWindowDisplayId,
-        keyboardRoutedDisplayId = keyboardRoutedDisplayId,
-        bridgeImeActive = false,
-        localOverlayNeedsFocus = localOverlayNeedsFocus,
-        localTextFieldFocused = localTextFieldFocused,
-        hostSoftImeVisible = hostSoftImeVisible,
-    )
-
-    /**
      * Focus-isolation policy for secondary-display compositor host windows
      * (`ExternalMonitorPresentation`).
      *
@@ -339,19 +311,18 @@ object WorkstationKeyDispatcher {
      */
     fun shouldSetCompositorWindowNotFocusable(
         focusedWindowDisplayId: Int,
-        keyboardRoutedDisplayId: Int,
         bridgeImeActive: Boolean,
         localOverlayNeedsFocus: Boolean,
         localTextFieldFocused: Boolean,
         hostSoftImeVisible: Boolean,
         hasEnabledKeyBindings: Boolean = false,
         isForegroundActivityWindow: Boolean = false,
+        comboKeyboardBoundToOuter: Boolean = false,
     ): Boolean {
-        if (isForegroundActivityWindow || hasEnabledKeyBindings || localOverlayNeedsFocus || localTextFieldFocused || hostSoftImeVisible) {
+        if (isForegroundActivityWindow || comboKeyboardBoundToOuter || hasEnabledKeyBindings || localOverlayNeedsFocus || localTextFieldFocused || hostSoftImeVisible) {
             return false
         }
-        if (focusedWindowDisplayId <= 0) return false
-        return bridgeImeActive || keyboardRoutedDisplayId > 0
+        return focusedWindowDisplayId > 0 && bridgeImeActive
     }
 
     /**

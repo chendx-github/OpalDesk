@@ -6,9 +6,7 @@ import android.view.Display
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
-import android.view.inputmethod.CursorAnchorInfo
 import android.view.inputmethod.EditorInfo
-import android.view.inputmethod.InputConnection
 import io.github.lengsukq.opaldesk.BridgeClient
 import io.github.lengsukq.opaldesk.diagnostics.OpalLogStore
 import io.github.lengsukq.opaldesk.protocol.BridgeProtocol
@@ -16,8 +14,7 @@ import io.github.lengsukq.opaldesk.ui.WorkstationKeyDispatcher
 
 /**
  * Ultra-lightweight (~5 KB, zero UI, zero embedded dictionary) silent text-commit & event pipe
- * used exclusively during remote `OpalCast` sessions when the optional `OpalDesk 语燕输入法插件`
- * (`io.github.lengsukq.opaldesk.ime`) is not installed.
+ * used exclusively during remote `OpalCast` sessions.
  *
  * Automatically yields Display 0 back to the user's backed-up phone IME whenever the user taps an
  * editable field on Phone Display 0 while casting.
@@ -25,7 +22,10 @@ import io.github.lengsukq.opaldesk.ui.WorkstationKeyDispatcher
 class OpalDeskImeService : InputMethodService() {
     companion object {
         private const val TAG = "OpalBridgeIME"
+        private const val YIELD_COOLDOWN_MS = 1_500L
     }
+
+    private var lastYieldUptimeMs: Long = 0L
 
     private val connectionAdapter = object : ImeConnectionAdapter {
         override fun beginBatchEdit(): Boolean =
@@ -106,13 +106,6 @@ class OpalDeskImeService : InputMethodService() {
         }
 
         OpalDeskImeChannel.onStartInput(pkg, inputType, imeOptions, fieldId, imeDispId)
-        if (accepting) {
-            runCatching {
-                currentInputConnection?.requestCursorUpdates(
-                    InputConnection.CURSOR_UPDATE_IMMEDIATE or InputConnection.CURSOR_UPDATE_MONITOR,
-                )
-            }
-        }
     }
 
     override fun onShowInputRequested(flags: Int, configChange: Boolean): Boolean {
@@ -141,32 +134,6 @@ class OpalDeskImeService : InputMethodService() {
             pkg = pkg,
         )
         return true
-    }
-
-    override fun onUpdateCursorAnchorInfo(cursorAnchorInfo: CursorAnchorInfo?) {
-        super.onUpdateCursorAnchorInfo(cursorAnchorInfo)
-        val info = cursorAnchorInfo ?: return
-        val h = info.insertionMarkerHorizontal
-        val top = info.insertionMarkerTop
-        val baseline = info.insertionMarkerBaseline
-        val bottom = info.insertionMarkerBottom
-        if (h.isNaN() || top.isNaN() || bottom.isNaN()) return
-
-        val baseVal = if (baseline.isNaN()) bottom else baseline
-        val pts = floatArrayOf(h, top, h, baseVal, h, bottom)
-        runCatching { info.matrix.mapPoints(pts) }
-        if (pts[0].isNaN() || pts[1].isNaN() || pts[5].isNaN()) return
-
-        OpalDeskImeChannel.onCursorAnchorUpdated(
-            ImeCursorAnchorSnapshot(
-                valid = true,
-                insertionMarkerHorizontal = pts[0],
-                insertionMarkerTop = minOf(pts[1], pts[5]),
-                insertionMarkerBaseline = pts[3],
-                insertionMarkerBottom = maxOf(pts[1], pts[5]),
-                imeDisplayId = resolveCurrentImeDisplayId(),
-            ),
-        )
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
@@ -234,6 +201,10 @@ class OpalDeskImeService : InputMethodService() {
     }
 
     private fun yieldToDisplay0OriginalIme(pkg: String, inputType: Int) {
+        val now = SystemClock.uptimeMillis()
+        if (lastYieldUptimeMs > 0L && (now - lastYieldUptimeMs) < YIELD_COOLDOWN_MS) return
+        lastYieldUptimeMs = now
+
         val cachedOrig = BridgeClient.imeStateFlow.value.originalImeId.trim()
         if (cachedOrig.isNotEmpty() && !BridgeProtocol.isManagedOpalImeId(cachedOrig)) {
             runCatching { switchInputMethod(cachedOrig) }
