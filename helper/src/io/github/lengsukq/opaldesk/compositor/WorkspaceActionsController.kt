@@ -133,7 +133,8 @@ internal fun launchOrToggleDockAppAction(
     if (nowMs - prevTapMs < 280L) return
     ui.dockLastTapMsByPkg[appKey] = nowMs
     ui.dismissAllPopovers()
-    val existing = scene.windows.firstOrNull { it.pkg == pkg && it.userId == userId }
+    val candidates = scene.windows.filter { it.pkg == pkg && it.userId == userId }
+    val existing = candidates.firstOrNull { it.focused && !it.isMinimized } ?: candidates.firstOrNull { !it.isMinimized } ?: candidates.firstOrNull()
     if (existing != null && existing.focused && !existing.isMinimized) {
         LiveWindowPreviewRegistry.captureLivePreview(existing.windowId)
         BridgeClient.sendWindowActionAsync(existing.windowId, BridgeProtocol.WinAction.MINIMIZE)

@@ -103,7 +103,7 @@ fun MacControlCenterPopover(
     }
     var lastNonZeroVolume by remember { mutableIntStateOf(mediaVolume.coerceAtLeast(1)) }
     var screenBrightness by remember(ctx) { mutableStateOf(ControlCenterActions.readInitialBrightness(ctx)) }
-    var brightnessAuto by remember { mutableStateOf(true) }
+    var brightnessAuto by remember(ctx) { mutableStateOf(ControlCenterActions.isBrightnessAutomatic(ctx)) }
     var orientationMode by remember(ctx) { mutableIntStateOf(ControlCenterActions.readOrientationMode(ctx)) }
 
     fun applyMediaVolume(target: Int) {
@@ -116,6 +116,13 @@ fun MacControlCenterPopover(
         }
     }
 
+    androidx.compose.runtime.LaunchedEffect(audioMgr) {
+        while (true) {
+            kotlinx.coroutines.delay(750L)
+            val latest = runCatching { audioMgr?.getStreamVolume(AudioManager.STREAM_MUSIC) }.getOrNull()
+            if (latest != null && latest != mediaVolume) { mediaVolume = latest.coerceIn(0, maxVolume); if (mediaVolume > 0) lastNonZeroVolume = mediaVolume }
+        }
+    }
     val shape = RoundedCornerShape(22.dp)
     val infoCardShape = RoundedCornerShape(14.dp)
     Column(

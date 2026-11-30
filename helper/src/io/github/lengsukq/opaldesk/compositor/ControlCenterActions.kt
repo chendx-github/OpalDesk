@@ -42,6 +42,9 @@ object ControlCenterActions {
         else -> null
     }
 
+    fun isBrightnessAutomatic(ctx: Context): Boolean =
+        (findActivity(ctx)?.window?.attributes?.screenBrightness ?: WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE) < 0f
+
     fun readInitialBrightness(ctx: Context): Float {
         val act = findActivity(ctx)
         val overrideVal = act?.window?.attributes?.screenBrightness ?: WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE

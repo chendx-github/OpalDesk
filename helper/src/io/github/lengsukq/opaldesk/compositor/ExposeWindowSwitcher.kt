@@ -247,10 +247,9 @@ private fun ExposeWindowCard(
     onClose: () -> Unit,
 ) {
     val ctx = LocalContext.current
-    val icon = remember(win.pkg) { AppCatalogRepository.getAppIcon(ctx, win.pkg) }
-    var previewBmp by remember(win.windowId, win.snapshotVersion) {
-        mutableStateOf<Bitmap?>(LiveWindowPreviewRegistry.captureLivePreview(win.windowId))
-    }
+    var icon by remember(win.appKey) { mutableStateOf(AppCatalogRepository.getCachedIcon(win.pkg, win.userId)) }
+    LaunchedEffect(win.appKey) { if (icon == null) icon = AppCatalogRepository.loadAppIconAsync(ctx, win.pkg, win.userId, win.profileType) }
+    var previewBmp by remember(win.windowId) { mutableStateOf<Bitmap?>(LiveWindowPreviewRegistry.getCachedPreview(win.windowId)) }
     LaunchedEffect(win.windowId, win.snapshotVersion) {
         val liveSnap = LiveWindowPreviewRegistry.captureLivePreview(win.windowId)
         if (liveSnap != null && !liveSnap.isRecycled) {
@@ -364,9 +363,10 @@ private fun ExposeWindowCard(
                 .fillMaxWidth()
                 .padding(horizontal = 4.dp, vertical = 2.dp),
         ) {
-            if (icon != null) {
+            val loadedIcon = icon
+            if (loadedIcon != null) {
                 Image(
-                    bitmap = icon,
+                    bitmap = loadedIcon,
                     contentDescription = win.title,
                     modifier = Modifier
                         .size(28.dp)
