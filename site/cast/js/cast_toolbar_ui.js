@@ -251,10 +251,16 @@ export function bindStageAndGlobalEvents(app) {
   bindGlobalShortcuts(app);
 }
 
+function consumeShortcutEvent(e) {
+  e.preventDefault();
+  e.stopImmediatePropagation?.();
+}
+
 function bindGlobalShortcuts(app) {
   window.addEventListener('keydown', (e) => {
     const targetTag = (e.target && e.target.tagName) ? e.target.tagName.toUpperCase() : '';
-    const isTyping = targetTag === 'INPUT' || targetTag === 'TEXTAREA' || targetTag === 'SELECT';
+    const isImeBridge = e.target?.id === 'imeBridge';
+    const isTyping = !isImeBridge && (targetTag === 'INPUT' || targetTag === 'TEXTAREA' || targetTag === 'SELECT');
 
     if (e.key === 'Escape') {
       const dismissOrder = [
@@ -262,23 +268,25 @@ function bindGlobalShortcuts(app) {
         ['fileManagerOverlay', 'closeFileManagerBtn'],
         ['dialerModalOverlay', 'closeDialerModalBtn'],
         ['lobbyAppsModalOverlay', 'closeLobbyAppsModalBtn'],
+        ['reloadStandaloneModalOverlay', 'reloadCancelBtn'],
+        ['tofuModalOverlay', 'tofuRejectBtn'],
         ['feedbackModalOverlay', 'fbCancelBtn'],
       ];
       for (const [overlayId, closeBtnId] of dismissOrder) {
         if ($(overlayId) && !$(overlayId).hidden) {
-          e.preventDefault();
+          consumeShortcutEvent(e);
           $(closeBtnId)?.click();
           return;
         }
       }
       if ($('qualityPopover') && !$('qualityPopover').hidden) {
-        e.preventDefault();
+        consumeShortcutEvent(e);
         $('qualityPopover').hidden = true;
         app.input.focusIme();
         return;
       }
       if ($('appsPopover') && !$('appsPopover').hidden) {
-        e.preventDefault();
+        consumeShortcutEvent(e);
         $('appsPopover').hidden = true;
         app.input.focusIme();
         return;
@@ -286,36 +294,38 @@ function bindGlobalShortcuts(app) {
     }
 
     if (!app.authenticated && !isTyping && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey) {
-      if (e.key === '1') { e.preventDefault(); app.selectLobbyTab('cast'); return; }
-      if (e.key === '2') { e.preventDefault(); app.selectLobbyTab('activate'); return; }
-      if (e.key === '3') { e.preventDefault(); app.selectLobbyTab('logs'); return; }
+      if (e.key === '1') { consumeShortcutEvent(e); app.selectLobbyTab('cast'); return; }
+      if (e.key === '2') { consumeShortcutEvent(e); app.selectLobbyTab('activate'); return; }
+      if (e.key === '3') { consumeShortcutEvent(e); app.selectLobbyTab('logs'); return; }
     }
 
     if (!isTyping && (e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && e.code === 'KeyF') {
       if (app.companion?.hasControlChannel?.()) {
-        e.preventDefault();
+        consumeShortcutEvent(e);
         app.fileBrowser.open('files');
         return;
       }
     }
 
     if (app.authenticated && !isTyping && (e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey) {
-      if (e.code === 'KeyS') { e.preventDefault(); $('tbScreenshotBtn')?.click(); return; }
-      if (e.code === 'KeyV') { e.preventDefault(); $('tbRecordBtn')?.click(); return; }
+      if (e.code === 'KeyS') { consumeShortcutEvent(e); $('tbScreenshotBtn')?.click(); return; }
+      if (e.code === 'KeyV') { consumeShortcutEvent(e); $('tbRecordBtn')?.click(); return; }
     }
 
-    if (!app.authenticated || !e.shiftKey || !(e.altKey || e.metaKey)) return;
+    // Use Ctrl+Alt+* (or Cmd+Alt+* on macOS) instead of Alt+Shift+* to avoid colliding with Windows IME switch.
+    const isAltGraph = typeof e.getModifierState === 'function' && e.getModifierState('AltGraph');
+    if (!app.authenticated || isTyping || isAltGraph || e.shiftKey || !e.altKey || !(e.ctrlKey || e.metaKey)) return;
     if (e.code === 'KeyT' && app.desktop.enabled) {
-      e.preventDefault();
+      consumeShortcutEvent(e);
       app.standalone.toggleCurrentWindowAlwaysOnTop();
     } else if (e.code === 'KeyB' && app.sessionRole !== SESSION_ROLE_STANDALONE_APP) {
-      e.preventDefault();
+      consumeShortcutEvent(e);
       toggleBlackout(app);
     } else if (e.code === 'KeyM') {
-      e.preventDefault();
+      consumeShortcutEvent(e);
       $('tbAudioBtn')?.click();
     } else if (e.code === 'KeyH' && app.sessionRole !== SESSION_ROLE_STANDALONE_APP) {
-      e.preventDefault();
+      consumeShortcutEvent(e);
       app.sendOpalFrame(TYPE_SYSTEM_ACTION, 0, encodeSystemAction(SYS_HOME));
     }
   });
@@ -576,6 +586,7 @@ export function renderRecentDevices(app) {
       btn.title = shortFp ? t('cast.recentFpTitle', { fp: shortFp }) : '';
       btn.textContent = `${dev.displayName || dev.host} (${dev.host}:${dev.port})`;
       btn.addEventListener('click', () => {
+        app.explicitCertPin = '';
         app.selectTransportMode('wifi');
         $('castHostInput').value = dev.host;
         $('castPortInput').value = String(dev.port || 19878);
@@ -628,6 +639,7 @@ export function renderRecentDevices(app) {
     btn.className = 'recent-chip';
     btn.textContent = `${dev.deviceName || dev.host} (${dev.host}:${dev.port})`;
     btn.addEventListener('click', () => {
+      app.explicitCertPin = '';
       app.selectTransportMode('wifi');
       $('castHostInput').value = dev.host;
       $('castPortInput').value = String(dev.port || 19878);

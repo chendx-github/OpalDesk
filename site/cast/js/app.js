@@ -233,6 +233,7 @@ class OpalCastWebApp {
     this.companion = new OpalCompanionController(this);
     this.fileBrowserClient = new OpalFileBrowserClient({
       sendFrame: (type, flags, payload) => this.companion.sendControlFrame(type, flags, payload),
+      getBufferedAmount: () => this.companion.getControlBufferedAmount(),
     });
     this.fileBrowser = new OpalFileBrowserController({ app: this, client: this.fileBrowserClient });
     this.recorder = new OpalScreenRecorder({
@@ -261,6 +262,9 @@ class OpalCastWebApp {
 
   async init() {
     this.codecCaps = null;
+    // Parse standalone popout role/package synchronously BEFORE desktop/companion initialization
+    // so popout windows skip main-window background subsystems (BLE, registry, mDNS, Companion WS).
+    this.parseInitialUrlRole();
     applyDocumentI18n();
     onLocaleChange(() => this.refreshLocalizedUi());
     window.addEventListener('storage', (ev) => {
@@ -271,7 +275,9 @@ class OpalCastWebApp {
     if (this.desktop.enabled) await this.initDesktopMode();
     restoreSavedCastPrefsUi(this);
     await Promise.all([this.diagnostics.initialize(), this.standalone.initialize(), this.companion.initialize()]);
-    this.renderRecentDevices();
+    if (!this.isStandaloneSession) {
+      this.renderRecentDevices();
+    }
     this.installTrustPopupListener();
     this.installResizeObserver();
 
@@ -298,6 +304,30 @@ class OpalCastWebApp {
     if (isSafariBrowser()) this.showBrowserWarn(t('cast.safariWarn'));
     this.refreshLocalizedUi();
     this.applyUrlParams();
+  }
+
+  parseInitialUrlRole() {
+    const url = new URL(window.location.href);
+    const params = url.searchParams;
+    const role = params.get('role') || '';
+    const pkg = params.get('pkg') || '';
+    const fp = params.get('fp') || '';
+    if (fp) this.explicitCertPin = fp;
+
+    if (role === SESSION_ROLE_STANDALONE_APP && pkg) {
+      this.isStandaloneSession = true;
+      this.sessionRole = SESSION_ROLE_STANDALONE_APP;
+      this.standaloneAppPkg = pkg;
+      this.standaloneAppCls = params.get('cls') || '';
+      this.standaloneAppUserId = Math.max(0, Math.round(Number(params.get('userId') || 0)));
+      this.standaloneAppProfileType = params.get('profileType') || '';
+      this.standaloneAppLabel = params.get('appLabel') || pkg;
+      this.standaloneDeviceKey = params.get('deviceKey') || '';
+      this.standaloneDeviceName = params.get('deviceName') || '';
+    } else {
+      this.isStandaloneSession = false;
+      this.sessionRole = SESSION_ROLE_DESKTOP;
+    }
   }
 
   refreshLocalizedUi() {
@@ -365,18 +395,26 @@ class OpalCastWebApp {
     $('connectCastBtn').textContent = t('cast.connectDesktopBtn');
 
     try {
-      const info = await this.desktop.initialize();
+      const info = await this.desktop.initialize({ skipDiscovery: this.isStandaloneSession });
       if (info?.clientId) this.clientId = info.clientId;
       if (info?.prefs?.language) setLanguagePref(info.prefs.language, { persist: true, notify: false });
       if (info?.micaApplied) document.body.classList.add('desktop-mica-ready');
       if ($('hideToTrayRow')) $('hideToTrayRow').hidden = false;
       if ($('hideToTrayCheck')) $('hideToTrayCheck').checked = info?.prefs?.hideToTrayOnClose !== false;
-      if (info?.initialDeepLink) setTimeout(() => this.companion.handleDeepLinkUrl(info.initialDeepLink), 450);
-      await restoreRememberedAdbPath(this, info);
+      if (!this.isStandaloneSession && info?.initialDeepLink) {
+        setTimeout(() => this.companion.handleDeepLinkUrl(info.initialDeepLink), 450);
+      }
+      if (!this.isStandaloneSession) {
+        await restoreRememberedAdbPath(this, info);
+      }
     } catch {
-      const localAdbPath = loadLocalCustomAdbPath();
-      if (localAdbPath) syncCustomAdbPathUi(this, { customAdbPath: localAdbPath }, { forceInput: true });
+      if (!this.isStandaloneSession) {
+        const localAdbPath = loadLocalCustomAdbPath();
+        if (localAdbPath) syncCustomAdbPathUi(this, { customAdbPath: localAdbPath }, { forceInput: true });
+      }
     }
+
+    if (this.isStandaloneSession) return;
 
     $('desktopMdnsSection').hidden = this.transportMode === 'usb';
     this.usbTetherBetaEnabled = loadUsbTetherBetaPref();
@@ -774,6 +812,27 @@ class OpalCastWebApp {
 
   copyText(text, successMsg) {
     if (!text) return;
+    if (this.desktop?.enabled && typeof this.desktop.writeClipboardText === 'function') {
+      this.desktop.writeClipboardText(text).then(
+        (ok) => {
+          if (ok) {
+            this.showToast(successMsg);
+          } else {
+            navigator.clipboard?.writeText(text).then(
+              () => this.showToast(successMsg),
+              () => this.showToast(t('cast.clipboardWriteRestricted'))
+            );
+          }
+        },
+        () => {
+          navigator.clipboard?.writeText(text).then(
+            () => this.showToast(successMsg),
+            () => this.showToast(t('cast.clipboardWriteRestricted'))
+          );
+        }
+      );
+      return;
+    }
     navigator.clipboard?.writeText(text).then(
       () => this.showToast(successMsg),
       () => this.showToast(t('cast.clipboardWriteRestricted'))

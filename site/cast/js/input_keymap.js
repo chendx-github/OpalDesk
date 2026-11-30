@@ -77,6 +77,20 @@ export function isImeToggleShortcut(ev) {
 }
 
 /**
+ * Detects Windows/Linux AltGr (`AltGraph`) key events so European keyboard layouts
+ * (e.g. `@`, `€`, `{`, `}`, `\`, `~`) flow into `#imeBridge` and commit via INPUT_TEXT
+ * rather than forwarding raw `Ctrl+Alt` + US physical keycodes.
+ */
+export function isAltGraphKeyEvent(ev) {
+  if (!ev) return false;
+  if (ev.key === 'AltGraph') return true;
+  if (typeof ev.getModifierState === 'function' && ev.getModifierState('AltGraph')) {
+    return true;
+  }
+  return false;
+}
+
+/**
  * Detects events belonging to active IME composition, dead keys, or direct full-width CJK punctuation
  * (such as `，`, `。`, `？`, `！`, `、`, `￥`) that must flow into `#imeBridge` and commit via INPUT_TEXT.
  */
@@ -84,6 +98,9 @@ export function isImeCompositionOrNonAsciiKey(ev) {
   if (!ev) return false;
   if (ev.isComposing || ev.keyCode === 229) return true;
   if (ev.key === 'Process' || ev.key === 'Dead' || ev.key === 'Unidentified') return true;
+  if (isAltGraphKeyEvent(ev) && typeof ev.key === 'string' && ev.key.length === 1) {
+    return true;
+  }
   if (typeof ev.key === 'string' && ev.key.length === 1 && /[^\x20-\x7e]/.test(ev.key)) {
     return true;
   }
@@ -92,13 +109,13 @@ export function isImeCompositionOrNonAsciiKey(ev) {
 
 /**
  * Decides whether the browser default action should be prevented for a forwarded key event.
- * Never calls preventDefault() on standalone modifiers, IME shortcuts, or printable characters
+ * Never calls preventDefault() on standalone modifiers, IME shortcuts, AltGr, or printable characters
  * inside the focused IME bridge textarea so Shift/CapsLock/Ctrl+Space switching and CJK composition
  * work natively across Chrome, Edge, Firefox, and Safari.
  */
 export function shouldPreventDefaultForKeyEvent(ev, { imeFocused = false, isModifier = false } = {}) {
   if (!ev) return false;
-  if (isModifier || isImeToggleShortcut(ev) || isImeCompositionOrNonAsciiKey(ev)) {
+  if (isModifier || isImeToggleShortcut(ev) || isImeCompositionOrNonAsciiKey(ev) || isAltGraphKeyEvent(ev)) {
     return false;
   }
   const isPrintableInIme = imeFocused

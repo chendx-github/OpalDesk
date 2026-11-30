@@ -56,7 +56,13 @@ export {
 const $ = (id) => document.getElementById(id);
 
 export function promptTofuConfirmation(app, host, port, evalRes) {
-  return new Promise((resolve) => {
+  const prevChain = app._tofuPromptChain || Promise.resolve();
+  const nextPromise = prevChain.catch(() => {}).then(() => new Promise((resolve) => {
+    if (app.tofuResolver) {
+      const stale = app.tofuResolver;
+      app.tofuResolver = null;
+      stale(false);
+    }
     app.tofuResolver = resolve;
     const isChanged = evalRes.status === 'changed';
     $('tofuModalTitle').textContent = isChanged ? t('tofu.titleChanged') : t('tofu.titleFirst');
@@ -75,7 +81,9 @@ export function promptTofuConfirmation(app, host, port, evalRes) {
     $('tofuShortFp').textContent = evalRes.actualShort || '----';
     $('tofuFullFp').textContent = evalRes.actualFingerprint || '';
     $('tofuModalOverlay').hidden = false;
-  });
+  }));
+  app._tofuPromptChain = nextPromise.catch(() => {});
+  return nextPromise;
 }
 
 export function resolveTofuModal(app, approved) {
@@ -396,28 +404,37 @@ export function applyLiveResizeConfig(app, { bitrateOverrideKbps = null, silent 
 export async function sendDroppedFiles(app, files) {
   for (const file of files) {
     const transferId = app.transferSeq++;
-    app.showToast(t('cast.fileSendingToast', { name: file.name, mb: (file.size / 1024 / 1024).toFixed(2) }));
-    const buf = new Uint8Array(await file.arrayBuffer());
+    const canSlice = typeof file.slice === 'function' && Number.isFinite(Number(file.size));
+    const fallbackBuf = canSlice ? null : new Uint8Array(await file.arrayBuffer());
+    const totalSize = canSlice ? Math.max(0, Math.round(Number(file.size))) : fallbackBuf.byteLength;
+    app.showToast(t('cast.fileSendingToast', { name: file.name, mb: (totalSize / 1024 / 1024).toFixed(2) }));
+
     let offset = 0;
     let isFirst = true;
-    while (offset < buf.byteLength || isFirst) {
-      const end = Math.min(buf.byteLength, offset + FILE_CHUNK_SIZE);
-      const slice = buf.subarray(offset, end);
+    while (offset < totalSize || isFirst) {
+      const end = Math.min(totalSize, offset + FILE_CHUNK_SIZE);
+      const slice = canSlice
+        ? (end > offset ? new Uint8Array(await file.slice(offset, end).arrayBuffer()) : new Uint8Array(0))
+        : fallbackBuf.subarray(offset, end);
       let flags = FILE_FLAG_DATA;
       if (isFirst) flags |= FILE_FLAG_START;
-      if (end >= buf.byteLength) flags |= FILE_FLAG_END;
-      app.sendOpalFrame(
+      if (end >= totalSize) flags |= FILE_FLAG_END;
+      const sent = app.sendOpalFrame(
         TYPE_FILE_TRANSFER_CHUNK,
         0,
         encodeFileTransferChunk(transferId, flags, {
           fileName: file.name,
-          totalSize: buf.byteLength,
+          totalSize,
           data: slice,
         })
       );
+      if (!sent) {
+        app.showToast(t('cast.fileFailToast', { error: t('cast.errDisconnected') }));
+        return;
+      }
       isFirst = false;
       offset = end;
-      if (app.ws && app.ws.bufferedAmount > 2 * 1024 * 1024) {
+      while (app.ws && app.ws.readyState === WebSocket.OPEN && app.ws.bufferedAmount > 2 * 1024 * 1024) {
         await new Promise((r) => setTimeout(r, 30));
       }
     }
@@ -448,6 +465,7 @@ export function disconnectCast(app, reasonMessage = '') {
     app.recorder.stop();
   }
   app.fileBrowserClient?.reset(t('cast.errDisconnected'));
+  app.fileBrowser?.clearSessionCaches?.();
   app.syncBlackoutUi();
   app.syncRemoteFullscreenUi();
   teardownCastSocket(app);
