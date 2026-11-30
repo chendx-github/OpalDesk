@@ -248,6 +248,7 @@ private fun ExposeWindowCard(
 ) {
     val ctx = LocalContext.current
     var icon by remember(win.appKey) { mutableStateOf(AppCatalogRepository.getCachedIcon(win.pkg, win.userId)) }
+    val displayTitle = rememberWindowAppTitle(win)
     LaunchedEffect(win.appKey) { if (icon == null) icon = AppCatalogRepository.loadAppIconAsync(ctx, win.pkg, win.userId, win.profileType) }
     var previewBmp by remember(win.windowId) { mutableStateOf<Bitmap?>(LiveWindowPreviewRegistry.getCachedPreview(win.windowId)) }
     LaunchedEffect(win.windowId, win.snapshotVersion) {
@@ -303,7 +304,7 @@ private fun ExposeWindowCard(
             if (bmp != null && !bmp.isRecycled) {
                 Image(
                     bitmap = bmp.asImageBitmap(),
-                    contentDescription = win.title,
+                    contentDescription = displayTitle,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
                 )
@@ -367,7 +368,7 @@ private fun ExposeWindowCard(
             if (loadedIcon != null) {
                 Image(
                     bitmap = loadedIcon,
-                    contentDescription = win.title,
+                    contentDescription = displayTitle,
                     modifier = Modifier
                         .size(28.dp)
                         .clip(RoundedCornerShape(7.dp)),
@@ -376,7 +377,7 @@ private fun ExposeWindowCard(
             }
             Column(modifier = Modifier.weight(1f)) {
                 OpalText(
-                    text = win.title,
+                    text = displayTitle,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,

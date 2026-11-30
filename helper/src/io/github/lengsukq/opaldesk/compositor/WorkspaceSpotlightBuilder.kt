@@ -135,7 +135,8 @@ internal fun buildWorkspaceSpotlightItems(
             else -> ctx.getString(R.string.workspace_win_live)
         }
         val profileBadge = AppCatalogRepository.formatProfileBadge(ctx, win.profileType, win.userId)
-        val titleWithProfile = if (profileBadge.isNotEmpty()) "${win.title} · $profileBadge" else win.title
+        val label = WindowTitlePolicy.resolve(win.pkg, win.title, allApps.firstOrNull { it.appKey == win.appKey }?.label)
+        val titleWithProfile = if (profileBadge.isNotEmpty()) "$label · $profileBadge" else label
         out.add(
             SpotlightItem(
                 id = "win:${win.windowId}",

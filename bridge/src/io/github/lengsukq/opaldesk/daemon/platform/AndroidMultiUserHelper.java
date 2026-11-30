@@ -200,7 +200,7 @@ final class AndroidMultiUserHelper {
         PackageManager pm = (context != null) ? context.getPackageManager() : null;
         if (pm == null) return pkg;
         int safeUserId = Math.max(0, userId);
-        if (safeUserId > 0) {
+        if (safeUserId >= 0) {
             ApplicationInfo ai = getApplicationInfoForUser(pkg, safeUserId);
             if (ai != null) {
                 try {

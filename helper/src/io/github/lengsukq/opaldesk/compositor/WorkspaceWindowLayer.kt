@@ -373,10 +373,12 @@ internal fun BoxScope.WorkspaceWindowLayer(
     val stableWindows = remember(scene.visibleWindows) {
         scene.visibleWindows.sortedBy { it.windowId }
     }
+    val appLabels = remember(ui.allApps) { ui.allApps.associate { it.appKey to it.label } }
     for (win in stableWindows) {
         key(win.windowId) {
+            val displayTitle = rememberWindowAppTitle(win, appLabels[win.appKey])
             CompositorWindowFrameNode(
-                window = win,
+                window = if (win.title == displayTitle) win else win.copy(title = displayTitle),
                 canvasW = canvasW,
                 canvasH = canvasH,
                 dockInsetDp = effectiveDockInsetDp,
@@ -385,7 +387,7 @@ internal fun BoxScope.WorkspaceWindowLayer(
                 onWindowInteraction = { ui.dexSettingsFocused = false },
                 onOpenAppDpi = {
                     ui.dismissAllPopovers()
-                    ui.editingAppDpiTarget = win.pkg to win.title
+                    ui.editingAppDpiTarget = win.pkg to displayTitle
                 },
                 onOpenHeaderMenu = ui::openWindowHeaderMenu,
                 topCropPreviewDp = ui.appTopCropPreviewFor(win.pkg),
@@ -398,7 +400,7 @@ internal fun BoxScope.WorkspaceWindowLayer(
         // Unobtrusive top-center pull-down handle to exit fullscreen or return to desktop
         // (suppressed on remote cast displays where the outer receiver already owns the single top-center pill).
         FullscreenExitOverlay(
-            windowTitle = fullscreenWin.title,
+            windowTitle = rememberWindowAppTitle(fullscreenWin, appLabels[fullscreenWin.appKey]),
             imeActive = imeActive,
             onOpenMoreMenu = { anchor, actions ->
                 ui.openWindowHeaderMenu(WindowHeaderMenuRequest(fullscreenWin.windowId, anchor, actions))
