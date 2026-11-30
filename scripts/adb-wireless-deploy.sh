@@ -34,6 +34,14 @@ ensure_connected() {
 }
 
 case "$MODE" in
+  pair)
+    # The pairing port is distinct from the wireless debugging connection port.
+    # Read the short-lived code from stdin rather than storing it or passing it on argv.
+    "$ADB" pair "$TARGET"
+    sleep 1
+    "$ADB" devices -l
+    "$ADB" mdns services
+    ;;
   status)
     ensure_connected
     echo "=== PACKAGES ==="
@@ -82,7 +90,7 @@ case "$MODE" in
     echo "WROTE $OUT ($(wc -l < "$OUT") lines)"
     ;;
   *)
-    echo "Usage: $0 {status|install-main|install-ime|start-daemon|diag-ime} [target]" >&2
+    echo "Usage: $0 {pair|status|install-main|install-ime|start-daemon|diag-ime} [target]" >&2
     exit 1
     ;;
 esac
