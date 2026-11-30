@@ -22,15 +22,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import android.graphics.Bitmap
+import android.graphics.Canvas as AndroidCanvas
+import android.graphics.Paint as AndroidPaint
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Paint
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
-import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -42,34 +44,89 @@ import io.github.lengsukq.opaldesk.ui.OpalPalette
 import io.github.lengsukq.opaldesk.ui.OpalText
 import io.github.lengsukq.opaldesk.ui.onTapOrContextAction
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.PI
+import kotlin.math.ceil
 import kotlin.math.cos
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
+private data class DesktopIconShadowKey(
+    val widthPx: Int,
+    val heightPx: Int,
+    val cornerRadiusPx: Int,
+    val blurPx: Int,
+    val yOffsetPx: Int,
+    val insetPx: Int,
+    val isDark: Boolean,
+)
+
+private data class CachedIconShadow(
+    val bitmap: ImageBitmap,
+    val padX: Int,
+    val padTop: Int,
+)
+
+private val desktopIconShadowCache = ConcurrentHashMap<DesktopIconShadowKey, CachedIconShadow>()
+
+private fun getOrCreateIconShadow(key: DesktopIconShadowKey): CachedIconShadow? {
+    desktopIconShadowCache[key]?.let { return it }
+    if (key.widthPx <= 0 || key.heightPx <= 0) return null
+    if (desktopIconShadowCache.size >= 12) {
+        desktopIconShadowCache.clear()
+    }
+    val padX = key.blurPx * 2
+    val padTop = key.blurPx * 2
+    val padBottom = key.blurPx * 2 + key.yOffsetPx
+    val bmpW = (key.widthPx + padX * 2).coerceAtLeast(1)
+    val bmpH = (key.heightPx + padTop + padBottom).coerceAtLeast(1)
+    val shadowColor = Color.Black.copy(alpha = if (key.isDark) 0.34f else 0.22f).toArgb()
+    val created = runCatching {
+        val bmp = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
+        val c = AndroidCanvas(bmp)
+        val paint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.TRANSPARENT
+            setShadowLayer(key.blurPx.toFloat(), 0f, key.yOffsetPx.toFloat(), shadowColor)
+        }
+        val left = padX + key.insetPx.toFloat()
+        val top = padTop + key.insetPx.toFloat()
+        val right = padX + key.widthPx - key.insetPx.toFloat()
+        val bottom = padTop + key.heightPx - key.insetPx.toFloat()
+        if (right > left && bottom > top) {
+            c.drawRoundRect(left, top, right, bottom, key.cornerRadiusPx.toFloat(), key.cornerRadiusPx.toFloat(), paint)
+        }
+        CachedIconShadow(bitmap = bmp.asImageBitmap(), padX = padX, padTop = padTop)
+    }.getOrNull() ?: return null
+    desktopIconShadowCache[key] = created
+    return created
+}
+
 /**
- * Single buttery-smooth Gaussian feathered drop shadow matching macOS / OpalDesk squircle icons
- * (uses native hardware-accelerated shadow layer with zero stepped double edges).
+ * Single buttery-smooth Gaussian feathered drop shadow matching macOS / OpalDesk squircle icons.
+ * Pre-renders the Gaussian shadow once per (size, radius, theme) into a shared [ImageBitmap] so
+ * high-DPI tablets (e.g. 3048x2032) blit a cached GPU texture with zero per-frame blur overhead.
  */
-private fun Modifier.desktopIconGlassShadow(
+internal fun Modifier.desktopIconGlassShadow(
     cornerRadiusDp: Float = 14f,
     isDark: Boolean = true,
 ): Modifier = drawBehind {
-    val r = cornerRadiusDp.dp.toPx()
-    val blurPx = 11.dp.toPx()
-    val yOffsetPx = 4.dp.toPx()
-    val insetPx = 2.dp.toPx()
-    val shadowColor = Color.Black.copy(alpha = if (isDark) 0.34f else 0.22f).toArgb()
-    drawIntoCanvas { canvas ->
-        val paint = Paint().asFrameworkPaint().apply {
-            isAntiAlias = true
-            color = android.graphics.Color.TRANSPARENT
-            setShadowLayer(blurPx, 0f, yOffsetPx, shadowColor)
-        }
-        canvas.nativeCanvas.drawRoundRect(
-            insetPx, insetPx, size.width - insetPx, size.height - insetPx,
-            r, r, paint,
-        )
-    }
+    val w = size.width.roundToInt()
+    val h = size.height.roundToInt()
+    if (w <= 0 || h <= 0) return@drawBehind
+    val key = DesktopIconShadowKey(
+        widthPx = w,
+        heightPx = h,
+        cornerRadiusPx = cornerRadiusDp.dp.toPx().roundToInt(),
+        blurPx = ceil(11.dp.toPx()).toInt().coerceAtLeast(1),
+        yOffsetPx = 4.dp.toPx().roundToInt(),
+        insetPx = 2.dp.toPx().roundToInt(),
+        isDark = isDark,
+    )
+    val cached = getOrCreateIconShadow(key) ?: return@drawBehind
+    drawImage(
+        image = cached.bitmap,
+        topLeft = Offset(-cached.padX.toFloat(), -cached.padTop.toFloat()),
+    )
 }
 
 /**

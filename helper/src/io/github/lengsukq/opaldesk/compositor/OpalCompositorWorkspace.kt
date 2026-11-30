@@ -32,6 +32,9 @@ import io.github.lengsukq.opaldesk.ui.OpalAmbientBackdrop
 import io.github.lengsukq.opaldesk.ui.OpalPalette
 import io.github.lengsukq.opaldesk.ui.OpalSpotlightController
 import io.github.lengsukq.opaldesk.ui.OpalSpotlightOverlay
+import io.github.lengsukq.opaldesk.ui.UnifiedAppItem
+import io.github.lengsukq.opaldesk.ui.UnifiedAppLauncherPanel
+import io.github.lengsukq.opaldesk.ui.ProvideOpalModalPortal
 import io.github.lengsukq.opaldesk.ui.WorkstationKeyDispatcher
 import io.github.lengsukq.opaldesk.ui.rememberOpalSpotlightController
 import kotlinx.coroutines.Dispatchers
@@ -86,101 +89,105 @@ fun OpalCompositorWorkspace(
         io.github.lengsukq.opaldesk.protocol.OpalWindowPinStore.prune(scene.windows.map { it.windowId }.toSet())
     }
 
-    val localOverlayNeedsFocus = ui.localOverlayNeedsFocus(hasPendingPairing = pendingPairing != null)
-    LaunchedEffect(localOverlayNeedsFocus) {
-        onLocalOverlayNeedsFocusChanged(localOverlayNeedsFocus)
-    }
-
-    LaunchedEffect(spotlightTogglePulse) {
-        if (spotlightTogglePulse != ui.lastSpotlightTogglePulse) {
-            ui.lastSpotlightTogglePulse = spotlightTogglePulse
-            val next = !ui.showSpotlight
-            ui.dismissAllPopovers()
-            if (next) {
-                spotlightController.resetSelection()
-                ui.showSpotlight = true
-            }
+    ProvideOpalModalPortal(modifier = Modifier.fillMaxSize()) { modalPortal ->
+        val localOverlayNeedsFocus = ui.localOverlayNeedsFocus(hasPendingPairing = pendingPairing != null) || modalPortal.hasOpenModal
+        LaunchedEffect(localOverlayNeedsFocus) {
+            onLocalOverlayNeedsFocusChanged(localOverlayNeedsFocus)
         }
-    }
 
-    DisposableEffect(ui.showSpotlight, spotlightController) {
-        if (ui.showSpotlight) {
-            val keyHandler: (android.view.KeyEvent) -> Boolean = { ev -> spotlightController.handleKeyEvent(ev) }
-            WorkstationKeyDispatcher.setActiveSpotlightKeyHandler(keyHandler)
-            onDispose {
-                WorkstationKeyDispatcher.clearActiveSpotlightKeyHandler(keyHandler)
-            }
-        } else {
-            onDispose {}
-        }
-    }
-
-    DisposableEffect(ui) {
-        val dismissHandler: () -> Boolean = { ui.dismissAnyOpenOverlay() }
-        WorkstationKeyDispatcher.setActiveOverlayBackHandlers(
-            isOverlayOpen = { ui.hasAnyOpenOverlay() },
-            dismissOverlay = dismissHandler,
-        )
-        onDispose {
-            WorkstationKeyDispatcher.clearActiveOverlayBackHandlers(dismissHandler)
-        }
-    }
-
-    LaunchedEffect(status.connected) {
-        if (status.connected) {
-            BridgeClient.fetchInputBindingsAsync()
-        }
-        ui.allApps = AppCatalogRepository.loadLaunchableApps(ctx, forceReload = status.connected)
-        scope.launch(Dispatchers.IO) { AppCatalogRepository.prewarmIcons(ctx, ui.allApps) }
-    }
-
-    // Keep hostScreenOff status indicator synced if the user wakes Display 0 via power button
-    // (relaxed 5s interval halves idle Binder wakeups).
-    LaunchedEffect(status.connected, status.hostScreenOff) {
-        if (status.connected && status.hostScreenOff) {
-            while (true) {
-                delay(5_000L)
-                withContext(Dispatchers.IO) {
-                    BridgeClient.refreshStatus()
+        LaunchedEffect(spotlightTogglePulse) {
+            if (spotlightTogglePulse != ui.lastSpotlightTogglePulse) {
+                ui.lastSpotlightTogglePulse = spotlightTogglePulse
+                val next = !ui.showSpotlight
+                ui.dismissAllPopovers()
+                if (next) {
+                    spotlightController.resetSelection()
+                    ui.showSpotlight = true
                 }
             }
         }
-    }
 
-    // Optional thermal-saving auto-blackout: turns off the phone's OLED panel 3s after entering
-    // external monitor or remote cast DeX mode, firing once per session so manual wake-ups stay on.
-    WorkspaceAutoBlackoutEffect(
-        ctx = ctx,
-        isExternalMonitor = isExternalMonitor,
-        autoBlackoutOnCast = autoBlackoutOnCast,
-        daemonConnected = status.connected,
-        hostScreenOff = status.hostScreenOff,
-        phoneTrackpadVisible = phoneTrackpadVisible,
-        isPresentationMode = extSession.isPresentation,
-    )
+        DisposableEffect(ui.showSpotlight, spotlightController) {
+            if (ui.showSpotlight) {
+                val keyHandler: (android.view.KeyEvent) -> Boolean = { ev -> spotlightController.handleKeyEvent(ev) }
+                WorkstationKeyDispatcher.setActiveSpotlightKeyHandler(keyHandler)
+                onDispose {
+                    WorkstationKeyDispatcher.clearActiveSpotlightKeyHandler(keyHandler)
+                }
+            } else {
+                onDispose {}
+            }
+        }
 
-    val hasFullscreenWindow = scene.visibleWindows.any { it.isFullscreen }
-    OpalAmbientBackdrop(
-        modifier = Modifier.fillMaxSize(),
-        wallpaperPreset = wallpaperPreset,
-        suspendBackdrop = hasFullscreenWindow,
-    ) {
-        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-            WorkspaceCanvasContent(
-                ui = ui,
-                trayInfo = trayInfo,
-                spotlightController = spotlightController,
-                isExternalMonitor = isExternalMonitor,
-                externalMonitorSummary = externalMonitorSummary,
-                suppressFullscreenExitOverlay = suppressFullscreenExitOverlay,
-                virtualCursorPx = virtualCursorPx,
-                imeActive = imeActive,
-                onToggleSoftKeyboard = onToggleSoftKeyboard,
-                onPickCustomWallpaper = onPickCustomWallpaper,
-                onOpenConsole = onOpenConsole,
-                onOpenConsoleSection = onOpenConsoleSection,
-                onExitDesktop = onExitDesktop,
+        DisposableEffect(ui, modalPortal) {
+            val dismissHandler: () -> Boolean = {
+                modalPortal.dismissTop() || ui.dismissAnyOpenOverlay()
+            }
+            WorkstationKeyDispatcher.setActiveOverlayBackHandlers(
+                isOverlayOpen = { modalPortal.hasOpenModal || ui.hasAnyOpenOverlay() },
+                dismissOverlay = dismissHandler,
             )
+            onDispose {
+                WorkstationKeyDispatcher.clearActiveOverlayBackHandlers(dismissHandler)
+            }
+        }
+
+        LaunchedEffect(status.connected) {
+            if (status.connected) {
+                BridgeClient.fetchInputBindingsAsync()
+            }
+            ui.allApps = AppCatalogRepository.loadLaunchableApps(ctx, forceReload = status.connected)
+            scope.launch(Dispatchers.IO) { AppCatalogRepository.prewarmIcons(ctx, ui.allApps) }
+        }
+
+        // Keep hostScreenOff status indicator synced if the user wakes Display 0 via power button
+        // (relaxed 5s interval halves idle Binder wakeups).
+        LaunchedEffect(status.connected, status.hostScreenOff) {
+            if (status.connected && status.hostScreenOff) {
+                while (true) {
+                    delay(5_000L)
+                    withContext(Dispatchers.IO) {
+                        BridgeClient.refreshStatus()
+                    }
+                }
+            }
+        }
+
+        // Optional thermal-saving auto-blackout: turns off the phone's OLED panel 3s after entering
+        // external monitor or remote cast DeX mode, firing once per session so manual wake-ups stay on.
+        WorkspaceAutoBlackoutEffect(
+            ctx = ctx,
+            isExternalMonitor = isExternalMonitor,
+            autoBlackoutOnCast = autoBlackoutOnCast,
+            daemonConnected = status.connected,
+            hostScreenOff = status.hostScreenOff,
+            phoneTrackpadVisible = phoneTrackpadVisible,
+            isPresentationMode = extSession.isPresentation,
+        )
+
+        val hasFullscreenWindow = scene.visibleWindows.any { it.isFullscreen }
+        OpalAmbientBackdrop(
+            modifier = Modifier.fillMaxSize(),
+            wallpaperPreset = wallpaperPreset,
+            suspendBackdrop = hasFullscreenWindow,
+        ) {
+            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                WorkspaceCanvasContent(
+                    ui = ui,
+                    trayInfo = trayInfo,
+                    spotlightController = spotlightController,
+                    isExternalMonitor = isExternalMonitor,
+                    externalMonitorSummary = externalMonitorSummary,
+                    suppressFullscreenExitOverlay = suppressFullscreenExitOverlay,
+                    virtualCursorPx = virtualCursorPx,
+                    imeActive = imeActive,
+                    onToggleSoftKeyboard = onToggleSoftKeyboard,
+                    onPickCustomWallpaper = onPickCustomWallpaper,
+                    onOpenConsole = onOpenConsole,
+                    onOpenConsoleSection = onOpenConsoleSection,
+                    onExitDesktop = onExitDesktop,
+                )
+            }
         }
     }
 }
@@ -413,6 +420,8 @@ private fun WorkspaceSpotlightHost(
     val usbTetherEnabled by AppPrefs.usbTetherCastEnabledFlow.collectAsState()
     val trackpadSens by AppPrefs.trackpadSensitivityFlow.collectAsState()
     val launchCounts by AppPrefs.appLaunchCountsFlow.collectAsState()
+    val desktopPkgs by AppPrefs.desktopShortcutsFlow.collectAsState()
+    val dockPinnedPkgs by AppPrefs.dockPinnedFlow.collectAsState()
     val spotlightRecents by AppPrefs.spotlightRecentsFlow.collectAsState()
     val notifications by io.github.lengsukq.opaldesk.notifications.OpalNotificationStore.notificationsFlow.collectAsState()
     val notifAccessGranted by io.github.lengsukq.opaldesk.notifications.OpalNotificationStore.accessGrantedFlow.collectAsState()
@@ -471,7 +480,22 @@ private fun WorkspaceSpotlightHost(
         )
     }
     val appsByKey = remember(ui.allApps) { ui.allApps.associateBy { it.appKey } }
-
+    val unifiedDrawerItems = remember(ui.allApps, desktopPkgs, dockPinnedPkgs, launchCounts) {
+        val desktopSet = desktopPkgs.toHashSet()
+        val dockSet = dockPinnedPkgs.toHashSet()
+        ui.allApps.map { app ->
+            UnifiedAppItem(
+                pkg = app.pkg,
+                activityClass = app.activityClass,
+                label = app.label,
+                openCount = launchCounts[app.appKey] ?: if (app.userId == 0) (launchCounts[app.pkg] ?: 0) else 0,
+                isPinnedDesktop = desktopSet.contains(app.appKey),
+                isPinnedDock = dockSet.contains(app.appKey),
+                userId = app.userId,
+                profileType = app.profileType,
+            )
+        }
+    }
     OpalSpotlightOverlay(
         items = aggregatedSpotlightItems,
         recentIds = spotlightRecents,
@@ -489,6 +513,36 @@ private fun WorkspaceSpotlightHost(
             } else {
                 null
             }
+        },
+        appDrawerContent = { spotlightQuery, drawerModifier ->
+            UnifiedAppLauncherPanel(
+                items = unifiedDrawerItems,
+                searchPlaceholder = stringResource(R.string.taskbar_drawer_search),
+                externalQuery = spotlightQuery,
+                embedded = true,
+                onSelectApp = { item ->
+                    val entry = appsByKey[item.appKey]
+                        ?: InstalledAppEntry(item.pkg, item.activityClass, item.label, item.userId, item.profileType)
+                    ui.showSpotlight = false
+                    AppPrefs.recordAppLaunch(ctx, entry.appKey)
+                    scope.launch(Dispatchers.IO) {
+                        BridgeClient.openWindow(
+                            entry.pkg,
+                            entry.activityClass,
+                            io.github.lengsukq.opaldesk.protocol.BridgeProtocol.Profile.AUTO,
+                            userId = entry.userId,
+                        )
+                    }
+                },
+                onContextApp = { item, rootPos ->
+                    val entry = appsByKey[item.appKey]
+                        ?: InstalledAppEntry(item.pkg, item.activityClass, item.label, item.userId, item.profileType)
+                    val running = scene.windows.firstOrNull { it.pkg == entry.pkg && it.userId == entry.userId }
+                    ui.showSpotlight = false
+                    ui.contextMenuTarget = Triple(entry.appKey, running, rootPos)
+                },
+                modifier = drawerModifier,
+            )
         },
         onSelectItem = { chosen ->
             handleWorkspaceSpotlightSelection(

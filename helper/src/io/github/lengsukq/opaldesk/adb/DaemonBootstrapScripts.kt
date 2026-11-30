@@ -219,20 +219,19 @@ object DaemonBootstrapScripts {
         } else {
             "rm -f '$qTmp' 2>/dev/null; $fallbackExtract; "
         }
-        val qShellInner = buildShellSwapAndLaunchScript("'$qTmp'", expectedSha256).replace("'", "'\\''")
+        val prepInner = buildShellPrepScript("'$qTmp'", expectedSha256)
+        val qPrepInner = prepInner.replace("'", "'\\''")
+        val qFullInner = buildShellSwapAndLaunchScript("'$qTmp'", expectedSha256).replace("'", "'\\''")
+        val rootLaunch = buildDaemonProcessLaunchScript(rootEnhance = false, preserveRootGroupsDropInDaemon = true)
         return ensureStaged +
             "UID_NOW=\$(id -u 2>/dev/null || echo 2000); " +
             "if [ \"\$UID_NOW\" = \"0\" ]; then " +
             "chmod 444 '$qTmp' 2>/dev/null; chown -h 2000:2000 '$qTmp' 2>/dev/null || true; " +
-            "run_as_shell() { " +
-            "su 2000 -c \"\$1\" && return 0; rc=\$?; [ \"\$rc\" -ge 20 ] && [ \"\$rc\" -le 29 ] && return \"\$rc\"; " +
-            "su shell -c \"\$1\" 2>/dev/null && return 0; rc=\$?; [ \"\$rc\" -ge 20 ] && [ \"\$rc\" -le 29 ] && return \"\$rc\"; " +
-            "su 2000 /system/bin/sh -c \"\$1\" 2>/dev/null && return 0; rc=\$?; [ \"\$rc\" -ge 20 ] && [ \"\$rc\" -le 29 ] && return \"\$rc\"; " +
-            "/system/bin/sh -c \"\$1\"; " +
-            "}; " +
-            "run_as_shell '$qShellInner'; RC=\$?; " +
+            buildRunAsShellHelper() +
+            "run_as_shell '$qPrepInner'; RC=\$?; " +
+            "if [ \"\$RC\" -eq 0 ]; then $rootLaunch; RC=\$?; fi; " +
             "else " +
-            "/system/bin/sh -c '$qShellInner'; RC=\$?; " +
+            "/system/bin/sh -c '$qFullInner'; RC=\$?; " +
             "fi; " +
             "rm -f '$qTmp' 2>/dev/null; exit \$RC"
     }
@@ -240,8 +239,9 @@ object DaemonBootstrapScripts {
     /**
      * Root-to-shell bootstrap script: Root ONLY copies & SHA-256 verifies a nonce temp jar
      * (with multi-user/split APK fallback for isolated Mount Namespaces), optionally applies
-     * benign global multi-window flags (`--root-enhance`), chowns 2000:2000, and drops privileges
-     * to uid 2000 (`u:r:shell:s0`) before running `app_process`.
+     * benign global multi-window flags (`--root-enhance`), performs JAR swap/log setup under
+     * `su 2000`, and invokes `OpalDeskDaemon` which atomically drops `uid=0 -> 2000` while
+     * preserving standard shell supplementary groups (`3003 inet`, `3011 uhid`, `1004 input`).
      */
     fun buildRootBootstrapScript(
         stagedPath: String,
@@ -252,7 +252,8 @@ object DaemonBootstrapScripts {
         val qStage = stagedPath.replace("'", "")
         val expSha = expectedSha256.lowercase(Locale.US)
         val rootTmp = "/data/local/tmp/opd_${randomHex16()}.jar"
-        val qShellInner = buildShellSwapAndLaunchScript("'$rootTmp'", expSha, rootEnhance).replace("'", "'\\''")
+        val qPrepInner = buildShellPrepScript("'$rootTmp'", expSha).replace("'", "'\\''")
+        val rootLaunch = buildDaemonProcessLaunchScript(rootEnhance = rootEnhance, preserveRootGroupsDropInDaemon = true)
         val fallbackExtract = buildMultiApkUnzipFallback(userId, "'$rootTmp'")
         val preDropEnhance = if (rootEnhance) {
             "settings put global force_resizable_activities 1 >/dev/null 2>&1 || true; " +
@@ -277,24 +278,33 @@ object DaemonBootstrapScripts {
             "chmod 444 '$rootTmp' && chown -h 2000:2000 '$rootTmp' " +
             "|| { rm -f '$rootTmp' 2>/dev/null; echo ERR_STAGE_CHOWN; exit 21; }; " +
             preDropEnhance +
-            "run_as_shell() { " +
+            buildRunAsShellHelper() +
+            "run_as_shell '$qPrepInner'; RC=\$?; " +
+            "if [ \"\$RC\" -eq 0 ]; then $rootLaunch; RC=\$?; fi; " +
+            "rm -f '$rootTmp' 2>/dev/null; exit \$RC"
+    }
+
+    private fun buildRunAsShellHelper(): String =
+        "run_as_shell() { " +
             "su 2000 -c \"\$1\" && return 0; rc=\$?; [ \"\$rc\" -ge 20 ] && [ \"\$rc\" -le 29 ] && return \"\$rc\"; " +
             "su shell -c \"\$1\" 2>/dev/null && return 0; rc=\$?; [ \"\$rc\" -ge 20 ] && [ \"\$rc\" -le 29 ] && return \"\$rc\"; " +
             "su 2000 /system/bin/sh -c \"\$1\" 2>/dev/null && return 0; rc=\$?; [ \"\$rc\" -ge 20 ] && [ \"\$rc\" -le 29 ] && return \"\$rc\"; " +
             "/system/bin/sh -c \"\$1\"; " +
-            "}; " +
-            "run_as_shell '$qShellInner'; RC=\$?; " +
-            "rm -f '$rootTmp' 2>/dev/null; exit \$RC"
-    }
+            "}; "
 
     internal fun buildShellSwapAndLaunchScript(
         tmpJarExpr: String,
         expectedSha256: String? = null,
         rootEnhance: Boolean = false,
+    ): String = buildShellPrepScript(tmpJarExpr, expectedSha256) + "; " +
+        buildDaemonProcessLaunchScript(rootEnhance = rootEnhance, preserveRootGroupsDropInDaemon = false)
+
+    private fun buildShellPrepScript(
+        tmpJarExpr: String,
+        expectedSha256: String? = null,
     ): String {
         val cleanSha = expectedSha256?.trim()?.lowercase(Locale.US).orEmpty()
         val hasSha = SHA256_HEX_REGEX.matches(cleanSha)
-        val daemonArgs = if (rootEnhance) "$DAEMON_CLASS --root-enhance" else DAEMON_CLASS
         val shaGuard = if (hasSha) {
             "ACT_SHA=\$(sha256sum $tmpJarExpr 2>/dev/null | cut -d' ' -f1); " +
                 "if [ -n \"\$ACT_SHA\" ] && [ \"\$ACT_SHA\" != '$cleanSha' ]; then " +
@@ -343,16 +353,34 @@ object DaemonBootstrapScripts {
             "LOG_DST=/dev/null; rm -f $DST_LOG 2>/dev/null; " +
             "if (umask 022; set -C; : > $DST_LOG) 2>/dev/null && [ -f $DST_LOG ] && [ ! -L $DST_LOG ]; then " +
             "chmod 644 $DST_LOG 2>/dev/null; chown -h 2000:2000 $DST_LOG 2>/dev/null; LOG_DST=$DST_LOG; fi; " +
-            "$shellGrants; " +
+            shellGrants
+    }
+
+    private fun buildDaemonProcessLaunchScript(
+        rootEnhance: Boolean,
+        preserveRootGroupsDropInDaemon: Boolean,
+    ): String {
+        val daemonArgs = if (rootEnhance) "$DAEMON_CLASS --root-enhance" else DAEMON_CLASS
+        val aliveExpr = "(pgrep -f '$PROC_PAT_SHORT' >/dev/null 2>&1 || pgrep -f '$PROC_PAT_FULL' >/dev/null 2>&1)"
+        val logSetup = "LOG_DST=/dev/null; " +
+            "if [ -f $DST_LOG ] && [ ! -L $DST_LOG ]; then LOG_DST=$DST_LOG; fi; "
+        val launchBody = if (preserveRootGroupsDropInDaemon) {
+            // Let OpalDeskDaemon.dropRootFailClosed() drop uid/gid 0->2000 internally so supplementary
+            // groups (3003 inet, 3011 uhid, 1004 input) are never stripped by `su 2000` prior to exec.
+            logSetup +
+                "(CLASSPATH=$DST_JAR setsid /system/bin/app_process /data/local/tmp $daemonArgs </dev/null >>\"\$LOG_DST\" 2>&1 &); sleep 0.6; "
+        } else {
             "CUR_CTX=\$(id -Z 2>/dev/null || echo ''); " +
-            "case \"\$CUR_CTX\" in " +
-            "*:shell:*) " +
-            "(CLASSPATH=$DST_JAR setsid /system/bin/app_process /data/local/tmp $daemonArgs </dev/null >>\"\$LOG_DST\" 2>&1 &); sleep 0.6 ;; " +
-            "*) " +
-            "(CLASSPATH=$DST_JAR setsid runcon u:r:shell:s0 /system/bin/sh -c \"exec /system/bin/app_process /data/local/tmp $daemonArgs\" </dev/null >>\"\$LOG_DST\" 2>&1 &); sleep 0.6; " +
-            "if ! $aliveExpr; then " +
-            "(CLASSPATH=$DST_JAR setsid /system/bin/app_process /data/local/tmp $daemonArgs </dev/null >>\"\$LOG_DST\" 2>&1 &); sleep 0.6; fi ;; " +
-            "esac; " +
+                "case \"\$CUR_CTX\" in " +
+                "*:shell:*) " +
+                "(CLASSPATH=$DST_JAR setsid /system/bin/app_process /data/local/tmp $daemonArgs </dev/null >>\"\$LOG_DST\" 2>&1 &); sleep 0.6 ;; " +
+                "*) " +
+                "(CLASSPATH=$DST_JAR setsid runcon u:r:shell:s0 /system/bin/sh -c \"exec /system/bin/app_process /data/local/tmp $daemonArgs\" </dev/null >>\"\$LOG_DST\" 2>&1 &); sleep 0.6; " +
+                "if ! $aliveExpr; then " +
+                "(CLASSPATH=$DST_JAR setsid /system/bin/app_process /data/local/tmp $daemonArgs </dev/null >>\"\$LOG_DST\" 2>&1 &); sleep 0.6; fi ;; " +
+                "esac; "
+        }
+        return launchBody +
             "if ! $aliveExpr; then " +
             "(CLASSPATH=$DST_JAR nohup app_process /data/local/tmp $daemonArgs </dev/null >>\"\$LOG_DST\" 2>&1 &); sleep 0.6; fi; " +
             "if $aliveExpr; then echo LAUNCH_DONE; else echo ERR_DAEMON_DIED; [ \"\$LOG_DST\" != \"/dev/null\" ] && cat \"\$LOG_DST\" 2>/dev/null; exit 24; fi"

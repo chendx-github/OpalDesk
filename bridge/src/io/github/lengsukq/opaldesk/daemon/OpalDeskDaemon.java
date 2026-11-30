@@ -690,9 +690,8 @@ public final class OpalDeskDaemon implements Runnable {
                 System.exit(1);
                 return;
             }
-            try (FileOutputStream out = new FileOutputStream("/proc/thread-self/attr/current")) {
-                out.write("u:r:shell:s0\0".getBytes(StandardCharsets.US_ASCII));
-            } catch (IOException ignored) {
+            if (!writeSeLinuxCurrentContext("/proc/thread-self/attr/current")) {
+                writeSeLinuxCurrentContext("/proc/self/attr/current");
             }
             System.out.println("OPALDESK_ROOT_DROPPED_TO_SHELL uid=2000 gid=2000");
         } catch (Throwable t) {
@@ -701,11 +700,22 @@ public final class OpalDeskDaemon implements Runnable {
         }
     }
 
+    private static boolean writeSeLinuxCurrentContext(String attrPath) {
+        try (FileOutputStream out = new FileOutputStream(attrPath)) {
+            out.write("u:r:shell:s0\0".getBytes(StandardCharsets.US_ASCII));
+            return true;
+        } catch (IOException ignored) {
+            return false;
+        }
+    }
+
     // Standard AOSP adbd/shell non-privileged supplementary groups (strictly excludes uid 0 / system 1000).
-    // Preserving AID_INET (3003) and AID_UHID (3011) is required on CONFIG_ANDROID_PARANOID_NETWORK kernels
-    // (e.g. Android 11–13) so Wi-Fi TLS/UDP listeners and /dev/uhid work after dropping from uid=0 to uid=2000.
+    // Preserving AID_INET (3003), AID_UHID (3011), and AID_INPUT (1004) is required on
+    // CONFIG_ANDROID_PARANOID_NETWORK kernels so Wi-Fi TLS/UDP listeners, /dev/uhid, and wake evdev
+    // work seamlessly after dropping from uid=0 to uid=2000.
     private static final int[][] SHELL_DROP_GROUP_CANDIDATES = new int[][]{
             {2000, 1004, 1007, 1011, 1015, 1028, 3001, 3002, 3003, 3006, 3009, 3011},
+            {2000, 1004, 3003, 3011},
             {2000, 3003, 3011},
             {2000, 3003},
             {2000}

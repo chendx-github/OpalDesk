@@ -184,7 +184,6 @@ fun MacControlCenterPopover(
         Spacer(Modifier.height(8.dp))
         DexSettingsCapsuleButton(
             label = if (isZh) "DeX 设置 ↗" else "DeX Settings ↗",
-            subtitle = if (isZh) "外观 · Dock · 显示 · 音频 · 输入" else "Appearance · Dock · Display · Audio",
             onClick = onOpenDexSettings,
         )
 
@@ -256,7 +255,6 @@ fun MacControlCenterPopover(
 @Composable
 private fun DexSettingsCapsuleButton(
     label: String,
-    subtitle: String,
     onClick: () -> Unit,
 ) {
     val colors = LocalOpalColors.current
@@ -280,20 +278,20 @@ private fun DexSettingsCapsuleButton(
             .background(bgBrush)
             .border(1.dp, borderBrush, pillShape)
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 9.dp),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Box(
             modifier = Modifier
-                .size(30.dp)
+                .size(28.dp)
                 .clip(CircleShape)
                 .background(
                     Brush.linearGradient(listOf(colors.accentBlue, colors.accentCyan)),
                 ),
             contentAlignment = Alignment.Center,
         ) {
-            Canvas(modifier = Modifier.size(16.dp)) {
+            Canvas(modifier = Modifier.size(15.dp)) {
                 val cx = size.width * 0.5f
                 val cy = size.height * 0.5f
                 val sw = 1.55.dp.toPx()
@@ -314,21 +312,14 @@ private fun DexSettingsCapsuleButton(
                 }
             }
         }
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            OpalText(
-                text = label,
-                fontSize = 12.5.sp,
-                fontWeight = FontWeight.Bold,
-                color = colors.textPrimary,
-                maxLines = 1,
-            )
-            OpalText(
-                text = subtitle,
-                fontSize = 10.sp,
-                color = colors.textSecondary,
-                maxLines = 1,
-            )
-        }
+        OpalText(
+            text = label,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold,
+            color = colors.textPrimary,
+            maxLines = 1,
+            modifier = Modifier.weight(1f),
+        )
     }
 }
 
@@ -374,12 +365,14 @@ internal fun ControlBentoTile(
                 color = OpalPalette.TextPrimary,
                 maxLines = 1,
             )
-            OpalText(
-                text = subtitle,
-                fontSize = 10.sp,
-                color = if (active) accent else OpalPalette.TextSecondary,
-                maxLines = 1,
-            )
+            if (subtitle.isNotBlank()) {
+                OpalText(
+                    text = subtitle,
+                    fontSize = 10.sp,
+                    color = if (active) accent else OpalPalette.TextSecondary,
+                    maxLines = 1,
+                )
+            }
         }
     }
 }

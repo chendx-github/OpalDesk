@@ -54,6 +54,14 @@ class OpalNotificationListenerService : NotificationListenerService() {
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         if (sbn == null) return
         observeCallNotificationPosted(sbn)
+        val notif = sbn.notification
+        if (notif != null && (
+                notif.category == Notification.CATEGORY_TRANSPORT ||
+                    notif.extras?.containsKey(Notification.EXTRA_MEDIA_SESSION) == true
+                )
+        ) {
+            OpalMediaSessionMonitor.refreshIfStarted()
+        }
         val item = toDesktopItem(sbn)
         if (item == null) {
             replyTargets.remove(sbn.key)

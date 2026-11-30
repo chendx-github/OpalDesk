@@ -28,6 +28,7 @@ import io.github.lengsukq.opaldesk.cast.OpalPeerDiscovery
 import io.github.lengsukq.opaldesk.cast.PeerFloatingAppService
 import io.github.lengsukq.opaldesk.cast.WifiLowLatencyLock
 import io.github.lengsukq.opaldesk.diagnostics.OpalLogStore
+import io.github.lengsukq.opaldesk.external.ExternalAutoLaunchState
 import io.github.lengsukq.opaldesk.external.ExternalDisplayPolicy
 import io.github.lengsukq.opaldesk.external.ExternalDisplayTransport
 import io.github.lengsukq.opaldesk.external.ExternalTrackpadBridge
@@ -155,13 +156,38 @@ class BridgeService : Service() {
          * while wired USB-C / HDMI monitors default to Direct Extended launch with automatic
          * Presentation fallback.
          */
+        fun markExternalDisplayUserDismissed(displayId: Int) {
+            ExternalAutoLaunchState.tracker.markUserDismissed(displayId)
+            OpalLogStore.i(
+                "OpalExtDesktop",
+                "User dismissed external desktop on displayId=$displayId (auto-relaunch suppressed until display removed or manual launch)",
+            )
+        }
+
         fun projectToDisplay(
             ctx: Context,
             displayId: Int,
             transport: ExternalDisplayTransport = ExternalDisplayTransport.WIRED,
             forcePresentation: Boolean = false,
             isPresentationCapable: Boolean = true,
+            userInitiated: Boolean = true,
         ) {
+            val activeSession = ExternalTrackpadBridge.sessionFlow.value
+            if (!userInitiated && activeSession.isPhysicalActive && activeSession.displayId == displayId) {
+                OpalLogStore.i(
+                    "OpalExtDesktop",
+                    "Skipped auto-projection for displayId=$displayId (already active in ${activeSession.mode})",
+                )
+                return
+            }
+            val launchToken = ExternalAutoLaunchState.tracker.beginLaunch(displayId, userInitiated)
+            if (launchToken < 0L) {
+                OpalLogStore.i(
+                    "OpalExtDesktop",
+                    "Suppressed auto-projection for user-dismissed displayId=$displayId",
+                )
+                return
+            }
             val isWireless = transport == ExternalDisplayTransport.WIRELESS_TV
             val preferPresentation = isPresentationCapable && (
                 forcePresentation || ExternalDisplayPolicy.shouldPreferPresentationMode(
@@ -190,6 +216,13 @@ class BridgeService : Service() {
                 val appCtx = ctx.applicationContext
                 BridgeClient.launchExternalDesktopOnDisplayAsync(displayId, isWireless) { ok ->
                     if (!ok) {
+                        if (!ExternalAutoLaunchState.tracker.isLaunchTokenActive(displayId, launchToken)) {
+                            OpalLogStore.i(
+                                "OpalExtDesktop",
+                                "Cancelled fallback launch for user-dismissed displayId=$displayId",
+                            )
+                            return@launchExternalDesktopOnDisplayAsync
+                        }
                         intent.putExtra(ExternalDesktopActivity.EXTRA_SHELL_LAUNCHED, true)
                         val fallbackToDisplay0 =
                             ExternalDisplayPolicy.shouldFallbackToDisplay0AfterShellFailure(isPresentationCapable)
@@ -355,7 +388,6 @@ class BridgeService : Service() {
     private var displayManager: DisplayManager? = null
     private var mediaRouter: MediaRouter? = null
     private var mediaRouterRegistered = false
-    private var lastProjectedDisplayId = -1
     private var screenWakeReceiverRegistered = false
     private var imePackageReceiverRegistered = false
 
@@ -429,12 +461,20 @@ class BridgeService : Service() {
     }
 
     private val displayListener = object : DisplayManager.DisplayListener {
-        override fun onDisplayAdded(displayId: Int) = scanExternalDisplays(autoLaunchNew = true)
+        override fun onDisplayAdded(displayId: Int) {
+            val name = runCatching { displayManager?.getDisplay(displayId)?.name }.getOrNull()
+            if (ExternalDisplayPolicy.isInternalOpalDisplayName(name)) return
+            scanExternalDisplays(autoLaunchNew = true)
+        }
         override fun onDisplayRemoved(displayId: Int) {
-            if (displayId == lastProjectedDisplayId) lastProjectedDisplayId = -1
+            ExternalAutoLaunchState.tracker.onDisplayRemoved(displayId)
             scanExternalDisplays(autoLaunchNew = false)
         }
-        override fun onDisplayChanged(displayId: Int) = scanExternalDisplays(autoLaunchNew = false)
+        override fun onDisplayChanged(displayId: Int) {
+            val name = runCatching { displayManager?.getDisplay(displayId)?.name }.getOrNull()
+            if (ExternalDisplayPolicy.isInternalOpalDisplayName(name)) return
+            scanExternalDisplays(autoLaunchNew = false)
+        }
     }
 
     override fun onCreate() {
@@ -655,16 +695,26 @@ class BridgeService : Service() {
         }
         _detectedExternalDisplaysFlow.value = allInfos
 
+        val activeSession = ExternalTrackpadBridge.sessionFlow.value
         val primary = allInfos.firstOrNull { ExternalDisplayPolicy.isAutoProjectable(it.transport) }
         if (primary == null) {
             _externalDisplayFlow.value = null
-            lastProjectedDisplayId = -1
+            val activeDispStillValid = activeSession.isPhysicalActive &&
+                runCatching { dm.getDisplay(activeSession.displayId)?.isValid == true }.getOrDefault(false)
+            if (!activeDispStillValid) {
+                ExternalAutoLaunchState.tracker.onNoPrimaryExternalDisplay()
+            }
             return
         }
         _externalDisplayFlow.value = primary
 
-        val isNewPrimary = autoLaunchNew && primary.displayId != lastProjectedDisplayId
-        if (isNewPrimary && BridgeClient.statusFlow.value.connected) {
+        val alreadyHostingPrimary = activeSession.isPhysicalActive && activeSession.displayId == primary.displayId
+        val autoExternalEnabled = AppPrefs.isAutoExternalDisplayEnabled(this)
+        val shouldInspectNewPrimary = autoLaunchNew &&
+            !alreadyHostingPrimary &&
+            primary.displayId != ExternalAutoLaunchState.tracker.snapshotDismissedDisplayId() &&
+            primary.displayId != ExternalAutoLaunchState.tracker.snapshotLastProjectedDisplayId()
+        if (shouldInspectNewPrimary && BridgeClient.statusFlow.value.connected) {
             when {
                 AppPrefs.isAutoCustomResolutionEnabled(this) -> {
                     val pref = AppPrefs.getDefaultCustomResolution(this)
@@ -702,8 +752,7 @@ class BridgeService : Service() {
                     )
                 }
             }
-            if (AppPrefs.isAutoExternalDisplayEnabled(this)) {
-                lastProjectedDisplayId = primary.displayId
+            if (ExternalAutoLaunchState.tracker.shouldAutoProject(primary.displayId, autoExternalEnabled)) {
                 projectToExternalDisplay(this, primary.displayId, primary.transport, primary.isPresentationCapable)
             }
         }
@@ -715,7 +764,13 @@ class BridgeService : Service() {
         transport: ExternalDisplayTransport = ExternalDisplayTransport.WIRED,
         isPresentationCapable: Boolean = true,
     ) {
-        projectToDisplay(ctx, displayId, transport, isPresentationCapable = isPresentationCapable)
+        projectToDisplay(
+            ctx = ctx,
+            displayId = displayId,
+            transport = transport,
+            isPresentationCapable = isPresentationCapable,
+            userInitiated = false,
+        )
     }
 
     private fun startSessionForeground(): Boolean {

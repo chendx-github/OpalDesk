@@ -6,6 +6,23 @@ All notable changes to **OpalDesk** will be documented in this file.
 
 ---
 
+## [1.0.26] - 2026-11-30
+
+### New Features & UX Enhancements
+- **Unified Global Search & App Launcher**: Merged the App Drawer directly into Global Search (`OpalSpotlightOverlay` + `UnifiedAppLauncherPanel`), removed the redundant Dock App Drawer button, and added a dedicated Notification Center bell button with unread badge on the Dock.
+- **Per-App Window Bounds Memory & Simplified Profiles**: Removed the manual Auto/Desktop/Portrait/Tablet profile switcher in favor of automatic per-app last window size/bounds memory (`Profile.AUTO`).
+- **Streamlined Settings & Menus**: Simplified verbose descriptions and redundant entries across DeX Settings, Control Center, Desktop Right-Click Menu, and Global Search for a cleaner desktop UI.
+- **Customizable Dock Auto-Hide Delay & Scroll Protection**: Added a 2–10s customizable auto-hide delay (`DockAppearancePolicy` / `DockCustomizationPrefs`) and fixed Dock auto-hide triggering prematurely while scrolling bottom-bar widgets (`PointerEventPass.Initial`).
+- **Dock-Anchored Notification Center**: Anchored `DesktopNotificationCenterPopover` to the active Dock edge (matching Control Center) instead of a fixed top-right corner.
+
+### Fullscreen, Windowing & Daemon Stability Fixes
+- **Fullscreen 2nd-Level Page Letterbox Fix (Android 14–17)**: Added `AppOrientationCompatHelper` using rootless AOSP `platform_compat` (`OVERRIDE_ANY_ORIENTATION_TO_USER`, `OVERRIDE_ENABLE_COMPAT_IGNORE_REQUESTED_ORIENTATION`, disabling `OVERRIDE_UNDEFINED_ORIENTATION_TO_PORTRAIT`, and `UNIVERSAL_RESIZABLE_BY_DEFAULT` on API 36+) so portrait-locked 2nd-level pages (e.g. PiliPlus video detail, WeChat, Pinduoduo) fill the full landscape VirtualDisplay without black pillarbox bars, with clean reset on daemon shutdown.
+- **Quick Split-Screen Top-Bar Gap Fix**: Aligned `:bridge` `DisplayGeometryUtil.TOP_BAR_HEIGHT_DP` to `0` (matching `:helper`) so quick split-screen and window clamping use the full top edge with zero leftover top-bar gap.
+- **Yuyan IME Z-Order Fix**: Raised `OpalCompositorImeOverlay` (`zIndex(10_065f)`) above the Global Search scrim so the soft keyboard always stays visible and interactive when tapping the search bar.
+- **Shell Group Preservation & Media/Input Reliability**: Preserved standard shell supplementary groups (`AID_INET 3003`) on root drop (`OpalDeskDaemon` / `start_opaldesk.sh`), improved media session monitoring and external display/mouse routing stability.
+
+---
+
 ## [1.0.25] - 2026-11-29
 
 ### New Features & UX Enhancements

@@ -42,6 +42,7 @@ public final class AndroidDisplayDriver
     private final AndroidServices services;
     private final TaskApiAdapter taskApi;
     private final VirtualDisplayStatusBarInset statusBarInset;
+    private final AppOrientationCompatHelper orientationCompat;
     private final Map<Integer, Boolean> trustedByDisplayId = new ConcurrentHashMap<>();
     private volatile int desiredWindowImePolicy = BridgeProtocol.DISPLAY_IME_POLICY_FALLBACK_DISPLAY;
     private volatile PerDisplayInputRouter inputRouter;
@@ -52,6 +53,7 @@ public final class AndroidDisplayDriver
         this.services = services;
         this.taskApi = taskApi;
         this.statusBarInset = new VirtualDisplayStatusBarInset(services.context, null);
+        this.orientationCompat = new AppOrientationCompatHelper();
     }
 
     public void setInputRouter(PerDisplayInputRouter inputRouter) {
@@ -107,6 +109,7 @@ public final class AndroidDisplayDriver
     public void shutdown() {
         trustedByDisplayId.clear();
         statusBarInset.detachAll();
+        orientationCompat.resetAllApplied(Build.VERSION.SDK_INT);
     }
 
     // ---- VirtualDisplayPool.DisplayDriver ----
@@ -359,6 +362,7 @@ public final class AndroidDisplayDriver
     public int launchOrMoveFullscreenApp(String pkg, String cls, int userId, int displayId, int existingTaskId) {
         if (displayId <= 0 || PackagePolicy.isBlockedWindowPkg(pkg)) return -1;
         int safeUserId = Math.max(0, userId);
+        orientationCompat.ensureApplied(Build.VERSION.SDK_INT, pkg);
         Bundle launchOpts = TaskApiAdapter.makeFullscreenLaunchOptions(displayId).toBundle();
 
         // Fast path: task is already alive on this VirtualDisplay (e.g. waking from minimize).
@@ -467,6 +471,7 @@ public final class AndroidDisplayDriver
     public int relaunchFreshFullscreenApp(String pkg, String cls, int userId, int displayId) {
         if (displayId <= 0 || PackagePolicy.isBlockedWindowPkg(pkg)) return -1;
         int safeUserId = Math.max(0, userId);
+        orientationCompat.ensureApplied(Build.VERSION.SDK_INT, pkg);
         Bundle launchOpts = TaskApiAdapter.makeFullscreenLaunchOptions(displayId).toBundle();
         Intent launchIntent = resolveSafeLaunchIntent(pkg, cls, safeUserId);
         if (launchIntent == null) {
@@ -501,6 +506,7 @@ public final class AndroidDisplayDriver
     public int launchExplicitActivityOnDisplay(String pkg, String cls, int userId, int displayId) {
         if (displayId <= 0 || PackagePolicy.isBlockedWindowPkg(pkg)) return -1;
         int safeUserId = Math.max(0, userId);
+        orientationCompat.ensureApplied(Build.VERSION.SDK_INT, pkg);
         Bundle launchOpts = TaskApiAdapter.makeFullscreenLaunchOptions(displayId).toBundle();
         Intent launchIntent = resolveSafeLaunchIntent(pkg, cls, safeUserId);
         if (launchIntent == null) {

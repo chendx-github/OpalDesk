@@ -75,17 +75,29 @@ fun MediaPlayerWidgetContent(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalOpalColors.current
-    val accent = if (media.isPlaying) colors.accentBlue else colors.accentCyan
+    val needsAccess = !media.hasSession && media.needsNotificationAccess
+    val accent = when {
+        needsAccess -> colors.accentAmber
+        media.isPlaying -> colors.accentBlue
+        else -> colors.accentCyan
+    }
     val trackTitle = media.title.ifBlank {
-        if (isZh) "暂无媒体播放" else "Nothing Playing"
+        when {
+            needsAccess -> if (isZh) "需要通知使用权" else "Notification Access Needed"
+            else -> if (isZh) "暂无媒体播放" else "Nothing Playing"
+        }
     }
     val trackArtist = when {
         media.artist.isNotBlank() -> media.artist
         media.hasSession -> if (isZh) "未知艺术家" else "Unknown Artist"
+        needsAccess -> if (isZh) "授权后即可同步播放状态与封面" else "Grant access to sync tracks & artwork"
         else -> if (isZh) "打开音乐应用即可同步控制" else "Play audio on phone to control"
     }
     val appLabel = media.appName.ifBlank {
-        if (isZh) "媒体中心" else "Now Playing"
+        when {
+            needsAccess -> if (isZh) "未授权" else "Permission"
+            else -> if (isZh) "媒体中心" else "Now Playing"
+        }
     }
 
     Box(modifier = modifier.fillMaxSize()) {
@@ -127,14 +139,25 @@ fun MediaPlayerWidgetContent(
                             maxLines = 1,
                         )
                     }
-                    MediaTransportRow(
-                        isPlaying = media.isPlaying,
-                        accent = accent,
-                        buttonSize = 28.dp,
-                        primarySize = 34.dp,
-                        callbacks = callbacks,
-                        isZh = isZh,
-                    )
+                    if (needsAccess) {
+                        WidgetGlassActionButton(
+                            onClick = callbacks.onOpenNotificationAccess,
+                            label = if (isZh) "去授权" else "Grant",
+                            accent = accent,
+                            filled = true,
+                            circular = false,
+                            size = 30.dp,
+                        )
+                    } else {
+                        MediaTransportRow(
+                            isPlaying = media.isPlaying,
+                            accent = accent,
+                            buttonSize = 28.dp,
+                            primarySize = 34.dp,
+                            callbacks = callbacks,
+                            isZh = isZh,
+                        )
+                    }
                 }
             }
 
@@ -193,14 +216,25 @@ fun MediaPlayerWidgetContent(
                                 .height(18.dp)
                                 .padding(end = 12.dp),
                         )
-                        MediaTransportRow(
-                            isPlaying = media.isPlaying,
-                            accent = accent,
-                            buttonSize = 32.dp,
-                            primarySize = 38.dp,
-                            callbacks = callbacks,
-                            isZh = isZh,
-                        )
+                        if (needsAccess) {
+                            WidgetGlassActionButton(
+                                onClick = callbacks.onOpenNotificationAccess,
+                                label = if (isZh) "开启通知使用权" else "Grant Access",
+                                accent = accent,
+                                filled = true,
+                                circular = false,
+                                size = 32.dp,
+                            )
+                        } else {
+                            MediaTransportRow(
+                                isPlaying = media.isPlaying,
+                                accent = accent,
+                                buttonSize = 32.dp,
+                                primarySize = 38.dp,
+                                callbacks = callbacks,
+                                isZh = isZh,
+                            )
+                        }
                     }
                 }
             }
@@ -266,14 +300,25 @@ fun MediaPlayerWidgetContent(
                             size = 34.dp,
                             icon = { tint -> WidgetGlyphIcon(WidgetGlyph.VOLUME_MUTE, tint, 14.dp) },
                         )
-                        MediaTransportRow(
-                            isPlaying = media.isPlaying,
-                            accent = accent,
-                            buttonSize = 36.dp,
-                            primarySize = 44.dp,
-                            callbacks = callbacks,
-                            isZh = isZh,
-                        )
+                        if (needsAccess) {
+                            WidgetGlassActionButton(
+                                onClick = callbacks.onOpenNotificationAccess,
+                                label = if (isZh) "开启通知使用权" else "Grant Access",
+                                accent = accent,
+                                filled = true,
+                                circular = false,
+                                size = 34.dp,
+                            )
+                        } else {
+                            MediaTransportRow(
+                                isPlaying = media.isPlaying,
+                                accent = accent,
+                                buttonSize = 36.dp,
+                                primarySize = 44.dp,
+                                callbacks = callbacks,
+                                isZh = isZh,
+                            )
+                        }
                     }
                 }
             }

@@ -347,7 +347,8 @@ public final class HostScreenWakeMonitor {
     private static boolean containsHexCodeToken(String line, String codeHex) {
         if (line == null || line.isEmpty()) return false;
         String[] tokens = line.trim().split("\\s+");
-        for (String token : tokens) {
+        for (String rawToken : tokens) {
+            String token = rawToken.replace("*", "").replace(",", "");
             if (codeHex.equalsIgnoreCase(token)) return true;
         }
         return false;

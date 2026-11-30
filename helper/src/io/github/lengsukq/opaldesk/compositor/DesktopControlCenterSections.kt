@@ -203,7 +203,7 @@ internal fun ControlCenterQuickPanel(
     ) {
         ControlBentoTile(
             title = if (isZh) "组件商店" else "Widget Store",
-            subtitle = if (isZh) "添加桌面组件" else "Add widgets",
+            subtitle = "",
             active = false,
             accent = OpalPalette.AccentBlue,
             iconContent = { tint ->
@@ -218,11 +218,7 @@ internal fun ControlCenterQuickPanel(
         )
         ControlBentoTile(
             title = if (isZh) "编辑桌面" else "Edit Desktop",
-            subtitle = if (isWidgetEditMode) {
-                if (isZh) "编辑中" else "Editing"
-            } else {
-                if (isZh) "排列组件" else "Arrange"
-            },
+            subtitle = if (isWidgetEditMode) (if (isZh) "编辑中" else "Editing") else "",
             active = isWidgetEditMode,
             accent = OpalPalette.AccentEmerald,
             iconContent = { tint ->

@@ -253,6 +253,22 @@ public class HostScreenWakeMonitorTest {
         }
     }
 
+    @Test
+    public void parsesVolumeKeysMarkedWithActiveAsteriskInGeteventDump() {
+        String dump = ""
+                + "add device 1: /dev/input/event1\n"
+                + "  name:     \"qpnp_pon\"\n"
+                + "  events:\n"
+                + "    KEY (0001): 0072* 0073*\n";
+
+        List<HostScreenWakeMonitor.DeviceSpec> devices =
+                HostScreenWakeMonitor.parseWakeDevicesFromDump(dump, p -> HostScreenWakeMonitor.SysfsDeviceInfo.EMPTY);
+
+        assertEquals(1, devices.size());
+        assertEquals("/dev/input/event1", devices.get(0).path);
+        assertTrue(devices.get(0).isVolumeKey);
+    }
+
     private static void writeUtf8(File file, String content) throws Exception {
         try (FileOutputStream fos = new FileOutputStream(file)) {
             fos.write(content.getBytes(StandardCharsets.UTF_8));

@@ -40,6 +40,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -51,6 +52,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -86,7 +88,6 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
-private const val DOCK_AUTO_HIDE_DELAY_MS = 2_600L
 
 private data class TaskbarAppSlot(
     val pkg: String,
@@ -107,19 +108,22 @@ fun DexMacTaskbar(
     allApps: List<InstalledAppEntry>,
     dockPinnedPkgs: List<String>,
     windows: List<CompositorWindow>,
-    showAppDrawer: Boolean,
+    showAppDrawer: Boolean = false,
     showExpose: Boolean,
     showSpotlight: Boolean = false,
     showControlCenter: Boolean = false,
+    showNotificationCenter: Boolean = false,
+    unreadNotificationCount: Int = 0,
     hasOpenOverlay: Boolean = false,
     isCompactWidth: Boolean = false,
     dockOpacity: Float = DockAppearancePolicy.DEFAULT_OPACITY,
     dockScale: Float = DockAppearancePolicy.DEFAULT_SCALE,
     imeActive: Boolean = false,
     onToggleSoftKeyboard: (() -> Unit)? = null,
-    onToggleAppDrawer: () -> Unit,
+    onToggleAppDrawer: () -> Unit = {},
     onOpenSearch: () -> Unit,
     onToggleControlCenter: () -> Unit = {},
+    onToggleNotificationCenter: () -> Unit = {},
     onToggleExpose: () -> Unit,
     onSendBackToFocused: () -> Unit,
     onShowDesktopToggle: () -> Unit,
@@ -209,16 +213,35 @@ fun DexMacTaskbar(
 
     var autoHideRevealed by remember { mutableStateOf(false) }
     var isPointerHoveringDock by remember { mutableStateOf(false) }
-    val anyPopoverOpen = hasOpenOverlay || showAppDrawer || showControlCenter || showSpotlight || showExpose
-    val dockShown = !dockCustom.autoHide || anyPopoverOpen || autoHideRevealed || isPointerHoveringDock
+    var isInteractingWithDock by remember { mutableStateOf(false) }
+    var lastDockInteractionToken by remember { mutableLongStateOf(0L) }
+    val anyPopoverOpen = hasOpenOverlay || showAppDrawer || showControlCenter || showNotificationCenter || showSpotlight || showExpose
+    val autoHideDelayMs = DockAppearancePolicy.autoHideDelayMs(dockCustom.autoHideDelaySec)
+    val dockShown = !dockCustom.autoHide || anyPopoverOpen || autoHideRevealed || isPointerHoveringDock || isInteractingWithDock
 
-    LaunchedEffect(dockCustom.autoHide, autoHideRevealed, isPointerHoveringDock, anyPopoverOpen) {
+    LaunchedEffect(
+        dockCustom.autoHide,
+        autoHideDelayMs,
+        autoHideRevealed,
+        isPointerHoveringDock,
+        isInteractingWithDock,
+        anyPopoverOpen,
+        lastDockInteractionToken,
+    ) {
         if (!dockCustom.autoHide) {
             autoHideRevealed = false
+            isInteractingWithDock = false
             return@LaunchedEffect
         }
-        if (autoHideRevealed && !isPointerHoveringDock && !anyPopoverOpen) {
-            delay(DOCK_AUTO_HIDE_DELAY_MS)
+        if (DockAppearancePolicy.shouldStartAutoHideCountdown(
+                autoHide = dockCustom.autoHide,
+                revealed = autoHideRevealed,
+                isPointerHovering = isPointerHoveringDock,
+                isInteracting = isInteractingWithDock,
+                anyPopoverOpen = anyPopoverOpen,
+            )
+        ) {
+            delay(autoHideDelayMs)
             autoHideRevealed = false
         }
     }
@@ -324,15 +347,36 @@ fun DexMacTaskbar(
                     if (!dockCustom.autoHide) return@pointerInput
                     awaitPointerEventScope {
                         while (true) {
-                            val ev = awaitPointerEvent()
-                            if (ev.changes.any { it.type == PointerType.Mouse }) {
-                                when (ev.type) {
-                                    PointerEventType.Enter, PointerEventType.Move -> {
+                            val ev = awaitPointerEvent(PointerEventPass.Initial)
+                            val anyPressed = ev.changes.any { it.pressed }
+                            val hasMouse = ev.changes.any { it.type == PointerType.Mouse }
+                            isInteractingWithDock = anyPressed
+                            when (ev.type) {
+                                PointerEventType.Press,
+                                PointerEventType.Move,
+                                PointerEventType.Release,
+                                PointerEventType.Scroll,
+                                -> {
+                                    autoHideRevealed = true
+                                    lastDockInteractionToken++
+                                    if (hasMouse) {
+                                        isPointerHoveringDock = true
+                                    }
+                                }
+                                PointerEventType.Enter -> {
+                                    if (hasMouse) {
                                         isPointerHoveringDock = true
                                         autoHideRevealed = true
+                                        lastDockInteractionToken++
                                     }
-                                    PointerEventType.Exit -> isPointerHoveringDock = false
                                 }
+                                PointerEventType.Exit -> {
+                                    if (hasMouse) {
+                                        isPointerHoveringDock = false
+                                        lastDockInteractionToken++
+                                    }
+                                }
+                                else -> {}
                             }
                         }
                     }
@@ -352,17 +396,11 @@ fun DexMacTaskbar(
                 }
 
             val leadingButtons: @Composable () -> Unit = {
-                GlassDockButton(
-                    glyph = ChromeGlyph.APPS_GRID,
-                    active = showAppDrawer,
-                    size = leadBtnSize,
-                    onClick = onToggleAppDrawer,
-                )
-                if (!isCompactWidth && dockCustom.showSearchButton) {
+                if (dockCustom.showSearchButton) {
                     GlassDockButton(
                         glyph = ChromeGlyph.SEARCH,
                         active = showSpotlight,
-                        size = searchBtnSize,
+                        size = if (isCompactWidth) leadBtnSize else searchBtnSize,
                         onClick = onOpenSearch,
                     )
                 }
@@ -384,6 +422,12 @@ fun DexMacTaskbar(
                         onClick = onToggleSoftKeyboard,
                     )
                 }
+                GlassDockNotificationButton(
+                    active = showNotificationCenter,
+                    unreadCount = unreadNotificationCount,
+                    size = navBtnSize,
+                    onClick = onToggleNotificationCenter,
+                )
                 GlassDockButton(
                     glyph = ChromeGlyph.HOME_DESKTOP,
                     active = false,
@@ -615,6 +659,55 @@ private fun GlassDockButton(
 }
 
 @Composable
+private fun GlassDockNotificationButton(
+    active: Boolean,
+    unreadCount: Int,
+    size: Dp = 34.dp,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape((size * 0.34f).coerceIn(9.dp, 16.dp))
+    Box(
+        modifier = Modifier
+            .size(size)
+            .clip(shape)
+            .background(if (active) OpalPalette.AccentBlue else OpalPalette.ChipFill)
+            .border(
+                width = 0.75.dp,
+                color = if (active) OpalPalette.AccentBlue else OpalPalette.BorderHairline,
+                shape = shape,
+            )
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        OpalGlyphIcon(
+            glyph = ChromeGlyph.NOTIFICATIONS,
+            tint = if (active) Color.White else OpalPalette.TextPrimary.copy(alpha = 0.86f),
+            size = size * 0.46f,
+        )
+        if (unreadCount > 0) {
+            val badgeText = if (unreadCount > 9) "9+" else "$unreadCount"
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 2.dp, end = 2.dp)
+                    .clip(CircleShape)
+                    .background(OpalPalette.AccentDanger)
+                    .padding(horizontal = 3.5.dp, vertical = 0.5.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                OpalText(
+                    text = badgeText,
+                    fontSize = 7.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun GlassDockSettingButton(
     active: Boolean,
     size: Dp = 38.dp,
@@ -724,14 +817,6 @@ fun DexAppDrawerPopover(
     modifier: Modifier = Modifier,
 ) {
     val launchCounts by AppPrefs.appLaunchCountsFlow.collectAsState()
-    var selectedProfileIdx by remember { mutableIntStateOf(0) }
-
-    val profileCode = when (selectedProfileIdx) {
-        1 -> BridgeProtocol.Profile.DESKTOP
-        2 -> BridgeProtocol.Profile.PORTRAIT
-        3 -> BridgeProtocol.Profile.TABLET
-        else -> BridgeProtocol.Profile.AUTO
-    }
 
     val byKey = remember(apps) { apps.associateBy { it.appKey } }
     val unifiedItems = remember(apps, desktopPkgs, dockPinnedPkgs, launchCounts) {
@@ -759,24 +844,12 @@ fun DexAppDrawerPopover(
         onSelectApp = { item ->
             val entry = byKey[item.appKey]
                 ?: InstalledAppEntry(item.pkg, item.activityClass, item.label, item.userId, item.profileType)
-            onLaunch(entry, profileCode)
+            onLaunch(entry, BridgeProtocol.Profile.AUTO)
         },
         onContextApp = { item, rootPos ->
             val entry = byKey[item.appKey]
                 ?: InstalledAppEntry(item.pkg, item.activityClass, item.label, item.userId, item.profileType)
             onContextApp(entry, rootPos)
-        },
-        topControlsContent = {
-            OpalSegmentedRow(
-                options = listOf(
-                    stringResource(R.string.taskbar_profile_auto),
-                    stringResource(R.string.taskbar_profile_desktop),
-                    stringResource(R.string.taskbar_profile_portrait),
-                    stringResource(R.string.taskbar_profile_tablet),
-                ),
-                selectedIndex = selectedProfileIdx,
-                onSelect = { selectedProfileIdx = it },
-            )
         },
         modifier = modifier,
     )

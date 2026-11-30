@@ -627,4 +627,65 @@ public class ExternalMouseRouterTest {
         assertEquals(2, bindCount[0]);
         assertEquals(1, router.getBoundMouseCount());
     }
+
+    @Test
+    public void pointerSizeAvoidsPalmRejectionAndStylusPenMouseIsExcludedFromBinding() throws Exception {
+        // Active finger touch / mapped left click uses realistic small fingertip size (never 1.0f full-palm)
+        assertEquals(0.04f, MouseRoutingPolicy.resolveInjectedPointerSize(
+                MouseRoutingPolicy.ACTION_DOWN, 1 /* TOOL_TYPE_FINGER */), 0.0001f);
+        assertEquals(0.04f, MouseRoutingPolicy.resolveInjectedPointerSize(
+                MouseRoutingPolicy.ACTION_MOVE, 1 /* TOOL_TYPE_FINGER */), 0.0001f);
+        // Up / cancel / scroll / hover / mouse / stylus use 0.0f
+        assertEquals(0.0f, MouseRoutingPolicy.resolveInjectedPointerSize(
+                MouseRoutingPolicy.ACTION_UP, 1 /* TOOL_TYPE_FINGER */), 0.0001f);
+        assertEquals(0.0f, MouseRoutingPolicy.resolveInjectedPointerSize(
+                MouseRoutingPolicy.ACTION_CANCEL, 1 /* TOOL_TYPE_FINGER */), 0.0001f);
+        assertEquals(0.0f, MouseRoutingPolicy.resolveInjectedPointerSize(
+                MouseRoutingPolicy.ACTION_SCROLL, 3 /* TOOL_TYPE_MOUSE */), 0.0001f);
+        assertEquals(0.0f, MouseRoutingPolicy.resolveInjectedPointerSize(
+                MouseRoutingPolicy.ACTION_HOVER_MOVE, 3 /* TOOL_TYPE_MOUSE */), 0.0001f);
+        assertEquals(0.0f, MouseRoutingPolicy.resolveInjectedPointerSize(
+                MouseRoutingPolicy.ACTION_DOWN, 2 /* TOOL_TYPE_STYLUS */), 0.0001f);
+
+        // Tablet stylus companion HID mouse devices (e.g. Xiaomi Focus Pen Pro Mouse) must not be bound
+        assertTrue(MouseRoutingPolicy.isStylusCompanionMouseDevice("Xiaomi Focus Pen Pro Mouse"));
+        assertTrue(MouseRoutingPolicy.isStylusCompanionMouseDevice("Samsung S Pen"));
+        assertFalse(MouseRoutingPolicy.isStylusCompanionMouseDevice("BT5.0 Mouse"));
+        assertFalse(MouseRoutingPolicy.isPhysicalMouse(
+                "Xiaomi Focus Pen Pro Mouse", MouseRoutingPolicy.SOURCE_MOUSE | MouseRoutingPolicy.SOURCE_KEYBOARD,
+                false, true));
+        assertTrue(MouseRoutingPolicy.isPhysicalMouse(
+                "BT5.0 Mouse", MouseRoutingPolicy.SOURCE_MOUSE, false, true));
+
+        // Repeated MOUSE_TARGET_PIN_LOCAL_DISPLAY0 (e.g. DesktopActivity onStart + onResume) must not churn
+        File tmpDir = java.nio.file.Files.createTempDirectory("opal_mouse_pin_test").toFile();
+        DaemonConfig cfg = new DaemonConfig(new File(tmpDir, "v2.conf"), new File(tmpDir, "profiles.conf"));
+        final int[] bindCount = {0};
+        final int[] unbindCount = {0};
+        ExternalMouseEventSynthesizer fakeSynth = new ExternalMouseEventSynthesizer(null) {
+            @Override boolean isReady() { return true; }
+            @Override String getDisplayUniqueId(int displayId) { return displayId == 0 ? "local:4630947038039379843" : null; }
+            @Override int getDisplayPhysicalPort(int displayId) { return displayId == 0 ? 0 : -1; }
+            @Override int detectHardwareInputFlags() { return 0; }
+            @Override CandidateScanResult scanCandidateDevices() {
+                Map<String, CandidateDevice> map = new LinkedHashMap<>();
+                map.put("desc-mouse-1", new CandidateDevice(
+                        "BT5.0 Mouse", "desc-mouse-1", "bluetooth:aa:bb:cc",
+                        MouseRoutingPolicy.SOURCE_MOUSE, 0, true, true, false));
+                return new CandidateScanResult(map, true);
+            }
+            @Override int bindSingle(String descriptor, String location, String displayUniqueId, int displayPort) {
+                bindCount[0]++;
+                return 1;
+            }
+            @Override void unbindSingle(BoundMouse bm) { unbindCount[0]++; }
+        };
+        ExternalMouseRouter router = new ExternalMouseRouter(null, cfg, null, fakeSynth);
+        router.setMouseTarget(BridgeProtocol.MOUSE_TARGET_PIN_LOCAL_DISPLAY0, -1);
+        assertEquals(1, bindCount[0]);
+        assertEquals(0, unbindCount[0]);
+        router.setMouseTarget(BridgeProtocol.MOUSE_TARGET_PIN_LOCAL_DISPLAY0, -1);
+        assertEquals(1, bindCount[0]);
+        assertEquals(0, unbindCount[0]);
+    }
 }

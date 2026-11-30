@@ -165,10 +165,16 @@ internal fun BoxScope.WorkspaceOverlayHost(
         )
     }
 
-    // Notification Center & Heads-Up Banner
+    // Notification Center & Heads-Up Banner (Notification Center anchors to the active Dock edge)
     WorkspaceNotificationsHost(
         ui = ui,
         maxHeight = maxHeight,
+        canvasW = canvasW,
+        densityVal = densityVal,
+        isCompactWidth = isCompactWidth,
+        dockVisible = dockVisible,
+        dockCustom = dockCustom,
+        dockEdgeInsets = dockEdgeInsets,
         hasFullscreenWindow = hasFullscreenWindow,
     )
 
@@ -359,17 +365,19 @@ internal fun BoxScope.WorkspaceOverlayHost(
     }
 
     // Cross-display Yuyan companion plugin Floating Candidate Bar + Desktop Soft Keyboard
+    // Keep strictly above Spotlight (10_048f) and modal scrims (10_055f..10_060f) so typing in
+    // Spotlight or any local modal input never renders the IME behind a backdrop scrim.
     io.github.lengsukq.opaldesk.ime.OpalCompositorImeOverlay(
         focusedWindow = scene.focusedWindow,
         canvasW = canvasW,
         canvasH = canvasH,
         dockInsetDp = if (!hasFullscreenWindow && dockVisible) effectiveDockInsetDp else 0f,
-        modifier = Modifier.zIndex(10_045f),
+        modifier = Modifier.zIndex(10_065f),
     )
 
     // Crisp macOS Arrow Cursor Overlay (for External Monitor Presentation Trackpad / Mouse mode)
     virtualCursorPx?.let { pos ->
-        Box(modifier = Modifier.fillMaxSize().zIndex(10_050f)) {
+        Box(modifier = Modifier.fillMaxSize().zIndex(10_070f)) {
             MacVirtualPointerCursor(positionPx = pos)
         }
     }
@@ -379,6 +387,12 @@ internal fun BoxScope.WorkspaceOverlayHost(
 private fun BoxScope.WorkspaceNotificationsHost(
     ui: WorkspaceUiState,
     maxHeight: Dp,
+    canvasW: Int,
+    densityVal: Float,
+    isCompactWidth: Boolean,
+    dockVisible: Boolean,
+    dockCustom: io.github.lengsukq.opaldesk.prefs.DockCustomizationConfig,
+    dockEdgeInsets: DockEdgeInsetsDp,
     hasFullscreenWindow: Boolean,
 ) {
     val ctx = LocalContext.current
@@ -389,8 +403,61 @@ private fun BoxScope.WorkspaceNotificationsHost(
     val notifAccessGranted by io.github.lengsukq.opaldesk.notifications.OpalNotificationStore.accessGrantedFlow.collectAsState()
     val doNotDisturb by io.github.lengsukq.opaldesk.notifications.OpalNotificationStore.doNotDisturbFlow.collectAsState()
 
-    if (ui.showNotificationCenter && !hasFullscreenWindow) {
-        val ncMaxH = (maxHeight - (CompositorGeometry.TOP_BAR_DP + 32f).dp).coerceAtLeast(240.dp)
+    val ncBottomPadDp = if (dockVisible && dockEdgeInsets.bottom > 0f) dockEdgeInsets.bottom + 10f else 16f
+    val ncTopPadDp = CompositorGeometry.TOP_BAR_DP + (if (dockVisible && dockEdgeInsets.top > 0f) dockEdgeInsets.top + 10f else 12f)
+    val ncStartPadDp = if (dockVisible && dockEdgeInsets.left > 0f) dockEdgeInsets.left + 10f else 12f
+    val ncEndPadDp = if (dockVisible && dockEdgeInsets.right > 0f) dockEdgeInsets.right + 10f else 12f
+    val canvasWidthDp = if (densityVal > 0f) canvasW / densityVal else 0f
+    val ncHorizontalShiftDp = when {
+        isCompactWidth || !dockVisible || dockEdgeInsets.bottom <= 0f -> 0f
+        canvasWidthDp >= 900f -> 140f
+        else -> 76f
+    }
+    val ncOpenFromTop = dockVisible && !dockCustom.orbMode && dockCustom.position == io.github.lengsukq.opaldesk.prefs.DockPosition.TOP
+    val ncAnchorModifier = when {
+        ncOpenFromTop -> Modifier
+            .align(Alignment.TopCenter)
+            .padding(top = ncTopPadDp.dp, start = 12.dp, end = 12.dp)
+            .zIndex(10_028f)
+        dockVisible && !dockCustom.orbMode && dockCustom.position == io.github.lengsukq.opaldesk.prefs.DockPosition.LEFT -> Modifier
+            .align(Alignment.CenterStart)
+            .padding(start = ncStartPadDp.dp, end = 12.dp, top = (CompositorGeometry.TOP_BAR_DP + 8f).dp, bottom = 16.dp)
+            .zIndex(10_028f)
+        dockVisible && !dockCustom.orbMode && dockCustom.position == io.github.lengsukq.opaldesk.prefs.DockPosition.RIGHT -> Modifier
+            .align(Alignment.CenterEnd)
+            .padding(start = 12.dp, end = ncEndPadDp.dp, top = (CompositorGeometry.TOP_BAR_DP + 8f).dp, bottom = 16.dp)
+            .zIndex(10_028f)
+        else -> Modifier
+            .align(Alignment.BottomCenter)
+            .then(if (ncHorizontalShiftDp != 0f) Modifier.offset(x = ncHorizontalShiftDp.dp) else Modifier)
+            .padding(start = 12.dp, end = 12.dp, bottom = ncBottomPadDp.dp)
+            .zIndex(10_028f)
+    }
+    val ncVerticalReserveDp = if (ncOpenFromTop) ncTopPadDp + 24f else CompositorGeometry.TOP_BAR_DP + ncBottomPadDp + 20f
+    val ncMaxH = (maxHeight - ncVerticalReserveDp.dp).coerceAtLeast(240.dp)
+
+    AnimatedVisibility(
+        visible = ui.showNotificationCenter && !hasFullscreenWindow,
+        enter = fadeIn(tween(180)) +
+            slideInVertically(tween(220, easing = FastOutSlowInEasing)) {
+                if (ncOpenFromTop) -it / 8 else it / 6
+            } +
+            scaleIn(
+                tween(220, easing = FastOutSlowInEasing),
+                initialScale = 0.94f,
+                transformOrigin = TransformOrigin(0.5f, if (ncOpenFromTop) 0f else 1f),
+            ),
+        exit = fadeOut(tween(140)) +
+            slideOutVertically(tween(160, easing = FastOutSlowInEasing)) {
+                if (ncOpenFromTop) -it / 10 else it / 8
+            } +
+            scaleOut(
+                tween(160, easing = FastOutSlowInEasing),
+                targetScale = 0.95f,
+                transformOrigin = TransformOrigin(0.5f, if (ncOpenFromTop) 0f else 1f),
+            ),
+        modifier = ncAnchorModifier,
+    ) {
         DesktopNotificationCenterPopover(
             notifications = notifications,
             accessGranted = notifAccessGranted,
@@ -410,10 +477,6 @@ private fun BoxScope.WorkspaceNotificationsHost(
                 ui.showNotificationCenter = false
                 io.github.lengsukq.opaldesk.notifications.OpalNotificationStore.openNotificationAccessSettings(ctx)
             },
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(top = (CompositorGeometry.TOP_BAR_DP + 8f).dp, end = 12.dp)
-                .zIndex(10_028f),
         )
     }
 

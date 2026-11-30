@@ -66,6 +66,29 @@ object DockAppearancePolicy {
     const val DEFAULT_ORB_OPACITY = 0.85f
     private const val HIGH_OPACITY_TARGET_ALPHA = 0.94f
 
+    const val MIN_AUTO_HIDE_DELAY_SEC = 2
+    const val MAX_AUTO_HIDE_DELAY_SEC = 10
+    const val DEFAULT_AUTO_HIDE_DELAY_SEC = 3
+
+    fun clampAutoHideDelaySec(raw: Int): Int =
+        raw.coerceIn(MIN_AUTO_HIDE_DELAY_SEC, MAX_AUTO_HIDE_DELAY_SEC)
+
+    fun autoHideDelayMs(delaySec: Int): Long =
+        clampAutoHideDelaySec(delaySec) * 1_000L
+
+    /**
+     * Returns true only when the auto-hide countdown should actively tick down.
+     * Any active pointer hover, touch/drag/scroll interaction on the Dock, or open popover
+     * pauses and resets the countdown so the Dock never hides mid-interaction.
+     */
+    fun shouldStartAutoHideCountdown(
+        autoHide: Boolean,
+        revealed: Boolean,
+        isPointerHovering: Boolean,
+        isInteracting: Boolean,
+        anyPopoverOpen: Boolean,
+    ): Boolean = autoHide && revealed && !isPointerHovering && !isInteracting && !anyPopoverOpen
+
     fun clampOpacity(raw: Float): Float =
         if (raw.isFinite()) raw.coerceIn(MIN_OPACITY, MAX_OPACITY) else DEFAULT_OPACITY
 

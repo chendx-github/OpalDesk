@@ -56,12 +56,11 @@ internal fun DexAudioSettingsSection(
 
     // 1. Audio Output & Cast Mute Routing
     DexSettingsGroupCard(
-        title = if (isZh) "音频输出与投屏静音" else "Audio Output & Cast Routing",
-        subtitle = if (isZh) "解决便携屏无音响问题，或控制投屏时本机静音策略" else "Route audio to phone speaker or split between host and DeX",
+        title = if (isZh) "音频输出与投屏" else "Audio Output",
     ) {
         OpalSwitchRow(
-            title = if (isZh) "全部用本机播放（便携屏无音响）" else "Force Phone Speaker Playback",
-            subtitle = if (isZh) "强制将所有外接屏与 DeX 媒体声音保留在手机扬声器/耳机输出" else "Keep all DeX & external display audio playing on the phone",
+            title = if (isZh) "全部用本机播放" else "Force Phone Speaker",
+            subtitle = if (isZh) "便携屏无音响时强制本机发声" else "Play all audio on phone speaker",
             checked = forcePhoneSpeaker,
             onCheckedChange = { enabled ->
                 bridge.setForcePhoneSpeakerAsync(ctx, enabled) {
@@ -105,20 +104,16 @@ internal fun DexAudioSettingsSection(
         )
         DexSettingsDivider()
         OpalSwitchRow(
-            title = if (isZh) "允许接收端麦克风回传" else "Remote Microphone Uplink",
-            subtitle = if (isZh) "无线投屏时可使用电脑/平板麦克风进行语音通话或录音" else "Use receiver microphone during remote cast sessions",
+            title = if (isZh) "接收端麦克风回传" else "Remote Microphone",
+            subtitle = "",
             checked = remoteMicEnabled,
             onCheckedChange = { enabled ->
                 bridge.setRemoteMediaConfigAsync(ctx, enabled, effectiveCamera)
             },
         )
         OpalSwitchRow(
-            title = if (isZh) "虚拟摄像头回传（需 Root 增强）" else "Remote Camera Uplink (Root)",
-            subtitle = if (canUseRootCamera) {
-                if (isZh) "Root 增强已就绪，可桥接接收端摄像头" else "Root enhancement active for virtual camera bridge"
-            } else {
-                if (isZh) "当前为免 Root 模式，此项仅在 Root 增强下可用" else "Requires Root enhancement mode on host daemon"
-            },
+            title = if (isZh) "虚拟摄像头回传" else "Remote Camera",
+            subtitle = if (canUseRootCamera) "" else (if (isZh) "需开启 Root 增强" else "Requires Root enhancement"),
             checked = effectiveCamera,
             onCheckedChange = { enabled ->
                 if (enabled && !canUseRootCamera) {
@@ -136,8 +131,7 @@ internal fun DexAudioSettingsSection(
 
     // 2. Media Control & Notification Listener Permission
     DexSettingsGroupCard(
-        title = if (isZh) "媒体控制与通知使用权" else "Media Control & Notification Access",
-        subtitle = if (isZh) "授权后可在 DeX 顶栏与控制中心实时同步音乐封面、进度与通知" else "Enable to sync now-playing media controls and notifications",
+        title = if (isZh) "通知与媒体权限" else "Notification Access",
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -229,28 +223,23 @@ internal fun DexInputImeSettingsSection(
 
     // 1. DeX IME Mode & Yuyan Synergy
     DexSettingsGroupCard(
-        title = if (isZh) "DeX 输入法与语燕协同" else "DeX IME & Yuyan Synergy",
-        subtitle = if (isZh) "配置外接屏输入法显示位置、锁定输入法与实体键盘行为" else "Configure IME display routing, keyboard lock and hardware keyboard policy",
+        title = if (isZh) "输入法与语燕协同" else "IME & Yuyan",
     ) {
-        OpalText(text = if (isZh) "DeX 输入法显示模式" else "DeX IME Display Mode", fontSize = 12.5.sp, color = OpalPalette.TextSecondary)
+        OpalText(text = if (isZh) "输入法显示位置" else "IME Display Mode", fontSize = 12.5.sp, color = OpalPalette.TextSecondary)
         val modeIdx = displayMode.coerceIn(
             BridgeProtocol.DexImeDisplayMode.AUTO,
             BridgeProtocol.DexImeDisplayMode.FALLBACK_HOST,
         )
         OpalSegmentedRow(
-            options = if (isZh) listOf("智能跟随", "始终在 DeX 显示", "回落手机主屏") else listOf("Auto", "Always DeX", "Host Screen"),
+            options = if (isZh) listOf("智能跟随", "DeX 桌面", "手机主屏") else listOf("Auto", "DeX", "Host"),
             selectedIndex = modeIdx,
             onSelect = { nextMode ->
                 bridge.setDexImeConfigAsync(ctx, displayMode = nextMode)
             },
         )
         OpalSwitchRow(
-            title = if (isZh) "启用语燕输入法 DeX 协同" else "Enable Yuyan IME Synergy",
-            subtitle = if (imeState.pluginImeInstalled) {
-                if (isZh) "已检测到内置语燕插件，开启后在 DeX 中自动锁定并直通候选词" else "Yuyan plugin detected; auto-locks and bridges candidates in DeX"
-            } else {
-                if (isZh) "未检测到语燕插件，开启后将预设锁定并在安装后生效" else "Yuyan plugin not detected yet; preference will apply once installed"
-            },
+            title = if (isZh) "语燕输入法协同" else "Yuyan IME Synergy",
+            subtitle = if (imeState.pluginImeInstalled) "" else (if (isZh) "未安装语燕插件" else "Plugin not installed"),
             checked = yuyanEnabled,
             onCheckedChange = { enabled ->
                 if (enabled) {
@@ -283,14 +272,14 @@ internal fun DexInputImeSettingsSection(
             )
         }
         OpalSwitchRow(
-            title = if (isZh) "投屏时自动接管直输通道" else "Auto-bridge IME on Cast",
-            subtitle = if (isZh) "远端电脑键盘直接输入中文，无需反复切换系统输入法" else "Type smoothly from remote computer keyboard during cast",
+            title = if (isZh) "投屏时自动接管输入" else "Auto-bridge IME on Cast",
+            subtitle = "",
             checked = autoBridgeOnCast,
             onCheckedChange = { enabled -> bridge.setDexImeConfigAsync(ctx, autoBridgeImeOnCast = enabled) },
         )
         OpalSwitchRow(
-            title = if (isZh) "投屏时静音手机端软键盘" else "Mute Host Soft Keyboard on Cast",
-            subtitle = if (isZh) "避免在无线投屏输入时在手机屏幕上频繁弹出虚拟键盘" else "Prevent soft keyboard popups on phone while casting",
+            title = if (isZh) "投屏时隐藏手机软键盘" else "Mute Host Soft Keyboard",
+            subtitle = "",
             checked = muteHostOnCast,
             onCheckedChange = { enabled -> bridge.setDexImeConfigAsync(ctx, muteHostOnCast = enabled) },
         )
@@ -310,13 +299,12 @@ internal fun DexInputImeSettingsSection(
 
     // 2. Key Bindings, Pointer & Trackpad
     DexSettingsGroupCard(
-        title = if (isZh) "键鼠映射与触控板灵敏度" else "Key Bindings & Pointer",
-        subtitle = if (isZh) "自定义全局快捷键、鼠标指针速度与焦点路由" else "Customize key/mouse bindings, pointer speed and routing",
+        title = if (isZh) "键鼠与快捷键" else "Pointer & Shortcuts",
     ) {
         DexSettingsActionRow(
-            title = if (isZh) "自定义键鼠映射编辑器" else "Key & Mouse Binding Editor",
-            subtitle = if (isZh) "当前已配置 ${inputBindings.size} 条映射规则" else "${inputBindings.size} custom binding rules configured",
-            actionLabel = if (isZh) "打开编辑器" else "Open Editor",
+            title = if (isZh) "键鼠映射" else "Key & Mouse Bindings",
+            subtitle = if (isZh) "${inputBindings.size} 条规则" else "${inputBindings.size} rules",
+            actionLabel = if (isZh) "编辑" else "Edit",
             filled = true,
             onClick = {
                 onDismiss()
@@ -348,8 +336,8 @@ internal fun DexInputImeSettingsSection(
             onSelect = { AppPrefs.setMouseTarget(ctx, it) },
         )
         OpalSwitchRow(
-            title = if (isZh) "启用全局工作站快捷键" else "Enable Global Workstation Shortcuts",
-            subtitle = if (isZh) "支持 Alt+Tab、Win+Space 搜索、分屏等桌面快捷键" else "Allow Alt+Tab, Spotlight search and window tiling hotkeys",
+            title = if (isZh) "全局快捷键" else "Global Shortcuts",
+            subtitle = "",
             checked = globalShortcuts,
             onCheckedChange = { AppPrefs.setGlobalShortcutsEnabled(ctx, it) },
         )
@@ -373,24 +361,23 @@ internal fun DexWindowsSettingsSection(
 
     // 1. Multitasking & Layout Memory
     DexSettingsGroupCard(
-        title = if (isZh) "窗口形态与多任务" else "Window Behavior & Multitasking",
-        subtitle = if (isZh) "管理退出时的窗口布局记忆、虚拟屏配额与分屏辅助" else "Configure layout retention, virtual display quota and multitasking",
+        title = if (isZh) "窗口与多任务" else "Windows & Multitasking",
     ) {
         OpalSwitchRow(
-            title = if (isZh) "互换窗口左右按钮位置" else "Swap Window Header Buttons",
-            subtitle = if (isZh) "将左上角关闭/最小化/全屏（3 键）与右上角分屏/置顶/形态/重载（5 键）互换，全局持久化并应用于所有插槽" else "Swap left traffic lights (3) with right utility buttons (5) globally across all slots",
+            title = if (isZh) "互换窗口左右按钮" else "Swap Window Header Buttons",
+            subtitle = "",
             checked = swapHeaderButtons,
             onCheckedChange = { AppPrefs.setSwapWindowHeaderButtons(ctx, it) },
         )
         OpalSwitchRow(
-            title = if (isZh) "退出桌面时记住窗口布局" else "Keep Window Layout on Exit",
-            subtitle = if (isZh) "保留各应用窗口大小与自由/分屏位置偏好" else "Remember each app's floating or tiled window bounds",
+            title = if (isZh) "退出时记住窗口布局" else "Keep Layout on Exit",
+            subtitle = "",
             checked = working.keepLayoutOnExit,
             onCheckedChange = { ProfileConfigStore.setWorkingKeepLayoutOnExit(it) },
         )
         OpalSwitchRow(
-            title = if (isZh) "启动桌面时自动恢复上次布局" else "Auto-restore Saved Layout",
-            subtitle = if (isZh) "重新进入 DeX 桌面时自动打开当前插槽已保存的窗口" else "Reopen saved windows automatically when entering DeX",
+            title = if (isZh) "启动时自动恢复布局" else "Auto-restore Layout",
+            subtitle = "",
             checked = working.autoRestoreLayout,
             onCheckedChange = { ProfileConfigStore.setWorkingAutoRestoreLayout(it) },
         )
@@ -430,27 +417,26 @@ internal fun DexWindowsSettingsSection(
 
     // 2. App Drawer & Quick Maintenance
     DexSettingsGroupCard(
-        title = if (isZh) "桌面效率与窗口维护" else "Desktop Helpers & Maintenance",
-        subtitle = if (isZh) "控制应用抽屉排序与桌面快捷图标" else "Adjust app drawer sorting and quick workspace cleanup",
+        title = if (isZh) "桌面与维护" else "Desktop & Maintenance",
     ) {
         OpalSwitchRow(
-            title = if (isZh) "按使用频率智能排序应用" else "Sort Apps by Usage",
-            subtitle = if (isZh) "在应用抽屉中优先展示最常用的应用" else "Pin frequently launched apps near the top",
+            title = if (isZh) "按常用频率排序应用" else "Sort Apps by Usage",
+            subtitle = "",
             checked = sortByUsage,
             onCheckedChange = { AppPrefs.setSortAppsByUsage(ctx, it) },
         )
         OpalSwitchRow(
-            title = if (isZh) "显示桌面新手引导图标" else "Show Desktop Guide Icon",
-            subtitle = if (isZh) "在桌面保留 OpalDesk 使用指南快捷入口" else "Keep the OpalDesk feature guide icon on desktop",
+            title = if (isZh) "显示桌面使用指南图标" else "Show Guide Icon",
+            subtitle = "",
             checked = showGuideIcon,
             onCheckedChange = { AppPrefs.setDesktopGuideIconVisible(ctx, it) },
         )
         if (status.connected) {
             DexSettingsDivider()
             DexSettingsActionRow(
-                title = if (isZh) "清理当前桌面窗口" else "Close All Open Windows",
-                subtitle = if (isZh) "当前共有 ${status.windowCount} 个打开的窗口" else "${status.windowCount} open windows right now",
-                actionLabel = if (isZh) "关闭全部窗口" else "Close All",
+                title = if (isZh) "关闭全部窗口" else "Close All Windows",
+                subtitle = if (isZh) "${status.windowCount} 个运行中" else "${status.windowCount} open",
+                actionLabel = if (isZh) "全部关闭" else "Close All",
                 accent = OpalPalette.AccentAmber,
                 onClick = { bridge.closeAllWindowsAsync(removeTasks = false) },
             )
@@ -474,8 +460,7 @@ internal fun DexSystemDiagSettingsSection(
 
     // 1. Shizuku / Daemon Runtime Status
     DexSettingsGroupCard(
-        title = if (isZh) "Shizuku / 守护进程状态" else "Shizuku & Daemon Status",
-        subtitle = if (isZh) "查看主机合成器运行状态与自动激活偏好" else "Inspect host compositor health and activation preferences",
+        title = if (isZh) "引擎与激活" else "Engine & Activation",
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -491,7 +476,7 @@ internal fun DexSystemDiagSettingsSection(
                 color = if (status.connected) OpalPalette.AccentEmerald else OpalPalette.AccentAmber,
             )
             OpalButton(
-                label = if (isZh) "刷新状态" else "Refresh",
+                label = if (isZh) "刷新" else "Refresh",
                 compact = true,
                 filled = false,
                 accent = OpalPalette.AccentCyan,
@@ -509,7 +494,7 @@ internal fun DexSystemDiagSettingsSection(
                 val base = "${status.canvasWidth}×${status.canvasHeight} · ${status.canvasDpi}dpi · VD ${status.activeVdCount}/${status.maxVdCount}"
                 "$base · ${status.injectBackendLabel}"
             } else {
-                if (isZh) "请前往控制台通过 Shizuku、无线调试或 Root 激活引擎" else "Activate the engine from Console via Shizuku, Wireless ADB or Root"
+                if (isZh) "请前往控制台激活引擎" else "Activate engine from Console"
             },
             fontSize = 11.5.sp,
             color = OpalPalette.TextSecondary,
@@ -517,7 +502,7 @@ internal fun DexSystemDiagSettingsSection(
         DexSettingsDivider()
         OpalSwitchRow(
             title = if (isZh) "启动时自动通过 Shizuku 激活" else "Auto-activate via Shizuku",
-            subtitle = if (isZh) "检测到 Shizuku 已授权时自动拉起主机守护进程" else "Start host daemon automatically when Shizuku is ready",
+            subtitle = "",
             checked = autoShizuku,
             onCheckedChange = { enabled ->
                 autoShizuku = enabled
@@ -526,7 +511,7 @@ internal fun DexSystemDiagSettingsSection(
         )
         OpalSwitchRow(
             title = if (isZh) "启动时自动尝试 Root 激活" else "Auto-activate via Root",
-            subtitle = if (isZh) "仅在已授予 Root 权限的设备上启用" else "Only for devices with Root permission granted",
+            subtitle = "",
             checked = autoRoot,
             onCheckedChange = { enabled ->
                 autoRoot = enabled
@@ -537,13 +522,12 @@ internal fun DexSystemDiagSettingsSection(
 
     // 2. Diagnostics, FAQ & Version Info
     DexSettingsGroupCard(
-        title = if (isZh) "诊断日志、帮助与版本" else "Diagnostics, FAQ & Version",
-        subtitle = if (isZh) "遇到黑屏、输入或投屏问题时可一键上报诊断信息" else "Upload diagnostics logs or browse troubleshooting FAQ",
+        title = if (isZh) "诊断与关于" else "Diagnostics & About",
     ) {
         DexSettingsActionRow(
-            title = if (isZh) "一键上传诊断日志" else "Upload Diagnostic Logs",
-            subtitle = if (isZh) "打包脱敏后的主机与守护进程日志用于快速定位问题" else "Package sanitized host & daemon logs for troubleshooting",
-            actionLabel = if (isZh) "上传日志" else "Upload Logs",
+            title = if (isZh) "上传诊断日志" else "Upload Logs",
+            subtitle = "",
+            actionLabel = if (isZh) "上传" else "Upload",
             filled = true,
             accent = OpalPalette.AccentBlue,
             onClick = {
@@ -553,9 +537,9 @@ internal fun DexSystemDiagSettingsSection(
         )
         DexSettingsDivider()
         DexSettingsActionRow(
-            title = if (isZh) "常见问题 FAQ" else "Frequently Asked Questions",
-            subtitle = if (isZh) "查看外接屏、输入法、触控板与投屏排障指南" else "Browse guides for external display, IME, trackpad and casting",
-            actionLabel = if (isZh) "打开 FAQ" else "Open FAQ",
+            title = if (isZh) "常见问题 FAQ" else "FAQ",
+            subtitle = "",
+            actionLabel = if (isZh) "查看" else "Open",
             accent = OpalPalette.AccentEmerald,
             onClick = {
                 onDismiss()

@@ -10,6 +10,103 @@ import kotlin.math.roundToInt
  * [io.github.lengsukq.opaldesk.BridgeService], [io.github.lengsukq.opaldesk.ExternalDesktopActivity],
  * [io.github.lengsukq.opaldesk.MainActivity], and [RemoteTrackpadActivity].
  */
+/**
+ * Pure JVM-testable coordinator tracking auto-projected external displays, explicit user
+ * dismissals ("退出外接桌面" / "退出投屏"), and launch generations so async/delayed fallback
+ * launches never reopen the external desktop after the user exits.
+ */
+internal class ExternalAutoLaunchTracker {
+    private var lastProjectedDisplayId: Int = -1
+    private var userDismissedDisplayId: Int = -1
+    private var launchGeneration: Long = 1L
+
+    @Synchronized
+    fun currentLaunchToken(): Long = launchGeneration
+
+    @Synchronized
+    fun shouldAutoProject(
+        primaryDisplayId: Int,
+        autoExternalEnabled: Boolean,
+    ): Boolean {
+        if (!autoExternalEnabled || primaryDisplayId <= 0) return false
+        if (primaryDisplayId == userDismissedDisplayId) return false
+        if (primaryDisplayId == lastProjectedDisplayId) return false
+        return true
+    }
+
+    /**
+     * Records a display launch attempt and returns a generation token, or `-1L` when
+     * auto-launch is suppressed because the user explicitly dismissed [displayId].
+     */
+    @Synchronized
+    fun beginLaunch(
+        displayId: Int,
+        userInitiated: Boolean,
+    ): Long {
+        if (displayId <= 0) return -1L
+        if (!userInitiated && displayId == userDismissedDisplayId) return -1L
+        if (userInitiated) {
+            userDismissedDisplayId = -1
+        }
+        lastProjectedDisplayId = displayId
+        launchGeneration += 1L
+        return launchGeneration
+    }
+
+    @Synchronized
+    fun isLaunchTokenActive(
+        displayId: Int,
+        token: Long,
+    ): Boolean =
+        token >= 1L &&
+            token == launchGeneration &&
+            displayId > 0 &&
+            displayId != userDismissedDisplayId
+
+    @Synchronized
+    fun markUserDismissed(displayId: Int) {
+        launchGeneration += 1L
+        val effectiveId = if (displayId > 0) displayId else lastProjectedDisplayId
+        if (effectiveId > 0) {
+            userDismissedDisplayId = effectiveId
+        }
+        lastProjectedDisplayId = -1
+    }
+
+    @Synchronized
+    fun onDisplayRemoved(displayId: Int) {
+        if (displayId == lastProjectedDisplayId) {
+            lastProjectedDisplayId = -1
+        }
+        if (displayId == userDismissedDisplayId) {
+            userDismissedDisplayId = -1
+        }
+        launchGeneration += 1L
+    }
+
+    @Synchronized
+    fun onNoPrimaryExternalDisplay() {
+        lastProjectedDisplayId = -1
+    }
+
+    @Synchronized
+    fun snapshotDismissedDisplayId(): Int = userDismissedDisplayId
+
+    @Synchronized
+    fun snapshotLastProjectedDisplayId(): Int = lastProjectedDisplayId
+
+    @Synchronized
+    fun reset() {
+        lastProjectedDisplayId = -1
+        userDismissedDisplayId = -1
+        launchGeneration = 1L
+    }
+}
+
+internal object ExternalAutoLaunchState {
+    val tracker = ExternalAutoLaunchTracker()
+}
+
 object ExternalDisplayPolicy {
     // Public android.view.Display constants mirrored for zero-Android-runtime JVM testing
     const val DEFAULT_DISPLAY_ID = 0

@@ -106,6 +106,7 @@ internal fun BoxScope.WorkspaceWindowLayer(
     )
     val showDesktopGuideIcon by AppPrefs.showDesktopGuideIconFlow.collectAsState()
     val notifications by io.github.lengsukq.opaldesk.notifications.OpalNotificationStore.notificationsFlow.collectAsState()
+    val notifAccessGranted by io.github.lengsukq.opaldesk.notifications.OpalNotificationStore.accessGrantedFlow.collectAsState()
     val doNotDisturb by io.github.lengsukq.opaldesk.notifications.OpalNotificationStore.doNotDisturbFlow.collectAsState()
     val pinnedWindowIds by io.github.lengsukq.opaldesk.protocol.OpalWindowPinStore.pinnedIdsFlow.collectAsState()
     val widgetInstances by DesktopWidgetStore.instancesFlow.collectAsState()
@@ -116,6 +117,10 @@ internal fun BoxScope.WorkspaceWindowLayer(
     }
     LaunchedEffect(Unit) {
         DesktopWidgetStore.hydrate(ctx)
+        io.github.lengsukq.opaldesk.notifications.OpalMediaSessionMonitor.ensureStartedIfPermitted(ctx)
+    }
+    LaunchedEffect(scene.windows.size, notifAccessGranted) {
+        io.github.lengsukq.opaldesk.notifications.OpalMediaSessionMonitor.ensureStartedIfPermitted(ctx)
     }
 
     // Desktop wallpaper: single tap dismisses popovers; right-click or touchscreen long-press opens desktop/wallpaper menu
@@ -158,7 +163,7 @@ internal fun BoxScope.WorkspaceWindowLayer(
                 }.getOrNull()
             }
         }
-        val widgetMediaSnapshot = remember(mediaSnap, mediaArtwork) {
+        val widgetMediaSnapshot = remember(mediaSnap, mediaArtwork, notifAccessGranted) {
             WidgetMediaSnapshot(
                 title = mediaSnap.title,
                 artist = mediaSnap.artist,
@@ -166,6 +171,7 @@ internal fun BoxScope.WorkspaceWindowLayer(
                 isPlaying = mediaSnap.playing,
                 hasSession = mediaSnap.active,
                 artworkBitmap = mediaArtwork,
+                needsNotificationAccess = !notifAccessGranted && !mediaSnap.active,
             )
         }
         val widgetWorkstationSnapshot = remember(trayInfo, status, remote, scene.visibleWindows.size, isMuted, isExternalMonitor) {
@@ -280,6 +286,9 @@ internal fun BoxScope.WorkspaceWindowLayer(
                     ui.showNotificationCenter = true
                     io.github.lengsukq.opaldesk.notifications.OpalNotificationStore.refreshAccessState(ctx)
                     io.github.lengsukq.opaldesk.notifications.OpalNotificationStore.requestSync()
+                },
+                onOpenNotificationAccess = {
+                    io.github.lengsukq.opaldesk.notifications.OpalNotificationStore.openNotificationAccessSettings(ctx)
                 },
                 onOpenSettings = { ui.openDexSettings(DexSettingsCategory.APPEARANCE) },
             )
@@ -445,6 +454,8 @@ internal fun BoxScope.WorkspaceWindowLayer(
             showExpose = ui.showExposeOverview,
             showSpotlight = ui.showSpotlight,
             showControlCenter = ui.showControlCenter,
+            showNotificationCenter = ui.showNotificationCenter,
+            unreadNotificationCount = notifications.size,
             hasOpenOverlay = ui.hasAnyOpenOverlay(),
             collapsePulse = ui.orbDockCollapsePulse,
             isCompactWidth = isCompactWidth,
@@ -470,6 +481,15 @@ internal fun BoxScope.WorkspaceWindowLayer(
                 ui.dismissAllPopovers()
                 ui.controlCenterInitialTab = 0
                 ui.showControlCenter = next
+            },
+            onToggleNotificationCenter = {
+                val next = !ui.showNotificationCenter
+                ui.dismissAllPopovers()
+                ui.showNotificationCenter = next
+                if (next) {
+                    io.github.lengsukq.opaldesk.notifications.OpalNotificationStore.refreshAccessState(ctx)
+                    io.github.lengsukq.opaldesk.notifications.OpalNotificationStore.requestSync()
+                }
             },
             onToggleExpose = {
                 val next = !ui.showExposeOverview

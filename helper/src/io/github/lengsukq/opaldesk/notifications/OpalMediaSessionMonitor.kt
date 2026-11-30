@@ -3,10 +3,12 @@ package io.github.lengsukq.opaldesk.notifications
 import android.content.ComponentName
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -16,8 +18,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.io.ByteArrayOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
 
 data class MediaPlaybackSnapshot(
     val active: Boolean = false,
@@ -194,6 +199,10 @@ object OpalMediaSessionMonitor {
 
     private var cachedArtworkKey: String = ""
     private var cachedArtworkBase64: String = ""
+    private var pendingArtworkKey: String = ""
+    private val artworkExecutor = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "OpalMediaArtwork").apply { isDaemon = true }
+    }
 
     private val controllerCallbacks = HashMap<MediaController, MediaController.Callback>()
 
@@ -202,10 +211,38 @@ object OpalMediaSessionMonitor {
     }
 
     fun start(service: OpalNotificationListenerService) {
-        val ctx = service.applicationContext
+        startWithContext(service.applicationContext, restartIfRunning = true)
+    }
+
+    /**
+     * Ensures active media sessions are monitored whenever Notification Listener access is granted,
+     * even if the OEM OS temporarily unbound [OpalNotificationListenerService] in the background.
+     */
+    fun ensureStartedIfPermitted(ctx: Context): Boolean {
+        val appCtx = ctx.applicationContext
+        if (!OpalNotificationStore.refreshAccessState(appCtx)) {
+            return false
+        }
+        if (mediaSessionManager != null) {
+            refreshActiveSessionsFromManager()
+            return true
+        }
+        return startWithContext(appCtx, restartIfRunning = false)
+    }
+
+    fun refreshIfStarted() {
+        if (mediaSessionManager != null) {
+            refreshActiveSessionsFromManager()
+        }
+    }
+
+    private fun startWithContext(ctx: Context, restartIfRunning: Boolean): Boolean {
         val cn = ComponentName(ctx, OpalNotificationListenerService::class.java)
-        val msm = ctx.getSystemService(Context.MEDIA_SESSION_SERVICE) as? MediaSessionManager ?: return
-        synchronized(lock) {
+        val msm = ctx.getSystemService(Context.MEDIA_SESSION_SERVICE) as? MediaSessionManager ?: return false
+        val started = synchronized(lock) {
+            if (!restartIfRunning && mediaSessionManager != null) {
+                return@synchronized true
+            }
             stopLocked()
             appContext = ctx
             listenerComponent = cn
@@ -215,8 +252,12 @@ object OpalMediaSessionMonitor {
             }
             val initial = runCatching { msm.getActiveSessions(cn) }.getOrNull().orEmpty()
             updateControllersLocked(initial)
+            true
         }
-        publishSnapshot(force = true)
+        if (started) {
+            publishSnapshot(force = true)
+        }
+        return started
     }
 
     fun stop() {
@@ -279,6 +320,7 @@ object OpalMediaSessionMonitor {
         listenerComponent = null
         cachedArtworkKey = ""
         cachedArtworkBase64 = ""
+        pendingArtworkKey = ""
         _snapshotFlow.value = MediaPlaybackSnapshot()
     }
 
@@ -410,20 +452,123 @@ object OpalMediaSessionMonitor {
             meta.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
                 ?: meta.getBitmap(MediaMetadata.METADATA_KEY_ART)
                 ?: meta.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
-        }.getOrNull() ?: return ""
-        if (bmp.isRecycled || bmp.width <= 0 || bmp.height <= 0) return ""
-        val cacheKey = "$pkg|$title|$album|${bmp.width}x${bmp.height}|${bmp.generationId}"
+        }.getOrNull()
+        if (bmp != null && !bmp.isRecycled && bmp.width > 0 && bmp.height > 0) {
+            val cacheKey = "$pkg|$title|$album|${bmp.width}x${bmp.height}|${bmp.generationId}"
+            synchronized(lock) {
+                if (cacheKey == cachedArtworkKey) {
+                    return cachedArtworkBase64
+                }
+            }
+            val encoded = encodeArtworkBitmap(bmp)
+            synchronized(lock) {
+                cachedArtworkKey = cacheKey
+                cachedArtworkBase64 = encoded
+                pendingArtworkKey = ""
+            }
+            return encoded
+        }
+        val uriStr = runCatching {
+            meta.getString(MediaMetadata.METADATA_KEY_ALBUM_ART_URI)?.trim().orEmpty()
+                .ifEmpty { meta.getString(MediaMetadata.METADATA_KEY_ART_URI)?.trim().orEmpty() }
+                .ifEmpty { meta.getString(MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI)?.trim().orEmpty() }
+        }.getOrDefault("")
+        if (uriStr.isEmpty()) return ""
+        val uriCacheKey = "$pkg|$title|$album|uri:$uriStr"
         synchronized(lock) {
-            if (cacheKey == cachedArtworkKey) {
+            if (uriCacheKey == cachedArtworkKey) {
                 return cachedArtworkBase64
             }
+            if (uriCacheKey == pendingArtworkKey) {
+                return ""
+            }
+            pendingArtworkKey = uriCacheKey
         }
-        val encoded = encodeArtworkBitmap(bmp)
-        synchronized(lock) {
-            cachedArtworkKey = cacheKey
-            cachedArtworkBase64 = encoded
+        val ctx = appContext
+        artworkExecutor.execute {
+            val decoded = decodeArtworkUriSafe(ctx, uriStr)
+            val encoded = if (decoded != null) {
+                try {
+                    encodeArtworkBitmap(decoded)
+                } finally {
+                    if (!decoded.isRecycled) decoded.recycle()
+                }
+            } else {
+                ""
+            }
+            synchronized(lock) {
+                if (pendingArtworkKey == uriCacheKey) {
+                    cachedArtworkKey = uriCacheKey
+                    cachedArtworkBase64 = encoded
+                    pendingArtworkKey = ""
+                }
+            }
+            if (encoded.isNotEmpty()) {
+                mainHandler.post { publishSnapshot(force = false) }
+            }
         }
-        return encoded
+        return ""
+    }
+
+    private fun decodeArtworkUriSafe(ctx: Context?, uriStr: String): Bitmap? {
+        val trimmed = uriStr.trim()
+        if (trimmed.isEmpty()) return null
+        val lower = trimmed.lowercase(Locale.ROOT)
+        return runCatching {
+            when {
+                lower.startsWith("content://") || lower.startsWith("file://") || lower.startsWith("android.resource://") -> {
+                    val resolver = ctx?.contentResolver ?: return@runCatching null
+                    val uri = Uri.parse(trimmed)
+                    resolver.openInputStream(uri)?.use { stream ->
+                        decodeBoundedBitmap(stream.readBytes())
+                    }
+                }
+                lower.startsWith("http://") || lower.startsWith("https://") -> {
+                    val conn = (URL(trimmed).openConnection() as? HttpURLConnection) ?: return@runCatching null
+                    conn.connectTimeout = 2500
+                    conn.readTimeout = 3000
+                    conn.instanceFollowRedirects = true
+                    try {
+                        if (conn.responseCode !in 200..299) return@runCatching null
+                        conn.inputStream.use { input ->
+                            val out = ByteArrayOutputStream(16 * 1024)
+                            val buf = ByteArray(8192)
+                            var total = 0
+                            val maxBytes = 2 * 1024 * 1024
+                            while (true) {
+                                val n = input.read(buf)
+                                if (n <= 0) break
+                                total += n
+                                if (total > maxBytes) return@runCatching null
+                                out.write(buf, 0, n)
+                            }
+                            decodeBoundedBitmap(out.toByteArray())
+                        }
+                    } finally {
+                        conn.disconnect()
+                    }
+                }
+                else -> null
+            }
+        }.getOrNull()
+    }
+
+    private fun decodeBoundedBitmap(bytes: ByteArray): Bitmap? {
+        if (bytes.isEmpty()) return null
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
+        if (maxDim <= 0) return null
+        var sampleSize = 1
+        val target = OpalMediaStatePolicy.MAX_ARTWORK_EDGE_PX * 2
+        while (maxDim / sampleSize > target) {
+            sampleSize *= 2
+        }
+        val opts = BitmapFactory.Options().apply {
+            inSampleSize = sampleSize
+            inPreferredConfig = Bitmap.Config.RGB_565
+        }
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
     }
 
     private fun encodeArtworkBitmap(src: Bitmap): String {

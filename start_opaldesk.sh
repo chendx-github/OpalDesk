@@ -23,7 +23,7 @@ DAEMON_LOG="/data/local/tmp/opaldesk.log"
 DAEMON_PAT_SHORT='^app_process.*OpalDeskDaemon'
 DAEMON_PAT_FULL='^/system/bin/app_process.*OpalDeskDaemon'
 
-if [ "$(id -u 2>/dev/null)" = "0" ]; then
+if [ "$(id -u 2>/dev/null)" = "0" ] && [ "${OPALDESK_PREP_ONLY:-0}" != "1" ]; then
     SCRIPT_REAL=$(realpath "$0" 2>/dev/null || echo "$0")
     case "$SCRIPT_REAL" in
         *\'*|"")
@@ -39,11 +39,35 @@ if [ "$(id -u 2>/dev/null)" = "0" ]; then
         settings put global force_resizable_activities 1 >/dev/null 2>&1 || true
         settings put global enable_non_resizable_multi_window 1 >/dev/null 2>&1 || true
     fi
-    exec su 2000 -c "OPALDESK_ROOT_ENHANCE='${OPALDESK_ROOT_ENHANCE:-0}' /system/bin/sh '$SCRIPT_REAL'" 2>/dev/null \
-        || exec su shell -c "OPALDESK_ROOT_ENHANCE='${OPALDESK_ROOT_ENHANCE:-0}' /system/bin/sh '$SCRIPT_REAL'" 2>/dev/null \
-        || exec su 2000 /system/bin/sh "$SCRIPT_REAL"
-    echo "ERR_DROP_ROOT: failed to switch from root to shell uid 2000 before touching /data/local/tmp" >&2
-    exit "$EXIT_DROP_ROOT"
+    # Prepare/extract JAR & logs strictly as uid=2000 (shell), then launch app_process directly so
+    # OpalDeskDaemon.dropRootFailClosed() drops uid=0->2000 while keeping supplementary groups 3003/3011/1004.
+    PREP_CMD="OPALDESK_PREP_ONLY=1 OPALDESK_ROOT_ENHANCE='${OPALDESK_ROOT_ENHANCE:-0}' OPALDESK_JAR_SHA256='${OPALDESK_JAR_SHA256:-}' /system/bin/sh '$SCRIPT_REAL'"
+    su 2000 -c "$PREP_CMD" 2>/dev/null \
+        || su shell -c "$PREP_CMD" 2>/dev/null \
+        || su 2000 /system/bin/sh -c "$PREP_CMD" \
+        || {
+            echo "ERR_DROP_ROOT: failed to switch from root to shell uid 2000 before touching /data/local/tmp" >&2
+            exit "$EXIT_DROP_ROOT"
+        }
+    LOG_DST=/dev/null
+    if [ -f "$DAEMON_LOG" ] && [ ! -L "$DAEMON_LOG" ]; then
+        LOG_DST="$DAEMON_LOG"
+    fi
+    DAEMON_EXTRA_ARG=""
+    if [ "${OPALDESK_ROOT_ENHANCE:-0}" = "1" ]; then
+        DAEMON_EXTRA_ARG="--root-enhance"
+    fi
+    export CLASSPATH="$DAEMON_JAR"
+    (setsid /system/bin/app_process /data/local/tmp "$DAEMON_CLASS" $DAEMON_EXTRA_ARG </dev/null >>"$LOG_DST" 2>&1 &)
+    sleep 0.5
+    if ! pgrep -f "$DAEMON_PAT_SHORT" >/dev/null 2>&1 && ! pgrep -f "$DAEMON_PAT_FULL" >/dev/null 2>&1; then
+        nohup app_process /data/local/tmp "$DAEMON_CLASS" $DAEMON_EXTRA_ARG >>"$LOG_DST" 2>&1 </dev/null &
+    fi
+    sleep 1
+    if [ "$LOG_DST" != "/dev/null" ]; then
+        cat "$LOG_DST"
+    fi
+    exit 0
 fi
 
 is_daemon_alive() {
@@ -140,6 +164,10 @@ if (umask 022; set -C; : > "$DAEMON_LOG") 2>/dev/null && [ -f "$DAEMON_LOG" ] &&
     LOG_DST="$DAEMON_LOG"
 fi
 chown -h 2000:2000 "$DAEMON_JAR" /data/local/tmp/opaldesk_v2.conf /data/local/tmp/opaldesk_v2_apps.conf 2>/dev/null
+
+if [ "${OPALDESK_PREP_ONLY:-0}" = "1" ]; then
+    exit 0
+fi
 
 DAEMON_EXTRA_ARG=""
 if [ "${OPALDESK_ROOT_ENHANCE:-0}" = "1" ]; then

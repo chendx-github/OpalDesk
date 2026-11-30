@@ -39,17 +39,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
-import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -63,6 +58,7 @@ import io.github.lengsukq.opaldesk.guide.OpalGuideItem
 import io.github.lengsukq.opaldesk.guide.OpalGuidePolicy
 import io.github.lengsukq.opaldesk.guide.OpalGuideStore
 import io.github.lengsukq.opaldesk.prefs.AppPrefs
+import io.github.lengsukq.opaldesk.widgets.desktopIconGlassShadow
 
 fun openAllowedGuideUrl(ctx: Context, url: String) {
     if (!OpalGuidePolicy.isAllowedExternalLinkUrl(url)) {
@@ -108,24 +104,7 @@ fun OpalGuideDesktopIconTile(
         Box(
             modifier = Modifier
                 .size(48.dp)
-                .drawBehind {
-                    val r = 13.dp.toPx()
-                    val blurPx = 11.dp.toPx()
-                    val yOffsetPx = 4.dp.toPx()
-                    val insetPx = 2.dp.toPx()
-                    val shadowColor = Color.Black.copy(alpha = if (isDark) 0.34f else 0.22f).toArgb()
-                    drawIntoCanvas { canvas ->
-                        val paint = Paint().asFrameworkPaint().apply {
-                            isAntiAlias = true
-                            color = android.graphics.Color.TRANSPARENT
-                            setShadowLayer(blurPx, 0f, yOffsetPx, shadowColor)
-                        }
-                        canvas.nativeCanvas.drawRoundRect(
-                            insetPx, insetPx, size.width - insetPx, size.height - insetPx,
-                            r, r, paint,
-                        )
-                    }
-                }
+                .desktopIconGlassShadow(cornerRadiusDp = 13f, isDark = isDark)
                 .clip(iconShape)
                 .background(
                     Brush.linearGradient(

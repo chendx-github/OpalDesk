@@ -15,6 +15,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import io.github.lengsukq.opaldesk.diagnostics.OpalLogStore
 import io.github.lengsukq.opaldesk.external.DirectExternalTrackpadSink
+import io.github.lengsukq.opaldesk.external.ExternalAutoLaunchState
 import io.github.lengsukq.opaldesk.external.ExternalDesktopMode
 import io.github.lengsukq.opaldesk.external.ExternalDesktopSession
 import io.github.lengsukq.opaldesk.external.ExternalDisplayPolicy
@@ -214,7 +215,18 @@ internal fun createDirectTrackpadSink(
     override fun tapPrimary() = activity.runOnUiThread { dispatcher.tapPrimary() }
     override fun scrollAtCursor(hScroll: Float, vScroll: Float) = activity.runOnUiThread { dispatcher.scrollAtCursor(hScroll, vScroll) }
     override fun hideCursor() = activity.runOnUiThread { dispatcher.hideCursor() }
-    override fun closeExternalDesktop() = activity.runOnUiThread { activity.finish() }
+    override fun closeExternalDesktop() = activity.runOnUiThread {
+        exitExternalDesktopByUser(activity, extDisplayId)
+    }
+}
+
+internal fun exitExternalDesktopByUser(
+    activity: ComponentActivity,
+    externalDisplayId: Int,
+) {
+    BridgeService.markExternalDisplayUserDismissed(externalDisplayId)
+    ExternalTrackpadBridge.clearSessionIfOwner(activity)
+    activity.finishAndRemoveTask()
 }
 
 internal fun findExternalDisplay(
@@ -250,13 +262,28 @@ internal fun scheduleShellDirectLaunchFallback(
     isWireless: Boolean,
     reason: String,
 ) {
+    val launchToken = ExternalAutoLaunchState.tracker.currentLaunchToken()
     OpalLogStore.i(
         EXT_LIFECYCLE_TAG,
         "Escalating external desktop to shell-daemon Direct Extended launch on displayId=$targetId ($reason)",
     )
     Handler(Looper.getMainLooper()).postDelayed({
+        if (!ExternalAutoLaunchState.tracker.isLaunchTokenActive(targetId, launchToken)) {
+            OpalLogStore.i(
+                EXT_LIFECYCLE_TAG,
+                "Cancelled shell direct launch escalation for user-dismissed displayId=$targetId",
+            )
+            return@postDelayed
+        }
         BridgeClient.launchExternalDesktopOnDisplayAsync(targetId, isWireless) { ok ->
             if (!ok) {
+                if (!ExternalAutoLaunchState.tracker.isLaunchTokenActive(targetId, launchToken)) {
+                    OpalLogStore.i(
+                        EXT_LIFECYCLE_TAG,
+                        "Cancelled Display 0 fallback relaunch for user-dismissed displayId=$targetId",
+                    )
+                    return@launchExternalDesktopOnDisplayAsync
+                }
                 OpalLogStore.w(
                     EXT_LIFECYCLE_TAG,
                     "Escalated shell direct launch failed for displayId=$targetId -> reopening Display 0 fallback",

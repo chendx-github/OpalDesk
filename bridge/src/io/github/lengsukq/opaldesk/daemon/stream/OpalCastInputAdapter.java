@@ -204,7 +204,7 @@ final class OpalCastInputAdapter {
             hoverCoord.x = cx;
             hoverCoord.y = cy;
             hoverCoord.pressure = 0f;
-            hoverCoord.size = 1f;
+            hoverCoord.size = 0f;
             MotionEvent hoverPrime = MotionEvent.obtain(
                     now, now, MotionEvent.ACTION_HOVER_MOVE,
                     1, props, new MotionEvent.PointerCoords[]{hoverCoord},
@@ -220,7 +220,7 @@ final class OpalCastInputAdapter {
         coords[0].x = cx;
         coords[0].y = cy;
         coords[0].pressure = (isHover || isScroll || masked == MotionEvent.ACTION_UP) ? 0f : 1f;
-        coords[0].size = 1f;
+        coords[0].size = 0f;
         if (isScroll) {
             coords[0].setAxisValue(MotionEvent.AXIS_HSCROLL, hScroll);
             coords[0].setAxisValue(MotionEvent.AXIS_VSCROLL, vScroll);
@@ -298,7 +298,7 @@ final class OpalCastInputAdapter {
         coords[0].x = x;
         coords[0].y = y;
         coords[0].pressure = (s.mouseButtons != 0) ? 1.0f : 0.0f;
-        coords[0].size = 1.0f;
+        coords[0].size = 0.0f;
         if (androidAction == MotionEvent.ACTION_SCROLL) {
             coords[0].setAxisValue(MotionEvent.AXIS_HSCROLL, msg.hScroll);
             coords[0].setAxisValue(MotionEvent.AXIS_VSCROLL, msg.vScroll);
@@ -328,6 +328,7 @@ final class OpalCastInputAdapter {
         int count = Math.min(10, msg.pointers.length);
         MotionEvent.PointerProperties[] props = new MotionEvent.PointerProperties[count];
         MotionEvent.PointerCoords[] coords = new MotionEvent.PointerCoords[count];
+        boolean isTouchEnd = (msg.action == OpalCastProtocol.TOUCH_UP || msg.action == OpalCastProtocol.TOUCH_CANCEL);
         for (int i = 0; i < count; i++) {
             props[i] = new MotionEvent.PointerProperties();
             props[i].id = msg.pointers[i].pointerId;
@@ -337,8 +338,8 @@ final class OpalCastInputAdapter {
                     msg.pointers[i].x, msg.pointers[i].y, s.width, s.height, targetW, targetH);
             coords[i].x = mapped[0];
             coords[i].y = mapped[1];
-            coords[i].pressure = msg.pointers[i].pressure > 0f ? msg.pointers[i].pressure : 1f;
-            coords[i].size = 1f;
+            coords[i].pressure = isTouchEnd ? 0f : (msg.pointers[i].pressure > 0f ? msg.pointers[i].pressure : 1f);
+            coords[i].size = isTouchEnd ? 0f : 0.04f;
         }
         long now = SystemClock.uptimeMillis();
         int action = msg.action;

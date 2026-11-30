@@ -72,7 +72,6 @@ internal fun DexAppearanceSettingsSection(
     // 1. Theme & Wallpaper
     DexSettingsGroupCard(
         title = if (isZh) "主题与壁纸" else "Theme & Wallpaper",
-        subtitle = if (isZh) "切换液态毛玻璃明暗模式与内置氛围壁纸" else "Switch liquid glass theme and ambient wallpapers",
     ) {
         OpalSegmentedRow(
             options = if (isZh) listOf("浅色玻璃", "跟随系统", "深色玻璃") else listOf("Light", "System", "Dark"),
@@ -135,9 +134,9 @@ internal fun DexAppearanceSettingsSection(
         if (customWallpaperPath.isNotBlank()) {
             DexSettingsDivider()
             DexSettingsActionRow(
-                title = if (isZh) "当前正在使用自定义壁纸" else "Custom wallpaper active",
-                subtitle = if (isZh) "清除后将恢复上方内置液态氛围壁纸" else "Clear to restore built-in ambient wallpapers",
-                actionLabel = if (isZh) "清除自定义" else "Clear",
+                title = if (isZh) "自定义壁纸使用中" else "Custom wallpaper active",
+                subtitle = "",
+                actionLabel = if (isZh) "恢复默认" else "Clear",
                 accent = OpalPalette.AccentAmber,
                 onClick = { AppPrefs.clearCustomWallpaper(ctx) },
             )
@@ -146,8 +145,7 @@ internal fun DexAppearanceSettingsSection(
 
     // 2. Desktop Profile Slots (Slot 0..4)
     DexSettingsGroupCard(
-        title = if (isZh) "桌面配置插槽 (Slot 1–5)" else "Desktop Profile Slots (1–5)",
-        subtitle = if (isZh) "不同显示器与投屏设备可保存独立 DPI、帧率与窗口布局" else "Keep independent DPI, FPS and layouts per display",
+        title = if (isZh) "桌面配置插槽 (1–5)" else "Profile Slots (1–5)",
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -213,8 +211,8 @@ internal fun DexAppearanceSettingsSection(
             )
         }
         OpalSwitchRow(
-            title = if (isZh) "按显示设备自动匹配插槽" else "Auto-match slot by display target",
-            subtitle = if (isZh) "连接外接显示器或无线投屏时自动载入对应方案" else "Load matching slot automatically for external/cast displays",
+            title = if (isZh) "按显示设备自动匹配插槽" else "Auto-match slot by display",
+            subtitle = "",
             checked = profileState.autoMatchTargetSlot,
             onCheckedChange = { ProfileConfigStore.setAutoMatchTargetSlot(ctx, it) },
         )
@@ -223,12 +221,11 @@ internal fun DexAppearanceSettingsSection(
     // 3. Desktop Widgets & Quick Actions
     DexSettingsGroupCard(
         title = if (isZh) "桌面小组件" else "Desktop Widgets",
-        subtitle = if (isZh) "自由添加时钟、天气、快捷操作等毛玻璃桌面卡片" else "Add frosted glass widgets and customize layout",
     ) {
         DexSettingsActionRow(
             title = if (isZh) "组件商店" else "Widget Store",
-            subtitle = if (isZh) "浏览并添加新的桌面小组件到当前插槽" else "Browse and add desktop widgets to the current slot",
-            actionLabel = if (isZh) "打开商店" else "Open Store",
+            subtitle = "",
+            actionLabel = if (isZh) "打开" else "Open",
             filled = true,
             onClick = {
                 onDismiss()
@@ -238,15 +235,11 @@ internal fun DexAppearanceSettingsSection(
         DexSettingsDivider()
         DexSettingsActionRow(
             title = if (isZh) "编辑桌面组件" else "Edit Desktop Widgets",
-            subtitle = if (uiState.isWidgetEditMode) {
-                if (isZh) "当前正处于桌面组件编辑模式" else "Widget edit mode is currently active"
-            } else {
-                if (isZh) "调整组件位置、尺寸或移除组件" else "Drag, resize, or remove widgets on desktop"
-            },
+            subtitle = "",
             actionLabel = if (uiState.isWidgetEditMode) {
-                if (isZh) "退出编辑" else "Finish Edit"
+                if (isZh) "退出编辑" else "Done"
             } else {
-                if (isZh) "开始编辑" else "Edit Mode"
+                if (isZh) "开始编辑" else "Edit"
             },
             accent = if (uiState.isWidgetEditMode) OpalPalette.AccentEmerald else OpalPalette.AccentCyan,
             onClick = {
@@ -258,8 +251,7 @@ internal fun DexAppearanceSettingsSection(
 
     // 4. App Language
     DexSettingsGroupCard(
-        title = if (isZh) "应用语言" else "App Language",
-        subtitle = if (isZh) "即时切换界面语言，无需重启服务" else "Switch interface language immediately",
+        title = if (isZh) "应用语言" else "Language",
     ) {
         val langOptions = listOf(OpalLocalePolicy.LANG_SYSTEM, OpalLocalePolicy.LANG_ZH_CN, OpalLocalePolicy.LANG_EN)
         val selectedIdx = langOptions.indexOf(OpalLocalePolicy.normalizeLanguagePref(languagePref)).coerceAtLeast(0)
@@ -288,12 +280,11 @@ internal fun DexDockSettingsSection(isZh: Boolean) {
 
     // 1.5 Dock Enable & 4-Edge Position
     DexSettingsGroupCard(
-        title = if (isZh) "Dock 栏开关与停靠位置" else "Dock Visibility & Position",
-        subtitle = if (isZh) "仅在开启 Dock 栏且未启用小白点时可切换上、下、左、右停靠" else "Dock edge placement is available only when Dock is enabled and Orb mode is off",
+        title = if (isZh) "Dock 开关与位置" else "Dock Visibility & Edge",
     ) {
         OpalSwitchRow(
             title = if (isZh) "启用 Dock 栏" else "Enable Dock",
-            subtitle = if (isZh) "在桌面边缘显示应用栏与 Dock 专属小组件" else "Show the application Dock and Dock widgets on the desktop",
+            subtitle = "",
             checked = dockVisible,
             onCheckedChange = { enabled -> AppPrefs.setDockVisible(ctx, enabled) },
         )
@@ -335,12 +326,11 @@ internal fun DexDockSettingsSection(isZh: Boolean) {
 
     // 2. Orb Mode (小白点模式 / 悬浮球) dedicated frosted glass card
     DexSettingsGroupCard(
-        title = if (isZh) "小白点模式（悬浮球）" else "Floating Orb Mode",
-        subtitle = if (isZh) "将底栏收起为可拖动毛玻璃悬浮小白点，释放底部视野" else "Collapse the Dock into a draggable frosted glass orb",
+        title = if (isZh) "小白点模式" else "Floating Orb",
     ) {
         OpalSwitchRow(
-            title = if (isZh) "启用小白点模式" else "Enable Floating Orb Mode",
-            subtitle = if (isZh) "开启后底栏自动收起为悬浮小白点，轻点或悬停即可展开" else "Collapse taskbar into a floating orb; tap or hover to expand",
+            title = if (isZh) "启用小白点模式" else "Enable Floating Orb",
+            subtitle = "",
             checked = config.orbMode,
             onCheckedChange = { enabled ->
                 DockCustomizationStore.update(ctx) { it.copy(orbMode = enabled) }
@@ -354,19 +344,11 @@ internal fun DexDockSettingsSection(isZh: Boolean) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                OpalText(
-                    text = if (isZh) "小白点透明度" else "Orb Opacity",
-                    fontSize = 13.5.sp,
-                    fontWeight = FontWeight.Medium,
-                )
-                OpalText(
-                    text = if (isZh) "调节悬浮球毛玻璃透光度，与闲置半透明协同" else "Adjust frosted glass translucency alongside idle dimming",
-                    fontSize = 11.5.sp,
-                    color = OpalPalette.TextSecondary,
-                )
-            }
-            Spacer(Modifier.width(8.dp))
+            OpalText(
+                text = if (isZh) "小白点透明度" else "Orb Opacity",
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.Medium,
+            )
             OpalStatusBadge(label = "$opacityPct%", color = OpalPalette.AccentBlue)
         }
         OpalGlassSlider(
@@ -378,24 +360,24 @@ internal fun DexDockSettingsSection(isZh: Boolean) {
             modifier = Modifier.fillMaxWidth(),
         )
         OpalSwitchRow(
-            title = if (isZh) "靠边自动吸附" else "Auto-snap to screen edge",
-            subtitle = if (isZh) "拖动松手后自动吸附到屏幕左侧或右侧边缘" else "Snap automatically to the nearest left or right edge",
+            title = if (isZh) "靠边自动吸附" else "Auto-snap to edge",
+            subtitle = "",
             checked = config.orbSnapToEdge,
             onCheckedChange = { enabled ->
                 DockCustomizationStore.update(ctx) { it.copy(orbSnapToEdge = enabled) }
             },
         )
         OpalSwitchRow(
-            title = if (isZh) "鼠标悬浮自动展开 Dock" else "Expand Dock on pointer hover",
-            subtitle = if (isZh) "外接键鼠指针移至小白点上方时自动展开底栏" else "Automatically expand the Dock when hovering with a mouse",
+            title = if (isZh) "鼠标悬浮自动展开" else "Expand on pointer hover",
+            subtitle = "",
             checked = config.orbHoverExpand,
             onCheckedChange = { enabled ->
                 DockCustomizationStore.update(ctx) { it.copy(orbHoverExpand = enabled) }
             },
         )
         OpalSwitchRow(
-            title = if (isZh) "闲置半透明防遮挡" else "Dim when idle",
-            subtitle = if (isZh) "无操作数秒后进一步降低不透明度，避免遮挡内容" else "Fade gently after inactivity to stay unobtrusive",
+            title = if (isZh) "闲置半透明" else "Dim when idle",
+            subtitle = "",
             checked = config.orbIdleDim,
             onCheckedChange = { enabled ->
                 DockCustomizationStore.update(ctx) { it.copy(orbIdleDim = enabled) }
@@ -405,8 +387,7 @@ internal fun DexDockSettingsSection(isZh: Boolean) {
 
     // 3. Dock Size, Style & Glass
     DexSettingsGroupCard(
-        title = if (isZh) "底栏尺寸与毛玻璃质感" else "Dock Size & Glass Style",
-        subtitle = if (isZh) "自定义底栏图标大小、悬浮贴边形态与玻璃材质" else "Customize icon sizing, floating bar style and glass finish",
+        title = if (isZh) "尺寸与外观" else "Size & Style",
     ) {
         OpalText(
             text = if (isZh) "底栏尺寸" else "Dock Size",
@@ -425,7 +406,7 @@ internal fun DexDockSettingsSection(isZh: Boolean) {
         )
         Spacer(Modifier.height(4.dp))
         OpalText(
-            text = if (isZh) "玻璃质感档位" else "Glass Finish",
+            text = if (isZh) "玻璃质感" else "Glass Finish",
             fontSize = 12.5.sp,
             fontWeight = FontWeight.Medium,
             color = OpalPalette.TextSecondary,
@@ -441,7 +422,7 @@ internal fun DexDockSettingsSection(isZh: Boolean) {
         )
         OpalSwitchRow(
             title = if (isZh) "悬浮胶囊样式" else "Floating Pill Style",
-            subtitle = if (isZh) "关闭后切换为底部贴边全宽任务栏样式" else "Disable to use an edge-docked full-width bar",
+            subtitle = "",
             checked = config.floatingStyle,
             onCheckedChange = { enabled ->
                 DockCustomizationStore.update(ctx) { it.copy(floatingStyle = enabled) }
@@ -449,22 +430,46 @@ internal fun DexDockSettingsSection(isZh: Boolean) {
         )
         OpalSwitchRow(
             title = if (isZh) "自动隐藏底栏" else "Auto-hide Dock",
-            subtitle = if (isZh) "非交互时自动收起底栏，移至底部边缘呼出" else "Hide automatically and reveal at the bottom edge",
+            subtitle = "",
             checked = config.autoHide,
             onCheckedChange = { enabled ->
                 DockCustomizationStore.update(ctx) { it.copy(autoHide = enabled) }
             },
         )
+        if (config.autoHide) {
+            DexSettingsDivider()
+            val delaySec = config.clampedAutoHideDelaySec()
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                OpalText(
+                    text = if (isZh) "自动隐藏时长（2–10 秒）" else "Auto-hide Delay (2–10s)",
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+                OpalStatusBadge(label = "${delaySec}s", color = OpalPalette.AccentBlue)
+            }
+            OpalGlassSlider(
+                value = delaySec.toFloat(),
+                valueRange = io.github.lengsukq.opaldesk.compositor.DockAppearancePolicy.MIN_AUTO_HIDE_DELAY_SEC.toFloat()..io.github.lengsukq.opaldesk.compositor.DockAppearancePolicy.MAX_AUTO_HIDE_DELAY_SEC.toFloat(),
+                onValueChange = { next ->
+                    val sec = io.github.lengsukq.opaldesk.compositor.DockAppearancePolicy.clampAutoHideDelaySec(next.roundToInt())
+                    DockCustomizationStore.update(ctx) { it.copy(autoHideDelaySec = sec) }
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
     }
 
     // 4. Dock Elements & Reset
     DexSettingsGroupCard(
-        title = if (isZh) "底栏元素显示" else "Dock Elements",
-        subtitle = if (isZh) "控制快捷入口与运行中应用指示状态" else "Choose which shortcuts and indicators appear on the Dock",
+        title = if (isZh) "底栏元素" else "Dock Elements",
     ) {
         OpalSwitchRow(
             title = if (isZh) "显示搜索图标" else "Show Search Button",
-            subtitle = if (isZh) "快速唤起 Spotlight 全局搜索" else "Quick access to Spotlight search",
+            subtitle = "",
             checked = config.showSearchButton,
             onCheckedChange = { enabled ->
                 DockCustomizationStore.update(ctx) { it.copy(showSearchButton = enabled) }
@@ -472,7 +477,7 @@ internal fun DexDockSettingsSection(isZh: Boolean) {
         )
         OpalSwitchRow(
             title = if (isZh) "显示设置图标" else "Show Settings Button",
-            subtitle = if (isZh) "在底栏常驻 DeX 设置快捷入口" else "Keep DeX Settings shortcut pinned on the Dock",
+            subtitle = "",
             checked = config.showSettingsButton,
             onCheckedChange = { enabled ->
                 DockCustomizationStore.update(ctx) { it.copy(showSettingsButton = enabled) }
@@ -480,15 +485,15 @@ internal fun DexDockSettingsSection(isZh: Boolean) {
         )
         OpalSwitchRow(
             title = if (isZh) "显示运行中应用" else "Show Running Apps",
-            subtitle = if (isZh) "在底栏动态展示当前后台与前台窗口图标" else "Display active app icons on the Dock",
+            subtitle = "",
             checked = config.showRunningApps,
             onCheckedChange = { enabled ->
                 DockCustomizationStore.update(ctx) { it.copy(showRunningApps = enabled) }
             },
         )
         OpalSwitchRow(
-            title = if (isZh) "显示运行指示点" else "Show Running Indicator Dots",
-            subtitle = if (isZh) "在已打开应用图标下方显示圆点标记" else "Show small dots under running app icons",
+            title = if (isZh) "显示运行指示点" else "Show Running Dots",
+            subtitle = "",
             checked = config.showRunningDots,
             onCheckedChange = { enabled ->
                 DockCustomizationStore.update(ctx) { it.copy(showRunningDots = enabled) }
@@ -497,7 +502,7 @@ internal fun DexDockSettingsSection(isZh: Boolean) {
         DexSettingsDivider()
         DexSettingsActionRow(
             title = if (isZh) "恢复默认 Dock" else "Reset Default Dock",
-            subtitle = if (isZh) "将尺寸、质感、元素显示与小白点恢复出厂配置" else "Restore all Dock & Orb customization options to defaults",
+            subtitle = "",
             actionLabel = if (isZh) "恢复默认" else "Reset",
             accent = OpalPalette.AccentAmber,
             onClick = {
@@ -534,7 +539,10 @@ private fun DexDockLivePreviewCard(config: DockCustomizationConfig, isZh: Boolea
             if (isZh) "小白点悬浮球模式 · 透明度 $pct%" else "Floating Orb Mode · Opacity $pct%"
         } else {
             val styleTag = if (config.floatingStyle) (if (isZh) "悬浮" else "Floating") else (if (isZh) "贴边" else "Edge")
-            val hideTag = if (config.autoHide) (if (isZh) " · 自动隐藏" else " · Auto-hide") else ""
+            val hideTag = if (config.autoHide) {
+                val sec = config.clampedAutoHideDelaySec()
+                if (isZh) " · 自动隐藏 ${sec}s" else " · Auto-hide ${sec}s"
+            } else ""
             if (isZh) "实时微缩 Dock（$styleTag$hideTag）" else "Live Mini Dock ($styleTag$hideTag)"
         },
     ) {
@@ -603,18 +611,18 @@ private fun DexDockLivePreviewCard(config: DockCustomizationConfig, isZh: Boolea
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterHorizontally),
                 ) {
-                    MiniDockTile(iconSize, Color(0xFF0A84FF), ChromeGlyph.APPS_GRID, showDot = false)
                     if (config.showSearchButton) {
-                        MiniDockTile(iconSize, Color(0xFF0284C7), ChromeGlyph.SEARCH, showDot = false)
+                        MiniDockTile(iconSize, Color(0xFF0A84FF), ChromeGlyph.SEARCH, showDot = false)
+                    }
+                    if (config.showSettingsButton) {
+                        MiniDockTile(iconSize, Color(0xFF64748B), ChromeGlyph.CONTROL_CENTER, showDot = false)
                     }
                     if (config.showRunningApps) {
                         MiniDockTile(iconSize, Color(0xFF30D158), ChromeGlyph.HOME_DESKTOP, showDot = config.showRunningDots)
                         MiniDockTile(iconSize, Color(0xFFFF9F0A), ChromeGlyph.EXPOSE, showDot = config.showRunningDots)
                         MiniDockTile(iconSize, Color(0xFFFF375F), ChromeGlyph.MIC, showDot = false)
                     }
-                    if (config.showSettingsButton) {
-                        MiniDockTile(iconSize, Color(0xFF64748B), ChromeGlyph.CONTROL_CENTER, showDot = config.showRunningDots)
-                    }
+                    MiniDockTile(iconSize, Color(0xFF0284C7), ChromeGlyph.NOTIFICATIONS, showDot = false)
                 }
             }
         }
@@ -655,8 +663,7 @@ internal fun DexDisplayCastSettingsSection(bridge: BridgeClient, isZh: Boolean) 
 
     // 1. Clarity, DPI & Frame Rate
     DexSettingsGroupCard(
-        title = if (isZh) "分辨率、DPI 与帧率" else "Clarity, DPI & Refresh Rate",
-        subtitle = if (isZh) "调节虚拟画布帧率、窗口 DPI 缩放与超采样清晰度" else "Tune target FPS, window DPI scaling and rendering clarity",
+        title = if (isZh) "分辨率、DPI 与帧率" else "Display & DPI",
     ) {
         OpalText(text = if (isZh) "目标帧率 (FPS)" else "Target FPS", fontSize = 12.5.sp, color = OpalPalette.TextSecondary)
         val fpsValues = listOf(0, 60, 90, 120)
@@ -685,7 +692,7 @@ internal fun DexDisplayCastSettingsSection(bridge: BridgeClient, isZh: Boolean) 
             onSelect = { idx -> bridge.setGlobalCustomDpiAsync(ctx, customDpiPresets[idx]) },
         )
 
-        OpalText(text = if (isZh) "窗口渲染清晰度" else "Window Clarity Mode", fontSize = 12.5.sp, color = OpalPalette.TextSecondary)
+        OpalText(text = if (isZh) "窗口渲染清晰度" else "Window Clarity", fontSize = 12.5.sp, color = OpalPalette.TextSecondary)
         val ssIdx = status.windowSupersampleMode.coerceIn(BridgeProtocol.WindowSupersample.COMPAT, BridgeProtocol.WindowSupersample.NATIVE_1X)
         OpalSegmentedRow(
             options = if (isZh) listOf("兼容优先", "均衡清晰", "原生 1:1") else listOf("Compat", "Balanced", "Native 1x"),
@@ -709,19 +716,19 @@ internal fun DexDisplayCastSettingsSection(bridge: BridgeClient, isZh: Boolean) 
             modifier = Modifier.fillMaxWidth(),
         )
         OpalSegmentedRow(
-            options = if (isZh) listOf("外接屏自动模式", "独立演示模式") else listOf("Auto External", "Presentation Mode"),
+            options = if (isZh) listOf("外接屏自动模式", "独立演示模式") else listOf("Auto External", "Presentation"),
             selectedIndex = projectionMode.coerceIn(AppPrefs.PROJECTION_MODE_AUTO, AppPrefs.PROJECTION_MODE_PRESENTATION),
             onSelect = { AppPrefs.setExternalProjectionMode(ctx, it) },
         )
         OpalSwitchRow(
-            title = if (isZh) "外接屏原生 1:1 点对点输出" else "External Native 1:1 Output",
-            subtitle = if (isZh) "减少缩放模糊，适配 2K/4K 便携屏与显示器" else "Crisper pixel output on 2K/4K external displays",
+            title = if (isZh) "外接屏原生 1:1 输出" else "External Native 1:1",
+            subtitle = "",
             checked = native1To1,
             onCheckedChange = { AppPrefs.setExternalNative1To1Enabled(ctx, it) },
         )
         OpalSwitchRow(
             title = if (isZh) "自动应用自定义分辨率" else "Auto-apply Custom Resolution",
-            subtitle = if (isZh) "连接外接显示器时自动套用预设分辨率" else "Automatically apply saved resolution preset on connect",
+            subtitle = "",
             checked = autoCustomRes,
             onCheckedChange = { AppPrefs.setAutoCustomResolutionEnabled(ctx, it) },
         )
@@ -729,16 +736,11 @@ internal fun DexDisplayCastSettingsSection(bridge: BridgeClient, isZh: Boolean) 
 
     // 2. Wireless Cast & Host Display Automation
     DexSettingsGroupCard(
-        title = if (isZh) "无线投屏与主机联动" else "Wireless Casting & Host Behavior",
-        subtitle = if (isZh) "管理 Wi-Fi 投屏开关、默认码率、自动息屏与触控板" else "Manage wireless cast server, bitrate, auto blackout and trackpad",
+        title = if (isZh) "无线投屏与联动" else "Wireless Cast",
     ) {
         OpalSwitchRow(
-            title = if (isZh) "开启无线投屏服务 (Wi-Fi TLS)" else "Enable Wireless Cast (Wi-Fi TLS)",
-            subtitle = if (remoteStatus.wifiEnabled && remoteStatus.lanIp.isNotBlank()) {
-                "${remoteStatus.lanIp}:${remoteStatus.wifiPort}"
-            } else {
-                if (isZh) "允许局域网内电脑、平板或接收端加密连接本机 DeX" else "Allow encrypted LAN connections from PC, Mac or tablet"
-            },
+            title = if (isZh) "无线投屏服务 (Wi-Fi TLS)" else "Wireless Cast (Wi-Fi TLS)",
+            subtitle = if (remoteStatus.wifiEnabled && remoteStatus.lanIp.isNotBlank()) "${remoteStatus.lanIp}:${remoteStatus.wifiPort}" else "",
             checked = remoteStatus.wifiEnabled,
             onCheckedChange = { enabled ->
                 bridge.setWifiStreamEnabledAsync(enabled = enabled, port = 19878, bindScope = BridgeProtocol.TlsBindScope.ALL)
@@ -758,33 +760,29 @@ internal fun DexDisplayCastSettingsSection(bridge: BridgeClient, isZh: Boolean) 
         )
         DexSettingsDivider()
         OpalSwitchRow(
-            title = if (isZh) "外接/投屏时自动息屏手机" else "Auto screen-off phone during cast",
-            subtitle = if (isZh) "外接显示器或无线投屏建立后自动关闭手机屏幕省电" else "Turn off host screen automatically while casting",
+            title = if (isZh) "外接/投屏时自动息屏" else "Auto screen-off on cast",
+            subtitle = "",
             checked = autoBlackout,
             onCheckedChange = { AppPrefs.setAutoBlackoutOnCast(ctx, it) },
         )
         if (status.connected) {
             DexSettingsActionRow(
                 title = if (isZh) "手机主屏电源" else "Host Screen Power",
-                subtitle = if (status.hostScreenOff) {
-                    if (isZh) "当前手机屏幕已息屏（按音量键可随时唤醒）" else "Host screen is currently off (press volume key to wake)"
-                } else {
-                    if (isZh) "当前手机屏幕处于亮屏状态" else "Host screen is currently on"
-                },
-                actionLabel = if (status.hostScreenOff) (if (isZh) "点亮屏幕" else "Wake Screen") else (if (isZh) "立即息屏" else "Screen Off"),
+                subtitle = if (status.hostScreenOff) (if (isZh) "已息屏（按音量键唤醒）" else "Off (press volume to wake)") else "",
+                actionLabel = if (status.hostScreenOff) (if (isZh) "点亮" else "Wake") else (if (isZh) "息屏" else "Off"),
                 accent = if (status.hostScreenOff) OpalPalette.AccentEmerald else OpalPalette.AccentAmber,
                 onClick = { bridge.setHostScreenPowerAsync(screenOn = status.hostScreenOff) },
             )
         }
         OpalSwitchRow(
-            title = if (isZh) "外接时自动打开手机触控板" else "Auto-open Phone Trackpad",
-            subtitle = if (isZh) "接入外接显示器后在手机屏幕自动弹出全屏触控板" else "Launch full-screen touch trackpad on host when connected",
+            title = if (isZh) "外接时自动打开触控板" else "Auto-open Trackpad",
+            subtitle = "",
             checked = autoTrackpad,
             onCheckedChange = { AppPrefs.setAutoShowPhoneTrackpadEnabled(ctx, it) },
         )
         OpalSwitchRow(
-            title = if (isZh) "连接外接屏自动进入 DeX 桌面" else "Auto-enter DeX on External Display",
-            subtitle = if (isZh) "插入 USB-C/HDMI 显示器后无需手动启动" else "Launch DeX automatically when a monitor is plugged in",
+            title = if (isZh) "连接外接屏自动进入 DeX" else "Auto-enter DeX",
+            subtitle = "",
             checked = autoEnterDex,
             onCheckedChange = { AppPrefs.setAutoEnterDexEnabled(ctx, it) },
         )

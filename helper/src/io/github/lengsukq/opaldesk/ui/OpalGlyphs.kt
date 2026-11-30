@@ -51,6 +51,7 @@ enum class ChromeGlyph {
     EXIT_FULLSCREEN,
     CHEVRON_UP,
     CHEVRON_DOWN,
+    NOTIFICATIONS,
 }
 
 @Composable
@@ -322,6 +323,29 @@ fun OpalGlyphIcon(
                     lineTo(w * 0.80f, h * 0.36f)
                 }
                 drawPath(p, tint, style = Stroke(width = sw, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            }
+            ChromeGlyph.NOTIFICATIONS -> {
+                val bellStroke = Stroke(width = sw * 0.95f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                val bell = Path().apply {
+                    moveTo(w * 0.24f, h * 0.52f)
+                    cubicTo(w * 0.24f, h * 0.22f, w * 0.76f, h * 0.22f, w * 0.76f, h * 0.52f)
+                    lineTo(w * 0.80f, h * 0.68f)
+                    lineTo(w * 0.86f, h * 0.74f)
+                    lineTo(w * 0.14f, h * 0.74f)
+                    lineTo(w * 0.20f, h * 0.68f)
+                    close()
+                }
+                drawPath(bell, tint, style = bellStroke)
+                drawLine(tint, Offset(w * 0.50f, h * 0.12f), Offset(w * 0.50f, h * 0.22f), sw * 0.95f, StrokeCap.Round)
+                drawArc(
+                    color = tint,
+                    startAngle = 0f,
+                    sweepAngle = 180f,
+                    useCenter = false,
+                    topLeft = Offset(w * 0.38f, h * 0.70f),
+                    size = Size(w * 0.24f, h * 0.18f),
+                    style = bellStroke,
+                )
             }
         }
     }

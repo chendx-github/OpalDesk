@@ -91,6 +91,8 @@ fun DesktopDockOrbHost(
     showExpose: Boolean,
     showSpotlight: Boolean,
     showControlCenter: Boolean,
+    showNotificationCenter: Boolean,
+    unreadNotificationCount: Int,
     hasOpenOverlay: Boolean,
     collapsePulse: Long,
     isCompactWidth: Boolean,
@@ -101,6 +103,7 @@ fun DesktopDockOrbHost(
     onToggleAppDrawer: () -> Unit,
     onOpenSearch: () -> Unit,
     onToggleControlCenter: () -> Unit,
+    onToggleNotificationCenter: () -> Unit,
     onToggleExpose: () -> Unit,
     onSendBackToFocused: () -> Unit,
     onShowDesktopToggle: () -> Unit,
@@ -134,6 +137,8 @@ fun DesktopDockOrbHost(
                 showExpose = showExpose,
                 showSpotlight = showSpotlight,
                 showControlCenter = showControlCenter,
+                showNotificationCenter = showNotificationCenter,
+                unreadNotificationCount = unreadNotificationCount,
                 hasOpenOverlay = hasOpenOverlay,
                 isCompactWidth = isCompactWidth,
                 dockOpacity = dockOpacity,
@@ -143,6 +148,7 @@ fun DesktopDockOrbHost(
                 onToggleAppDrawer = onToggleAppDrawer,
                 onOpenSearch = onOpenSearch,
                 onToggleControlCenter = onToggleControlCenter,
+                onToggleNotificationCenter = onToggleNotificationCenter,
                 onToggleExpose = onToggleExpose,
                 onSendBackToFocused = onSendBackToFocused,
                 onShowDesktopToggle = onShowDesktopToggle,
@@ -195,7 +201,7 @@ fun DesktopDockOrbHost(
         }
     }
 
-    val anyPopoverOpen = hasOpenOverlay || showAppDrawer || showControlCenter || showSpotlight || showExpose
+    val anyPopoverOpen = hasOpenOverlay || showAppDrawer || showControlCenter || showNotificationCenter || showSpotlight || showExpose
 
     // Mouse hover leave auto-collapse (~600ms)
     LaunchedEffect(orbExpanded, expandedByHover, isHoveringOrb, isHoveringExpandedDock, anyPopoverOpen) {
@@ -330,6 +336,8 @@ fun DesktopDockOrbHost(
                 showExpose = showExpose,
                 showSpotlight = showSpotlight,
                 showControlCenter = showControlCenter,
+                showNotificationCenter = showNotificationCenter,
+                unreadNotificationCount = unreadNotificationCount,
                 hasOpenOverlay = true,
                 isCompactWidth = isCompactWidth,
                 dockOpacity = dockOpacity,
@@ -339,6 +347,7 @@ fun DesktopDockOrbHost(
                 onToggleAppDrawer = onToggleAppDrawer,
                 onOpenSearch = onOpenSearch,
                 onToggleControlCenter = onToggleControlCenter,
+                onToggleNotificationCenter = onToggleNotificationCenter,
                 onToggleExpose = onToggleExpose,
                 onSendBackToFocused = onSendBackToFocused,
                 onShowDesktopToggle = onShowDesktopToggle,

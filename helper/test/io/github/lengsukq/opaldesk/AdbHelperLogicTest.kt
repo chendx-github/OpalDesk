@@ -197,6 +197,10 @@ class AdbHelperLogicTest {
         assertTrue(shizukuLaunch.contains("su 2000 -c"))
         assertTrue(shizukuLaunch.contains("LAUNCH_DONE"))
         assertFalse(shizukuLaunch.contains("unzip -tq"))
+        // Under UID_NOW=0, prep runs in su 2000 -c and app_process drops root inside OpalDeskDaemon
+        // so supplementary groups (AID_INET 3003, AID_UHID 3011) are preserved.
+        val uid0Branch = shizukuLaunch.substringAfter("UID_NOW=").substringBefore("\nelse ")
+        assertFalse(uid0Branch.substringAfter("run_as_shell '").substringAfter("'; RC=\$?;").contains("su 2000"))
 
         // Root standard (rootEnhance = false)
         val rootPlain = DaemonBootstrapScripts.buildRootBootstrapScript("/data/user/0/app/a'b;id.jar", validSha, userId = 0, rootEnhance = false)
@@ -204,6 +208,7 @@ class AdbHelperLogicTest {
         assertTrue(rootPlain.contains("ERR_STAGE_HASH:"))
         assertTrue(rootPlain.contains("chown -h 2000:2000"))
         assertTrue(rootPlain.contains("su 2000 -c"))
+        assertTrue(rootPlain.contains("LAUNCH_DONE"))
         assertFalse(rootPlain.contains("--root-enhance"))
         assertFalse("Unstripped single quote must not appear in staged path", rootPlain.contains("a'b;id.jar"))
         assertTrue(rootPlain.contains("'/data/user/0/app/ab;id.jar'"))
@@ -252,6 +257,12 @@ class AdbHelperLogicTest {
         assertTrue(withHmaHidden.contains("Hide My Applist"))
         assertTrue(withHmaHidden.contains("com.android.shell"))
         assertFalse(withHmaHidden.contains("检测到无线调试连接已断开"))
+
+        val withHmaProviderBlocked = AdbBootstrap.formatBinderTimeoutMessage(
+            "OPALDESK_PROVIDER_EXT_WARN: holder=null authority=io.github.lengsukq.opaldesk.provider user=0 OPALDESK_PUSH_BINDER_FAIL: setBinderRejected resNull=true user=0 uid=10210",
+        )
+        assertTrue(withHmaProviderBlocked.contains("Hide My Applist"))
+        assertTrue(withHmaProviderBlocked.contains("com.android.shell"))
 
         val withCertMismatch = AdbBootstrap.formatBinderTimeoutMessage(
             "OPALDESK_SECURITY_REJECT untrusted io.github.lengsukq.opaldesk reason=CERT_MISMATCH",

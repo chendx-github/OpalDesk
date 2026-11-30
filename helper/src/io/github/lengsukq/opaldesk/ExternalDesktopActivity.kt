@@ -342,7 +342,7 @@ class ExternalDesktopActivity : ComponentActivity() {
                 primaryHeightPx = primaryH,
                 onPickCustomWallpaper = { wallpaperPicker.launch("image/*") },
                 onOpenConsole = { openConsoleOnPrimaryDisplay(this) },
-                onExitDesktop = { finishAndRemoveTask() },
+                onExitDesktop = { exitExternalDesktopByUser(this@ExternalDesktopActivity, targetDisplayId) },
             )
             try {
                 pres.show()
@@ -602,7 +602,7 @@ class ExternalDesktopActivity : ComponentActivity() {
                                 onOpenConsoleSection = { tab, section ->
                                     openConsoleSectionOnPrimaryDisplay(this@ExternalDesktopActivity, tab, section)
                                 },
-                                onExitDesktop = { finishAndRemoveTask() },
+                                onExitDesktop = { exitExternalDesktopByUser(this@ExternalDesktopActivity, targetDisplayId) },
                             )
                             DirectComposingTextPill(
                                 text = directComposingText,
@@ -711,6 +711,7 @@ class ExternalDesktopActivity : ComponentActivity() {
             applyImmersiveFullscreen(window)
         }
         BridgeClient.requestBinder(this)
+        io.github.lengsukq.opaldesk.notifications.OpalMediaSessionMonitor.ensureStartedIfPermitted(this)
         val extId = ExternalTrackpadBridge.sessionFlow.value.displayId
         if (extId > Display.DEFAULT_DISPLAY) {
             syncExternalMouseRouting(this, extId)

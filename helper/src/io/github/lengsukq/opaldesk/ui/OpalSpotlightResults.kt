@@ -57,7 +57,7 @@ internal fun SpotlightQuickChipsBar(
         modifier = Modifier
             .fillMaxWidth()
             .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 14.dp, vertical = 9.dp),
+            .padding(horizontal = 14.dp, vertical = 5.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -66,13 +66,13 @@ internal fun SpotlightQuickChipsBar(
                 modifier = Modifier
                     .clip(CircleShape)
                     .background(OpalPalette.ChipFill)
-                    .border(0.75.dp, OpalPalette.BorderHairline, CircleShape)
+                    .border(0.7.dp, OpalPalette.BorderHairline, CircleShape)
                     .clickable { onSelectChip(fillQuery) }
-                    .padding(horizontal = 10.dp, vertical = 4.5.dp),
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
             ) {
                 OpalText(
                     text = label,
-                    fontSize = 11.5.sp,
+                    fontSize = 11.sp,
                     fontWeight = FontWeight.Medium,
                     color = OpalPalette.TextSecondary,
                     maxLines = 1,
@@ -80,12 +80,6 @@ internal fun SpotlightQuickChipsBar(
             }
         }
     }
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(0.6.dp)
-            .background(OpalPalette.DividerColor.copy(alpha = 0.65f)),
-    )
 }
 
 @Composable

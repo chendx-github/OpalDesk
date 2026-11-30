@@ -151,17 +151,24 @@ fun UnifiedAppLauncherPanel(
     headerContent: (@Composable ColumnScope.() -> Unit)? = null,
     bannerContent: (@Composable ColumnScope.() -> Unit)? = null,
     topControlsContent: (@Composable ColumnScope.() -> Unit)? = null,
+    externalQuery: String? = null,
+    embedded: Boolean = false,
 ) {
     val ctx = LocalContext.current
     val sortByUsage by AppPrefs.sortAppsByUsageFlow.collectAsState()
-    var query by remember { mutableStateOf("") }
+    var internalQuery by remember { mutableStateOf("") }
+    val effectiveQuery = externalQuery ?: internalQuery
 
-    val sortedItems = remember(items, query, sortByUsage) {
-        AppLauncherSorter.filterAndSort(items, query, sortByUsage)
+    val sortedItems = remember(items, effectiveQuery, sortByUsage) {
+        AppLauncherSorter.filterAndSort(items, effectiveQuery, sortByUsage)
     }
 
-    Column(
-        modifier = modifier
+    val containerModifier = if (embedded) {
+        modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 4.dp)
+    } else {
+        modifier
             .widthIn(max = maxWidth)
             .fillMaxWidth()
             .heightIn(max = maxHeight)
@@ -172,64 +179,101 @@ fun UnifiedAppLauncherPanel(
                 elevation = 28.dp,
             )
             .pointerInput(Unit) { detectTapGestures {} }
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+            .padding(16.dp)
+    }
+
+    val sortPillAndCount: @Composable () -> Unit = {
+        val pillShape = CircleShape
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            modifier = Modifier
+                .clip(pillShape)
+                .background(
+                    if (sortByUsage) OpalPalette.AccentBlue.copy(alpha = 0.16f) else OpalPalette.ChipFill,
+                )
+                .border(
+                    width = 0.75.dp,
+                    color = if (sortByUsage) OpalPalette.AccentBlue.copy(alpha = 0.45f) else OpalPalette.BorderSubtle,
+                    shape = pillShape,
+                )
+                .clickable { AppPrefs.setSortAppsByUsage(ctx, !sortByUsage) }
+                .padding(horizontal = 9.dp, vertical = 6.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(5.5.dp)
+                    .clip(CircleShape)
+                    .background(if (sortByUsage) OpalPalette.AccentBlue else OpalPalette.TextMuted),
+            )
+            OpalText(
+                text = stringResource(if (sortByUsage) R.string.launcher_sort_usage else R.string.launcher_sort_name),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = if (sortByUsage) OpalPalette.AccentBlue else OpalPalette.TextSecondary,
+                maxLines = 1,
+            )
+        }
+        OpalText(
+            text = "${sortedItems.size}",
+            fontSize = 11.sp,
+            color = OpalPalette.TextMuted,
+            maxLines = 1,
+        )
+    }
+
+    Column(
+        modifier = containerModifier,
+        verticalArrangement = Arrangement.spacedBy(if (embedded) 8.dp else 10.dp),
     ) {
         headerContent?.invoke(this)
         bannerContent?.invoke(this)
 
-        // Search input + live count + unified "按打开次数排序" toggle pill
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            OpalTextInput(
-                value = query,
-                onValueChange = { query = it },
-                placeholder = searchPlaceholder,
-                modifier = Modifier.weight(1f),
-            )
-            val pillShape = CircleShape
+        if (externalQuery == null) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                modifier = Modifier
-                    .clip(pillShape)
-                    .background(
-                        if (sortByUsage) OpalPalette.AccentBlue.copy(alpha = 0.18f) else OpalPalette.ChipFill,
-                    )
-                    .border(
-                        width = 0.85.dp,
-                        color = if (sortByUsage) OpalPalette.AccentBlue.copy(alpha = 0.55f) else OpalPalette.BorderSubtle,
-                        shape = pillShape,
-                    )
-                    .clickable { AppPrefs.setSortAppsByUsage(ctx, !sortByUsage) }
-                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth(),
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(6.dp)
-                        .clip(CircleShape)
-                        .background(if (sortByUsage) OpalPalette.AccentBlue else OpalPalette.TextMuted),
+                OpalTextInput(
+                    value = internalQuery,
+                    onValueChange = { internalQuery = it },
+                    placeholder = searchPlaceholder,
+                    modifier = Modifier.weight(1f),
                 )
-                OpalText(
-                    text = stringResource(if (sortByUsage) R.string.launcher_sort_usage else R.string.launcher_sort_name),
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (sortByUsage) OpalPalette.AccentBlue else OpalPalette.TextSecondary,
-                    maxLines = 1,
-                )
+                sortPillAndCount()
             }
-            OpalText(
-                text = "${sortedItems.size}",
-                fontSize = 11.5.sp,
-                color = OpalPalette.TextMuted,
-                maxLines = 1,
-            )
+            topControlsContent?.invoke(this)
+        } else {
+            val isZh = remember(ctx) {
+                val lang = runCatching {
+                    ctx.resources.configuration.locales.takeIf { !it.isEmpty }?.get(0)?.language
+                }.getOrNull() ?: Locale.getDefault().language
+                lang.equals("zh", ignoreCase = true)
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp),
+            ) {
+                if (topControlsContent != null) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        topControlsContent()
+                    }
+                } else {
+                    OpalText(
+                        text = if (isZh) "全部应用" else "All Apps",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = OpalPalette.TextSecondary,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                sortPillAndCount()
+            }
         }
-
-        topControlsContent?.invoke(this)
 
         when {
             errorText.isNotBlank() -> {

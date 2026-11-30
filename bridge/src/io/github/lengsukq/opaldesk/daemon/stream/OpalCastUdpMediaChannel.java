@@ -16,6 +16,7 @@ import java.util.Base64;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.locks.LockSupport;
 
 import javax.crypto.Cipher;
 import javax.crypto.spec.GCMParameterSpec;
@@ -43,6 +44,9 @@ public final class OpalCastUdpMediaChannel implements Closeable {
     public static final int MAX_PARITY_SHARDS = 32;
     public static final int DEFAULT_FEC_PCT = 20;
     public static final long DEFAULT_PUNCH_TIMEOUT_MS = 1_500L;
+    public static final int MIN_UDP_SEND_BUF_BYTES = 1024 * 1024;
+    private static final int BURST_PACE_BATCH_PACKETS = 16;
+    private static final long BURST_PACE_NANOS = 120_000L;
 
     private static final int AES_KEY_BYTES = 16;
     private static final int GCM_IV_BYTES = 12;
@@ -75,6 +79,7 @@ public final class OpalCastUdpMediaChannel implements Closeable {
 
     private final int sessionId;
     private final byte[] aesKey;
+    private final SecretKeySpec secretKeySpec;
     private final String keyBase64;
     private final int fecPct;
     private final long punchTimeoutMs;
@@ -85,21 +90,22 @@ public final class OpalCastUdpMediaChannel implements Closeable {
     private final AtomicBoolean closed = new AtomicBoolean(false);
     private volatile InetSocketAddress peerAddress;
     private volatile long lastPunchMs;
+    private Cipher senderCipher;
     private Thread punchThread;
 
     private OpalCastUdpMediaChannel(
             int sessionId, byte[] aesKey, int fecPct, int sendBufBytes, long punchTimeoutMs) throws SocketException {
         this.sessionId = sessionId;
         this.aesKey = Arrays.copyOf(aesKey, AES_KEY_BYTES);
+        this.secretKeySpec = new SecretKeySpec(this.aesKey, "AES");
         this.keyBase64 = Base64.getEncoder().encodeToString(this.aesKey);
         this.fecPct = clampFecPct(fecPct);
         this.punchTimeoutMs = Math.max(200L, punchTimeoutMs);
         this.createdAtMs = System.nanoTime() / 1_000_000L;
         this.socket = new DatagramSocket(0);
         try { this.socket.setTrafficClass(REALTIME_DSCP_EF); } catch (SocketException ignored) {}
-        if (sendBufBytes > 0) {
-            try { this.socket.setSendBufferSize(sendBufBytes); } catch (SocketException ignored) {}
-        }
+        int effSendBuf = Math.max(MIN_UDP_SEND_BUF_BYTES, sendBufBytes);
+        try { this.socket.setSendBufferSize(effSendBuf); } catch (SocketException ignored) {}
         this.socket.setSoTimeout(PUNCH_POLL_TIMEOUT_MS);
     }
 
@@ -151,8 +157,9 @@ public final class OpalCastUdpMediaChannel implements Closeable {
     }
 
     public void updateSendBufferBytes(int sendBufBytes) {
-        if (closed.get() || sendBufBytes <= 0) return;
-        try { socket.setSendBufferSize(sendBufBytes); } catch (SocketException ignored) {}
+        if (closed.get()) return;
+        int effSendBuf = Math.max(MIN_UDP_SEND_BUF_BYTES, sendBufBytes);
+        try { socket.setSendBufferSize(effSendBuf); } catch (SocketException ignored) {}
     }
 
     public void startPunchListener() {
@@ -210,17 +217,27 @@ public final class OpalCastUdpMediaChannel implements Closeable {
                 : audioFrameSeqCounter.incrementAndGet();
         byte[][] packets;
         try {
-            packets = buildFramePackets(
-                    sessionId, seq, mediaType, mediaFlags, ptsUs, payload, safeLen, aesKey, fecPct);
+            if (senderCipher == null) {
+                senderCipher = Cipher.getInstance("AES/GCM/NoPadding");
+            }
+            packets = buildFramePacketsWithCipher(
+                    sessionId, seq, mediaType, mediaFlags, ptsUs, payload, safeLen,
+                    secretKeySpec, senderCipher, fecPct);
         } catch (GeneralSecurityException e) {
+            senderCipher = null;
             return false;
         }
         if (packets == null) {
             return false;
         }
         try {
-            for (byte[] p : packets) {
+            boolean paceBurst = packets.length > BURST_PACE_BATCH_PACKETS;
+            for (int i = 0; i < packets.length; i++) {
+                byte[] p = packets[i];
                 socket.send(new DatagramPacket(p, p.length, target));
+                if (paceBurst && ((i + 1) % BURST_PACE_BATCH_PACKETS == 0) && (i + 1) < packets.length) {
+                    LockSupport.parkNanos(BURST_PACE_NANOS);
+                }
             }
             return true;
         } catch (IOException e) {
@@ -284,6 +301,15 @@ public final class OpalCastUdpMediaChannel implements Closeable {
             int sessionId, int frameSeq, int mediaType, int mediaFlags,
             long ptsUs, byte[] rawFrame, int rawLen, byte[] aesKey, int fecPct)
             throws GeneralSecurityException {
+        return buildFramePacketsWithCipher(
+                sessionId, frameSeq, mediaType, mediaFlags, ptsUs, rawFrame, rawLen,
+                new SecretKeySpec(aesKey, "AES"), Cipher.getInstance("AES/GCM/NoPadding"), fecPct);
+    }
+
+    private static byte[][] buildFramePacketsWithCipher(
+            int sessionId, int frameSeq, int mediaType, int mediaFlags,
+            long ptsUs, byte[] rawFrame, int rawLen, SecretKeySpec keySpec, Cipher cipher, int fecPct)
+            throws GeneralSecurityException {
         int safeLen = (rawFrame != null) ? Math.max(0, Math.min(rawLen, rawFrame.length)) : 0;
         byte[] plain = new byte[9 + safeLen];
         ByteBuffer pb = ByteBuffer.wrap(plain).order(ByteOrder.BIG_ENDIAN);
@@ -293,8 +319,7 @@ public final class OpalCastUdpMediaChannel implements Closeable {
             pb.put(rawFrame, 0, safeLen);
         }
 
-        Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-        cipher.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(aesKey, "AES"),
+        cipher.init(Cipher.ENCRYPT_MODE, keySpec,
                 new GCMParameterSpec(GCM_TAG_BITS, buildGcmIv(sessionId, frameSeq, mediaType)));
         byte[] cipherAndTag = cipher.doFinal(plain);
 

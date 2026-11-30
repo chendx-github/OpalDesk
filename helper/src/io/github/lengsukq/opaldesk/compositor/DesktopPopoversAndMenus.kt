@@ -419,32 +419,6 @@ fun DesktopWallpaperContextMenu(
                 .background(OpalPalette.DividerColor),
         )
         ContextMenuRow(
-            title = if (isZh) "Spotlight 全局搜索" else "Spotlight Search",
-            textColor = OpalPalette.AccentBlue,
-        ) {
-            onDismiss()
-            onOpenSpotlight()
-        }
-        ContextMenuRow(
-            title = if (isZh) "控制中心" else "Control Center",
-        ) {
-            onDismiss()
-            onOpenControlCenter()
-        }
-        ContextMenuRow(
-            title = if (isZh) "DeX 设置" else "DeX Settings",
-            textColor = OpalPalette.AccentBlue,
-        ) {
-            onDismiss()
-            onOpenDexSettings()
-        }
-        ContextMenuRow(
-            title = if (isZh) "通知中心" else "Notification Center",
-        ) {
-            onDismiss()
-            onOpenNotifications()
-        }
-        ContextMenuRow(
             title = if (isZh) "组件商店" else "Widget Store",
             textColor = OpalPalette.AccentBlue,
         ) {
@@ -454,39 +428,24 @@ fun DesktopWallpaperContextMenu(
         ContextMenuRow(
             title = when {
                 isWidgetEditMode && isZh -> "退出组件编辑"
-                isWidgetEditMode -> "Exit Widget Edit Mode"
+                isWidgetEditMode -> "Exit Widget Edit"
                 isZh -> "编辑桌面组件"
-                else -> "Edit Desktop Widgets"
+                else -> "Edit Widgets"
             },
         ) {
             onDismiss()
             onToggleWidgetEditMode()
         }
-        ContextMenuRow(stringResource(R.string.taskbar_desktop_tiling)) {
-            onDismiss()
-            onOpenTilingMenu()
-        }
-        ContextMenuRow(stringResource(R.string.taskbar_desktop_dock)) {
-            onDismiss()
-            onOpenDockSettings()
-        }
-        ContextMenuRow(stringResource(R.string.taskbar_desktop_drawer)) {
-            onDismiss()
-            onOpenAppDrawer()
-        }
-        ContextMenuRow(stringResource(R.string.taskbar_desktop_guide)) {
-            onDismiss()
-            onOpenFeatureGuide()
-        }
-        if (!showDesktopGuideIcon) {
-            ContextMenuRow(stringResource(R.string.taskbar_desktop_restore_guide), textColor = OpalPalette.AccentBlue) {
-                onRestoreDesktopGuideIcon()
-                onDismiss()
-            }
-        }
         ContextMenuRow(stringResource(if (isDark) R.string.taskbar_desktop_to_light else R.string.taskbar_desktop_to_dark)) {
             onToggleLightDark()
             onDismiss()
+        }
+        ContextMenuRow(
+            title = if (isZh) "DeX 设置" else "DeX Settings",
+            textColor = OpalPalette.AccentBlue,
+        ) {
+            onDismiss()
+            onOpenDexSettings()
         }
         if (showPhoneTrackpadAction) {
             ContextMenuRow(
@@ -497,12 +456,21 @@ fun DesktopWallpaperContextMenu(
                 onTogglePhoneTrackpad()
             }
         }
-        ContextMenuRow(stringResource(R.string.taskbar_desktop_open_console)) {
-            onDismiss()
-            onOpenConsole()
+        if (!showDesktopGuideIcon) {
+            ContextMenuRow(stringResource(R.string.taskbar_desktop_restore_guide)) {
+                onRestoreDesktopGuideIcon()
+                onDismiss()
+            }
         }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 4.dp, horizontal = 8.dp)
+                .height(0.8.dp)
+                .background(OpalPalette.DividerColor),
+        )
         ContextMenuRow(
-            title = if (isZh) "退出桌面模式" else "Exit Desktop",
+            title = if (isZh) "退出桌面" else "Exit Desktop",
             textColor = OpalPalette.AccentDanger,
         ) {
             onDismiss()

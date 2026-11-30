@@ -224,7 +224,7 @@ public final class PerDisplayInputRouter {
             c.x = xs[i];
             c.y = ys[i];
             c.pressure = pressures[i];
-            c.size = 1.0f;
+            c.size = MouseRoutingPolicy.resolveInjectedPointerSize(masked, p.toolType);
             if (i == 0 && masked == MotionEvent.ACTION_SCROLL) {
                 c.setAxisValue(MotionEvent.AXIS_HSCROLL, hScroll);
                 c.setAxisValue(MotionEvent.AXIS_VSCROLL, vScroll);
@@ -281,6 +281,7 @@ public final class PerDisplayInputRouter {
             }
             props[0].toolType = MotionEvent.TOOL_TYPE_FINGER;
             coords[0].pressure = (masked == MotionEvent.ACTION_UP || masked == MotionEvent.ACTION_CANCEL) ? 0.0f : 1.0f;
+            coords[0].size = MouseRoutingPolicy.resolveInjectedPointerSize(masked, MotionEvent.TOOL_TYPE_FINGER);
         } else if (masked == MotionEvent.ACTION_UP || masked == MotionEvent.ACTION_CANCEL) {
             activeMouseTouchEmulation = false;
         }
@@ -300,6 +301,7 @@ public final class PerDisplayInputRouter {
         if (isScroll) {
             props[0].toolType = MotionEvent.TOOL_TYPE_MOUSE;
             coords[0].pressure = 0.0f;
+            coords[0].size = 0.0f;
         }
         boolean needScrollHoverPrime = isScroll && (
                 lastHoverPrimeDisplayId != ws.displayId
@@ -320,7 +322,7 @@ public final class PerDisplayInputRouter {
             hoverCoord.x = coords[0].x;
             hoverCoord.y = coords[0].y;
             hoverCoord.pressure = 0.0f;
-            hoverCoord.size = 1.0f;
+            hoverCoord.size = 0.0f;
             MotionEvent hoverPrime = MotionEvent.obtain(
                     effEventTime, effEventTime, MotionEvent.ACTION_HOVER_MOVE,
                     1, new MotionEvent.PointerProperties[]{hoverProp},

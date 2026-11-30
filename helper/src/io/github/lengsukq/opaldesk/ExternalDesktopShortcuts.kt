@@ -344,7 +344,7 @@ internal fun bindPresentationTrackpadContent(
                         activity.finishAndRemoveTask()
                     },
                     onOpenConsole = { openConsoleOnPrimaryDisplay(activity) },
-                    onExitExternal = { activity.finishAndRemoveTask() },
+                    onExitExternal = { exitExternalDesktopByUser(activity, getTargetDisplayId()) },
                 )
             } else {
                 PresentationStandbyScreen(
@@ -352,7 +352,7 @@ internal fun bindPresentationTrackpadContent(
                     badgePrefix = if (isWireless) "无线电视" else "独立满屏",
                     onOpenTrackpad = onOpenTrackpad,
                     onOpenConsole = { openConsoleOnPrimaryDisplay(activity) },
-                    onExitExternal = { activity.finishAndRemoveTask() },
+                    onExitExternal = { exitExternalDesktopByUser(activity, getTargetDisplayId()) },
                 )
             }
         }

@@ -209,7 +209,7 @@ final class ClientSession {
         }
         OpalCastUdpMediaChannel udp = this.udpMediaChannel;
         if (udp != null) {
-            udp.updateSendBufferBytes(sendBufBytes);
+            udp.updateSendBufferBytes(Math.max(OpalCastUdpMediaChannel.MIN_UDP_SEND_BUF_BYTES, sendBufBytes));
         }
     }
 

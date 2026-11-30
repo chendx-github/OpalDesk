@@ -33,6 +33,7 @@ data class DockCustomizationConfig(
     val position: DockPosition = DockPosition.BOTTOM,
     val floatingStyle: Boolean = true,
     val autoHide: Boolean = false,
+    val autoHideDelaySec: Int = io.github.lengsukq.opaldesk.compositor.DockAppearancePolicy.DEFAULT_AUTO_HIDE_DELAY_SEC,
     val showSearchButton: Boolean = true,
     val showSettingsButton: Boolean = true,
     val showRunningApps: Boolean = true,
@@ -61,6 +62,9 @@ data class DockCustomizationConfig(
 
     fun clampedOrbOpacity(): Float =
         if (orbOpacity.isFinite()) orbOpacity.coerceIn(0.25f, 1.0f) else 0.86f
+
+    fun clampedAutoHideDelaySec(): Int =
+        io.github.lengsukq.opaldesk.compositor.DockAppearancePolicy.clampAutoHideDelaySec(autoHideDelaySec)
 }
 
 /**
@@ -75,6 +79,7 @@ object DockCustomizationStore {
     private const val KEY_POSITION = "dock_position"
     private const val KEY_FLOATING_STYLE = "dock_floating_style"
     private const val KEY_AUTO_HIDE = "dock_auto_hide"
+    private const val KEY_AUTO_HIDE_DELAY_SEC = "dock_auto_hide_delay_sec"
     private const val KEY_SHOW_SEARCH = "dock_show_search_button"
     private const val KEY_SHOW_SETTINGS = "dock_show_settings_button"
     private const val KEY_SHOW_RUNNING_APPS = "dock_show_running_apps"
@@ -223,6 +228,9 @@ object DockCustomizationStore {
             position = position,
             floatingStyle = p.getBoolean(KEY_FLOATING_STYLE, true),
             autoHide = p.getBoolean(KEY_AUTO_HIDE, false),
+            autoHideDelaySec = io.github.lengsukq.opaldesk.compositor.DockAppearancePolicy.clampAutoHideDelaySec(
+                p.getInt(KEY_AUTO_HIDE_DELAY_SEC, io.github.lengsukq.opaldesk.compositor.DockAppearancePolicy.DEFAULT_AUTO_HIDE_DELAY_SEC),
+            ),
             showSearchButton = p.getBoolean(KEY_SHOW_SEARCH, true),
             showSettingsButton = p.getBoolean(KEY_SHOW_SETTINGS, true),
             showRunningApps = p.getBoolean(KEY_SHOW_RUNNING_APPS, true),
@@ -245,6 +253,7 @@ object DockCustomizationStore {
             .putString(KEY_POSITION, config.position.name)
             .putBoolean(KEY_FLOATING_STYLE, config.floatingStyle)
             .putBoolean(KEY_AUTO_HIDE, config.autoHide)
+            .putInt(KEY_AUTO_HIDE_DELAY_SEC, config.clampedAutoHideDelaySec())
             .putBoolean(KEY_SHOW_SEARCH, config.showSearchButton)
             .putBoolean(KEY_SHOW_SETTINGS, config.showSettingsButton)
             .putBoolean(KEY_SHOW_RUNNING_APPS, config.showRunningApps)

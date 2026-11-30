@@ -67,6 +67,7 @@ data class WidgetMediaSnapshot(
     val isPlaying: Boolean,
     val hasSession: Boolean,
     val artworkBitmap: Bitmap? = null,
+    val needsNotificationAccess: Boolean = false,
 )
 
 data class WidgetNotificationItem(
@@ -110,6 +111,7 @@ data class DesktopWidgetCallbacks(
     val onOpenWidgetStore: () -> Unit = {},
     val onToggleWidgetEditMode: () -> Unit = {},
     val onOpenNotifications: () -> Unit = {},
+    val onOpenNotificationAccess: () -> Unit = {},
     val onOpenSettings: () -> Unit = {},
 )
 

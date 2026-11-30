@@ -395,11 +395,12 @@ object AdbBootstrap {
             cleanTail.contains("pmNotFound", ignoreCase = true) ||
                 cleanTail.contains("pmPathRc:1", ignoreCase = true) ||
                 cleanTail.contains("helperUid=-1", ignoreCase = true) ||
-                cleanTail.contains("providerOwnerMismatch", ignoreCase = true)
-            )
+                cleanTail.contains("providerOwnerMismatch", ignoreCase = true) ||
+                cleanTail.contains("setBinderRejected", ignoreCase = true)
+            ) || cleanTail.contains("OPALDESK_PROVIDER_EXT_WARN: holder=null", ignoreCase = true)
         if (hasVisibilityBlocked) {
             hints.append(
-                "\n提示：守护进程（uid=2000）无法查询到本应用包信息（pmNotFound）。" +
+                "\n提示：守护进程（uid=2000）无法访问本应用包或通信 Provider（pmNotFound / holder=null）。" +
                     "若设备启用了 Hide My Applist（隐藏应用列表）/ LSPosed 等模块，" +
                     "请取消对系统 Shell（com.android.shell）隐藏 OpalDesk，或确认未安装在受隔离的分身空间后重试。",
             )

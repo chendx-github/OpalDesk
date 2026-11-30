@@ -57,14 +57,32 @@ internal fun HubNowPlayingPage(
     isZh: Boolean,
 ) {
     val colors = LocalOpalColors.current
-    val accent = if (media.isPlaying) colors.accentBlue else colors.accentCyan
-    val title = media.title.ifBlank { if (isZh) "暂无媒体播放" else "Nothing Playing" }
+    val needsAccess = !media.hasSession && media.needsNotificationAccess
+    val accent = when {
+        needsAccess -> colors.accentAmber
+        media.isPlaying -> colors.accentBlue
+        else -> colors.accentCyan
+    }
+    val title = media.title.ifBlank {
+        if (needsAccess) {
+            if (isZh) "需要通知使用权" else "Notification Access Needed"
+        } else {
+            if (isZh) "暂无媒体播放" else "Nothing Playing"
+        }
+    }
     val artist = when {
         media.artist.isNotBlank() -> media.artist
         media.hasSession -> if (isZh) "未知艺术家" else "Unknown Artist"
+        needsAccess -> if (isZh) "授权后即可同步播放状态与封面" else "Grant access to sync tracks & artwork"
         else -> if (isZh) "在手机播放音乐即可在此实时控制" else "Play audio on phone to sync controls"
     }
-    val sourceLabel = media.appName.ifBlank { if (isZh) "正在播放" else "Now Playing" }
+    val sourceLabel = media.appName.ifBlank {
+        if (needsAccess) {
+            if (isZh) "未授权" else "Permission"
+        } else {
+            if (isZh) "正在播放" else "Now Playing"
+        }
+    }
     val artSize = if (isCompact) 72.dp else 94.dp
 
     WidgetInnerPanel(
@@ -140,42 +158,53 @@ internal fun HubNowPlayingPage(
                     )
                 }
 
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
+                if (needsAccess) {
                     WidgetGlassActionButton(
-                        onClick = callbacks.onMediaPrev,
-                        size = 34.dp,
-                        accent = accent,
-                        contentDescription = if (isZh) "上一首" else "Previous",
-                        icon = { tint -> WidgetGlyphIcon(WidgetGlyph.PREV, tint, 14.dp) },
-                    )
-                    WidgetGlassActionButton(
-                        onClick = callbacks.onMediaPlayPause,
-                        size = 40.dp,
+                        onClick = callbacks.onOpenNotificationAccess,
+                        label = if (isZh) "开启通知使用权" else "Grant Access",
                         accent = accent,
                         filled = true,
-                        contentDescription = if (media.isPlaying) {
-                            if (isZh) "暂停" else "Pause"
-                        } else {
-                            if (isZh) "播放" else "Play"
-                        },
-                        icon = { tint ->
-                            WidgetGlyphIcon(
-                                glyph = if (media.isPlaying) WidgetGlyph.PAUSE else WidgetGlyph.PLAY,
-                                tint = tint,
-                                size = 16.dp,
-                            )
-                        },
+                        circular = false,
+                        size = 32.dp,
                     )
-                    WidgetGlassActionButton(
-                        onClick = callbacks.onMediaNext,
-                        size = 34.dp,
-                        accent = accent,
-                        contentDescription = if (isZh) "下一首" else "Next",
-                        icon = { tint -> WidgetGlyphIcon(WidgetGlyph.NEXT, tint, 14.dp) },
-                    )
+                } else {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        WidgetGlassActionButton(
+                            onClick = callbacks.onMediaPrev,
+                            size = 34.dp,
+                            accent = accent,
+                            contentDescription = if (isZh) "上一首" else "Previous",
+                            icon = { tint -> WidgetGlyphIcon(WidgetGlyph.PREV, tint, 14.dp) },
+                        )
+                        WidgetGlassActionButton(
+                            onClick = callbacks.onMediaPlayPause,
+                            size = 40.dp,
+                            accent = accent,
+                            filled = true,
+                            contentDescription = if (media.isPlaying) {
+                                if (isZh) "暂停" else "Pause"
+                            } else {
+                                if (isZh) "播放" else "Play"
+                            },
+                            icon = { tint ->
+                                WidgetGlyphIcon(
+                                    glyph = if (media.isPlaying) WidgetGlyph.PAUSE else WidgetGlyph.PLAY,
+                                    tint = tint,
+                                    size = 16.dp,
+                                )
+                            },
+                        )
+                        WidgetGlassActionButton(
+                            onClick = callbacks.onMediaNext,
+                            size = 34.dp,
+                            accent = accent,
+                            contentDescription = if (isZh) "下一首" else "Next",
+                            icon = { tint -> WidgetGlyphIcon(WidgetGlyph.NEXT, tint, 14.dp) },
+                        )
+                    }
                 }
             }
         }

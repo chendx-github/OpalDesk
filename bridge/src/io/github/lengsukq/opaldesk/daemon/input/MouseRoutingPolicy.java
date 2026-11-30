@@ -106,6 +106,21 @@ public final class MouseRoutingPolicy {
     }
 
     /**
+     * Resolves a realistic Android {@code MotionEvent.PointerCoords.size} (normalized {@code 0..1})
+     * so synthetic touch/click injection never reports {@code size = 1.0f} (full-palm contact area),
+     * which triggers palm-rejection filters in handwriting/note apps such as StarNote.
+     */
+    public static float resolveInjectedPointerSize(int actionMasked, int toolType) {
+        if (actionMasked == ACTION_UP
+                || actionMasked == ACTION_CANCEL
+                || actionMasked == ACTION_SCROLL
+                || isPassiveHoverAction(actionMasked)) {
+            return 0.0f;
+        }
+        return (toolType == 1 /* MotionEvent.TOOL_TYPE_FINGER */) ? 0.04f : 0.0f;
+    }
+
+    /**
      * Returns {@code true} when {@code buttonState} contains only auxiliary side navigation buttons
      * ({@link #BUTTON_BACK} / {@link #BUTTON_FORWARD}) without any primary, secondary, tertiary,
      * or other pointer button pressed.
@@ -176,10 +191,29 @@ public final class MouseRoutingPolicy {
      * (excluding built-in devices, virtual devices, auxiliary keyboard knob/media sub-devices,
      * and OpalDesk's own UHID devices).
      */
+    /**
+     * Identifies stylus/pen companion HID mouse sub-devices (e.g. {@code Xiaomi Focus Pen Pro Mouse},
+     * {@code S Pen}, {@code M-Pencil}) so OpalDesk never binds a tablet's active pen via
+     * {@code addUniqueIdAssociationByDescriptor}, which churns Android's {@code InputReader}.
+     */
+    public static boolean isStylusCompanionMouseDevice(String name) {
+        if (name == null || name.isEmpty()) return false;
+        String lower = name.toLowerCase(java.util.Locale.ROOT);
+        return lower.contains("stylus")
+                || lower.contains("focus pen")
+                || lower.contains("smart pen")
+                || lower.contains("s pen")
+                || lower.contains("m-pencil")
+                || lower.contains("apple pencil")
+                || lower.contains(" pen ")
+                || lower.endsWith(" pen");
+    }
+
     public static boolean isPhysicalMouse(String name, int sources, boolean isVirtual, boolean isExternal) {
         if (isVirtual || !isExternal) return false;
         if (name != null && name.startsWith("OpalDesk Virtual")) return false;
         if (isAuxiliaryKeyboardMediaSubDevice(name)) return false;
+        if (isStylusCompanionMouseDevice(name)) return false;
         return (sources & SOURCE_MOUSE) == SOURCE_MOUSE;
     }
 

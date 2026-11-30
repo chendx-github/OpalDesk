@@ -177,13 +177,29 @@ public final class ExternalMouseRouter {
         if (listener != null) listener.run();
     }
 
-    private void onInputTopologyChanged() {
+    private static final long INPUT_TOPOLOGY_DEBOUNCE_MS = 150L;
+    private final Runnable debouncedTopologyResync = () -> {
+        if (!listenersRegistered) return;
         refreshFocusedWindowTargetFromProvider();
         refreshPhysicalKeyboardState(true);
         resyncBindings();
+    };
+
+    private void onInputTopologyChanged() {
+        if (mainHandler != null) {
+            mainHandler.removeCallbacks(debouncedTopologyResync);
+            mainHandler.postDelayed(debouncedTopologyResync, INPUT_TOPOLOGY_DEBOUNCE_MS);
+        } else {
+            refreshFocusedWindowTargetFromProvider();
+            refreshPhysicalKeyboardState(true);
+            resyncBindings();
+        }
     }
 
     public void shutdown() {
+        if (mainHandler != null) {
+            mainHandler.removeCallbacks(debouncedTopologyResync);
+        }
         localDesktopPinned = false;
         remoteDesktopActive = false;
         unbindAllInternal(true, true);
@@ -253,7 +269,7 @@ public final class ExternalMouseRouter {
             localDesktopPinned = true;
             refreshFocusedWindowTargetFromProvider();
             refreshPhysicalKeyboardState(true);
-            return resyncBindings(true);
+            return resyncBindings(false);
         }
         if (targetMode == BridgeProtocol.MOUSE_TARGET_UNPIN_LOCAL_DISPLAY0) {
             localDesktopPinned = false;

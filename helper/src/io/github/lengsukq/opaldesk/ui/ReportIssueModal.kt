@@ -41,8 +41,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import io.github.lengsukq.opaldesk.R
 import io.github.lengsukq.opaldesk.diagnostics.DaemonPostmortemCollector
 import io.github.lengsukq.opaldesk.diagnostics.DiagnosticSanitizer
@@ -256,13 +254,10 @@ fun ReportIssueModal(
         }
     }
 
-    Dialog(
-        onDismissRequest = { if (!isBusy) onDismiss() },
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            dismissOnBackPress = !isBusy,
-            dismissOnClickOutside = !isBusy,
-        ),
+    OpalPortalDialog(
+        modalKey = "report_issue_modal",
+        dismissible = !isBusy,
+        onDismissRequest = onDismiss,
     ) {
         Box(
             modifier = Modifier

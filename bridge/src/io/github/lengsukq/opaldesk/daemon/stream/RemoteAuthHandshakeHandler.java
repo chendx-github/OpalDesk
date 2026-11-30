@@ -322,9 +322,11 @@ final class RemoteAuthHandshakeHandler {
             int sinkType, boolean isAdbLocalSocket, OpalCastProtocol.HelloMsg hello) {
         if (isAdbLocalSocket || !DisplaySink.isTlsNetworkSink(sinkType)) return null;
         if (hello == null || hello.udpMediaPort <= 0 || hello.isAppCatalog() || hello.isCompanion()) return null;
-        int sendBuf = DisplayGeometryUtil.isWiredSinkType(sinkType)
-                ? USB_SOCKET_SEND_BUF_BYTES
-                : ClientSession.computeWifiTcpSendBufferBytes(resolveHelloBitrateKbps(sinkType, hello));
+        int sendBuf = Math.max(
+                OpalCastUdpMediaChannel.MIN_UDP_SEND_BUF_BYTES,
+                DisplayGeometryUtil.isWiredSinkType(sinkType)
+                        ? USB_SOCKET_SEND_BUF_BYTES
+                        : ClientSession.computeWifiTcpSendBufferBytes(resolveHelloBitrateKbps(sinkType, hello)));
         try {
             OpalCastUdpMediaChannel ch = OpalCastUdpMediaChannel.create(hello.udpFecPct, sendBuf);
             ch.startPunchListener();

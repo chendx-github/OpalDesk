@@ -57,13 +57,14 @@ internal class OpalCastUdpReceiver(
         const val FLAG_CONFIG_INLINE = 0x04
         const val DEFAULT_FEC_PCT = 20
         private const val MAX_PACKET_BYTES = 2048
-        private const val MAX_PENDING_FRAMES = 8
-        private const val FRAME_STALE_MS = 180L
+        private const val MAX_PENDING_VIDEO_FRAMES = 24
+        private const val MAX_PENDING_AUDIO_FRAMES = 16
+        private const val FRAME_STALE_MS = 220L
         private const val PUNCH_KEEPALIVE_MS = 4_500L
 
         fun openLocalSocket(targetNetwork: Network? = null): DatagramSocket? = runCatching {
             DatagramSocket(0).apply {
-                try { receiveBufferSize = 1024 * 1024 } catch (_: Throwable) {}
+                try { receiveBufferSize = 2 * 1024 * 1024 } catch (_: Throwable) {}
                 try { soTimeout = 1_000 } catch (_: Throwable) {}
                 if (targetNetwork != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP_MR1) {
                     runCatching { targetNetwork.bindSocket(this) }
@@ -245,7 +246,10 @@ internal class OpalCastUdpReceiver(
     }
 
     private val active = AtomicBoolean(false)
-    private val buckets = LinkedHashMap<Long, FrameBucket>(16)
+    private val videoBuckets = LinkedHashMap<Int, FrameBucket>(32)
+    private val audioBuckets = LinkedHashMap<Int, FrameBucket>(24)
+    private val decryptKeySpec = if (aesKey.size == 16) SecretKeySpec(aesKey, "AES") else null
+    private var rxCipher: Cipher? = null
     private var rxThread: Thread? = null
     private var lastDeliveredVideoSeq = -1
     private var lastDeliveredAudioSeq = -1
@@ -291,7 +295,8 @@ internal class OpalCastUdpReceiver(
                 if (now - lastPunchMs >= PUNCH_KEEPALIVE_MS) {
                     lastPunchMs = now
                     runCatching { socket.send(DatagramPacket(punch, punch.size, remoteAddr, remotePort)) }
-                    evictStaleBuckets(now)
+                    evictStaleBuckets(videoBuckets, now)
+                    evictStaleBuckets(audioBuckets, now)
                 }
             }
         } catch (t: Throwable) {
@@ -299,6 +304,19 @@ internal class OpalCastUdpReceiver(
         } finally {
             active.set(false)
             runCatching { socket.close() }
+        }
+    }
+
+    private fun decryptFrameFast(frameSeq: Int, mediaType: Int, cipherBytes: ByteArray): ByteArray? {
+        val keySpec = decryptKeySpec ?: return null
+        if (cipherBytes.size < 16) return null
+        return try {
+            val cipher = rxCipher ?: Cipher.getInstance("AES/GCM/NoPadding").also { rxCipher = it }
+            cipher.init(Cipher.DECRYPT_MODE, keySpec, GCMParameterSpec(128, buildIv(sessionId, frameSeq, mediaType)))
+            cipher.doFinal(cipherBytes)
+        } catch (_: Throwable) {
+            rxCipher = null
+            null
         }
     }
 
@@ -318,10 +336,11 @@ internal class OpalCastUdpReceiver(
         if (mediaType == MEDIA_VIDEO && lastDeliveredVideoSeq >= 0 && frameSeq <= lastDeliveredVideoSeq) return
         if (mediaType == MEDIA_AUDIO && lastDeliveredAudioSeq >= 0 && frameSeq <= lastDeliveredAudioSeq) return
 
-        val key = (mediaType.toLong() shl 32) or (frameSeq.toLong() and 0xFFFFFFFFL)
+        val targetBuckets = if (mediaType == MEDIA_VIDEO) videoBuckets else audioBuckets
+        val maxPending = if (mediaType == MEDIA_VIDEO) MAX_PENDING_VIDEO_FRAMES else MAX_PENDING_AUDIO_FRAMES
         val now = SystemClock.uptimeMillis()
-        val bucket = buckets.getOrPut(key) {
-            if (buckets.size >= MAX_PENDING_FRAMES) evictStaleBuckets(now, forceOne = true)
+        val bucket = targetBuckets.getOrPut(frameSeq) {
+            if (targetBuckets.size >= maxPending) evictStaleBuckets(targetBuckets, now, forceOne = true)
             FrameBucket(frameSeq, mediaType, flags and FLAG_PARITY.inv(), dataShards, parityShards, now)
         }
         if (!bucket.shards.containsKey(shardIdx)) {
@@ -329,14 +348,14 @@ internal class OpalCastUdpReceiver(
             if (payloadLen > bucket.maxShardLen) bucket.maxShardLen = payloadLen
         }
         if (bucket.shards.size >= bucket.dataShards) {
-            buckets.remove(key)
+            targetBuckets.remove(frameSeq)
             val recovered = RsGf256.recoverDataShards(bucket.dataShards, bucket.parityShards, bucket.shards, bucket.maxShardLen) ?: return
             val totalLen = recovered.sumOf { it.size }
             val framed = ByteArray(totalLen)
             var pos = 0
             for (s in recovered) { System.arraycopy(s, 0, framed, pos, s.size); pos += s.size }
             val cipherBytes = extractCipherFromFramed(framed) ?: return
-            val plain = decryptFrame(aesKey, sessionId, frameSeq, mediaType, cipherBytes) ?: return
+            val plain = decryptFrameFast(frameSeq, mediaType, cipherBytes) ?: return
             val (tsUs, mediaFlags, raw) = extractPlaintextFrame(plain) ?: return
             if (mediaType == MEDIA_VIDEO) {
                 val isKeyFrame = (mediaFlags and FLAG_KEYFRAME) != 0
@@ -356,8 +375,8 @@ internal class OpalCastUdpReceiver(
         }
     }
 
-    private fun evictStaleBuckets(now: Long, forceOne: Boolean = false) {
-        val it = buckets.entries.iterator()
+    private fun evictStaleBuckets(map: LinkedHashMap<Int, FrameBucket>, now: Long, forceOne: Boolean = false) {
+        val it = map.entries.iterator()
         while (it.hasNext()) {
             val e = it.next()
             if (now - e.value.createdMs >= FRAME_STALE_MS || forceOne) {

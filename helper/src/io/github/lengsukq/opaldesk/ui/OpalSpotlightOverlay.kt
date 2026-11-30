@@ -177,6 +177,7 @@ fun OpalSpotlightOverlay(
     quickChips: List<Pair<String, String>> = emptyList(),
     controller: OpalSpotlightController = rememberOpalSpotlightController(),
     iconProvider: (@Composable (SpotlightItem) -> ImageBitmap?)? = null,
+    appDrawerContent: (@Composable (query: String, modifier: Modifier) -> Unit)? = null,
     onSelectItem: (SpotlightItem) -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
@@ -204,6 +205,8 @@ fun OpalSpotlightOverlay(
     }
 
     val trimmedQuery = query.trim()
+    val showFusedAppGrid = appDrawerContent != null && trimmedQuery.isEmpty()
+
     val results = remember(items, trimmedQuery, recentIds) {
         OpalSpotlightEngine.search(
             items = items,
@@ -226,14 +229,14 @@ fun OpalSpotlightOverlay(
         )
     }
 
-    LaunchedEffect(flatSelectable) {
-        controller.currentSelectableItems = flatSelectable
+    LaunchedEffect(flatSelectable, showFusedAppGrid) {
+        controller.currentSelectableItems = if (showFusedAppGrid) emptyList() else flatSelectable
         if (controller.selectedIndex >= flatSelectable.size) {
             controller.resetSelection()
         }
     }
 
-    controller.currentSelectableItems = flatSelectable
+    controller.currentSelectableItems = if (showFusedAppGrid) emptyList() else flatSelectable
     controller.onExecuteItem = onSelectItem
     controller.onDismissOverlay = onDismiss
 
@@ -255,7 +258,7 @@ fun OpalSpotlightOverlay(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .background(OpalPalette.ScrimColor.copy(alpha = if (OpalPalette.isDark) 0.52f else 0.34f))
+            .background(OpalPalette.ScrimColor.copy(alpha = if (OpalPalette.isDark) 0.44f else 0.26f))
             .pointerInput(Unit) { detectTapGestures { onDismiss() } },
         contentAlignment = Alignment.TopCenter,
     ) {
@@ -272,22 +275,23 @@ fun OpalSpotlightOverlay(
             isCompact = isCompact,
             safeTopInsetDp = safeTopInsetDp.value,
         ).dp
-        val panelMaxH = (maxHeight - topOffset - 24.dp).coerceIn(200.dp, 560.dp)
-        val panelShape = RoundedCornerShape(24.dp)
+        val panelMaxH = (maxHeight - topOffset - 20.dp).coerceIn(240.dp, 600.dp)
+        val panelShape = RoundedCornerShape(26.dp)
 
         Column(
             modifier = Modifier
                 .padding(top = topOffset, start = 14.dp, end = 14.dp)
-                .widthIn(max = 580.dp)
+                .widthIn(max = if (appDrawerContent != null) 620.dp else 580.dp)
                 .fillMaxWidth()
                 .heightIn(max = panelMaxH)
                 .liquidGlassSurface(
                     shape = panelShape,
-                    fill = OpalPalette.SolidPopoverFill,
-                    rim = OpalPalette.SolidPopoverRim,
-                    elevation = 30.dp,
+                    fill = OpalPalette.LiquidPopoverFill,
+                    rim = OpalPalette.LiquidGlassRim,
+                    elevation = 28.dp,
                 )
-                .pointerInput(Unit) { detectTapGestures {} },
+                .pointerInput(Unit) { detectTapGestures {} }
+                .padding(bottom = if (showFusedAppGrid) 10.dp else 0.dp),
         ) {
             SpotlightSearchHeader(
                 query = query,
@@ -307,43 +311,45 @@ fun OpalSpotlightOverlay(
                 onDismiss = onDismiss,
             )
 
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(0.8.dp)
-                    .background(OpalPalette.DividerColor),
-            )
-
-            if (trimmedQuery.isEmpty() && quickChips.isNotEmpty()) {
-                SpotlightQuickChipsBar(
-                    quickChips = quickChips,
-                    onSelectChip = { fillQuery ->
-                        query = fillQuery
-                        controller.resetSelection()
-                    },
-                )
-            }
-
-            if (listEntries.isEmpty()) {
-                SpotlightEmptyResults(trimmedQuery = trimmedQuery)
-            } else {
-                SpotlightResultsList(
-                    listEntries = listEntries,
-                    listState = listState,
-                    controller = controller,
-                    iconProvider = iconProvider,
-                    onSelectItem = onSelectItem,
-                    modifier = Modifier
+            if (showFusedAppGrid && appDrawerContent != null) {
+                appDrawerContent(
+                    trimmedQuery,
+                    Modifier
                         .fillMaxWidth()
                         .weight(1f, fill = false),
                 )
-            }
+            } else {
+                if (trimmedQuery.isEmpty() && quickChips.isNotEmpty()) {
+                    SpotlightQuickChipsBar(
+                        quickChips = quickChips,
+                        onSelectChip = { fillQuery ->
+                            query = fillQuery
+                            controller.resetSelection()
+                        },
+                    )
+                }
 
-            if (!isCompact) {
-                SpotlightFooterBar(
-                    isEmptyQuery = trimmedQuery.isEmpty(),
-                    matchCount = flatSelectable.size,
-                )
+                if (listEntries.isEmpty()) {
+                    SpotlightEmptyResults(trimmedQuery = trimmedQuery)
+                } else {
+                    SpotlightResultsList(
+                        listEntries = listEntries,
+                        listState = listState,
+                        controller = controller,
+                        iconProvider = iconProvider,
+                        onSelectItem = onSelectItem,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f, fill = false),
+                    )
+                }
+
+                if (!isCompact) {
+                    SpotlightFooterBar(
+                        isEmptyQuery = trimmedQuery.isEmpty(),
+                        matchCount = flatSelectable.size,
+                    )
+                }
             }
         }
     }
@@ -360,17 +366,22 @@ private fun SpotlightSearchHeader(
     onFocusChanged: (Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val capsuleShape = RoundedCornerShape(16.dp)
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 13.dp),
+            .padding(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 6.dp)
+            .clip(capsuleShape)
+            .background(LocalOpalColors.current.inputBg)
+            .border(0.8.dp, OpalPalette.BorderSubtle, capsuleShape)
+            .padding(horizontal = 13.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         OpalGlyphIcon(
             glyph = ChromeGlyph.SEARCH,
             tint = OpalPalette.AccentBlue,
-            size = 18.dp,
+            size = 17.dp,
         )
         Box(
             modifier = Modifier.weight(1f),
@@ -379,7 +390,7 @@ private fun SpotlightSearchHeader(
             if (query.isEmpty()) {
                 OpalText(
                     text = placeholder,
-                    fontSize = 15.sp,
+                    fontSize = 14.5.sp,
                     color = OpalPalette.TextMuted,
                     maxLines = 1,
                 )
@@ -390,7 +401,7 @@ private fun SpotlightSearchHeader(
                 singleLine = true,
                 textStyle = TextStyle(
                     color = OpalPalette.TextPrimary,
-                    fontSize = 15.5.sp,
+                    fontSize = 15.sp,
                     fontWeight = FontWeight.Medium,
                 ),
                 cursorBrush = SolidColor(OpalPalette.AccentBlue),
@@ -405,7 +416,7 @@ private fun SpotlightSearchHeader(
         if (query.isNotEmpty()) {
             Box(
                 modifier = Modifier
-                    .size(24.dp)
+                    .size(22.dp)
                     .clip(CircleShape)
                     .background(OpalPalette.ChipFill)
                     .clickable { onQueryChange("") },
@@ -414,7 +425,7 @@ private fun SpotlightSearchHeader(
                 OpalGlyphIcon(
                     glyph = ChromeGlyph.CLOSE,
                     tint = OpalPalette.TextSecondary,
-                    size = 11.dp,
+                    size = 10.5.dp,
                 )
             }
         }
@@ -425,11 +436,11 @@ private fun SpotlightSearchHeader(
                 .background(OpalPalette.ChipFill)
                 .border(0.7.dp, OpalPalette.BorderHairline, CircleShape)
                 .clickable(onClick = onDismiss)
-                .padding(horizontal = 9.dp, vertical = 4.dp),
+                .padding(horizontal = 8.5.dp, vertical = 3.5.dp),
         ) {
             OpalText(
                 text = if (isCompact) stringResource(R.string.common_cancel) else "Esc",
-                fontSize = 11.sp,
+                fontSize = 10.5.sp,
                 fontWeight = FontWeight.SemiBold,
                 fontFamily = if (isCompact) null else FontFamily.Monospace,
                 color = OpalPalette.TextSecondary,

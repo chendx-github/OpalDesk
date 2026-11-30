@@ -19,7 +19,7 @@ public final class DisplayGeometryUtil {
     public static final float MIN_FPS = 24.0f;
     public static final float MAX_FPS = 165.0f;
 
-    public static final int TOP_BAR_HEIGHT_DP = 28;
+    public static final int TOP_BAR_HEIGHT_DP = 0;
     public static final int WINDOW_CHROME_HEADER_DP = 36;
     public static final int DOCK_RESERVED_BOTTOM_DP = 70;
     public static final int SNAP_GAP_DP = 8;
@@ -70,6 +70,7 @@ public final class DisplayGeometryUtil {
     }
 
     public static int dpToPx(float dp, int dpi) {
+        if (dp <= 0f) return 0;
         int effDpi = clampDpi(dpi);
         return Math.max(1, Math.round(dp * (effDpi / 160.0f)));
     }

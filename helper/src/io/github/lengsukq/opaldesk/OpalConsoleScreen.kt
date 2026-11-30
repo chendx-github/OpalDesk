@@ -66,6 +66,7 @@ import io.github.lengsukq.opaldesk.ui.OpalSpotlightController
 import io.github.lengsukq.opaldesk.ui.OpalSpotlightOverlay
 import io.github.lengsukq.opaldesk.ui.OpalText
 import io.github.lengsukq.opaldesk.ui.PairingConsentModal
+import io.github.lengsukq.opaldesk.ui.ProvideOpalModalPortal
 import io.github.lengsukq.opaldesk.ui.WorkstationShortcutCatalog
 import io.github.lengsukq.opaldesk.ui.formatCompactResolutionBadge
 import io.github.lengsukq.opaldesk.ui.joinOpalDeskQqGroup
@@ -222,12 +223,13 @@ internal fun OpalConsoleScreen(
         wallpaperPreset = wallpaperPreset,
         consoleScrim = true,
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding(),
-            contentAlignment = Alignment.TopCenter,
-        ) {
+        ProvideOpalModalPortal(modifier = Modifier.fillMaxSize()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding(),
+                contentAlignment = Alignment.TopCenter,
+            ) {
             key(selectedTab) {
                 val scrollState = rememberScrollState()
                 Column(
@@ -596,6 +598,7 @@ internal fun OpalConsoleScreen(
         // rootless /dev/input/event* evdev reads inside HostScreenWakeMonitor.
         if (status.hostScreenOff) {
             ConsoleBlackoutWakeOverlay()
+        }
         }
     }
 }

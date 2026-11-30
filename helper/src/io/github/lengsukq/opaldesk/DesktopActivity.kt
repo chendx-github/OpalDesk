@@ -312,6 +312,7 @@ class DesktopActivity : ComponentActivity() {
         applyImmersiveFullscreen()
         applyPreferredDisplayRefreshRate(BridgeClient.statusFlow.value.targetFps)
         BridgeClient.requestBinder(this)
+        io.github.lengsukq.opaldesk.notifications.OpalMediaSessionMonitor.ensureStartedIfPermitted(this)
         BridgeClient.setLocalDesktopMousePinAsync(true)
         BridgeClient.setDexImeSessionActive("local_desktop", true)
         Thread({

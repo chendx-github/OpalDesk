@@ -13,9 +13,12 @@ import io.github.lengsukq.opaldesk.daemon.ipc.BridgeProtocol;
 import io.github.lengsukq.opaldesk.daemon.util.ShellCommand;
 
 import java.lang.reflect.Method;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Launches Activities as {@code com.android.shell} (including multi-user and {@code am start}
@@ -24,12 +27,21 @@ import java.util.Map;
  */
 final class AndroidActivityLauncher {
     private final AndroidServices services;
+    private final Set<Integer> directLaunchDeniedDisplays = Collections.synchronizedSet(new HashSet<>());
+    private volatile String lastStartActivityError = "";
 
     AndroidActivityLauncher(AndroidServices services) {
         this.services = services;
     }
 
+    static boolean isLaunchDisplayPermissionDenialMessage(String message) {
+        if (message == null || message.isEmpty()) return false;
+        return (message.contains("Permission Denial") || message.contains("SecurityException"))
+                && message.contains("launchDisplayId");
+    }
+
     boolean startActivityAsShellForUser(Intent intent, Bundle options, int userId) {
+        lastStartActivityError = "";
         int safeUserId = Math.max(0, userId);
         if (intent == null || services.iActivityTaskManager == null) return false;
         if (safeUserId > 0) {
@@ -55,8 +67,10 @@ final class AndroidActivityLauncher {
                 }
                 return true;
             } catch (ReflectiveOperationException | RuntimeException e) {
+                String msg = AndroidServices.unwrapMessage(e);
+                lastStartActivityError = msg != null ? msg : "";
                 System.err.println("OPALDESK_START_ACTIVITY_USER_ERR user=" + safeUserId
-                        + " intent=" + intent + ": " + AndroidServices.unwrapMessage(e));
+                        + " intent=" + intent + ": " + msg);
                 return false;
             }
         }
@@ -71,7 +85,9 @@ final class AndroidActivityLauncher {
             }
             return true;
         } catch (ReflectiveOperationException | RuntimeException e) {
-            System.err.println("OPALDESK_START_ACTIVITY_ERR intent=" + intent + ": " + AndroidServices.unwrapMessage(e));
+            String msg = AndroidServices.unwrapMessage(e);
+            lastStartActivityError = msg != null ? msg : "";
+            System.err.println("OPALDESK_START_ACTIVITY_ERR intent=" + intent + ": " + msg);
             return false;
         }
     }
@@ -83,6 +99,10 @@ final class AndroidActivityLauncher {
             return true;
         }
         if (intent == null || displayId <= 0) return false;
+        if (isLaunchDisplayPermissionDenialMessage(lastStartActivityError)) {
+            directLaunchDeniedDisplays.add(displayId);
+            return false;
+        }
         ComponentName cn = intent.getComponent();
         if (cn == null) return false;
         int flags = intent.getFlags() | Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION;
@@ -118,7 +138,12 @@ final class AndroidActivityLauncher {
         Display disp = null;
         try { disp = services.displayManager.getDisplay(displayId); } catch (RuntimeException ignored) {}
         if (disp == null || !disp.isValid()) {
+            directLaunchDeniedDisplays.remove(displayId);
             System.err.println("OPALDESK_EXT_DESKTOP_LAUNCH_SKIP displayId=" + displayId + " invalid_or_missing");
+            return false;
+        }
+        if (includeExternalExtras && directLaunchDeniedDisplays.contains(displayId)) {
+            System.out.println("OPALDESK_EXT_DESKTOP_LAUNCH_SKIP displayId=" + displayId + " direct_launch_denied_cached");
             return false;
         }
         String cls = BridgeBuildConfig.HELPER_PACKAGE + ".ExternalDesktopActivity";

@@ -228,4 +228,63 @@ class DockAppearancePolicyTest {
         assertFalse(DockAppearancePolicy.shouldShowOrbDockOutsideDismissScrim(orbMode = false, orbExpanded = true, anyPopoverOpen = false))
         assertFalse(DockAppearancePolicy.shouldShowOrbDockOutsideDismissScrim(orbMode = true, orbExpanded = true, anyPopoverOpen = true))
     }
+
+    @Test
+    fun autoHideDelayClampsTo2To10SecondsAndPausesDuringInteraction() {
+        assertEquals(2, DockAppearancePolicy.clampAutoHideDelaySec(-5))
+        assertEquals(2, DockAppearancePolicy.clampAutoHideDelaySec(1))
+        assertEquals(2, DockAppearancePolicy.clampAutoHideDelaySec(2))
+        assertEquals(6, DockAppearancePolicy.clampAutoHideDelaySec(6))
+        assertEquals(10, DockAppearancePolicy.clampAutoHideDelaySec(10))
+        assertEquals(10, DockAppearancePolicy.clampAutoHideDelaySec(30))
+        assertEquals(2_000L, DockAppearancePolicy.autoHideDelayMs(0))
+        assertEquals(5_000L, DockAppearancePolicy.autoHideDelayMs(5))
+        assertEquals(10_000L, DockAppearancePolicy.autoHideDelayMs(15))
+
+        assertTrue(
+            DockAppearancePolicy.shouldStartAutoHideCountdown(
+                autoHide = true,
+                revealed = true,
+                isPointerHovering = false,
+                isInteracting = false,
+                anyPopoverOpen = false,
+            ),
+        )
+        assertFalse(
+            DockAppearancePolicy.shouldStartAutoHideCountdown(
+                autoHide = true,
+                revealed = true,
+                isPointerHovering = false,
+                isInteracting = true,
+                anyPopoverOpen = false,
+            ),
+        )
+        assertFalse(
+            DockAppearancePolicy.shouldStartAutoHideCountdown(
+                autoHide = true,
+                revealed = true,
+                isPointerHovering = true,
+                isInteracting = false,
+                anyPopoverOpen = false,
+            ),
+        )
+        assertFalse(
+            DockAppearancePolicy.shouldStartAutoHideCountdown(
+                autoHide = true,
+                revealed = true,
+                isPointerHovering = false,
+                isInteracting = false,
+                anyPopoverOpen = true,
+            ),
+        )
+        assertFalse(
+            DockAppearancePolicy.shouldStartAutoHideCountdown(
+                autoHide = false,
+                revealed = true,
+                isPointerHovering = false,
+                isInteracting = false,
+                anyPopoverOpen = false,
+            ),
+        )
+    }
 }
