@@ -14,6 +14,9 @@ All notable changes to **OpalDesk** will be documented in this file.
 - Added bidirectional shortcut drag-and-drop between the desktop and Dock, plus long-press drag from Global Search. Supports duplicate removal, invalid-drop cancellation and Dock capacity protection.
 - Restored widget and shortcut movement and resizing in adaptive phone/tablet layouts, with collision-aware placement and persistent grid preferences.
 - Enabled long-press dragging for the built-in DeX Settings and User Guide shortcuts, keeping both protected from Dock transfers and available even when the Dock is hidden.
+- Restored ordinary shortcut taps alongside long-press dragging and resolved window titles using real application labels.
+- Added independent USB-C/DP wired-display rotation (0°, 90°, 180°, 270°), defaulting to 0°; support depends on the device's display implementation.
+- Fixed root-to-shell process identity initialization by re-executing after the verified privilege drop, with kernel UID and AttributionSource validation to prevent ContentProvider UID mismatches.
 - Improved overlay dismissal, Dock hover feedback, asynchronous icon loading, focused-window selection and Control Center state synchronization.
 
 ### Widgets & Notifications
