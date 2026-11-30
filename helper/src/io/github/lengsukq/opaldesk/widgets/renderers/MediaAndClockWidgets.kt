@@ -647,8 +647,8 @@ fun ClockTimerWidgetContent(
                     text = when {
                         !isTimerMode && isAnalogDial -> if (isZh) "模拟表盘" else "Analog"
                         !isTimerMode -> if (isZh) "时钟 · 一言" else "Clock"
-                        isBreakPhase -> if (isZh) "休息 5m" else "Break 5m"
-                        else -> if (isZh) "专注 25m" else "Focus 25m"
+                        isBreakPhase -> if (isZh) "休息 ${breakSeconds / 60}m" else "Break ${breakSeconds / 60}m"
+                        else -> if (isZh) "专注 ${focusSeconds / 60}m" else "Focus ${focusSeconds / 60}m"
                     },
                     accent = accent,
                     leadingIcon = { tint ->

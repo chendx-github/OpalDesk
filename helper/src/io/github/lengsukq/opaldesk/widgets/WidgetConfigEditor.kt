@@ -92,13 +92,14 @@ internal fun WidgetConfigEditor(
                             searching = false
                         }
                         OpalText(tr("城市", "City") + " · " + (config.optJSONObject("city")?.optString("name") ?: tr("跟随全局", "Shared city")), fontSize = 12.sp)
-                        OpalButton(label = tr("跟随全局天气", "Follow shared city"), filled = false, compact = true, onClick = { update { it.remove("city") } })
+                        OpalButton(label = tr("跟随全局天气", "Follow shared city"), filled = false, compact = true, onClick = { update { it.remove("city"); it.remove("setSharedCity") } })
                         OpalTextInput(value = query, onValueChange = { query = it }, placeholder = tr("搜索城市", "Search city"), modifier = Modifier.fillMaxWidth())
                         OpalSwitchRow(tr("同时设为全局城市", "Set shared city too"), tr("同步中枢与 Dock 天气", "Sync Hub and Dock weather"), useShared, { useShared = it })
                         if (searching) OpalText(tr("搜索中…", "Searching…"), fontSize = 11.sp)
+                        else if (query.isNotBlank() && results.isEmpty()) OpalText(tr("未找到城市，试试城市英文名", "No cities found. Try another name."), fontSize = 11.sp, color = OpalPalette.TextSecondary)
                         else (if (query.isBlank()) WidgetWeatherRepository.popularCities(isZh) else results).forEach { city ->
                             OpalButton(label = listOf(city.name, city.admin).filter { it.isNotBlank() }.joinToString(" · "),
-                                filled = false, compact = true, onClick = {
+                                filled = config.optJSONObject("city")?.let { it.optDouble("lat") == city.latitude && it.optDouble("lon") == city.longitude } == true, compact = true, onClick = {
                                     update {
                                         it.put("city", JSONObject().put("name",city.name).put("admin",city.admin).put("lat",city.latitude).put("lon",city.longitude))
                                         if (useShared) it.put("setSharedCity", true) else it.remove("setSharedCity")
@@ -107,8 +108,8 @@ internal fun WidgetConfigEditor(
                         }
                     }
                     DesktopWidgetType.CLOCK_TIMER -> {
-                        WidgetNumberChoice(tr("专注分钟", "Focus minutes"), listOf(15, 25, 45, 60), config.optInt("focusMinutes",25)) { number("focusMinutes", it) }
-                        WidgetNumberChoice(tr("休息分钟", "Break minutes"), listOf(3,5,10,15), config.optInt("breakMinutes",5)) { number("breakMinutes", it) }
+                        WidgetDurationChoice(tr("专注分钟", "Focus minutes"), listOf(15,25,45,60), config.optInt("focusMinutes",25), 120) { number("focusMinutes", it) }
+                        WidgetDurationChoice(tr("休息分钟", "Break minutes"), listOf(3,5,10,15), config.optInt("breakMinutes",5), 60) { number("breakMinutes", it) }
                     }
                     DesktopWidgetType.APP_GROUP_LAUNCHER -> {
                         OpalTextInput(value = config.optString("groupName"), onValueChange = { str("groupName",it.take(32)) }, placeholder = tr("应用组名称", "Group name"), modifier = Modifier.fillMaxWidth())
@@ -119,10 +120,16 @@ internal fun WidgetConfigEditor(
                         val selected = ids.mapNotNull { id -> apps.firstOrNull { it.packageName == id } }
                         val available = apps.filter { it.packageName !in ids && (it.label.contains(query,true) || it.packageName.contains(query,true)) }
                         (selected + available.take(60)).distinctBy { it.packageName }.forEach { app ->
-                            OpalButton(label = (if (app.packageName in ids) "${ids.indexOf(app.packageName)+1}. " else "+ ") + app.label,
-                                filled = app.packageName in ids, compact = true,
-                                onClick = { selectIds("apps", if (app.packageName in ids) ids - app.packageName else (ids + app.packageName).take(12)) },
-                                modifier = Modifier.fillMaxWidth())
+                            val index = ids.indexOf(app.packageName)
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                OpalButton(label = (if (index >= 0) "${index+1}. " else "+ ") + app.label,
+                                    filled = index >= 0, compact = true, enabled = index >= 0 || ids.size < 12,
+                                    onClick = { selectIds("apps", if (index >= 0) ids - app.packageName else (ids + app.packageName).take(12)) }, modifier = Modifier.weight(1f))
+                                if (index >= 0) {
+                                    OpalButton(label = "↑", compact = true, filled = false, enabled = index > 0, onClick = { selectIds("apps", ids.toMutableList().apply { add(index - 1, removeAt(index)) }) })
+                                    OpalButton(label = "↓", compact = true, filled = false, enabled = index < ids.lastIndex, onClick = { selectIds("apps", ids.toMutableList().apply { add(index + 1, removeAt(index)) }) })
+                                }
+                            }
                         }
                     }
                     DesktopWidgetType.QUICK_ACTION_TILES -> {
@@ -130,10 +137,16 @@ internal fun WidgetConfigEditor(
                         val names = if (isZh) listOf("手机息屏","分屏","触控板","静音","搜索","控制中心","组件商店","编辑布局") else listOf("Screen","Split","Trackpad","Mute","Search","Controls","Widget store","Edit layout")
                         (ids + QUICK_TILE_IDS).distinct().filter { it in QUICK_TILE_IDS }.forEach { id ->
                             val name = names[QUICK_TILE_IDS.indexOf(id)]
-                            OpalButton(label = (if (id in ids) "${ids.indexOf(id)+1}. " else "+ ") + name,
-                                filled = id in ids, compact = true, onClick = {
-                                    if (id !in ids || ids.size > 1) selectIds("tiles", if (id in ids) ids - id else ids + id)
-                                }, modifier = Modifier.fillMaxWidth())
+                            val index = ids.indexOf(id)
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                OpalButton(label = (if (index >= 0) "${index+1}. " else "+ ") + name,
+                                    filled = index >= 0, compact = true, enabled = index < 0 || ids.size > 1,
+                                    onClick = { selectIds("tiles", if (index >= 0) ids - id else ids + id) }, modifier = Modifier.weight(1f))
+                                if (index >= 0) {
+                                    OpalButton(label = "↑", compact = true, filled = false, enabled = index > 0, onClick = { selectIds("tiles", ids.toMutableList().apply { add(index - 1, removeAt(index)) }) })
+                                    OpalButton(label = "↓", compact = true, filled = false, enabled = index < ids.lastIndex, onClick = { selectIds("tiles", ids.toMutableList().apply { add(index + 1, removeAt(index)) }) })
+                                }
+                            }
                         }
                     }
                     DesktopWidgetType.MEDIA_PLAYER -> OpalSwitchRow(tr("媒体节奏动画", "Media rhythm animation"), tr("关闭可减少 GPU 刷新", "Disable to reduce GPU updates"), config.optBoolean("mediaMotion",true), { bool("mediaMotion",it) })
@@ -161,6 +174,7 @@ internal fun WidgetConfigEditor(
             }
             Spacer(Modifier.height(10.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                OpalButton(label = tr("恢复外观","Reset style"), filled = false, compact = true, onClick = { update { it.put("compactStyle", false); it.put("cardOpacity", 1) } }, modifier = Modifier.weight(1f))
                 OpalButton(label = tr("取消","Cancel"), filled = false, compact = true, onClick = onDismiss, modifier = Modifier.weight(1f))
                 OpalButton(label = tr("保存","Save"), compact = true, onClick = {
                     val next = runCatching { JSONObject(draft) }.getOrDefault(JSONObject())
@@ -174,6 +188,21 @@ internal fun WidgetConfigEditor(
                 }, modifier = Modifier.weight(1f))
             }
         }
+    }
+}
+
+@Composable
+private fun WidgetDurationChoice(title: String, values: List<Int>, selected: Int, max: Int, onSelect: (Int) -> Unit) {
+    val safe = selected.coerceIn(1, max)
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        OpalText(title, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+        OpalButton(label = "−", compact = true, filled = false, enabled = safe > 1, onClick = { onSelect(safe - 1) })
+        OpalText("$safe", fontSize = 12.sp, color = OpalPalette.AccentBlue)
+        OpalButton(label = "+", compact = true, filled = false, enabled = safe < max, onClick = { onSelect(safe + 1) })
+    }
+    OpalGlassSlider(value = safe.toFloat(), valueRange = 1f..max.toFloat(), onValueChange = { onSelect(kotlin.math.round(it).toInt().coerceIn(1,max)) }, modifier = Modifier.fillMaxWidth())
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        values.forEach { value -> OpalButton(label = "$value", compact = true, filled = safe == value, onClick = { onSelect(value) }, modifier = Modifier.weight(1f)) }
     }
 }
 

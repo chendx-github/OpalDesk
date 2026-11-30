@@ -58,6 +58,16 @@ import io.github.lengsukq.opaldesk.ui.LocalOpalColors
 import io.github.lengsukq.opaldesk.ui.OpalGlyphIcon
 import io.github.lengsukq.opaldesk.ui.OpalImeFocusTracker
 import io.github.lengsukq.opaldesk.ui.OpalText
+import io.github.lengsukq.opaldesk.ui.OpalPortalDialog
+import io.github.lengsukq.opaldesk.ui.OpalGlassCard
+import io.github.lengsukq.opaldesk.ui.OpalButton
+import io.github.lengsukq.opaldesk.ui.OpalTextInput
+import io.github.lengsukq.opaldesk.ui.OpalPalette
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import io.github.lengsukq.opaldesk.widgets.*
 import kotlinx.coroutines.delay
 import kotlin.math.abs
@@ -537,6 +547,13 @@ fun TodoChecklistWidgetContent(
     var items by remember(instance.id) { mutableStateOf(decoded.items) }
     var lastSavedJson by remember(instance.id) { mutableStateOf(encodeTodoChecklistConfig(decoded)) }
     var draftText by remember(instance.id) { mutableStateOf("") }
+    var draftDue by remember(instance.id) { mutableStateOf(0L) }
+    var showDraftPicker by remember(instance.id) { mutableStateOf(false) }
+    var editingId by remember(instance.id) { mutableStateOf<String?>(null) }
+    var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(draftDue > 0 || items.any { !it.done && it.dueAtMs > 0 }) {
+        if (draftDue > 0 || items.any { !it.done && it.dueAtMs > 0 }) while (true) { nowMs = System.currentTimeMillis(); delay(30_000L) }
+    }
     var inputFocused by remember(instance.id) { mutableStateOf(false) }
     val curCallbacks by rememberUpdatedState(callbacks)
 
@@ -567,12 +584,15 @@ fun TodoChecklistWidgetContent(
     fun addDraftItem() {
         val trimmed = draftText.trim()
         if (trimmed.isEmpty()) return
+        if (draftDue != 0L && draftDue <= System.currentTimeMillis()) { showDraftPicker = true; return }
         val newItem = TodoItemConfig(
             id = "t_${System.currentTimeMillis()}_${items.size}",
             text = trimmed,
             done = false,
+            dueAtMs = draftDue,
         )
         draftText = ""
+        draftDue = 0L
         updateItems(items + newItem)
     }
 
@@ -635,6 +655,9 @@ fun TodoChecklistWidgetContent(
                         TodoRowItem(
                             item = item,
                             compact = sizeClass == WidgetSizeClass.COMPACT,
+                            isZh = isZh,
+                            nowMs = nowMs,
+                            onEdit = { editingId = item.id },
                             onToggle = { updateItems(items.map { if (it.id == item.id) it.copy(done = !it.done) else it }) },
                             onDelete = { updateItems(items.filterNot { it.id == item.id }) },
                         )
@@ -642,6 +665,12 @@ fun TodoChecklistWidgetContent(
                 }
             }
 
+            if (draftDue > 0L) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    OpalText(formatWidgetDeadline(draftDue, isZh), color = if (draftDue <= nowMs) colors.accentAmber else colors.accentBlue, fontSize = 11.sp, maxLines = 1, modifier = Modifier.weight(1f).clickable { showDraftPicker = true })
+                    OpalText(if (isZh) "移除时间" else "Remove", color = colors.textSecondary, fontSize = 10.sp, modifier = Modifier.clickable { draftDue = 0L })
+                }
+            }
             // Bottom quick-add input bar
             val inputShape = RoundedCornerShape(12.dp)
             Row(
@@ -695,6 +724,15 @@ fun TodoChecklistWidgetContent(
                     )
                 }
                 WidgetGlassActionButton(
+                    onClick = { showDraftPicker = true },
+                    accent = colors.accentBlue,
+                    active = draftDue > 0L,
+                    circular = false,
+                    size = 32.dp,
+                    contentDescription = if (isZh) "选择截止日期和时间" else "Choose deadline",
+                    icon = { tint -> WidgetGlyphIcon(WidgetGlyph.CLOCK, tint, 15.dp) },
+                )
+                WidgetGlassActionButton(
                     onClick = { addDraftItem() },
                     accent = colors.accentBlue,
                     filled = true,
@@ -708,12 +746,52 @@ fun TodoChecklistWidgetContent(
             }
         }
     }
+    if (showDraftPicker) WidgetFutureDateTimePicker("todo-draft-${instance.id}", draftDue, isZh, onConfirm = { draftDue = it }, onDismiss = { showDraftPicker = false })
+    items.firstOrNull { it.id == editingId }?.let { target ->
+        TodoTaskEditor(instance.id, target, isZh, onSave = { edited ->
+            updateItems(items.map { if (it.id == edited.id) edited.copy(done = it.done) else it })
+            editingId = null
+        }, onDismiss = { editingId = null })
+    }
+}
+
+@Composable
+private fun TodoTaskEditor(widgetId: String, item: TodoItemConfig, isZh: Boolean, onSave: (TodoItemConfig) -> Unit, onDismiss: () -> Unit) {
+    var text by remember(item.id) { mutableStateOf(item.text) }
+    var due by remember(item.id) { mutableStateOf(item.dueAtMs) }
+    var picking by remember(item.id) { mutableStateOf(false) }
+    OpalPortalDialog("todo-editor-$widgetId-${item.id}", onDismissRequest = onDismiss) {
+        BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { onDismiss() } })
+            OpalGlassCard(modifier = Modifier.padding(12.dp).widthIn(max = 400.dp).fillMaxWidth().heightIn(max = (maxHeight - 24.dp).coerceAtLeast(1.dp))
+                .pointerInput(Unit) { detectTapGestures {} }, cornerRadius = 18.dp, fillColor = OpalPalette.GlassPopover.copy(alpha = 1f), contentPadding = PaddingValues(14.dp)) {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OpalText(if (isZh) "编辑待办" else "Edit task", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    OpalTextInput(text, { text = it.take(500) }, if (isZh) "待办内容" else "Task title", Modifier.fillMaxWidth())
+                    OpalButton(label = if (due > 0L) formatWidgetDeadline(due, isZh) else if (isZh) "选择截止时间" else "Choose deadline",
+                        filled = false, onClick = { picking = true }, modifier = Modifier.fillMaxWidth())
+                    if (due > 0L) OpalButton(label = if (isZh) "清除截止时间" else "Remove deadline", compact = true, filled = false, onClick = { due = 0L })
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OpalButton(label = if (isZh) "取消" else "Cancel", filled = false, onClick = onDismiss, modifier = Modifier.weight(1f))
+                        OpalButton(label = if (isZh) "保存" else "Save", enabled = text.isNotBlank(), onClick = {
+                            if (due != item.dueAtMs && due != 0L && due <= System.currentTimeMillis()) picking = true
+                            else onSave(item.copy(text = text.trim(), dueAtMs = due))
+                        }, modifier = Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+    }
+    if (picking) WidgetFutureDateTimePicker("todo-deadline-$widgetId-${item.id}", due, isZh, onConfirm = { due = it }, onDismiss = { picking = false })
 }
 
 @Composable
 private fun TodoRowItem(
     item: TodoItemConfig,
     compact: Boolean,
+    isZh: Boolean,
+    nowMs: Long,
+    onEdit: () -> Unit,
     onToggle: () -> Unit,
     onDelete: () -> Unit,
 ) {
@@ -727,23 +805,22 @@ private fun TodoRowItem(
                 if (item.done) colors.chipFill.copy(alpha = if (colors.isDark) 0.10f else 0.08f) else if (colors.isDark) Color(0x1CFFFFFF) else Color(0x74FFFFFF),
             )
             .border(0.75.dp, colors.borderHairline, shape)
-            .clickable(onClick = onToggle)
             .padding(horizontal = 9.dp, vertical = if (compact) 6.dp else 7.5.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Box(
             modifier = Modifier
-                .size(18.dp).clip(CircleShape)
+                .size(28.dp).clip(CircleShape).clickable(onClick = onToggle)
                 .background(if (item.done) colors.accentEmerald else Color.Transparent)
                 .border(1.2.dp, if (item.done) colors.accentEmerald else colors.textMuted.copy(alpha = 0.65f), CircleShape),
             contentAlignment = Alignment.Center,
         ) {
             if (item.done) WidgetGlyphIcon(WidgetGlyph.CHECK, tint = Color.White, size = 11.dp)
         }
+        Column(Modifier.weight(1f).clickable(onClick = onEdit), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         BasicText(
             text = item.text,
-            modifier = Modifier.weight(1f),
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             style = TextStyle(
@@ -753,8 +830,13 @@ private fun TodoRowItem(
                 textDecoration = if (item.done) TextDecoration.LineThrough else TextDecoration.None,
             ),
         )
+        if (item.dueAtMs > 0L) {
+            val overdue = !item.done && item.dueAtMs <= nowMs
+            OpalText((if (overdue) if (isZh) "已逾期 · " else "Overdue · " else "") + formatWidgetDeadline(item.dueAtMs, isZh), fontSize = 10.sp, maxLines = 1, color = if (overdue) colors.accentAmber else colors.textMuted)
+        } else if (!compact && !item.done) OpalText(if (isZh) "点击编辑时间" else "Tap to edit", fontSize = 10.sp, color = colors.textMuted)
+        }
         Box(
-            modifier = Modifier.size(22.dp).clip(CircleShape).clickable(onClick = onDelete),
+            modifier = Modifier.size(26.dp).clip(CircleShape).clickable(onClick = onDelete),
             contentAlignment = Alignment.Center,
         ) {
             OpalGlyphIcon(glyph = ChromeGlyph.CLOSE, tint = colors.textMuted.copy(alpha = 0.78f), size = 10.dp)

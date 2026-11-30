@@ -576,6 +576,7 @@ data class TodoItemConfig(
     val id: String,
     val text: String,
     val done: Boolean = false,
+    val dueAtMs: Long = 0L,
 )
 
 data class TodoChecklistConfig(
@@ -599,7 +600,7 @@ fun encodeTodoChecklistConfig(config: TodoChecklistConfig): String {
     sb.append("""{"items":[""")
     config.items.forEachIndexed { idx, item ->
         if (idx > 0) sb.append(',')
-        sb.append("""{"id":"${escapeJsonString(item.id)}","text":"${escapeJsonString(item.text)}","done":${item.done}}""")
+        sb.append("""{"id":"${escapeJsonString(item.id)}","text":"${escapeJsonString(item.text)}","done":${item.done},"dueAtMs":${item.dueAtMs.coerceAtLeast(0L)}}""")
     }
     sb.append("]}")
     return sb.toString()
@@ -620,8 +621,9 @@ fun decodeTodoChecklistConfig(configJson: String): TodoChecklistConfig {
             val id = extractJsonStringField(objSlice, "id").orEmpty().ifBlank { "t_${items.size}" }
             val text = extractJsonStringField(objSlice, "text").orEmpty()
             val done = extractJsonBooleanField(objSlice, "done") ?: false
+            val dueAtMs = extractJsonLongField(objSlice, "dueAtMs")?.coerceAtLeast(0L) ?: 0L
             if (text.isNotBlank()) {
-                items += TodoItemConfig(id = id, text = text, done = done)
+                items += TodoItemConfig(id = id, text = text, done = done, dueAtMs = dueAtMs)
             }
             cursor = objEnd + 1
         } else {
@@ -710,12 +712,14 @@ private fun extractJsonStringField(json: String, key: String): String? {
     return sb.toString()
 }
 
-private fun extractJsonIntField(json: String, key: String): Int? {
+private fun extractJsonIntField(json: String, key: String): Int? = extractJsonLongField(json, key)?.takeIf { it in Int.MIN_VALUE.toLong()..Int.MAX_VALUE.toLong() }?.toInt()
+
+private fun extractJsonLongField(json: String, key: String): Long? {
     val start = findJsonKeyValueStart(json, key) ?: return null
     var end = start
     if (end < json.length && json[end] == '-') end++
     while (end < json.length && json[end].isDigit()) end++
-    return json.substring(start, end).toIntOrNull()
+    return json.substring(start, end).toLongOrNull()
 }
 
 private fun extractJsonBooleanField(json: String, key: String): Boolean? {

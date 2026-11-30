@@ -7,6 +7,13 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import io.github.lengsukq.opaldesk.ui.OpalPortalDialog
+import io.github.lengsukq.opaldesk.ui.OpalGlassCard
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -134,8 +141,22 @@ fun WeatherWidgetContent(
             alpha = 0.11f,
         )
 
-        if (showCityPicker) {
-            WeatherCityPickerOverlay(
+        WeatherMainView(
+            snapshot = snapshot, sizeClass = sizeClass, isZh = isZh, accent = atmosphere, showDaily = showDaily,
+            onToggleForecastMode = { updateConfig { it.put("daily", !showDaily) } }, unit = if (fahrenheit) "F" else "C",
+            onOpenCityPicker = { showCityPicker = true }, onRefresh = { refresh(true) }, modifier = Modifier.fillMaxSize(),
+        )
+    }
+    if (showCityPicker) {
+        OpalPortalDialog("weather-city-${instance.id}", onDismissRequest = { showCityPicker = false }) {
+            BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { showCityPicker = false } })
+                OpalGlassCard(modifier = Modifier.padding(12.dp).widthIn(max = 440.dp).fillMaxWidth()
+                    .heightIn(max = (maxHeight - 24.dp).coerceIn(1.dp, 450.dp)).pointerInput(Unit) { detectTapGestures {} },
+                    fillColor = OpalPalette.GlassPopover.copy(alpha = 1f), contentPadding = PaddingValues(14.dp)) {
+                    OpalText(if (isZh) "选择天气城市" else "Choose weather city", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(8.dp))
+                    WeatherCityPickerOverlay(
                 isZh = isZh,
                 currentCity = snapshot.cityName,
                 accent = atmosphere,
@@ -150,20 +171,9 @@ fun WeatherWidgetContent(
                 onToggleUnit = { updateConfig { it.put("fahrenheit", !fahrenheit) } },
                 onClose = { showCityPicker = false },
                 modifier = Modifier.fillMaxSize(),
-            )
-        } else {
-            WeatherMainView(
-                snapshot = snapshot,
-                sizeClass = sizeClass,
-                isZh = isZh,
-                accent = atmosphere,
-                showDaily = showDaily,
-                onToggleForecastMode = { updateConfig { it.put("daily", !showDaily) } },
-                unit = if (fahrenheit) "F" else "C",
-                onOpenCityPicker = { showCityPicker = true },
-                onRefresh = { refresh(true) },
-                modifier = Modifier.fillMaxSize(),
-            )
+                    )
+                }
+            }
         }
     }
 }
@@ -532,6 +542,7 @@ private fun WeatherCityPickerOverlay(
             return@LaunchedEffect
         }
         searching = true
+        results = emptyList()
         delay(320L)
         results = WidgetWeatherRepository.searchCities(q, isZh)
         searching = false
