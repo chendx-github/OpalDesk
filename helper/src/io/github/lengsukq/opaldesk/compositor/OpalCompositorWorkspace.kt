@@ -311,7 +311,7 @@ private fun BoxWithConstraintsScope.WorkspaceCanvasContent(
         }
     }
 
-    DockShortcutDragHost(ui, densityVal, enabled = dockVisible && fullscreenWin == null) {
+    DockShortcutDragHost(ui, densityVal, enabled = dockVisible && fullscreenWin == null, desktopEnabled = fullscreenWin == null) {
     WorkspaceWindowLayer(
         ui = ui,
         trayInfo = trayInfo,

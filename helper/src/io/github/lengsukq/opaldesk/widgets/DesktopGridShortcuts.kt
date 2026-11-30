@@ -45,6 +45,7 @@ import io.github.lengsukq.opaldesk.ui.OpalPalette
 import io.github.lengsukq.opaldesk.ui.OpalText
 import io.github.lengsukq.opaldesk.ui.onTapOrContextAction
 import io.github.lengsukq.opaldesk.ui.LocalDesktopShortcutDrag
+import io.github.lengsukq.opaldesk.ui.BuiltinDesktopShortcut
 import io.github.lengsukq.opaldesk.ui.spotlightDragGesture
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.derivedStateOf
@@ -144,11 +145,11 @@ sealed interface DesktopGridShortcutItem {
     val stableKey: String
 
     data object BuiltinDexSettings : DesktopGridShortcutItem {
-        override val stableKey: String = "builtin_dex_settings"
+        override val stableKey: String = BuiltinDesktopShortcut.DEX_SETTINGS.placementKey
     }
 
     data object BuiltinGuide : DesktopGridShortcutItem {
-        override val stableKey: String = "builtin_guide"
+        override val stableKey: String = BuiltinDesktopShortcut.GUIDE.placementKey
     }
 
     data class App(val entry: InstalledAppEntry) : DesktopGridShortcutItem {
@@ -177,6 +178,45 @@ internal fun buildDesktopGridShortcuts(
 }
 
 @Composable
+internal fun DexSettingsShortcutIcon(modifier: Modifier = Modifier) {
+    val iconShape = RoundedCornerShape(13.dp)
+    val isDark = OpalPalette.isDark
+    Box(
+        modifier = modifier
+            .desktopIconGlassShadow(cornerRadiusDp = 13f, isDark = isDark)
+            .clip(iconShape)
+            .background(
+                Brush.linearGradient(
+                    listOf(Color(0xFF475569), Color(0xFF1E293B)),
+                ),
+            )
+            .border(0.9.dp, Color.White.copy(alpha = 0.34f), iconShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(modifier = Modifier.size(26.dp)) {
+            val cx = size.width * 0.5f
+            val cy = size.height * 0.5f
+            val sw = 2.1.dp.toPx()
+            val innerR = size.minDimension * 0.17f
+            val bodyR = size.minDimension * 0.33f
+            val toothOut = size.minDimension * 0.47f
+            drawCircle(color = Color.White, radius = innerR, center = Offset(cx, cy), style = Stroke(sw))
+            drawCircle(color = Color.White.copy(alpha = 0.94f), radius = bodyR, center = Offset(cx, cy), style = Stroke(sw))
+            for (i in 0 until 8) {
+                val rad = (i * 45.0) * PI / 180.0
+                drawLine(
+                    color = Color.White,
+                    start = Offset(cx + (bodyR * cos(rad)).toFloat(), cy + (bodyR * sin(rad)).toFloat()),
+                    end = Offset(cx + (toothOut * cos(rad)).toFloat(), cy + (toothOut * sin(rad)).toFloat()),
+                    strokeWidth = sw,
+                    cap = StrokeCap.Round,
+                )
+            }
+        }
+    }
+}
+
+@Composable
 internal fun DesktopGridShortcutTile(
     item: DesktopGridShortcutItem,
     isEditMode: Boolean,
@@ -190,7 +230,12 @@ internal fun DesktopGridShortcutTile(
     val ctx = LocalContext.current
     val drag = LocalDesktopShortcutDrag.current
     val appKey = (item as? DesktopGridShortcutItem.App)?.entry?.appKey
-    val lifted by remember(drag, appKey) { derivedStateOf { appKey != null && drag?.item?.appKey == appKey } }
+    val builtin = when (item) {
+        DesktopGridShortcutItem.BuiltinDexSettings -> BuiltinDesktopShortcut.DEX_SETTINGS
+        DesktopGridShortcutItem.BuiltinGuide -> BuiltinDesktopShortcut.GUIDE
+        is DesktopGridShortcutItem.App -> null
+    }
+    val lifted by remember(drag, appKey, builtin) { derivedStateOf { drag?.item?.let { it.builtin == builtin && (builtin != null || it.appKey == appKey) } == true } }
     val tileAlpha by animateFloatAsState(if (lifted) .25f else if (isEditMode) .72f else 1f, tween(130), label = "desktopLiftAlpha")
 
     Box(
@@ -199,15 +244,29 @@ internal fun DesktopGridShortcutTile(
     ) {
         when (item) {
             DesktopGridShortcutItem.BuiltinDexSettings -> {
+                val title = if (ctx.resources.configuration.locales[0].language == "zh") "DeX 设置" else "DeX Settings"
                 DexSettingsDesktopIconTile(
                     onOpen = { if (!isEditMode) onOpenDexSettings() },
+                    interactionModifier = drag?.let {
+                        Modifier.spotlightDragGesture(item.stableKey, title, null, it,
+                            immediateDrag = isEditMode, builtin = BuiltinDesktopShortcut.DEX_SETTINGS,
+                            onTap = { if (!isEditMode) onOpenDexSettings() })
+                    },
                 )
             }
 
             DesktopGridShortcutItem.BuiltinGuide -> {
+                val title = androidx.compose.ui.res.stringResource(io.github.lengsukq.opaldesk.R.string.guide_icon_label)
+                val selfIcon = remember(ctx.packageName) { AppCatalogRepository.getAppIcon(ctx, ctx.packageName) }
                 OpalGuideDesktopIconTile(
                     onOpen = { if (!isEditMode) onOpenGuide() },
                     onContextMenu = { pos -> if (!isEditMode) onContextGuide(pos) },
+                    interactionModifier = drag?.let {
+                        Modifier.spotlightDragGesture(item.stableKey, title, selfIcon, it,
+                            onSecondaryTap = { pos -> if (!isEditMode) onContextGuide(pos) },
+                            immediateDrag = isEditMode, builtin = BuiltinDesktopShortcut.GUIDE,
+                            onTap = { if (!isEditMode) onOpenGuide() })
+                    },
                 )
             }
 
@@ -284,6 +343,7 @@ internal fun DesktopGridShortcutTile(
 private fun DexSettingsDesktopIconTile(
     onOpen: () -> Unit,
     modifier: Modifier = Modifier,
+    interactionModifier: Modifier? = null,
 ) {
     val ctx = LocalContext.current
     val isZh = remember(ctx) {
@@ -292,50 +352,15 @@ private fun DexSettingsDesktopIconTile(
         }.getOrNull() ?: Locale.getDefault().language
         lang.equals("zh", ignoreCase = true)
     }
-    val iconShape = RoundedCornerShape(13.dp)
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = modifier
             .width(74.dp)
             .clip(RoundedCornerShape(12.dp))
-            .desktopMotionClick(onClick = onOpen)
+            .then(interactionModifier ?: Modifier.desktopMotionClick(onClick = onOpen))
             .padding(vertical = 6.dp, horizontal = 4.dp),
     ) {
-        val isDark = OpalPalette.isDark
-        Box(
-            modifier = Modifier
-                .size(48.dp)
-                .desktopIconGlassShadow(cornerRadiusDp = 13f, isDark = isDark)
-                .clip(iconShape)
-                .background(
-                    Brush.linearGradient(
-                        listOf(Color(0xFF475569), Color(0xFF1E293B)),
-                    ),
-                )
-                .border(0.9.dp, Color.White.copy(alpha = 0.34f), iconShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            Canvas(modifier = Modifier.size(26.dp)) {
-                val cx = size.width * 0.5f
-                val cy = size.height * 0.5f
-                val sw = 2.1.dp.toPx()
-                val innerR = size.minDimension * 0.17f
-                val bodyR = size.minDimension * 0.33f
-                val toothOut = size.minDimension * 0.47f
-                drawCircle(color = Color.White, radius = innerR, center = Offset(cx, cy), style = Stroke(sw))
-                drawCircle(color = Color.White.copy(alpha = 0.94f), radius = bodyR, center = Offset(cx, cy), style = Stroke(sw))
-                for (i in 0 until 8) {
-                    val rad = (i * 45.0) * PI / 180.0
-                    drawLine(
-                        color = Color.White,
-                        start = Offset(cx + (bodyR * cos(rad)).toFloat(), cy + (bodyR * sin(rad)).toFloat()),
-                        end = Offset(cx + (toothOut * cos(rad)).toFloat(), cy + (toothOut * sin(rad)).toFloat()),
-                        strokeWidth = sw,
-                        cap = StrokeCap.Round,
-                    )
-                }
-            }
-        }
+        DexSettingsShortcutIcon(Modifier.size(48.dp))
         Spacer(Modifier.height(5.dp))
         Box(
             modifier = Modifier

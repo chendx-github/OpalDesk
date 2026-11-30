@@ -25,6 +25,9 @@ internal object DockDesktopDropPolicy {
 internal enum class DesktopDockDropAction { PIN_AND_REMOVE, REMOVE_DUPLICATE, FULL, CANCEL }
 
 internal object DesktopDockDropPolicy {
+    fun builtinPlacementKey(builtin: BuiltinDesktopShortcut, target: SpotlightDropTarget, distance: Float, minimumDistance: Float, desktopEnabled: Boolean): String? =
+        builtin.placementKey.takeIf { desktopEnabled && target == SpotlightDropTarget.DESKTOP && distance >= minimumDistance }
+
     fun action(target: SpotlightDropTarget, distance: Float, minimumDistance: Float, onDesktop: Boolean, pinned: Boolean, pinCount: Int, limit: Int): DesktopDockDropAction = when {
         !onDesktop || distance < minimumDistance || target != SpotlightDropTarget.DOCK -> DesktopDockDropAction.CANCEL
         pinned -> DesktopDockDropAction.REMOVE_DUPLICATE
@@ -39,6 +42,7 @@ internal fun DockShortcutDragHost(
     ui: WorkspaceUiState,
     density: Float,
     enabled: Boolean,
+    desktopEnabled: Boolean = enabled,
     content: @Composable () -> Unit,
 ) {
     val ctx = LocalContext.current
@@ -80,37 +84,55 @@ internal fun DockShortcutDragHost(
     SideEffect {
         desktopDrag.onDrop = { item ->
             val latestGrid = ui.desktopDropGrid
-            val dock = drag.sourceBounds
+            val dock = drag.sourceBounds.takeIf { enabled }
             val target = SpotlightDropPolicy.target(item.position, latestGrid?.bounds, dock)
             val distance = (item.position - item.start).getDistance()
-            val pins = AppPrefs.getDockPinnedPackages(ctx)
-            val exists = item.appKey in AppPrefs.getDesktopShortcuts(ctx)
-            val action = DesktopDockDropPolicy.action(target, distance, 12f * density, enabled && exists, item.appKey in pins, pins.size, AppPrefs.MAX_DOCK_PINNED)
-            val moved = when (action) {
-                DesktopDockDropAction.PIN_AND_REMOVE -> AppPrefs.toggleDockPin(ctx, item.appKey) == AppPrefs.DockPinResult.ADDED
-                DesktopDockDropAction.REMOVE_DUPLICATE -> true
-                DesktopDockDropAction.FULL -> { Toast.makeText(ctx, ctx.getString(R.string.workspace_dock_limit, AppPrefs.MAX_DOCK_PINNED), Toast.LENGTH_SHORT).show(); false }
-                DesktopDockDropAction.CANCEL -> false
+            val builtin = item.builtin
+            if (builtin != null) {
+                val key = DesktopDockDropPolicy.builtinPlacementKey(builtin, target, distance, 12f * density, desktopEnabled &&
+                    (builtin != BuiltinDesktopShortcut.GUIDE || AppPrefs.isDesktopGuideIconVisible(ctx)))
+                desktopLandingTarget = SpotlightDropTarget.NONE
+                desktopLandingCenter = item.start
+                if (key != null && latestGrid != null) {
+                    val (c,r) = latestGrid.cellAt(item.position)
+                    DesktopPlacementStore.place(ctx,latestGrid.slot,latestGrid.cols,key,c,r)
+                    desktopLandingTarget = SpotlightDropTarget.DESKTOP
+                    desktopLandingCenter = latestGrid.cellCenter(item.position)
+                }
+                desktopDrag.settlingBuiltin = true
+                desktopDrag.settling = true
+                desktopLanding = item
+            } else {
+                val pins = AppPrefs.getDockPinnedPackages(ctx)
+                val exists = item.appKey in AppPrefs.getDesktopShortcuts(ctx)
+                val action = DesktopDockDropPolicy.action(target, distance, 12f * density, enabled && exists, item.appKey in pins, pins.size, AppPrefs.MAX_DOCK_PINNED)
+                val moved = when (action) {
+                    DesktopDockDropAction.PIN_AND_REMOVE -> AppPrefs.toggleDockPin(ctx, item.appKey) == AppPrefs.DockPinResult.ADDED
+                    DesktopDockDropAction.REMOVE_DUPLICATE -> true
+                    DesktopDockDropAction.FULL -> { Toast.makeText(ctx, ctx.getString(R.string.workspace_dock_limit, AppPrefs.MAX_DOCK_PINNED), Toast.LENGTH_SHORT).show(); false }
+                    DesktopDockDropAction.CANCEL -> false
+                }
+                desktopLandingTarget = SpotlightDropTarget.NONE
+                desktopLandingCenter = item.start
+                if (moved) {
+                    // Never delete the desktop shortcut before confirming the Dock pin exists.
+                    if (item.appKey in AppPrefs.getDesktopShortcuts(ctx)) AppPrefs.toggleDesktopShortcut(ctx, item.appKey)
+                    desktopLandingTarget = SpotlightDropTarget.DOCK
+                    desktopLandingCenter = item.position
+                } else if (desktopEnabled && exists && distance >= 12f * density && target == SpotlightDropTarget.DESKTOP && latestGrid != null) {
+                    val (c,r) = latestGrid.cellAt(item.position)
+                    DesktopPlacementStore.place(ctx,latestGrid.slot,latestGrid.cols,"app_\${item.appKey}",c,r)
+                    desktopLandingTarget = SpotlightDropTarget.DESKTOP
+                    desktopLandingCenter = latestGrid.cellCenter(item.position)
+                }
+                desktopDrag.settlingBuiltin = false
+                desktopDrag.settling = true
+                desktopLanding = item
             }
-            desktopLandingTarget = SpotlightDropTarget.NONE
-            desktopLandingCenter = item.start
-            if (moved) {
-                // Never delete the desktop shortcut before confirming the Dock pin exists.
-                if (item.appKey in AppPrefs.getDesktopShortcuts(ctx)) AppPrefs.toggleDesktopShortcut(ctx, item.appKey)
-                desktopLandingTarget = SpotlightDropTarget.DOCK
-                desktopLandingCenter = item.position
-            } else if (enabled && exists && distance >= 12f * density && target == SpotlightDropTarget.DESKTOP && latestGrid != null) {
-                val (c,r) = latestGrid.cellAt(item.position)
-                DesktopPlacementStore.place(ctx,latestGrid.slot,latestGrid.cols,"app_\${item.appKey}",c,r)
-                desktopLandingTarget = SpotlightDropTarget.DESKTOP
-                desktopLandingCenter = latestGrid.cellCenter(item.position)
-            }
-            desktopDrag.settling = true
-            desktopLanding = item
         }
     }
     LaunchedEffect(desktopLanding) {
-        if (desktopLanding != null) { delay(190L); desktopLanding = null; desktopDrag.settling = false }
+        if (desktopLanding != null) { delay(190L); desktopLanding = null; desktopDrag.settling = false; desktopDrag.settlingBuiltin = false }
     }
     LaunchedEffect(landing) {
         if (landing != null) {
@@ -120,14 +142,19 @@ internal fun DockShortcutDragHost(
         }
     }
     LaunchedEffect(enabled) {
-        if (!enabled) { drag.cancel(); landing = null; drag.settling = false; desktopDrag.cancel(); desktopLanding = null; desktopDrag.settling = false }
+        if (!enabled) { drag.cancel(); landing = null; drag.settling = false; drag.sourceBounds = null }
+    }
+    LaunchedEffect(desktopEnabled) {
+        if (!desktopEnabled) { desktopDrag.cancel(); desktopLanding = null; desktopDrag.settling = false; desktopDrag.settlingBuiltin = false }
     }
 
     CompositionLocalProvider(LocalDockShortcutDrag provides if (enabled) drag else null,
-        LocalDesktopShortcutDrag provides if (enabled) desktopDrag else null) { content() }
+        LocalDesktopShortcutDrag provides if (desktopEnabled) desktopDrag else null) { content() }
     (desktopLanding ?: desktopDrag.item)?.let { item ->
-        val target = if (desktopLanding != null) desktopLandingTarget else SpotlightDropPolicy.target(item.position, grid?.bounds, drag.sourceBounds)
-        SpotlightDropFeedback(item, drag.sourceBounds, grid, target, isZh, desktopLanding != null,
+        val dockBounds = drag.sourceBounds.takeIf { enabled }
+        val target = if (desktopLanding != null) desktopLandingTarget else SpotlightDropPolicy.target(item.position, grid?.bounds, dockBounds)
+        val effectiveTarget = if (item.builtin != null && target == SpotlightDropTarget.DOCK) SpotlightDropTarget.NONE else target
+        SpotlightDropFeedback(item, dockBounds.takeIf { item.builtin == null }, grid, effectiveTarget, isZh, desktopLanding != null,
             settleCenter = desktopLandingCenter.takeIf { desktopLanding != null })
     }
     (landing ?: drag.item)?.let { item ->

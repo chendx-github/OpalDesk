@@ -154,7 +154,7 @@ fun DexMacTaskbar(
     val ctx = LocalContext.current
     val dockDrag = LocalDockShortcutDrag.current
     val desktopDrag = io.github.lengsukq.opaldesk.ui.LocalDesktopShortcutDrag.current
-    val desktopDragActive by remember(desktopDrag) { androidx.compose.runtime.derivedStateOf { desktopDrag?.item != null || desktopDrag?.settling == true } }
+    val desktopDragActive by remember(desktopDrag) { androidx.compose.runtime.derivedStateOf { desktopDrag?.isTransferActive == true } }
     val dockCustom by remember(ctx) { DockCustomizationStore.observe(ctx) }.collectAsState()
 
     val taskbarEntries = remember(dockPinnedPkgs, windows, allApps, dockCustom.showRunningApps) {

@@ -2,6 +2,9 @@ package io.github.lengsukq.opaldesk.compositor
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import io.github.lengsukq.opaldesk.ui.BuiltinDesktopShortcut
+import io.github.lengsukq.opaldesk.ui.SpotlightDragController
+import io.github.lengsukq.opaldesk.widgets.DesktopGridShortcutItem
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -28,6 +31,34 @@ class DockDesktopDropPolicyTest {
         assertNull(plan(Offset(400f,690f)))
         assertNull(plan(Offset(0f,400f)))
         assertNull(plan(installed = false))
+    }
+    @Test fun builtinsOnlyMoveWithinDesktopAndKeepStablePlacementKeys() {
+        assertEquals(DesktopGridShortcutItem.BuiltinDexSettings.stableKey,
+            DesktopDockDropPolicy.builtinPlacementKey(BuiltinDesktopShortcut.DEX_SETTINGS, SpotlightDropTarget.DESKTOP,100f,12f,true))
+        assertEquals(DesktopGridShortcutItem.BuiltinGuide.stableKey,
+            DesktopDockDropPolicy.builtinPlacementKey(BuiltinDesktopShortcut.GUIDE, SpotlightDropTarget.DESKTOP,100f,12f,true))
+        for (builtin in BuiltinDesktopShortcut.entries) {
+            assertNull(DesktopDockDropPolicy.builtinPlacementKey(builtin,SpotlightDropTarget.DOCK,100f,12f,true))
+            assertNull(DesktopDockDropPolicy.builtinPlacementKey(builtin,SpotlightDropTarget.NONE,100f,12f,true))
+            assertNull(DesktopDockDropPolicy.builtinPlacementKey(builtin,SpotlightDropTarget.DESKTOP,5f,12f,true))
+            assertNull(DesktopDockDropPolicy.builtinPlacementKey(builtin,SpotlightDropTarget.DESKTOP,100f,12f,false))
+        }
+    }
+    @Test fun builtinDragDoesNotRevealDockOrLoseItsIdentity() {
+        val drag = SpotlightDragController()
+        for (builtin in BuiltinDesktopShortcut.entries) {
+            drag.start(builtin.placementKey,"Builtin",null,Offset(100f,100f),builtin)
+            assertFalse(drag.isTransferActive)
+            assertEquals(builtin,drag.item?.builtin)
+            drag.move(Offset(200f,200f))
+            var released: BuiltinDesktopShortcut? = null
+            drag.onDrop = { released = it.builtin }
+            drag.end(Offset(250f,250f))
+            assertEquals(builtin,released)
+        }
+        drag.start("example.app","App",null,Offset.Zero)
+        assertTrue(drag.isTransferActive)
+        drag.cancel()
     }
     @Test fun desktopToDockPinsBeforeRemovingShortcut() {
         assertEquals(DesktopDockDropAction.PIN_AND_REMOVE, DesktopDockDropPolicy.action(SpotlightDropTarget.DOCK,100f,12f,true,false,3,8))

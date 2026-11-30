@@ -86,7 +86,11 @@ internal fun SpotlightDropFeedback(
             contentAlignment = Alignment.Center) {
             val icon = item.icon
             if (icon != null) Image(icon, contentDescription = item.title, modifier = Modifier.fillMaxSize())
-            else OpalText(item.title.take(1), color=accent, fontSize=24.sp)
+            else when (item.builtin) {
+                BuiltinDesktopShortcut.DEX_SETTINGS -> io.github.lengsukq.opaldesk.widgets.DexSettingsShortcutIcon(Modifier.fillMaxSize())
+                BuiltinDesktopShortcut.GUIDE -> OpalGuideVectorMark(size = 30.dp)
+                null -> OpalText(item.title.take(1), color=accent, fontSize=24.sp)
+            }
         }
     }
 }

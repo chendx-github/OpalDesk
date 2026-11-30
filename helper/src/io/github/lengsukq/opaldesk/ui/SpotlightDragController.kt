@@ -11,7 +11,11 @@ import androidx.compose.ui.input.pointer.*
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 
-internal data class SpotlightDragItem(val appKey: String, val title: String, val icon: ImageBitmap?, val start: Offset, val position: Offset)
+internal enum class BuiltinDesktopShortcut(val placementKey: String) {
+    DEX_SETTINGS("builtin_dex_settings"), GUIDE("builtin_guide")
+}
+
+internal data class SpotlightDragItem(val appKey: String, val title: String, val icon: ImageBitmap?, val start: Offset, val position: Offset, val builtin: BuiltinDesktopShortcut? = null)
 @Stable
 internal class SpotlightDragController {
     var item by mutableStateOf<SpotlightDragItem?>(null)
@@ -19,9 +23,11 @@ internal class SpotlightDragController {
     var settling by mutableStateOf(false)
     var sourceBounds by mutableStateOf<Rect?>(null)
     var onDrop: (SpotlightDragItem) -> Unit = {}
-    fun start(key: String, title: String, icon: ImageBitmap?, position: Offset) {
+    var settlingBuiltin by mutableStateOf(false)
+    val isTransferActive: Boolean get() = item?.let { it.builtin == null } ?: (settling && !settlingBuiltin)
+    fun start(key: String, title: String, icon: ImageBitmap?, position: Offset, builtin: BuiltinDesktopShortcut? = null) {
         if (settling) return
-        item = SpotlightDragItem(key, title, icon, position, position)
+        item = SpotlightDragItem(key, title, icon, position, position, builtin)
     }
     fun move(position: Offset) { item = item?.copy(position = position) }
     fun end(position: Offset) {
@@ -37,13 +43,13 @@ internal val LocalDesktopShortcutDrag = staticCompositionLocalOf<SpotlightDragCo
 
 /** Tap launches, a held primary pointer lifts a shortcut; secondary click is optional. */
 @Composable
-internal fun Modifier.spotlightDragGesture(key: String, title: String, icon: ImageBitmap?, controller: SpotlightDragController, onSecondaryTap: ((Offset) -> Unit)? = null, immediateDrag: Boolean = false, onTap: () -> Unit): Modifier {
+internal fun Modifier.spotlightDragGesture(key: String, title: String, icon: ImageBitmap?, controller: SpotlightDragController, onSecondaryTap: ((Offset) -> Unit)? = null, immediateDrag: Boolean = false, builtin: BuiltinDesktopShortcut? = null, onTap: () -> Unit): Modifier {
     val origin = remember { mutableStateOf(Offset.Zero) }
     val latestIcon by rememberUpdatedState(icon)
     val latestTap by rememberUpdatedState(onTap)
     val latestSecondaryTap by rememberUpdatedState(onSecondaryTap)
     val latestTitle by rememberUpdatedState(title)
-    return this.onGloballyPositioned { origin.value = it.positionInRoot() }.pointerInput(key, controller, immediateDrag) {
+    return this.onGloballyPositioned { origin.value = it.positionInRoot() }.pointerInput(key, controller, immediateDrag, builtin) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
             if (currentEvent.buttons.isSecondaryPressed) {
@@ -76,7 +82,7 @@ internal fun Modifier.spotlightDragGesture(key: String, title: String, icon: Ima
             else if (tap == null) {
                 val held = currentEvent.changes.firstOrNull { it.id == down.id && it.pressed } ?: return@awaitEachGesture
                 held.consume()
-                controller.start(key, latestTitle, latestIcon, origin.value + first)
+                controller.start(key, latestTitle, latestIcon, origin.value + first, builtin)
                 controller.move(origin.value + last)
                 try {
                     while (true) {

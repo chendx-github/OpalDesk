@@ -13,6 +13,7 @@ All notable changes to **OpalDesk** will be documented in this file.
 - Unified per-app DPI and top-crop controls, with live crop preview, staged DPI changes and smoother dismissal.
 - Added bidirectional shortcut drag-and-drop between the desktop and Dock, plus long-press drag from Global Search. Supports duplicate removal, invalid-drop cancellation and Dock capacity protection.
 - Restored widget and shortcut movement and resizing in adaptive phone/tablet layouts, with collision-aware placement and persistent grid preferences.
+- Enabled long-press dragging for the built-in DeX Settings and User Guide shortcuts, keeping both protected from Dock transfers and available even when the Dock is hidden.
 - Improved overlay dismissal, Dock hover feedback, asynchronous icon loading, focused-window selection and Control Center state synchronization.
 
 ### Widgets & Notifications

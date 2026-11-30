@@ -84,6 +84,7 @@ fun OpalGuideDesktopIconTile(
     onOpen: () -> Unit,
     onContextMenu: (Offset) -> Unit,
     modifier: Modifier = Modifier,
+    interactionModifier: Modifier? = null,
 ) {
     val ctx = LocalContext.current
     val selfIcon = remember(ctx.packageName) { AppCatalogRepository.getAppIcon(ctx, ctx.packageName) }
@@ -92,11 +93,11 @@ fun OpalGuideDesktopIconTile(
         modifier = modifier
             .width(74.dp)
             .clip(RoundedCornerShape(12.dp))
-            .onTapOrContextAction(
+            .then(interactionModifier ?: Modifier.onTapOrContextAction(
                 "opaldesk_builtin_guide",
                 onPrimaryTap = onOpen,
                 onContextAction = onContextMenu,
-            )
+            ))
             .padding(vertical = 6.dp, horizontal = 4.dp),
     ) {
         val iconShape = RoundedCornerShape(13.dp)
@@ -643,7 +644,7 @@ private fun GuideFeatureCard(
 }
 
 @Composable
-private fun OpalGuideVectorMark(size: Dp) {
+internal fun OpalGuideVectorMark(size: Dp) {
     Canvas(modifier = Modifier.size(size)) {
         val w = this.size.width
         val h = this.size.height

@@ -278,7 +278,7 @@ fun DesktopWidgetHostLayer(
                             onContextApp = onContextDesktopApp,
                             modifier = Modifier.fillMaxSize(),
                         )
-                        if (isEditMode && (desktopDrag == null || shortcutItem !is DesktopGridShortcutItem.App)) Box(Modifier.fillMaxSize().pointerInput(shortcutItem.stableKey, slot, cellW, cellH) {
+                        if (isEditMode && desktopDrag == null) Box(Modifier.fillMaxSize().pointerInput(shortcutItem.stableKey, slot, cellW, cellH) {
                             detectDragGestures(onDragStart = { dragging = true; activeGhost = WidgetGhostPreview(slot.first,slot.second,1,1,shortcutAccent) },
                                 onDragCancel = { dragging = false; dx = 0f; dy = 0f; activeGhost = null },
                                 onDragEnd = {
