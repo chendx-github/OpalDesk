@@ -59,4 +59,38 @@ public class AppOrientationCompatHelperTest {
         assertTrue(helper.ensureApplied(37, "com.example.piliplus"));
         assertEquals(3, calls.size());
     }
+
+    @Test
+    public void persistsAppliedPackagesAndRecoversFromPreviousCrash() throws Exception {
+        java.io.File tmpDir = java.nio.file.Files.createTempDirectory("opal_compat_backup_test").toFile();
+        java.io.File backup = new java.io.File(tmpDir, "opaldesk_compat_backup.conf");
+        List<String[]> session1Calls = new ArrayList<>();
+        AppOrientationCompatHelper crashedSession = new AppOrientationCompatHelper(argv -> {
+            session1Calls.add(argv);
+            return true;
+        }, backup);
+
+        assertTrue(crashedSession.ensureApplied(36, "com.example.piliplus"));
+        assertTrue(crashedSession.ensureApplied(36, "com.tencent.mm"));
+        assertTrue("Write-ahead backup must exist after applying compat overrides", backup.isFile());
+
+        // Simulate daemon crash without resetAllApplied(): new helper recovers both packages
+        List<String[]> recoveryCalls = new ArrayList<>();
+        AppOrientationCompatHelper recoveredSession = new AppOrientationCompatHelper(argv -> {
+            recoveryCalls.add(argv);
+            return true;
+        }, backup);
+
+        assertEquals(2, recoveredSession.recoverFromPreviousCrashIfNeeded(36));
+        assertEquals(2, recoveryCalls.size());
+        assertTrue(recoveryCalls.get(0)[2].contains("reset --no-kill 310816437"));
+        assertTrue(recoveryCalls.get(1)[2].contains("reset --no-kill 357141415"));
+        assertFalse("Backup file must be removed after crash recovery", backup.exists());
+
+        // Clean shutdown path also deletes backup file
+        assertTrue(recoveredSession.ensureApplied(36, "com.example.piliplus"));
+        assertTrue(backup.isFile());
+        recoveredSession.resetAllApplied(36);
+        assertFalse(backup.exists());
+    }
 }

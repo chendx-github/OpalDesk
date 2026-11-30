@@ -462,4 +462,55 @@ public class AndroidDisplayPowerHelperTest {
         assertFalse(detector.onEvent(VolumeKeyWakeDetector.EV_KEY, DoubleTapWakeDetector.KEY_POWER, 1, 4000L));
         assertFalse(detector.onEvent(DoubleTapWakeDetector.EV_ABS, VolumeKeyWakeDetector.KEY_VOLUMEUP, 1, 4050L));
     }
+
+    @Test
+    public void externalDisplayOverrideJournalPersistsShutdownDrainsAndRecoversAfterCrash() throws Exception {
+        java.io.File tmpDir = java.nio.file.Files.createTempDirectory("opal_ext_disp_journal_test").toFile();
+        java.io.File backup = new java.io.File(tmpDir, "opaldesk_ext_display_backup.conf");
+
+        ExternalDisplayOverrideJournal crashed = new ExternalDisplayOverrideJournal(backup);
+        crashed.markScaling(2, true);
+        crashed.markSize(2, true);
+        crashed.markPreferredMode(2, true);
+        crashed.markRotation(3, true);
+        assertTrue("Override journal must persist while overrides are active", backup.isFile());
+        assertTrue(crashed.hasScalingOverride(2));
+
+        // Simulate daemon restart after crash: recovers all 4 categories and removes backup file
+        List<String> recoveredOps = new ArrayList<>();
+        ExternalDisplayOverrideJournal restarted = new ExternalDisplayOverrideJournal(backup);
+        int recovered = restarted.recoverFromPreviousCrash(new ExternalDisplayOverrideJournal.OverrideResetter() {
+            @Override public void resetScaling(int displayId) { recoveredOps.add("scaling:" + displayId); }
+            @Override public void resetSize(int displayId) { recoveredOps.add("size:" + displayId); }
+            @Override public void resetPreferredMode(int displayId) { recoveredOps.add("edid:" + displayId); }
+            @Override public void resetRotation(int displayId) { recoveredOps.add("rotation:" + displayId); }
+        });
+        assertEquals(4, recovered);
+        assertEquals(java.util.Arrays.asList("scaling:2", "size:2", "edid:2", "rotation:3"), recoveredOps);
+        assertFalse("Journal file must be deleted after crash recovery", backup.exists());
+
+        // Second startup without stale journal is a clean no-op
+        recoveredOps.clear();
+        assertEquals(0, restarted.recoverFromPreviousCrash(new ExternalDisplayOverrideJournal.OverrideResetter() {
+            @Override public void resetScaling(int displayId) { recoveredOps.add("scaling:" + displayId); }
+            @Override public void resetSize(int displayId) { recoveredOps.add("size:" + displayId); }
+            @Override public void resetPreferredMode(int displayId) { recoveredOps.add("edid:" + displayId); }
+            @Override public void resetRotation(int displayId) { recoveredOps.add("rotation:" + displayId); }
+        }));
+        assertTrue(recoveredOps.isEmpty());
+
+        // Clean shutdown drain returns all tracked overrides and deletes journal file
+        restarted.markSize(4, true);
+        restarted.markRotation(4, true);
+        assertTrue(backup.isFile());
+        ExternalDisplayOverrideJournal.Snapshot drained = restarted.drainAll();
+        assertFalse(backup.exists());
+        ExternalDisplayOverrideJournal.applySnapshot(drained, new ExternalDisplayOverrideJournal.OverrideResetter() {
+            @Override public void resetScaling(int displayId) { recoveredOps.add("scaling:" + displayId); }
+            @Override public void resetSize(int displayId) { recoveredOps.add("size:" + displayId); }
+            @Override public void resetPreferredMode(int displayId) { recoveredOps.add("edid:" + displayId); }
+            @Override public void resetRotation(int displayId) { recoveredOps.add("rotation:" + displayId); }
+        });
+        assertEquals(java.util.Arrays.asList("size:4", "rotation:4"), recoveredOps);
+    }
 }

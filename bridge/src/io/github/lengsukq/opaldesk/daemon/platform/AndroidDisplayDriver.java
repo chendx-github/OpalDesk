@@ -18,6 +18,7 @@ import io.github.lengsukq.opaldesk.daemon.input.PerDisplayInputRouter;
 import io.github.lengsukq.opaldesk.daemon.ipc.BridgeProtocol;
 import io.github.lengsukq.opaldesk.daemon.util.ShellCommand;
 
+import java.io.File;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -50,10 +51,18 @@ public final class AndroidDisplayDriver
     private volatile VirtualDisplayProvider customVirtualDisplayProvider;
 
     public AndroidDisplayDriver(AndroidServices services, TaskApiAdapter taskApi) {
+        this(services, taskApi, null);
+    }
+
+    public AndroidDisplayDriver(AndroidServices services, TaskApiAdapter taskApi, File compatBackupFile) {
         this.services = services;
         this.taskApi = taskApi;
         this.statusBarInset = new VirtualDisplayStatusBarInset(services.context, null);
-        this.orientationCompat = new AppOrientationCompatHelper();
+        this.orientationCompat = new AppOrientationCompatHelper(compatBackupFile);
+    }
+
+    public int recoverFromPreviousCrashIfNeeded() {
+        return orientationCompat.recoverFromPreviousCrashIfNeeded(Build.VERSION.SDK_INT);
     }
 
     public void setInputRouter(PerDisplayInputRouter inputRouter) {

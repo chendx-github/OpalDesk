@@ -34,6 +34,10 @@ public final class DaemonConfig {
     public static final String DEFAULT_APP_BOUNDS_PATH = "/data/local/tmp/opaldesk_app_bounds.conf";
     public static final String DEFAULT_IME_CONF_PATH = "/data/local/tmp/opaldesk_ime.conf";
     public static final String DEFAULT_IME_BACKUP_PATH = "/data/local/tmp/opaldesk_ime_backup.conf";
+    public static final String DEFAULT_COMPAT_BACKUP_PATH = "/data/local/tmp/opaldesk_compat_backup.conf";
+    public static final String DEFAULT_AUDIO_BACKUP_PATH = "/data/local/tmp/opaldesk_audio_backup.conf";
+    public static final String DEFAULT_EXT_DISPLAY_BACKUP_PATH = "/data/local/tmp/opaldesk_ext_display_backup.conf";
+    public static final String DEFAULT_EXT_IME_POLICY_BACKUP_PATH = "/data/local/tmp/opaldesk_ext_ime_policy_backup.conf";
     public static final String DEFAULT_INPUT_BINDINGS_PATH = "/data/local/tmp/opaldesk_input_bindings.json";
     public static final int DEFAULT_ROOTLESS_MAX_VD = 6;
     public static final int DEFAULT_ROOT_ENHANCED_MAX_VD = 10;
@@ -143,6 +147,10 @@ public final class DaemonConfig {
     private final Object ioLock = new Object();
     private final File confFile;
     private final File imeBackupFile;
+    private final File compatBackupFile;
+    private final File audioBackupFile;
+    private final File extDisplayBackupFile;
+    private final File extImePolicyBackupFile;
     private final WindowProfileStore profileStore;
     private final Map<String, WindowProfile> appProfiles = new HashMap<>();
     private final Map<String, Integer> appLaunchCounts = new HashMap<>();
@@ -192,6 +200,12 @@ public final class DaemonConfig {
         File inputBindingsFile = deriveSiblingFile(
                 this.confFile, "opaldesk_input_bindings.json", DEFAULT_INPUT_BINDINGS_PATH);
         this.imeBackupFile = deriveSiblingFile(this.confFile, "opaldesk_ime_backup.conf", DEFAULT_IME_BACKUP_PATH);
+        this.compatBackupFile = deriveSiblingFile(this.confFile, "opaldesk_compat_backup.conf", DEFAULT_COMPAT_BACKUP_PATH);
+        this.audioBackupFile = deriveSiblingFile(this.confFile, "opaldesk_audio_backup.conf", DEFAULT_AUDIO_BACKUP_PATH);
+        this.extDisplayBackupFile = deriveSiblingFile(
+                this.confFile, "opaldesk_ext_display_backup.conf", DEFAULT_EXT_DISPLAY_BACKUP_PATH);
+        this.extImePolicyBackupFile = deriveSiblingFile(
+                this.confFile, "opaldesk_ext_ime_policy_backup.conf", DEFAULT_EXT_IME_POLICY_BACKUP_PATH);
         this.profileStore = new WindowProfileStore(
                 lock, ioLock, resolvedProfileFile, resolvedCountsFile,
                 appDpisFile, appBoundsFile, imeConfFile, inputBindingsFile);
@@ -254,6 +268,22 @@ public final class DaemonConfig {
 
     public File getImeBackupFile() {
         return imeBackupFile;
+    }
+
+    public File getCompatBackupFile() {
+        return compatBackupFile;
+    }
+
+    public File getAudioBackupFile() {
+        return audioBackupFile;
+    }
+
+    public File getExtDisplayBackupFile() {
+        return extDisplayBackupFile;
+    }
+
+    public File getExtImePolicyBackupFile() {
+        return extImePolicyBackupFile;
     }
 
     public int getDexImeDisplayMode() {
