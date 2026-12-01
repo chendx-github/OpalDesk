@@ -279,6 +279,28 @@ internal fun bindPresentationTrackpadContent(
     activity.setContent {
         OpalTheme {
             val isDark = OpalPalette.isDark
+            val scene by BridgeClient.sceneFlow.collectAsState()
+            val imeState by BridgeClient.imeStateFlow.collectAsState()
+            val localTextFieldFocused by OpalImeFocusTracker.localComposeTextFieldFocusedFlow.collectAsState()
+            var trackpadImeBarVisible by remember { mutableStateOf(false) }
+            LaunchedEffect(trackpadState.visible) {
+                if (!trackpadState.visible) trackpadImeBarVisible = false
+            }
+            val focusedLiveDisplayId = scene.focusedWindow
+                ?.takeIf { !it.isMinimized && it.isLive }
+                ?.displayId ?: -1
+            val display0FocusFlags = WorkstationKeyDispatcher.resolveCompositorWindowFocusFlags(
+                focusedWindowDisplayId = focusedLiveDisplayId,
+                windowLocalImeActive = imeState.bridgeImeActive ||
+                    imeState.effectiveWindowImePolicy == BridgeProtocol.DisplayImePolicy.LOCAL,
+                localOverlayNeedsFocus = trackpadImeBarVisible,
+                localTextFieldFocused = localTextFieldFocused,
+                hostSoftImeVisible = trackpadImeBarVisible,
+                isForegroundActivityWindow = true,
+            )
+            LaunchedEffect(display0FocusFlags) {
+                WorkstationKeyDispatcher.applyCompositorWindowFocusFlags(activity.window, display0FocusFlags)
+            }
             LaunchedEffect(isDark) {
                 val ctrl = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
                 ctrl.isAppearanceLightStatusBars = !isDark
@@ -313,6 +335,7 @@ internal fun bindPresentationTrackpadContent(
                     },
                     onOpenConsole = { openConsoleOnPrimaryDisplay(activity) },
                     onExitExternal = { exitExternalDesktopByUser(activity, getTargetDisplayId()) },
+                    onImeBarVisibilityChanged = { trackpadImeBarVisible = it },
                 )
             } else {
                 PresentationStandbyScreen(

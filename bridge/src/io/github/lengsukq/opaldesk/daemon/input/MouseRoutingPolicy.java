@@ -463,31 +463,16 @@ public final class MouseRoutingPolicy {
             boolean hasPhysicalExternalDisplay,
             boolean bridgeImeActive,
             int showImeWithHardKeyboard) {
-        if (bridgeImeActive && displayIsTrusted) {
-            return 0; // BridgeProtocol.DISPLAY_IME_POLICY_LOCAL
-        }
-        if (remoteDesktopActive) {
-            if ((dexImeDisplayMode == 1 /* DEX_IME_DISPLAY_ALWAYS_LOCAL */ || muteHostImeOnCast)
-                    && displayIsTrusted) {
-                return 0; // BridgeProtocol.DISPLAY_IME_POLICY_LOCAL
-            }
-            return 1; // BridgeProtocol.DISPLAY_IME_POLICY_FALLBACK_DISPLAY
-        }
-        if (!displayIsTrusted) {
-            return 1; // BridgeProtocol.DISPLAY_IME_POLICY_FALLBACK_DISPLAY
-        }
-        if (hasPhysicalExternalDisplay && !hasPhysicalKeyboard) {
-            return 1; // BridgeProtocol.DISPLAY_IME_POLICY_FALLBACK_DISPLAY
-        }
-        if (dexImeDisplayMode == 1 /* DEX_IME_DISPLAY_ALWAYS_LOCAL */) {
-            return 0; // BridgeProtocol.DISPLAY_IME_POLICY_LOCAL
-        }
-        if (dexImeDisplayMode == 2 /* DEX_IME_DISPLAY_FALLBACK_HOST */) {
-            return 1; // BridgeProtocol.DISPLAY_IME_POLICY_FALLBACK_DISPLAY
-        }
-        return hasPhysicalKeyboard
-                ? 0 // BridgeProtocol.DISPLAY_IME_POLICY_LOCAL
-                : 1; // BridgeProtocol.DISPLAY_IME_POLICY_FALLBACK_DISPLAY
+        return ImeDisplayPolicyResolver.resolveWindowDisplayImePolicy(
+                hasPhysicalKeyboard,
+                remoteDesktopActive,
+                displayIsTrusted,
+                dexImeDisplayMode,
+                muteHostImeOnCast,
+                hasPhysicalExternalDisplay,
+                bridgeImeActive,
+                showImeWithHardKeyboard,
+                false);
     }
 
     /**
@@ -512,11 +497,8 @@ public final class MouseRoutingPolicy {
             boolean muteHostImeOnCast,
             boolean displayIsTrusted,
             boolean bridgeImeActive) {
-        if ((bridgeImeActive || dexImeDisplayMode == 1 /* DEX_IME_DISPLAY_ALWAYS_LOCAL */ || muteHostImeOnCast)
-                && displayIsTrusted) {
-            return 0; // BridgeProtocol.DISPLAY_IME_POLICY_LOCAL
-        }
-        return 1; // BridgeProtocol.DISPLAY_IME_POLICY_FALLBACK_DISPLAY
+        return ImeDisplayPolicyResolver.resolveRemoteOuterDisplayImePolicy(
+                dexImeDisplayMode, muteHostImeOnCast, displayIsTrusted, bridgeImeActive, false);
     }
 
     /**
@@ -582,11 +564,12 @@ public final class MouseRoutingPolicy {
     }
 
     /**
-     * Resolves whether a physical external monitor ({@code HDMI / USB-C / Miracast}) should be
-     * explicitly overridden to {@code DISPLAY_IME_POLICY_LOCAL (0)} by {@code ExternalMouseRouter}.
+     * Resolves whether a physical external monitor ({@code HDMI / USB-C / Miracast / SmartGlasses})
+     * should be overridden to {@code DISPLAY_IME_POLICY_LOCAL (0)} by {@code ExternalMouseRouter}.
      *
-     * <p>In {@code AUTO} mode, attaches {@code LOCAL} policy whenever either a physical keyboard OR
-     * an external portable touchscreen is connected so touch users type directly on the monitor.
+     * <p>Unless the user explicitly selected {@code DEX_IME_DISPLAY_FALLBACK_HOST (2)}, physical
+     * external displays always request {@code LOCAL} so host canvas text inputs (Spotlight, widget
+     * editors) stay on the external screen alongside window-local IMEs instead of jumping to Display 0.
      */
     public static boolean shouldForcePhysicalExternalDisplayLocalIme(
             boolean isPhysicalExternal,
@@ -594,9 +577,7 @@ public final class MouseRoutingPolicy {
             boolean hasExternalTouchscreen,
             int dexImeDisplayMode) {
         if (!isPhysicalExternal) return false;
-        if (dexImeDisplayMode == 1 /* DEX_IME_DISPLAY_ALWAYS_LOCAL */) return true;
-        if (dexImeDisplayMode == 2 /* DEX_IME_DISPLAY_FALLBACK_HOST */) return false;
-        return hasPhysicalKeyboard || hasExternalTouchscreen;
+        return dexImeDisplayMode != 2 /* DEX_IME_DISPLAY_FALLBACK_HOST */;
     }
 
     /**
@@ -681,9 +662,11 @@ public final class MouseRoutingPolicy {
      * Unified soft-keyboard fallback probe decision across local DeX, external monitors, remote
      * casting, physical/Bluetooth keyboards, and touchscreens.
      *
-     * <p>When a physical keyboard is connected, a direct touchscreen tap ({@code lastTapWasTouch})
-     * still permits the on-screen keyboard unless the user explicitly configured
-     * {@code HARD_KBD_SOFT_IME_HIDE (0)}.
+     * <p>When {@code OpalWin-*} runs native {@code DISPLAY_IME_POLICY_LOCAL} (remote bridge IME,
+     * {@code ALWAYS_LOCAL}, or physical external display in {@code AUTO}), the system IME renders
+     * directly inside the window with zero {@code dumpsys} polling. On Display 0 local DeX with a
+     * physical keyboard connected, a direct touchscreen tap ({@code lastTapWasTouch}) still permits
+     * the fallback probe unless the user explicitly configured {@code HARD_KBD_SOFT_IME_HIDE (0)}.
      */
     public static boolean shouldRunFallbackImeProbe(
             boolean localImeActive,
@@ -694,17 +677,16 @@ public final class MouseRoutingPolicy {
             boolean bridgeImeActive,
             boolean lastTapWasTouch,
             int showImeWithHardKeyboardMode) {
-        if (bridgeImeActive || localImeActive) return false;
-        boolean allowSoftWithHardKbd = !hasPhysicalKeyboard
-                || showImeWithHardKeyboardMode == 1 /* BridgeProtocol.HARD_KBD_SOFT_IME_SHOW */
-                || (showImeWithHardKeyboardMode != 0 /* BridgeProtocol.HARD_KBD_SOFT_IME_HIDE */
-                        && lastTapWasTouch);
-        if (dexImeDisplayMode == 1 /* DEX_IME_DISPLAY_ALWAYS_LOCAL */) {
-            return hasPhysicalExternalDisplay && !remoteDesktopActive && allowSoftWithHardKbd;
-        }
-        if (remoteDesktopActive) return true;
-        if (dexImeDisplayMode == 2 /* DEX_IME_DISPLAY_FALLBACK_HOST */) return true;
-        return allowSoftWithHardKbd;
+        return ImeDisplayPolicyResolver.shouldRunFallbackImeProbe(
+                localImeActive,
+                hasPhysicalKeyboard,
+                remoteDesktopActive,
+                dexImeDisplayMode,
+                hasPhysicalExternalDisplay,
+                bridgeImeActive,
+                lastTapWasTouch,
+                showImeWithHardKeyboardMode,
+                false);
     }
 
     /**

@@ -7,17 +7,20 @@ import SwiftUI
 struct WindowChromeConfigurator: NSViewRepresentable {
     let isImmersiveCanvas: Bool
     var onWindowChanged: ((NSWindow?) -> Void)? = nil
+    var onFullscreenChanged: ((Bool) -> Void)? = nil
 
     func makeNSView(context: Context) -> ChromeConfiguratorNSView {
         let view = ChromeConfiguratorNSView()
         view.isImmersiveCanvas = isImmersiveCanvas
         view.onWindowChanged = onWindowChanged
+        view.onFullscreenChanged = onFullscreenChanged
         return view
     }
 
     func updateNSView(_ nsView: ChromeConfiguratorNSView, context: Context) {
         nsView.isImmersiveCanvas = isImmersiveCanvas
         nsView.onWindowChanged = onWindowChanged
+        nsView.onFullscreenChanged = onFullscreenChanged
         nsView.applyIfNeeded()
     }
 
@@ -25,12 +28,46 @@ struct WindowChromeConfigurator: NSViewRepresentable {
     final class ChromeConfiguratorNSView: NSView {
         var isImmersiveCanvas: Bool = false
         var onWindowChanged: ((NSWindow?) -> Void)?
+        var onFullscreenChanged: ((Bool) -> Void)?
         private var lastAppliedMode: Bool?
+        nonisolated(unsafe) private var fullscreenObservers: [NSObjectProtocol] = []
+
+        deinit {
+            for observer in fullscreenObservers {
+                NotificationCenter.default.removeObserver(observer)
+            }
+        }
+
+        private func removeFullscreenObservers() {
+            for observer in fullscreenObservers {
+                NotificationCenter.default.removeObserver(observer)
+            }
+            fullscreenObservers.removeAll()
+        }
+
+        override func viewWillMove(toWindow newWindow: NSWindow?) {
+            super.viewWillMove(toWindow: newWindow)
+            removeFullscreenObservers()
+        }
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             lastAppliedMode = nil
             onWindowChanged?(window)
+            if let window {
+                onFullscreenChanged?(window.styleMask.contains(.fullScreen))
+                let center = NotificationCenter.default
+                fullscreenObservers = [
+                    center.addObserver(forName: NSWindow.didEnterFullScreenNotification, object: window, queue: .main) { [weak self] _ in
+                        Task { @MainActor [weak self] in self?.onFullscreenChanged?(true) }
+                    },
+                    center.addObserver(forName: NSWindow.didExitFullScreenNotification, object: window, queue: .main) { [weak self] _ in
+                        Task { @MainActor [weak self] in self?.onFullscreenChanged?(false) }
+                    },
+                ]
+            } else {
+                onFullscreenChanged?(false)
+            }
             applyIfNeeded()
         }
 
@@ -46,7 +83,10 @@ struct WindowChromeConfigurator: NSViewRepresentable {
             window.titlebarAppearsTransparent = true
             window.titleVisibility = isImmersiveCanvas ? .visible : .hidden
             window.toolbarStyle = .unified
-            if !isImmersiveCanvas {
+            if isImmersiveCanvas {
+                window.collectionBehavior.insert(.fullScreenPrimary)
+                window.styleMask.insert(.fullSizeContentView)
+            } else {
                 window.styleMask.insert(.fullSizeContentView)
             }
             window.backgroundColor = isImmersiveCanvas ? CanvasTheme.canvasNSColor : .clear

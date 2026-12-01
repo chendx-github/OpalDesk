@@ -367,6 +367,24 @@ pub fn set_current_window_size(
 }
 
 #[tauri::command]
+pub fn set_current_window_fullscreen(
+    window: tauri::WebviewWindow,
+    fullscreen: bool,
+) -> Result<bool, String> {
+    window
+        .set_fullscreen(fullscreen)
+        .map_err(|e| format!("切换全屏状态失败: {e}"))?;
+    Ok(window.is_fullscreen().unwrap_or(fullscreen))
+}
+
+#[tauri::command]
+pub fn get_current_window_fullscreen(window: tauri::WebviewWindow) -> Result<bool, String> {
+    window
+        .is_fullscreen()
+        .map_err(|e| format!("读取全屏状态失败: {e}"))
+}
+
+#[tauri::command]
 pub fn update_call_hud_state(
     app: tauri::AppHandle,
     state: tauri::State<'_, DesktopState>,

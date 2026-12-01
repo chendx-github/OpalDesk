@@ -330,6 +330,23 @@ internal fun BoxScope.WorkspaceWindowLayer(
                 val running = scene.windows.firstOrNull { it.appKey == appKey }
                 ui.contextMenuTarget = Triple(appKey, running, rootPos)
             },
+            onRemoveDesktopShortcut = { item ->
+                val activeSlotId = DesktopWidgetStore.activeSlotIdFlow.value
+                when (item) {
+                    DesktopGridShortcutItem.BuiltinDexSettings -> Unit
+                    DesktopGridShortcutItem.BuiltinGuide -> {
+                        AppPrefs.setDesktopGuideIconVisible(ctx, false)
+                        io.github.lengsukq.opaldesk.widgets.DesktopPlacementStore.remove(ctx, activeSlotId, item.stableKey)
+                        Toast.makeText(ctx, ctx.getString(R.string.workspace_guide_hidden_toast), Toast.LENGTH_SHORT).show()
+                    }
+                    is DesktopGridShortcutItem.App -> {
+                        if (AppPrefs.removeDesktopShortcut(ctx, item.entry.appKey)) {
+                            io.github.lengsukq.opaldesk.widgets.DesktopPlacementStore.remove(ctx, activeSlotId, item.stableKey)
+                            Toast.makeText(ctx, ctx.getString(R.string.workspace_desktop_unpinned), Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            },
             onEnterEditMode = { ui.isWidgetEditMode = true },
             onExitEditMode = { ui.isWidgetEditMode = false },
             onOpenWidgetStore = {

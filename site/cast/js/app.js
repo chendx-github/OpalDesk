@@ -69,6 +69,7 @@ import {
   applyLiveResizeConfig,
   disconnectCast,
   ensureDesktopTlsTunnel,
+  handleAutoCodecFallback,
   refreshDesktopUsbPanel,
   refreshDesktopUsbTetherPanel,
   renderDesktopMdnsDevices,
@@ -153,6 +154,8 @@ class OpalCastWebApp {
     this.lastWifiHost = '';
     this.blackoutActive = false;
     this.remoteFullscreenTitle = '';
+    this.isNativeFullscreen = false;
+    this.hevcFallbackInProgress = false;
     this.remoteCodecId = 1;
     this.injectStatus = 0;
     this.inputBlockedWarned = false;
@@ -171,6 +174,8 @@ class OpalCastWebApp {
         this.remoteFps = st.fps;
         this.updateTelemetry();
       },
+      onLog: (level, msg) => this.diagnostics?.log(level, 'Video', msg),
+      onCodecFallback: (nextCodec, detail) => handleAutoCodecFallback(this, nextCodec, detail),
       onError: (msg) => {
         this.diagnostics?.log('W', 'Video', msg);
         this.showToast(msg);
@@ -283,6 +288,11 @@ class OpalCastWebApp {
 
     const caps = await probeVideoCodecs();
     this.codecCaps = caps;
+    this.diagnostics?.log(
+      'I',
+      'Video',
+      `WebCodecs probe h264=${caps.h264} (hw=${Boolean(caps.h264Hw)}) hevc=${caps.hevc}`
+    );
     const badge = $('codecBadge');
     if (!caps.supported) {
       badge.textContent = t('nav.codecUnsupported');
@@ -382,7 +392,7 @@ class OpalCastWebApp {
     this.syncBlackoutUi();
     this.syncMicUi();
     this.syncCameraUi();
-    syncFullscreenUi();
+    syncFullscreenUi(this);
     this.syncRemoteFullscreenUi();
     if (this.authenticated) this.updateTelemetry();
   }
@@ -652,9 +662,9 @@ class OpalCastWebApp {
 
   installResizeObserver() {
     const ro = new ResizeObserver(() => {
-      if (!this.authenticated || this.resizeMode !== 'auto') return;
+      if (!this.authenticated || (this.resizeMode !== 'auto' && !this.isStageFullscreen())) return;
       clearTimeout(this.resizeDebounceTimer);
-      this.resizeDebounceTimer = setTimeout(() => this.applyLiveResizeConfig(), 380);
+      this.resizeDebounceTimer = setTimeout(() => this.applyLiveResizeConfig(), 260);
     });
     ro.observe($('canvasWrap'));
   }
@@ -725,6 +735,8 @@ class OpalCastWebApp {
   syncMicUi() { return syncMicUi(this); }
   syncCameraUi() { return syncCameraUi(this); }
   syncRemoteFullscreenUi() { return syncRemoteFullscreenUi(this); }
+  syncFullscreenUi() { return syncFullscreenUi(this); }
+  isStageFullscreen() { return Boolean(this.isNativeFullscreen || document.fullscreenElement); }
   bumpToolbarVisibility() { return bumpToolbarVisibility(this); }
   renderRecentDevices() { return renderRecentDevices(this); }
   renderAppList() { this.standalone.renderInCastAppList(); }

@@ -252,10 +252,16 @@ export function openCastWebSocket(app, wsUrl, host, port, isUsb) {
 
   ws.onopen = () => {
     app.connected = true;
+    const reqCodec = $('castCodecSelect')?.value || 'h264';
+    app.diagnostics?.log(
+      'I',
+      'Video',
+      `HELLO codec=${reqCodec} size=${reqSpec.width}x${reqSpec.height}@${reqSpec.fps}fps dpi=${reqSpec.dpi} br=${reqSpec.bitrateKbps} role=${app.sessionRole}`
+    );
     const helloPayload = encodeHello({
       clientName: detectBrowserName(),
       clientId: app.clientId,
-      preferredCodec: $('castCodecSelect').value || 'h264',
+      preferredCodec: reqCodec,
       width: reqSpec.width,
       height: reqSpec.height,
       dpi: reqSpec.dpi,
@@ -344,14 +350,31 @@ export function computeInitialStreamSpec(app) {
   return { width, height, dpi, fps, bitrateKbps: brCfg.bitrateKbps };
 }
 
+export function handleAutoCodecFallback(app, nextCodec, detail = '') {
+  if (nextCodec !== 'h264' || app.hevcFallbackInProgress || !app.connected) return;
+  app.hevcFallbackInProgress = true;
+  if ($('castCodecSelect')) $('castCodecSelect').value = 'h264';
+  app.persistCastPrefs({ preferredCodec: 'h264' });
+  app.diagnostics?.log('W', 'Video', `Auto-downgrading session HEVC -> H.264 (${detail})`);
+  disconnectCast(app, '');
+  app.showToast(t('cast.hevcAutoFallbackToast'));
+  setTimeout(() => {
+    app.hevcFallbackInProgress = false;
+    if (!app.connected) {
+      app.startCastConnection();
+    }
+  }, 250);
+}
+
 export function applyLiveResizeConfig(app, { bitrateOverrideKbps = null, silent = false } = {}) {
   if (!app.authenticated) return;
+  const isStandalone = app.sessionRole === SESSION_ROLE_STANDALONE_APP;
+  const isFullscreenFill = !isStandalone && app.isStageFullscreen();
   let w;
   let h;
-  if (app.resizeMode === 'auto') {
+  if (app.resizeMode === 'auto' || isFullscreenFill) {
     const rect = $('canvasWrap').getBoundingClientRect();
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const isStandalone = app.sessionRole === SESSION_ROLE_STANDALONE_APP;
     const isWired = app.transportMode === 'usb';
     const minW = isStandalone ? 480 : 640;
     const rawW = Math.max(minW, Math.round(rect.width * dpr));
@@ -480,9 +503,14 @@ export function disconnectCast(app, reasonMessage = '') {
   $('appsPopover').hidden = true;
   $('connectCastBtn').disabled = false;
   $('connectCastBtn').textContent = app.desktop.enabled ? t('cast.connectDesktopBtn') : t('cast.connectWebBtn');
+  if (app.isNativeFullscreen && app.desktop?.enabled) {
+    app.isNativeFullscreen = false;
+    app.desktop.setCurrentWindowFullscreen(false).catch(() => {});
+  }
   if (document.fullscreenElement) {
     document.exitFullscreen().catch(() => {});
   }
+  app.syncFullscreenUi?.();
   if (reasonMessage) {
     app.setCastError(reasonMessage);
   }

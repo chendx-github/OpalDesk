@@ -66,6 +66,7 @@ class DesktopActivity : ComponentActivity() {
     }
 
     private var imeVisible by mutableStateOf(false)
+    private var localOverlayNeedsFocus by mutableStateOf(false)
     private var activeImeController: io.github.lengsukq.opaldesk.ui.NativeImeHostController? = null
     private var composingText by mutableStateOf("")
 
@@ -127,10 +128,28 @@ class DesktopActivity : ComponentActivity() {
             OpalTheme {
                 val imeController = rememberNativeImeHostController()
                 activeImeController = imeController
+                val imePendingShow by imeController.pendingShowFlow.collectAsState()
                 val status by BridgeClient.statusFlow.collectAsState()
+                val imeState by BridgeClient.imeStateFlow.collectAsState()
                 val imeRequest by BridgeClient.imeBridgeRequestFlow.collectAsState()
                 val scene by BridgeClient.sceneFlow.collectAsState()
                 val remote by BridgeClient.remoteStatusFlow.collectAsState()
+                val localTextFieldFocused by OpalImeFocusTracker.localComposeTextFieldFocusedFlow.collectAsState()
+                val focusedLiveDisplayId = scene.focusedWindow
+                    ?.takeIf { !it.isMinimized && it.isLive }
+                    ?.displayId ?: -1
+                val desktopFocusFlags = WorkstationKeyDispatcher.resolveCompositorWindowFocusFlags(
+                    focusedWindowDisplayId = focusedLiveDisplayId,
+                    windowLocalImeActive = imeState.bridgeImeActive ||
+                        imeState.effectiveWindowImePolicy == BridgeProtocol.DisplayImePolicy.LOCAL,
+                    localOverlayNeedsFocus = localOverlayNeedsFocus,
+                    localTextFieldFocused = localTextFieldFocused,
+                    hostSoftImeVisible = imeVisible || imePendingShow,
+                    isForegroundActivityWindow = true,
+                )
+                LaunchedEffect(desktopFocusFlags) {
+                    WorkstationKeyDispatcher.applyCompositorWindowFocusFlags(window, desktopFocusFlags)
+                }
                 var lastHandledImeSeq by remember {
                     mutableLongStateOf(BridgeClient.imeBridgeRequestFlow.value?.seq ?: 0L)
                 }
@@ -201,6 +220,7 @@ class DesktopActivity : ComponentActivity() {
                         isExternalMonitor = false,
                         imeActive = imeVisible,
                         onToggleSoftKeyboard = { imeController.toggleKeyboard(imeVisible) },
+                        onLocalOverlayNeedsFocusChanged = { localOverlayNeedsFocus = it },
                         onPickCustomWallpaper = { wallpaperPicker.launch("image/*") },
                         onOpenConsole = ::openConsole,
                         onOpenConsoleSection = { tab, sectionKey -> openConsoleSection(tab, sectionKey) },
@@ -276,6 +296,7 @@ class DesktopActivity : ComponentActivity() {
         Thread({
             BridgeClient.refreshStatus()
             BridgeClient.refreshSceneSnapshot()
+            BridgeClient.refreshDexImeState()
             BridgeClient.fetchInputBindingsAsync()
             val r = BridgeClient.refreshRemoteStatus()
             if (r.connected) {

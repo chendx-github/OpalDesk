@@ -78,7 +78,14 @@ class OpalDeskImeService : InputMethodService() {
             return
         }
 
-        OpalDeskImeChannel.onStartInput(pkg, inputType, imeOptions, fieldId, imeDispId)
+        OpalDeskImeChannel.onStartInput(
+            packageName = pkg,
+            inputType = inputType,
+            imeOptions = imeOptions,
+            fieldId = fieldId,
+            imeDisplayId = imeDispId,
+            expectedAdapter = connectionAdapter,
+        )
     }
 
     override fun onShowInputRequested(flags: Int, configChange: Boolean): Boolean {
@@ -98,7 +105,14 @@ class OpalDeskImeService : InputMethodService() {
 
         val curEd = OpalDeskImeChannel.editorStateFlow.value
         if (!curEd.inputActive || curEd.packageName != pkg || curEd.fieldId != fieldId) {
-            OpalDeskImeChannel.onStartInput(pkg, inputType, imeOptions, fieldId, imeDispId)
+            OpalDeskImeChannel.onStartInput(
+                packageName = pkg,
+                inputType = inputType,
+                imeOptions = imeOptions,
+                fieldId = fieldId,
+                imeDisplayId = imeDispId,
+                expectedAdapter = connectionAdapter,
+            )
         }
         BridgeClient.notifyBridgeImeEventAsync(
             eventType = BridgeProtocol.BridgeImeEvent.SHOW_REQUESTED,
@@ -138,7 +152,7 @@ class OpalDeskImeService : InputMethodService() {
 
     override fun onFinishInput() {
         val prev = OpalDeskImeChannel.editorStateFlow.value
-        OpalDeskImeChannel.onFinishInput()
+        OpalDeskImeChannel.onFinishInput(connectionAdapter)
         if (prev.imeDisplayId > 0 || prev.inputActive) {
             BridgeClient.notifyBridgeImeEventAsync(
                 eventType = BridgeProtocol.BridgeImeEvent.HIDE_OR_FINISH,

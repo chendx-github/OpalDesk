@@ -361,4 +361,10 @@ test('desktop bridge uses raw Uint8Array IPC with percent-encoded headers and sk
   assert.equal(await bridge.writeClipboardImagePng(bytes), true);
   const pngCall = calls.find((c) => c.cmd === 'write_clipboard_png');
   assert.ok(pngCall.args instanceof Uint8Array);
+
+  await bridge.setCurrentWindowFullscreen(true);
+  await bridge.getCurrentWindowFullscreen();
+  const fsCall = calls.find((c) => c.cmd === 'set_current_window_fullscreen');
+  assert.deepEqual(fsCall?.args, { fullscreen: true });
+  assert.equal(calls.some((c) => c.cmd === 'get_current_window_fullscreen'), true);
 });

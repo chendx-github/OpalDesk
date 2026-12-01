@@ -207,10 +207,9 @@ public final class AndroidDisplayDriver
                 + " flags=0x" + Integer.toHexString(chosenFlags[0])
                 + " imePolicy=" + imePolicyName(effectiveImePolicy)
                 + " uid=" + (uniqueId != null ? uniqueId : ""));
-        // Use DISPLAY_IME_POLICY_LOCAL when a physical keyboard is connected (so native CJK candidate
-        // bars render directly inside the window on external monitors/local DeX instead of hiding on
-        // Display 0), and DISPLAY_IME_POLICY_FALLBACK_DISPLAY otherwise (so phone trackpad / touch
-        // taps summon the full-width Display 0 soft keyboard cleanly).
+        // Use DISPLAY_IME_POLICY_LOCAL on physical external monitors, physical keyboards, ALWAYS_LOCAL,
+        // or cast bridge IME so the system IME renders natively inside the trusted OpalWin-* display;
+        // use DISPLAY_IME_POLICY_FALLBACK_DISPLAY for Display 0 touch-only local DeX or explicit FALLBACK_HOST.
         services.configureVirtualDisplayWindowing(displayId, effectiveImePolicy);
         statusBarInset.attach(disp, 1);
         return new CreatedDisplay(vd, displayId, uniqueId);

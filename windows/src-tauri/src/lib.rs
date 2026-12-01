@@ -375,6 +375,8 @@ pub fn run() {
             commands::files::reveal_in_explorer,
             commands::files::open_file_in_os,
             commands::window::set_current_window_size,
+            commands::window::set_current_window_fullscreen,
+            commands::window::get_current_window_fullscreen,
             commands::window::update_call_hud_state,
             commands::window::get_call_hud_state,
             commands::window::hide_call_hud,

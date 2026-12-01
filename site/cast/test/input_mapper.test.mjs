@@ -104,6 +104,7 @@ test('clampImeBridgeCoords keeps IME candidate anchor inside visible viewport bo
   assert.deepEqual(clampImeBridgeCoords(450, 320, 1280, 720), { left: 450, top: 320 });
   assert.deepEqual(clampImeBridgeCoords(-20, 5, 1280, 720), { left: 16, top: 16 });
   assert.deepEqual(clampImeBridgeCoords(1400, 900, 1280, 720), { left: 1264, top: 704 });
+  assert.deepEqual(clampImeBridgeCoords(1200, 710, 1280, 720, 16, 220, 32), { left: 1044, top: 672 });
 });
 
 test('isVirtualKeyboardDevice distinguishes Android/iPadOS tablets from desktop PC browsers', () => {
@@ -147,6 +148,18 @@ test('isVirtualKeyboardDevice distinguishes Android/iPadOS tablets from desktop 
       platform: 'Win32',
       maxTouchPoints: 10,
       coarsePointer: false,
+    }),
+    false
+  );
+
+  // Windows 2-in-1 / tablet-mode PC even with coarsePointer=true must still allow hardware IME
+  assert.equal(
+    isVirtualKeyboardDevice({
+      userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36',
+      platform: 'Win32',
+      maxTouchPoints: 10,
+      coarsePointer: true,
+      anyCoarsePointer: true,
     }),
     false
   );
@@ -691,6 +704,42 @@ test('Simultaneous multi-touch down and up follow Android MotionEvent action seq
     assert.equal(h.touches[1].action, TOUCH_UP);
     assert.equal(h.touches[1].idx, 0);
     assert.equal(h.touches[1].pointers.length, 1);
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('compositioncancel and pointerdown reset stuck Windows IME composition and keep pill positioned inside viewport', () => {
+  const classes = new Set();
+  const h = createInputTestHarness();
+  try {
+    h.imeStub.classList = {
+      toggle(name, force) {
+        if (force) classes.add(name);
+        else classes.delete(name);
+      },
+    };
+    h.imeStub.offsetWidth = 220;
+    h.imeStub.offsetHeight = 32;
+
+    h.fireIme('compositionstart');
+    h.fireIme('compositionupdate', { data: "ni'hao" });
+    assert.equal(h.ctrl.composing, true);
+    assert.equal(classes.has('ime-composing'), true);
+
+    h.fireIme('compositioncancel');
+    assert.equal(h.ctrl.composing, false);
+    assert.equal(classes.has('ime-composing'), false);
+    assert.equal(h.imeStub.value, '');
+
+    // Clicking elsewhere during an orphaned composition clears it before re-anchoring
+    h.fireIme('compositionstart');
+    h.fireIme('compositionupdate', { data: 'ceshi' });
+    h.fireCanvas('pointerdown', { pointerType: 'mouse', pointerId: 1, clientX: 1900, clientY: 1070, button: 0, buttons: 1 });
+    assert.equal(h.ctrl.composing, false);
+    assert.equal(classes.has('ime-composing'), false);
+    assert.equal(h.imeStub.style.left, '1684px');
+    assert.equal(h.imeStub.style.top, '1032px');
   } finally {
     h.cleanup();
   }

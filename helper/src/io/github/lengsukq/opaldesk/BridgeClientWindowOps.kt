@@ -191,6 +191,9 @@ internal fun BridgeClient.injectWindowMotionOnewayImpl(
     xs: FloatArray,
     ys: FloatArray,
     pressures: FloatArray,
+    motionFlags: Int = 0,
+    touchMajors: FloatArray? = null,
+    touchMinors: FloatArray? = null,
 ) {
     inputExec.execute {
         val svc = getService() ?: return@execute
@@ -217,6 +220,13 @@ internal fun BridgeClient.injectWindowMotionOnewayImpl(
                     d.writeFloat(xs[i])
                     d.writeFloat(ys[i])
                     d.writeFloat(pressures[i])
+                }
+                d.writeInt(motionFlags)
+                for (i in 0 until count) {
+                    val major = if (touchMajors != null && i < touchMajors.size) touchMajors[i] else 0f
+                    val minor = if (touchMinors != null && i < touchMinors.size) touchMinors[i] else 0f
+                    d.writeFloat(major)
+                    d.writeFloat(minor)
                 }
             },
             readReply = { Unit },

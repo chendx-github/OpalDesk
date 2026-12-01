@@ -266,10 +266,10 @@ public class ExternalMouseRouterTest {
                 MouseRoutingPolicy.resolveRemoteOuterDisplayImePolicy(
                         BridgeProtocol.DEX_IME_DISPLAY_AUTO, false, true));
 
-        // Physical external monitor forces LOCAL in ALWAYS_LOCAL even without physical keyboard
+        // Physical external monitor forces LOCAL in both AUTO and ALWAYS_LOCAL unless FALLBACK_HOST
         assertTrue(MouseRoutingPolicy.shouldForcePhysicalExternalDisplayLocalIme(
                 true, false, BridgeProtocol.DEX_IME_DISPLAY_ALWAYS_LOCAL));
-        assertFalse(MouseRoutingPolicy.shouldForcePhysicalExternalDisplayLocalIme(
+        assertTrue(MouseRoutingPolicy.shouldForcePhysicalExternalDisplayLocalIme(
                 true, false, BridgeProtocol.DEX_IME_DISPLAY_AUTO));
         assertTrue(MouseRoutingPolicy.shouldForcePhysicalExternalDisplayLocalIme(
                 true, true, BridgeProtocol.DEX_IME_DISPLAY_AUTO));
@@ -435,31 +435,46 @@ public class ExternalMouseRouterTest {
         assertFalse(MouseRoutingPolicy.isExternalTouchscreen(
                 "BT5.0 Mouse", MouseRoutingPolicy.SOURCE_MOUSE, false, true));
 
-        // Physical external monitor forces LOCAL in AUTO when an external touchscreen is present
+        // Physical external monitor (wired DP/HDMI, SmartGlasses, touchscreen) forces LOCAL unless FALLBACK_HOST
         assertTrue(MouseRoutingPolicy.shouldForcePhysicalExternalDisplayLocalIme(
                 true, false, true, BridgeProtocol.DEX_IME_DISPLAY_AUTO));
-        assertFalse(MouseRoutingPolicy.shouldForcePhysicalExternalDisplayLocalIme(
+        assertTrue(MouseRoutingPolicy.shouldForcePhysicalExternalDisplayLocalIme(
                 true, false, false, BridgeProtocol.DEX_IME_DISPLAY_AUTO));
         assertTrue(MouseRoutingPolicy.shouldForcePhysicalExternalDisplayLocalIme(
                 true, false, false, BridgeProtocol.DEX_IME_DISPLAY_ALWAYS_LOCAL));
         assertFalse(MouseRoutingPolicy.shouldForcePhysicalExternalDisplayLocalIme(
                 true, false, true, BridgeProtocol.DEX_IME_DISPLAY_FALLBACK_HOST));
 
-        // Without physical keyboard on an external monitor, OpalWin-* keeps FALLBACK_DISPLAY so
-        // soft IME routes onto the physical external monitor's NativeImeBridgeHost instead of
-        // rendering inside an offscreen VirtualDisplay without system decors.
-        assertEquals(BridgeProtocol.DISPLAY_IME_POLICY_FALLBACK_DISPLAY,
+        // On any physical external monitor (e.g. AR SmartGlasses / HDMI without physical keyboard),
+        // trusted OpalWin-* defaults to DISPLAY_IME_POLICY_LOCAL so native IMEs (WeType/Gboard)
+        // render directly inside the window on the external display without Presentation/Display 0 hacks.
+        assertEquals(BridgeProtocol.DISPLAY_IME_POLICY_LOCAL,
+                MouseRoutingPolicy.resolveWindowDisplayImePolicy(
+                        false, false, true, BridgeProtocol.DEX_IME_DISPLAY_AUTO, false, true));
+        assertEquals(BridgeProtocol.DISPLAY_IME_POLICY_LOCAL,
                 MouseRoutingPolicy.resolveWindowDisplayImePolicy(
                         false, false, true, BridgeProtocol.DEX_IME_DISPLAY_ALWAYS_LOCAL, false, true));
         assertEquals(BridgeProtocol.DISPLAY_IME_POLICY_LOCAL,
                 MouseRoutingPolicy.resolveWindowDisplayImePolicy(
                         true, false, true, BridgeProtocol.DEX_IME_DISPLAY_ALWAYS_LOCAL, false, true));
+        // Explicit FALLBACK_HOST honors user preference to type on the phone screen; untrusted VD degrades safely.
+        assertEquals(BridgeProtocol.DISPLAY_IME_POLICY_FALLBACK_DISPLAY,
+                MouseRoutingPolicy.resolveWindowDisplayImePolicy(
+                        false, false, true, BridgeProtocol.DEX_IME_DISPLAY_FALLBACK_HOST, false, true));
+        assertEquals(BridgeProtocol.DISPLAY_IME_POLICY_FALLBACK_DISPLAY,
+                MouseRoutingPolicy.resolveWindowDisplayImePolicy(
+                        false, false, false, BridgeProtocol.DEX_IME_DISPLAY_AUTO, false, true));
 
-        // Fallback IME probe stays active for touchscreen external monitors even in ALWAYS_LOCAL
-        assertTrue(MouseRoutingPolicy.shouldRunFallbackImeProbe(
+        // Fallback dumpsys IME probe stays off when external windows run native LOCAL IME,
+        // and only runs for explicit FALLBACK_HOST.
+        assertFalse(MouseRoutingPolicy.shouldRunFallbackImeProbe(
+                false, false, false, BridgeProtocol.DEX_IME_DISPLAY_AUTO, true));
+        assertFalse(MouseRoutingPolicy.shouldRunFallbackImeProbe(
                 false, false, false, BridgeProtocol.DEX_IME_DISPLAY_ALWAYS_LOCAL, true));
         assertFalse(MouseRoutingPolicy.shouldRunFallbackImeProbe(
                 false, true, false, BridgeProtocol.DEX_IME_DISPLAY_ALWAYS_LOCAL, true));
+        assertTrue(MouseRoutingPolicy.shouldRunFallbackImeProbe(
+                false, false, false, BridgeProtocol.DEX_IME_DISPLAY_FALLBACK_HOST, true));
 
         // Only remote cast overrides Display 0 fallback IME; wired external monitors keep native host IME
         assertTrue(MouseRoutingPolicy.shouldBridgeHostImeWhenSystemInputShown(

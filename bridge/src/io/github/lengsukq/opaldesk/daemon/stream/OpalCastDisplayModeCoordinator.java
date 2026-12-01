@@ -9,6 +9,7 @@ import android.view.Display;
 import io.github.lengsukq.opaldesk.daemon.DaemonConfig;
 import io.github.lengsukq.opaldesk.daemon.DisplayGeometryUtil;
 import io.github.lengsukq.opaldesk.daemon.input.ExternalMouseRouter;
+import io.github.lengsukq.opaldesk.daemon.input.ImeDisplayPolicyResolver;
 import io.github.lengsukq.opaldesk.daemon.input.MouseRoutingPolicy;
 import io.github.lengsukq.opaldesk.daemon.ipc.BridgeProtocol;
 import io.github.lengsukq.opaldesk.daemon.platform.AndroidServices;
@@ -270,9 +271,10 @@ final class OpalCastDisplayModeCoordinator {
                                     dexVd, dexVd.getDisplay().getDisplayId(), s.standalone, s.appPackage, true);
                         } else {
                             sessionHandler.bindVirtualDisplayMetadata(s, dexVd);
-                            int remoteImePolicy = MouseRoutingPolicy.resolveRemoteOuterDisplayImePolicy(
+                            int remoteImePolicy = ImeDisplayPolicyResolver.resolveRemoteOuterDisplayImePolicy(
                                     config.getDexImeDisplayMode(), config.isMuteHostImeOnCast(),
-                                    trusted, bridgeImeActiveSupplier.getAsBoolean());
+                                    trusted, bridgeImeActiveSupplier.getAsBoolean(),
+                                    ImeDisplayPolicyResolver.hasLockedSystemIme(config));
                             services.configureVirtualDisplayWindowing(s.displayId, remoteImePolicy);
                             vdSwapped[0] = true;
                         }

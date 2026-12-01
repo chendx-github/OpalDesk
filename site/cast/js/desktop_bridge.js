@@ -260,6 +260,16 @@ export class OpalDesktopBridge {
     return this.invoke('get_current_window_always_on_top');
   }
 
+  async setCurrentWindowFullscreen(fullscreen) {
+    if (!this.enabled) return false;
+    return this.invoke('set_current_window_fullscreen', { fullscreen: Boolean(fullscreen) });
+  }
+
+  async getCurrentWindowFullscreen() {
+    if (!this.enabled) return false;
+    return this.invoke('get_current_window_fullscreen');
+  }
+
   async setStandaloneWindowAlwaysOnTop(pkgOrLabel, alwaysOnTop) {
     if (!this.enabled) return false;
     return this.invoke('set_standalone_window_always_on_top', {

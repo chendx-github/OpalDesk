@@ -234,7 +234,7 @@ internal fun DexAppearanceSettingsSection(
         )
         DexSettingsDivider()
         DexSettingsActionRow(
-            title = if (isZh) "编辑桌面组件" else "Edit Desktop Widgets",
+            title = if (isZh) "编辑桌面" else "Edit Desktop",
             subtitle = "",
             actionLabel = if (uiState.isWidgetEditMode) {
                 if (isZh) "退出编辑" else "Done"

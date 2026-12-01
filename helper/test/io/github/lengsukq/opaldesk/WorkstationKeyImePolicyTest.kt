@@ -400,7 +400,17 @@ class WorkstationKeyImePolicyTest {
     }
 
     @Test
-    fun `custom keyboard bindings keep compositor focusable`() {
+    fun `custom keyboard bindings keep compositor focusable while shielding IMMS via FLAG_ALT_FOCUSABLE_IM`() {
+        val flags = WorkstationKeyDispatcher.resolveCompositorWindowFocusFlags(
+            focusedWindowDisplayId = 85,
+            windowLocalImeActive = true,
+            localOverlayNeedsFocus = false,
+            localTextFieldFocused = false,
+            hostSoftImeVisible = false,
+            hasEnabledKeyBindings = true,
+        )
+        assertFalse(flags.notFocusable)
+        assertTrue(flags.altFocusableIm)
         assertFalse(
             WorkstationKeyDispatcher.shouldSetCompositorWindowNotFocusable(
                 focusedWindowDisplayId = 85,
@@ -414,7 +424,54 @@ class WorkstationKeyImePolicyTest {
     }
 
     @Test
-    fun `foreground activity windows never set FLAG_NOT_FOCUSABLE to prevent input_timeout_no_focus ANR`() {
+    fun `foreground activity windows use FLAG_ALT_FOCUSABLE_IM instead of FLAG_NOT_FOCUSABLE to prevent ANR and IME steal`() {
+        val shielded = WorkstationKeyDispatcher.resolveCompositorWindowFocusFlags(
+            focusedWindowDisplayId = 85,
+            windowLocalImeActive = true,
+            localOverlayNeedsFocus = false,
+            localTextFieldFocused = false,
+            hostSoftImeVisible = false,
+            hasEnabledKeyBindings = false,
+            isForegroundActivityWindow = true,
+        )
+        assertFalse(shielded.notFocusable)
+        assertTrue(shielded.altFocusableIm)
+
+        // Yields IMMS immediately when a local overlay, Compose text box, or host soft keyboard opens
+        val yieldedForOverlay = WorkstationKeyDispatcher.resolveCompositorWindowFocusFlags(
+            focusedWindowDisplayId = 85,
+            windowLocalImeActive = true,
+            localOverlayNeedsFocus = true,
+            localTextFieldFocused = false,
+            hostSoftImeVisible = false,
+            isForegroundActivityWindow = true,
+        )
+        assertFalse(yieldedForOverlay.notFocusable)
+        assertFalse(yieldedForOverlay.altFocusableIm)
+
+        val yieldedForTextField = WorkstationKeyDispatcher.resolveCompositorWindowFocusFlags(
+            focusedWindowDisplayId = 85,
+            windowLocalImeActive = true,
+            localOverlayNeedsFocus = false,
+            localTextFieldFocused = true,
+            hostSoftImeVisible = false,
+            isForegroundActivityWindow = true,
+        )
+        assertFalse(yieldedForTextField.notFocusable)
+        assertFalse(yieldedForTextField.altFocusableIm)
+
+        // When no local window IME is active (e.g. Display 0 touch FALLBACK_DISPLAY), both flags stay clear
+        val fallbackMode = WorkstationKeyDispatcher.resolveCompositorWindowFocusFlags(
+            focusedWindowDisplayId = 85,
+            windowLocalImeActive = false,
+            localOverlayNeedsFocus = false,
+            localTextFieldFocused = false,
+            hostSoftImeVisible = false,
+            isForegroundActivityWindow = true,
+        )
+        assertFalse(fallbackMode.notFocusable)
+        assertFalse(fallbackMode.altFocusableIm)
+
         assertFalse(
             WorkstationKeyDispatcher.shouldSetCompositorWindowNotFocusable(
                 focusedWindowDisplayId = 85,
@@ -429,7 +486,44 @@ class WorkstationKeyImePolicyTest {
     }
 
     @Test
-    fun `external presentation stays focusable when a sole-pointer combo keyboard is bound to outer display`() {
+    fun `external presentation stays focusable with IMMS shield for combo keyboard and never sets both flags`() {
+        val comboFlags = WorkstationKeyDispatcher.resolveCompositorWindowFocusFlags(
+            focusedWindowDisplayId = 85,
+            windowLocalImeActive = true,
+            localOverlayNeedsFocus = false,
+            localTextFieldFocused = false,
+            hostSoftImeVisible = false,
+            hasEnabledKeyBindings = false,
+            isForegroundActivityWindow = false,
+            comboKeyboardBoundToOuter = true,
+        )
+        assertFalse(comboFlags.notFocusable)
+        assertTrue(comboFlags.altFocusableIm)
+
+        val plainPresentationFlags = WorkstationKeyDispatcher.resolveCompositorWindowFocusFlags(
+            focusedWindowDisplayId = 85,
+            windowLocalImeActive = true,
+            localOverlayNeedsFocus = false,
+            localTextFieldFocused = false,
+            hostSoftImeVisible = false,
+            hasEnabledKeyBindings = false,
+            isForegroundActivityWindow = false,
+            comboKeyboardBoundToOuter = false,
+        )
+        assertTrue(plainPresentationFlags.notFocusable)
+        assertFalse(plainPresentationFlags.altFocusableIm)
+
+        var rejectedBoth = false
+        try {
+            io.github.lengsukq.opaldesk.ui.CompositorWindowFocusFlags(
+                notFocusable = true,
+                altFocusableIm = true,
+            )
+        } catch (_: IllegalArgumentException) {
+            rejectedBoth = true
+        }
+        assertTrue(rejectedBoth)
+
         assertFalse(
             WorkstationKeyDispatcher.shouldSetCompositorWindowNotFocusable(
                 focusedWindowDisplayId = 85,

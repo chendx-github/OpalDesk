@@ -26,9 +26,15 @@ public struct DisplayWindowView: View {
             .clipped()
             .background(CanvasTheme.canvasBackground)
             .preferredColorScheme(.dark)
-            .background(WindowChromeConfigurator(isImmersiveCanvas: true) { window in
-                model.mainDisplayWindow = window
-            })
+            .background(WindowChromeConfigurator(
+                isImmersiveCanvas: true,
+                onWindowChanged: { window in
+                    model.mainDisplayWindow = window
+                },
+                onFullscreenChanged: { isFs in
+                    model.handleMainWindowFullscreenChange(isFs)
+                }
+            ))
             .animation(OpalMotion.animation(OpalMotion.smooth, reduceMotion: reduceMotion), value: model.toastNotice)
             .animation(OpalMotion.animation(OpalMotion.smooth, reduceMotion: reduceMotion), value: model.injectStatus)
             .animation(OpalMotion.animation(OpalMotion.quick, reduceMotion: reduceMotion), value: isHoveringTopEdge)
@@ -321,6 +327,14 @@ public struct DisplayWindowView: View {
             model.preferences.hideLocalCursor.toggle()
             model.popoutManager.updateHideLocalCursor(model.preferences.hideLocalCursor)
         }
+
+        floatingTextPillButton(
+            title: model.isWindowFullscreen ? OpalL10n.text("display.window_exit_fullscreen_short") : OpalL10n.text("display.window_fullscreen_short"),
+            systemImage: model.isWindowFullscreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
+            isActive: model.isWindowFullscreen,
+            tint: .cyan,
+            help: model.isWindowFullscreen ? OpalL10n.text("display.window_exit_fullscreen_help") : OpalL10n.text("display.window_fullscreen_help")
+        ) { model.toggleMainWindowFullscreen() }
 
         Menu {
             ForEach(DisplayPresets.bitrateOptionsKbps, id: \.self) { kbps in

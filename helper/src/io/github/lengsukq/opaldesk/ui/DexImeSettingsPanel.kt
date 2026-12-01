@@ -293,16 +293,20 @@ fun ConsoleDexImeCard(
             }
             Spacer(Modifier.width(8.dp))
             OpalStatusBadge(
-                label = if (displayMode == BridgeProtocol.DexImeDisplayMode.ALWAYS_LOCAL || lockedImeId.isNotBlank()) "已自定义" else "智能自动",
-                color = if (displayMode == BridgeProtocol.DexImeDisplayMode.ALWAYS_LOCAL || lockedImeId.isNotBlank()) OpalPalette.AccentEmerald else OpalPalette.AccentBlue,
+                label = if (displayMode != BridgeProtocol.DexImeDisplayMode.AUTO || lockedImeId.isNotBlank()) "已自定义" else "智能自动",
+                color = if (displayMode != BridgeProtocol.DexImeDisplayMode.AUTO || lockedImeId.isNotBlank()) OpalPalette.AccentEmerald else OpalPalette.AccentBlue,
             )
         }
 
         Spacer(Modifier.height(10.dp))
-        OpalText(text = "输入法显示位置（解决输入法弹在本机屏）", fontSize = 12.sp, color = OpalPalette.TextSecondary)
+        OpalText(text = "输入法显示位置（解决外屏不弹或弹在手机屏）", fontSize = 12.sp, color = OpalPalette.TextSecondary)
         Spacer(Modifier.height(6.dp))
         OpalSegmentedRow(
-            options = listOf("智能自动", "始终在 DeX 内", "本机屏幕"),
+            options = listOf(
+                DexImeCatalog.displayModeTitle(BridgeProtocol.DexImeDisplayMode.AUTO),
+                DexImeCatalog.displayModeTitle(BridgeProtocol.DexImeDisplayMode.ALWAYS_LOCAL),
+                DexImeCatalog.displayModeTitle(BridgeProtocol.DexImeDisplayMode.FALLBACK_HOST),
+            ),
             selectedIndex = displayMode.coerceIn(
                 BridgeProtocol.DexImeDisplayMode.AUTO,
                 BridgeProtocol.DexImeDisplayMode.FALLBACK_HOST,

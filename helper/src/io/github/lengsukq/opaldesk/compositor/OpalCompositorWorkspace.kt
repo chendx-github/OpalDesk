@@ -312,7 +312,17 @@ private fun BoxWithConstraintsScope.WorkspaceCanvasContent(
         }
     }
 
-    DockShortcutDragHost(ui, densityVal, enabled = dockVisible && fullscreenWin == null, desktopEnabled = fullscreenWin == null) {
+    val effectiveDockPos = if (dockCustom.orbMode) io.github.lengsukq.opaldesk.prefs.DockPosition.BOTTOM else dockCustom.position
+    DockShortcutDragHost(
+        ui = ui,
+        density = densityVal,
+        enabled = dockVisible && fullscreenWin == null,
+        desktopEnabled = fullscreenWin == null,
+        canvasW = canvasW,
+        canvasH = canvasH,
+        dockPosition = effectiveDockPos,
+        windows = scene.windows,
+    ) {
     WorkspaceWindowLayer(
         ui = ui,
         trayInfo = trayInfo,
@@ -517,11 +527,11 @@ private fun WorkspaceSpotlightHost(
                 }
                 SpotlightDropTarget.DESKTOP -> if (grid != null) {
                     val (c,r) = grid.cellAt(item.position)
-                    io.github.lengsukq.opaldesk.widgets.DesktopPlacementStore.place(ctx,grid.slot,grid.cols,"app_\${item.appKey}",c,r)
+                    io.github.lengsukq.opaldesk.widgets.DesktopPlacementStore.place(ctx,grid.slot,grid.cols,io.github.lengsukq.opaldesk.widgets.DesktopGridShortcutItem.appPlacementKey(item.appKey),c,r)
                     if (item.appKey !in AppPrefs.getDesktopShortcuts(ctx)) AppPrefs.toggleDesktopShortcut(ctx,item.appKey)
                     settling = item
                 }
-                SpotlightDropTarget.NONE -> Unit
+                SpotlightDropTarget.TRASH, SpotlightDropTarget.NONE -> Unit
             }
         }
     }

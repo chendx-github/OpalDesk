@@ -378,6 +378,12 @@ private struct OpalDeskCommands: Commands {
                 .keyboardShortcut("b", modifiers: [.command, .shift])
                 .disabled(!model.isAuthenticated)
 
+            Button(model.isWindowFullscreen ? OpalL10n.text("menu.exit_fullscreen") : OpalL10n.text("menu.enter_fullscreen")) {
+                model.toggleMainWindowFullscreen()
+            }
+            .keyboardShortcut("f", modifiers: [.command, .control])
+            .disabled(!model.isShowingDisplayCanvas)
+
             Button(activeIsAudioMuted ? OpalL10n.text("menu.unmute") : OpalL10n.text("menu.mute")) {
                 if let popout = model.popoutManager.activeKeyController {
                     popout.toggleAudioMute()

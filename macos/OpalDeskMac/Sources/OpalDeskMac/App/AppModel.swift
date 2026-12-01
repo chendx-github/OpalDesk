@@ -77,6 +77,7 @@ public final class AppModel {
     public var isAudioMuted: Bool = false
     public var isMicEnabled: Bool = false
     public var isCameraEnabled: Bool = false
+    public var isWindowFullscreen: Bool = false
     public var displayMode: OpalCastDisplayMode = .dex
     public var selectedPreset: DisplayResolutionPreset = .matchWindow
     public var selectedDPI: Int = DisplayPresets.defaultDPI

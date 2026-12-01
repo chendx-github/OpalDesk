@@ -228,6 +228,12 @@ extension DisplayCanvasNSView: @preconcurrency NSTextInputClient {
             onTogglePin()
             return true
         }
+        if modifiers == [.command, .control],
+           event.keyCode == UInt16(kVK_ANSI_F)
+        {
+            window?.toggleFullScreen(nil)
+            return true
+        }
         return false
     }
 

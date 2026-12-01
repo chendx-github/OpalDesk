@@ -69,4 +69,72 @@ class DockDesktopDropPolicyTest {
         assertEquals(DesktopDockDropAction.CANCEL, DesktopDockDropPolicy.action(SpotlightDropTarget.DOCK,5f,12f,true,false,3,8))
         assertEquals(DesktopDockDropAction.CANCEL, DesktopDockDropPolicy.action(SpotlightDropTarget.DOCK,100f,12f,false,false,3,8))
     }
+
+    @Test fun dockTrashActionUnpinsPinnedAndClosesUnpinnedRunning() {
+        assertEquals(
+            DockTrashAction.UNPIN_FROM_DOCK,
+            DockTrashDropPolicy.action(SpotlightDropTarget.TRASH, 100f, 12f, pinned = true, hasRunningWindows = true),
+        )
+        assertEquals(
+            DockTrashAction.UNPIN_FROM_DOCK,
+            DockTrashDropPolicy.action(SpotlightDropTarget.TRASH, 100f, 12f, pinned = true, hasRunningWindows = false),
+        )
+        assertEquals(
+            DockTrashAction.CLOSE_RUNNING_WINDOWS,
+            DockTrashDropPolicy.action(SpotlightDropTarget.TRASH, 100f, 12f, pinned = false, hasRunningWindows = true),
+        )
+        assertEquals(
+            DockTrashAction.NONE,
+            DockTrashDropPolicy.action(SpotlightDropTarget.TRASH, 100f, 12f, pinned = false, hasRunningWindows = false),
+        )
+        assertEquals(
+            DockTrashAction.NONE,
+            DockTrashDropPolicy.action(SpotlightDropTarget.TRASH, 5f, 12f, pinned = true, hasRunningWindows = true),
+        )
+        assertEquals(
+            DockTrashAction.NONE,
+            DockTrashDropPolicy.action(SpotlightDropTarget.DESKTOP, 100f, 12f, pinned = true, hasRunningWindows = true),
+        )
+    }
+
+    @Test fun desktopTrashActionRemovesAppsAndGuideOnly() {
+        assertEquals(
+            DesktopTrashAction.REMOVE_APP_SHORTCUT,
+            DesktopTrashDropPolicy.action(SpotlightDropTarget.TRASH, 100f, 12f, builtin = null, guideVisible = true, onDesktop = true),
+        )
+        assertEquals(
+            DesktopTrashAction.NONE,
+            DesktopTrashDropPolicy.action(SpotlightDropTarget.TRASH, 100f, 12f, builtin = null, guideVisible = true, onDesktop = false),
+        )
+        assertEquals(
+            DesktopTrashAction.HIDE_GUIDE_ICON,
+            DesktopTrashDropPolicy.action(SpotlightDropTarget.TRASH, 100f, 12f, builtin = BuiltinDesktopShortcut.GUIDE, guideVisible = true, onDesktop = false),
+        )
+        assertEquals(
+            DesktopTrashAction.NONE,
+            DesktopTrashDropPolicy.action(SpotlightDropTarget.TRASH, 100f, 12f, builtin = BuiltinDesktopShortcut.GUIDE, guideVisible = false, onDesktop = false),
+        )
+        assertEquals(
+            DesktopTrashAction.NONE,
+            DesktopTrashDropPolicy.action(SpotlightDropTarget.TRASH, 100f, 12f, builtin = BuiltinDesktopShortcut.DEX_SETTINGS, guideVisible = true, onDesktop = false),
+        )
+    }
+
+    @Test fun dockToDesktopPlanIgnoresTrashZoneAndFormatsPlacementKey() {
+        val trash = Rect(400f, 0f, 600f, 80f)
+        assertNull(
+            DockDesktopDropPolicy.plan(
+                position = Offset(500f, 45f),
+                start = start,
+                desktop = desktop,
+                dock = dock,
+                minimumDistance = 12f,
+                installed = true,
+                alreadyOnDesktop = false,
+                pinned = true,
+                trash = trash,
+            ),
+        )
+        assertEquals("app_com.example.demo", DesktopGridShortcutItem.appPlacementKey("com.example.demo"))
+    }
 }

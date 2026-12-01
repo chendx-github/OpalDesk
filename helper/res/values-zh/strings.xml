@@ -879,6 +879,10 @@
     <string name="workspace_dock_pinned">已添加到底部程序坞</string>
     <string name="workspace_dock_unpinned">已从底部程序坞移除</string>
     <string name="workspace_dock_limit">程序坞最多固定 %1$d 个应用，请先移除一个后再添加</string>
+    <string name="workspace_dock_drag_unpin">从程序坞移除</string>
+    <string name="workspace_dock_drag_close_window">关闭窗口</string>
+    <string name="workspace_desktop_drag_remove">从桌面移除</string>
+    <string name="workspace_window_closed_toast">已关闭「%1$s」</string>
     <string name="workspace_win_active">当前活动</string>
     <string name="workspace_win_minimized">已最小化</string>
     <string name="workspace_win_hibernated">休眠快照</string>

@@ -301,11 +301,22 @@ export class OpalInputController {
       }
     }
 
+    this._resetImeCompositionState(true);
+  }
+
+  _setComposingVisual(active) {
+    this.imeInput?.classList?.toggle?.('ime-composing', Boolean(active));
+  }
+
+  _resetImeCompositionState(clearEchoes = false) {
     this.composing = false;
     this.imeConsumedCodes.clear();
-    this.suppressedEchoQueue.length = 0;
-    this.lastCompositionCommitText = '';
-    this.lastCompositionEndAt = 0;
+    if (clearEchoes) {
+      this.suppressedEchoQueue.length = 0;
+      this.lastCompositionCommitText = '';
+      this.lastCompositionEndAt = 0;
+    }
+    this._setComposingVisual(false);
     if (this.imeInput) {
       this.imeInput.value = '';
     }
@@ -384,6 +395,12 @@ export class OpalInputController {
           0,
           0
         );
+      }
+      if (this.composing) {
+        this._resetImeCompositionState(false);
+      }
+      if (e.pointerType === 'mouse' && this.virtualKeyboardDevice && !this.softKeyboardOpen) {
+        this.applyImeInputMode('text');
       }
       this.positionImeBridge(e.clientX, e.clientY);
       this.focusIme();
@@ -587,10 +604,18 @@ export class OpalInputController {
     // Keyboard & CJK IME bridge
     add(this.imeInput, 'compositionstart', () => {
       this.composing = true;
+      this._setComposingVisual(Boolean(this.imeInput?.value));
+    });
+    add(this.imeInput, 'compositionupdate', (e) => {
+      if (!this.enabled) return;
+      this.composing = true;
+      const preview = (e && typeof e.data === 'string' && e.data.length > 0) ? e.data : (this.imeInput?.value || '');
+      this._setComposingVisual(Boolean(preview));
     });
     add(this.imeInput, 'compositionend', (e) => {
       this.composing = false;
       this.imeConsumedCodes.clear();
+      this._setComposingVisual(false);
       this.lastCompositionEndAt = this.now();
       const text = e.data || this.imeInput.value;
       this.imeInput.value = '';
@@ -598,6 +623,9 @@ export class OpalInputController {
       if (this.enabled && text) {
         this.onText(text, true);
       }
+    });
+    add(this.imeInput, 'compositioncancel', () => {
+      this._resetImeCompositionState(false);
     });
     add(this.imeInput, 'input', (e) => {
       if (this.composing || e?.isComposing || e?.inputType === 'insertCompositionText' || !this.enabled) {
@@ -621,12 +649,7 @@ export class OpalInputController {
       this.onText(remainder, true);
     });
     add(this.imeInput, 'blur', () => {
-      this.composing = false;
-      this.imeConsumedCodes.clear();
-      this.suppressedEchoQueue.length = 0;
-      if (this.imeInput) {
-        this.imeInput.value = '';
-      }
+      this._resetImeCompositionState(true);
       if (this.virtualKeyboardDevice && this.softKeyboardOpen) {
         this.softKeyboardOpen = false;
         this.applyImeInputMode('none');
@@ -677,6 +700,15 @@ export class OpalInputController {
         if (!(action === KEY_UP && code && this.pressedKeys.has(code))) {
           return;
         }
+      }
+      if (
+        action === KEY_DOWN
+        && !inOtherInput
+        && !this.isInputBlocked()
+        && !this.virtualKeyboardDevice
+        && active !== this.imeInput
+      ) {
+        this.focusIme();
       }
 
       if (isImeToggleShortcut(ev)) {
@@ -893,7 +925,17 @@ export class OpalInputController {
 
   positionImeBridge(clientX, clientY) {
     if (!this.imeInput || !this.imeInput.style || typeof window === 'undefined') return;
-    const { left, top } = clampImeBridgeCoords(clientX, clientY, window.innerWidth, window.innerHeight);
+    const boxW = Number(this.imeInput.offsetWidth) || 220;
+    const boxH = Number(this.imeInput.offsetHeight) || 32;
+    const { left, top } = clampImeBridgeCoords(
+      clientX,
+      clientY + 6,
+      window.innerWidth,
+      window.innerHeight,
+      16,
+      boxW,
+      boxH
+    );
     this.imeInput.style.left = `${left}px`;
     this.imeInput.style.top = `${top}px`;
   }

@@ -98,8 +98,14 @@ class DexImePolicyTest {
         val opts = listOf(
             DexImeOption("com.tencent.wetype/.plugin.hld.WxHldService", "微信输入法", "com.tencent.wetype"),
         )
+        assertEquals("智能自动", DexImeCatalog.displayModeTitle(BridgeProtocol.DexImeDisplayMode.AUTO))
+        assertEquals("始终窗口内", DexImeCatalog.displayModeTitle(BridgeProtocol.DexImeDisplayMode.ALWAYS_LOCAL))
+        assertEquals("手机屏幕", DexImeCatalog.displayModeTitle(BridgeProtocol.DexImeDisplayMode.FALLBACK_HOST))
+        assertEquals("窗口内原生", DexImeCatalog.effectivePolicyBadge(BridgeProtocol.DisplayImePolicy.LOCAL))
+        assertEquals("回退手机屏", DexImeCatalog.effectivePolicyBadge(BridgeProtocol.DisplayImePolicy.FALLBACK_DISPLAY))
+
         assertEquals(
-            "锁定 微信输入法",
+            "始终窗口内 · 锁定 微信输入法",
             DexImeCatalog.formatCompactEntrySubtitle(
                 BridgeProtocol.DexImeDisplayMode.ALWAYS_LOCAL,
                 "com.tencent.wetype/.plugin.hld.WxHldService",
@@ -107,9 +113,25 @@ class DexImePolicyTest {
             ),
         )
         assertEquals(
-            "自动 · 推荐微信输入法",
+            "锁定 微信输入法",
             DexImeCatalog.formatCompactEntrySubtitle(
                 BridgeProtocol.DexImeDisplayMode.AUTO,
+                "com.tencent.wetype/.plugin.hld.WxHldService",
+                opts,
+            ),
+        )
+        assertEquals(
+            "智能自动 · 推荐微信输入法",
+            DexImeCatalog.formatCompactEntrySubtitle(
+                BridgeProtocol.DexImeDisplayMode.AUTO,
+                "",
+                opts,
+            ),
+        )
+        assertEquals(
+            "手机屏幕 · 自动输入法",
+            DexImeCatalog.formatCompactEntrySubtitle(
+                BridgeProtocol.DexImeDisplayMode.FALLBACK_HOST,
                 "",
                 opts,
             ),

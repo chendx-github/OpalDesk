@@ -259,4 +259,30 @@ class OpalDeskImeChannelTest {
             ),
         )
     }
+
+    @Test
+    fun `stale connection adapter cannot clobber rebound IMS editor snapshot`() {
+        val core = OpalDeskImeChannelCore()
+        val oldConn = FakeConnectionAdapter()
+        val newConn = FakeConnectionAdapter()
+
+        core.onServiceAttached(oldConn)
+        core.onStartInput("com.tencent.mm", inputType = 1, imeOptions = 0, fieldId = 1, imeDisplayId = 248, expectedAdapter = oldConn)
+
+        // New IMS instance attaches before old instance finishes tearing down
+        core.onServiceAttached(newConn)
+        core.onStartInput("com.example.piliplus", inputType = 1, imeOptions = 0, fieldId = 2, imeDisplayId = 248, expectedAdapter = newConn)
+
+        // Stale old instance callbacks must be ignored
+        core.onFinishInput(expectedAdapter = oldConn)
+        core.onServiceDetached(oldConn)
+
+        val snap = core.currentEditorSnapshot()
+        assertTrue(snap.serviceBound)
+        assertTrue(snap.inputActive)
+        assertEquals("com.example.piliplus", snap.packageName)
+        assertTrue(core.commitTextDirect("你好", expectedDisplayId = 248, expectedPackageName = "com.example.piliplus"))
+        assertEquals(listOf("COMMIT:你好@1"), newConn.log)
+        assertTrue(oldConn.log.isEmpty())
+    }
 }

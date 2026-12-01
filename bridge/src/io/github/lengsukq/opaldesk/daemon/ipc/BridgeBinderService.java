@@ -250,6 +250,17 @@ public final class BridgeBinderService extends Binder {
                     ys[i] = data.readFloat();
                     pressures[i] = data.readFloat();
                 }
+                int motionFlags = (data.dataAvail() >= 4) ? data.readInt() : 0;
+                float[] touchMajors = null;
+                float[] touchMinors = null;
+                if (data.dataAvail() >= count * 8) {
+                    touchMajors = new float[count];
+                    touchMinors = new float[count];
+                    for (int i = 0; i < count; i++) {
+                        touchMajors[i] = data.readFloat();
+                        touchMinors[i] = data.readFloat();
+                    }
+                }
                 WindowSession ws = compositor.getWindowSnapshot(winId);
                 if ((action & android.view.MotionEvent.ACTION_MASK) == android.view.MotionEvent.ACTION_DOWN
                         && ws != null && !ws.focused) {
@@ -259,7 +270,8 @@ public final class BridgeBinderService extends Binder {
                 }
                 boolean ok = inputRouter.injectWindowMotion(
                         ws, action, downTime, eventTime, source, buttonState, actionButton,
-                        hScroll, vScroll, ids, toolTypes, xs, ys, pressures);
+                        hScroll, vScroll, ids, toolTypes, xs, ys, pressures,
+                        motionFlags, touchMajors, touchMinors);
                 if (reply != null) reply.writeInt(ok ? 1 : 0);
                 return true;
             }
@@ -666,7 +678,8 @@ public final class BridgeBinderService extends Binder {
                 boolean physExt = mouseRouter != null && mouseRouter.hasPhysicalExternalDisplay();
                 boolean remoteDesktop = remoteBridge != null && remoteBridge.hasActiveDesktopSession();
                 boolean bridgeImeActive = mgr != null && mgr.isBridgeImeConfiguredOrActive();
-                int effPolicy = io.github.lengsukq.opaldesk.daemon.input.MouseRoutingPolicy.resolveWindowDisplayImePolicy(
+                boolean lockedSystemIme = io.github.lengsukq.opaldesk.daemon.input.ImeDisplayPolicyResolver.hasLockedSystemIme(config);
+                int effPolicy = io.github.lengsukq.opaldesk.daemon.input.ImeDisplayPolicyResolver.resolveWindowDisplayImePolicy(
                         physKbd,
                         remoteDesktop,
                         true,
@@ -674,7 +687,8 @@ public final class BridgeBinderService extends Binder {
                         config.isMuteHostImeOnCast(),
                         physExt,
                         bridgeImeActive,
-                        config.getShowImeWithHardKeyboard());
+                        config.getShowImeWithHardKeyboard(),
+                        lockedSystemIme);
                 String json = (mgr != null) ? mgr.toStateJson(effPolicy, physKbd) : "{}";
                 if (reply != null) reply.writeString(json);
                 return true;

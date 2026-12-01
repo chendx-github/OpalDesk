@@ -11,6 +11,7 @@ import io.github.lengsukq.opaldesk.daemon.DisplayGeometryUtil;
 import io.github.lengsukq.opaldesk.daemon.compositor.CompositorEngine;
 import io.github.lengsukq.opaldesk.daemon.compositor.WindowSession;
 import io.github.lengsukq.opaldesk.daemon.input.ExternalMouseRouter;
+import io.github.lengsukq.opaldesk.daemon.input.ImeDisplayPolicyResolver;
 import io.github.lengsukq.opaldesk.daemon.input.MouseRoutingPolicy;
 import io.github.lengsukq.opaldesk.daemon.input.PerDisplayInputRouter;
 import io.github.lengsukq.opaldesk.daemon.ipc.BridgeProtocol;
@@ -252,9 +253,10 @@ final class OpalCastStandaloneSessionHandler {
         if (s.closed) return;
 
         if (!s.isMirror()) {
-            int remoteImePolicy = MouseRoutingPolicy.resolveRemoteOuterDisplayImePolicy(
+            int remoteImePolicy = ImeDisplayPolicyResolver.resolveRemoteOuterDisplayImePolicy(
                     config.getDexImeDisplayMode(), config.isMuteHostImeOnCast(),
-                    s.vdTrusted, bridgeImeActiveSupplier.getAsBoolean());
+                    s.vdTrusted, bridgeImeActiveSupplier.getAsBoolean(),
+                    ImeDisplayPolicyResolver.hasLockedSystemIme(config));
             services.configureVirtualDisplayWindowing(s.displayId, remoteImePolicy);
         }
         if (s.closed) return;

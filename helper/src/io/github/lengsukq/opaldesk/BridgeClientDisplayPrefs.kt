@@ -310,6 +310,7 @@ internal fun BridgeClient.setMouseTargetAsyncImpl(
             0
         }
         refreshStatus()
+        refreshDexImeState()
         if (onDone != null) mainHandler.post { onDone(bound) }
     }
 }
@@ -332,6 +333,7 @@ internal fun BridgeClient.setLocalDesktopMousePinAsyncImpl(pinned: Boolean) {
                 d.writeInt(-1)
             },
         ) { it.readInt() }
+        refreshDexImeState()
     }
 }
 
@@ -349,6 +351,7 @@ internal fun BridgeClient.releaseExternalMouseRoutingAsyncImpl() {
             },
         ) { it.readInt() }
         refreshStatus()
+        refreshDexImeState()
     }
 }
 

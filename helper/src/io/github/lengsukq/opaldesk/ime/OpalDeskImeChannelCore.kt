@@ -123,10 +123,14 @@ class OpalDeskImeChannelCore {
         imeOptions: Int,
         fieldId: Int,
         imeDisplayId: Int = -1,
+        expectedAdapter: ImeConnectionAdapter? = null,
     ) {
         val cleanPkg = packageName.trim()
         val accepting = isAcceptingTextInput(inputType, imeOptions)
         synchronized(lock) {
+            if (expectedAdapter != null && adapter !== null && adapter !== expectedAdapter) {
+                return
+            }
             snapshot = ImeEditorSnapshot(
                 serviceBound = adapter != null,
                 inputActive = true,
@@ -140,8 +144,11 @@ class OpalDeskImeChannelCore {
         }
     }
 
-    fun onFinishInput() {
+    fun onFinishInput(expectedAdapter: ImeConnectionAdapter? = null) {
         synchronized(lock) {
+            if (expectedAdapter != null && adapter !== null && adapter !== expectedAdapter) {
+                return
+            }
             snapshot = snapshot.copy(
                 inputActive = false,
                 packageName = "",

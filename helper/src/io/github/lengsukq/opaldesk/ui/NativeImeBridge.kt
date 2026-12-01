@@ -61,6 +61,9 @@ object OpalImeFocusTracker {
         focused: Boolean,
         hostDisplayId: Int = android.view.Display.DEFAULT_DISPLAY,
     ) {
+        if (focused) {
+            WorkstationKeyDispatcher.clearAltFocusableImForLocalTextInput(hostDisplayId)
+        }
         if (localComposeTextFieldFocused == focused) return
         localComposeTextFieldFocused = focused
         _localComposeTextFieldFocusedFlow.value = focused
@@ -73,6 +76,29 @@ enum class DesktopBackAction {
     HIDE_SOFT_IME,
     FORWARD_TO_WINDOW,
     CONSUME_DESKTOP_NOOP,
+}
+
+/**
+ * Mutually exclusive AOSP window focus flags for compositor/trackpad host windows:
+ * - `(false, false)`: focusable and IME-capable (local Spotlight / widget text fields / host soft IME).
+ * - `(true, false)`: non-focusable (`FLAG_NOT_FOCUSABLE`) for secondary `Presentation` windows.
+ * - `(false, true)`: focusable yet IMMS-transparent (`FLAG_ALT_FOCUSABLE_IM`), making
+ *   `WindowManager.LayoutParams.mayUseInputMethod(flags) == false` so clicks/taps never trigger
+ *   Android 16 `input_timeout_no_focus` ANRs, never break custom shortcuts/key bindings, and never
+ *   steal or dismiss a native `DISPLAY_IME_POLICY_LOCAL` IME running inside `OpalWin-*`.
+ *
+ * Invariant: `notFocusable` and `altFocusableIm` MUST NEVER both be `true`, because AOSP
+ * `mayUseInputMethod()` inverts `(FLAG_NOT_FOCUSABLE | FLAG_ALT_FOCUSABLE_IM)` back to `true`.
+ */
+data class CompositorWindowFocusFlags(
+    val notFocusable: Boolean,
+    val altFocusableIm: Boolean,
+) {
+    init {
+        require(!(notFocusable && altFocusableIm)) {
+            "FLAG_NOT_FOCUSABLE and FLAG_ALT_FOCUSABLE_IM must be mutually exclusive"
+        }
+    }
 }
 
 /**
@@ -298,17 +324,95 @@ object WorkstationKeyDispatcher {
         isPhysicalKeyEvent: Boolean,
     ): Boolean = !localComposeTextFieldFocused && !hostSoftImeVisible && isPhysicalKeyEvent
 
+    private val activeAltFocusableWindows = java.util.Collections.synchronizedMap(
+        java.util.WeakHashMap<android.view.Window, Unit>(),
+    )
+
     /**
-     * Focus-isolation policy for secondary-display compositor host windows
-     * (`ExternalMonitorPresentation`).
+     * Unified focus & IMMS-isolation policy across ALL compositor host windows
+     * (`ExternalMonitorPresentation`, `DesktopActivity`, `ExternalDesktopActivity`, and Display 0
+     * trackpad hosts).
      *
-     * Foreground Activity windows (`DesktopActivity`, direct-extended `ExternalDesktopActivity`,
-     * where `isForegroundActivityWindow = true`) MUST NEVER set `FLAG_NOT_FOCUSABLE`: on
-     * Android 14–16, removing focusability from the top resumed Activity leaves `mFocusedApp`
-     * pointing to OpalDesk with `mFocusedWindow == null`, causing `InputDispatcher` to trigger a
-     * 5-second `Input dispatching timed out (Application does not have a focused window)` ANR
-     * whenever any unassociated key event (keyboard/stylus/nav) arrives on that display.
+     * Foreground Activity windows (`isForegroundActivityWindow = true`) NEVER set
+     * `FLAG_NOT_FOCUSABLE` (preventing Android 14–16 `input_timeout_no_focus` ANRs) and instead
+     * use `FLAG_ALT_FOCUSABLE_IM` whenever a managed `OpalWin-*` window holds a local native IME,
+     * keeping the host window invisible to IMMS while preserving key/shortcut dispatch.
      */
+    fun resolveCompositorWindowFocusFlags(
+        focusedWindowDisplayId: Int,
+        windowLocalImeActive: Boolean,
+        localOverlayNeedsFocus: Boolean,
+        localTextFieldFocused: Boolean,
+        hostSoftImeVisible: Boolean,
+        hasEnabledKeyBindings: Boolean = false,
+        isForegroundActivityWindow: Boolean = false,
+        comboKeyboardBoundToOuter: Boolean = false,
+    ): CompositorWindowFocusFlags {
+        if (focusedWindowDisplayId <= 0 ||
+            !windowLocalImeActive ||
+            localOverlayNeedsFocus ||
+            localTextFieldFocused ||
+            hostSoftImeVisible
+        ) {
+            return CompositorWindowFocusFlags(notFocusable = false, altFocusableIm = false)
+        }
+        if (!isForegroundActivityWindow && !comboKeyboardBoundToOuter && !hasEnabledKeyBindings) {
+            return CompositorWindowFocusFlags(notFocusable = true, altFocusableIm = false)
+        }
+        return CompositorWindowFocusFlags(notFocusable = false, altFocusableIm = true)
+    }
+
+    /**
+     * Atomically applies [CompositorWindowFocusFlags] to [window] in a single `setFlags` mask
+     * update so `FLAG_NOT_FOCUSABLE` and `FLAG_ALT_FOCUSABLE_IM` are never transiently set together.
+     */
+    fun applyCompositorWindowFocusFlags(
+        window: android.view.Window?,
+        flags: CompositorWindowFocusFlags,
+    ) {
+        val win = window ?: return
+        val mask = android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            android.view.WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM
+        val desired = when {
+            flags.notFocusable -> android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+            flags.altFocusableIm -> android.view.WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM
+            else -> 0
+        }
+        if (flags.altFocusableIm) {
+            activeAltFocusableWindows[win] = Unit
+        } else {
+            activeAltFocusableWindows.remove(win)
+        }
+        val cur = win.attributes?.flags ?: 0
+        if ((cur and mask) != desired) {
+            win.setFlags(desired, mask)
+        }
+    }
+
+    /**
+     * Synchronously clears `FLAG_ALT_FOCUSABLE_IM` on host windows matching [hostDisplayId]
+     * when a local Compose text field gains focus, eliminating any 1-frame race before IMM opens.
+     */
+    fun clearAltFocusableImForLocalTextInput(hostDisplayId: Int) {
+        val snapshot = synchronized(activeAltFocusableWindows) {
+            if (activeAltFocusableWindows.isEmpty()) return
+            activeAltFocusableWindows.keys.toList()
+        }
+        val mask = android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            android.view.WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM
+        for (win in snapshot) {
+            val winDispId = runCatching { win.decorView.display?.displayId }.getOrNull()
+            if (winDispId == null || hostDisplayId < 0 || winDispId == hostDisplayId) {
+                activeAltFocusableWindows.remove(win)
+                val cur = runCatching { win.attributes?.flags ?: 0 }.getOrDefault(0)
+                if ((cur and mask) != 0) {
+                    runCatching { win.setFlags(0, mask) }
+                }
+            }
+        }
+    }
+
+    /** Convenience predicate preserved for callers/tests inspecting `FLAG_NOT_FOCUSABLE` specifically. */
     fun shouldSetCompositorWindowNotFocusable(
         focusedWindowDisplayId: Int,
         bridgeImeActive: Boolean,
@@ -318,12 +422,16 @@ object WorkstationKeyDispatcher {
         hasEnabledKeyBindings: Boolean = false,
         isForegroundActivityWindow: Boolean = false,
         comboKeyboardBoundToOuter: Boolean = false,
-    ): Boolean {
-        if (isForegroundActivityWindow || comboKeyboardBoundToOuter || hasEnabledKeyBindings || localOverlayNeedsFocus || localTextFieldFocused || hostSoftImeVisible) {
-            return false
-        }
-        return focusedWindowDisplayId > 0 && bridgeImeActive
-    }
+    ): Boolean = resolveCompositorWindowFocusFlags(
+        focusedWindowDisplayId = focusedWindowDisplayId,
+        windowLocalImeActive = bridgeImeActive,
+        localOverlayNeedsFocus = localOverlayNeedsFocus,
+        localTextFieldFocused = localTextFieldFocused,
+        hostSoftImeVisible = hostSoftImeVisible,
+        hasEnabledKeyBindings = hasEnabledKeyBindings,
+        isForegroundActivityWindow = isForegroundActivityWindow,
+        comboKeyboardBoundToOuter = comboKeyboardBoundToOuter,
+    ).notFocusable
 
     /**
      * Pure JVM-testable matcher for physical/Bluetooth keyboard IME language-switch keys and chords
@@ -717,6 +825,10 @@ internal class NativeImeBridgeView(
         val gen = ++showAttemptGen
         pendingShowAfterFocus = true
         onPendingShowChanged(true)
+        WorkstationKeyDispatcher.applyCompositorWindowFocusFlags(
+            window = resolveOwnDisplayWindow(),
+            flags = CompositorWindowFocusFlags(notFocusable = false, altFocusableIm = false),
+        )
         requestFocus()
         if (notifyLocalBridgeFocus) {
             // Focus THIS view's hosting display in system_server (via synchronous Binder ack) BEFORE

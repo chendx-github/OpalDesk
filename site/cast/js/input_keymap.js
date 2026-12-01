@@ -156,10 +156,10 @@ export function isVirtualKeyboardDevice({
   if ((plat === 'MacIntel' || /^Linux/i.test(plat)) && touchPts > 1) {
     return true;
   }
-  if (coarsePointer) {
-    return true;
+  if (/^Win/i.test(plat) && !/Phone|Mobile/i.test(ua)) {
+    return false;
   }
-  if (anyCoarsePointer && !/^Win/i.test(plat)) {
+  if (coarsePointer || anyCoarsePointer) {
     return true;
   }
   return touchPts > 0 && !/Win32|Win64|Linux x86_64|MacIntel/.test(plat);
@@ -204,9 +204,19 @@ export function detectBrowserVirtualKeyboardDevice() {
   });
 }
 
-export function clampImeBridgeCoords(clientX, clientY, viewportWidth, viewportHeight, margin = 16) {
-  const maxX = Math.max(margin, (viewportWidth || 0) - margin);
-  const maxY = Math.max(margin, (viewportHeight || 0) - margin);
+export function clampImeBridgeCoords(
+  clientX,
+  clientY,
+  viewportWidth,
+  viewportHeight,
+  margin = 16,
+  boxWidth = 0,
+  boxHeight = 0
+) {
+  const effW = Math.max(0, Number(boxWidth) || 0);
+  const effH = Math.max(0, Number(boxHeight) || 0);
+  const maxX = Math.max(margin, (viewportWidth || 0) - margin - effW);
+  const maxY = Math.max(margin, (viewportHeight || 0) - margin - effH);
   return {
     left: Math.round(Math.min(Math.max(margin, clientX), maxX)),
     top: Math.round(Math.min(Math.max(margin, clientY), maxY)),

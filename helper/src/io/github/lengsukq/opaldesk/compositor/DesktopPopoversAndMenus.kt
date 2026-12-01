@@ -433,10 +433,10 @@ fun DesktopWallpaperContextMenu(
         }
         ContextMenuRow(
             title = when {
-                isWidgetEditMode && isZh -> "退出组件编辑"
-                isWidgetEditMode -> "Exit Widget Edit"
-                isZh -> "编辑桌面组件"
-                else -> "Edit Widgets"
+                isWidgetEditMode && isZh -> "退出桌面编辑"
+                isWidgetEditMode -> "Exit Desktop Edit"
+                isZh -> "编辑桌面"
+                else -> "Edit Desktop"
             },
         ) {
             onDismiss()

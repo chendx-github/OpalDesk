@@ -10,6 +10,7 @@ import io.github.lengsukq.opaldesk.daemon.DisplayGeometryUtil;
 import io.github.lengsukq.opaldesk.daemon.compositor.CompositorEngine;
 import io.github.lengsukq.opaldesk.daemon.compositor.WindowSession;
 import io.github.lengsukq.opaldesk.daemon.input.ExternalMouseRouter;
+import io.github.lengsukq.opaldesk.daemon.input.ImeDisplayPolicyResolver;
 import io.github.lengsukq.opaldesk.daemon.input.InputBindingEngine;
 import io.github.lengsukq.opaldesk.daemon.input.MouseRoutingPolicy;
 import io.github.lengsukq.opaldesk.daemon.input.PerDisplayInputRouter;
@@ -629,10 +630,11 @@ public final class OpalCastCompositorBridge implements RemoteStreamServer.Sessio
         int mode = config.getDexImeDisplayMode();
         boolean muteHost = config.isMuteHostImeOnCast();
         boolean bridgeImeActive = isBridgeImeActive();
+        boolean lockedSystemIme = ImeDisplayPolicyResolver.hasLockedSystemIme(config);
         for (ActiveRemoteSession s : new ArrayList<>(sessions.values())) {
             if (s == null || s.closed || s.companion || s.isMirror() || s.displayId <= 0) continue;
-            int policy = MouseRoutingPolicy.resolveRemoteOuterDisplayImePolicy(
-                    mode, muteHost, s.vdTrusted, bridgeImeActive);
+            int policy = ImeDisplayPolicyResolver.resolveRemoteOuterDisplayImePolicy(
+                    mode, muteHost, s.vdTrusted, bridgeImeActive, lockedSystemIme);
             boolean ok = services.setDisplayImePolicy(s.displayId, policy);
             System.out.println("OPALDESK_REMOTE_VD_IME_POLICY sid=" + s.sessionId
                     + " displayId=" + s.displayId + " policy=" + policy

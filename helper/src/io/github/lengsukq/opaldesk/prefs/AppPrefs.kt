@@ -184,6 +184,10 @@ object AppPrefs {
     fun toggleDesktopShortcut(ctx: Context?, pkg: String): Boolean =
         DisplayAndInputPrefs.toggleDesktopShortcut(ctx, pkg)
 
+    /** Idempotently removes [pkg] from the desktop shortcut grid; returns true if removed. */
+    fun removeDesktopShortcut(ctx: Context?, pkg: String): Boolean =
+        DisplayAndInputPrefs.removeDesktopShortcut(ctx, pkg)
+
     fun getDockPinnedPackages(ctx: Context?): List<String> =
         DisplayAndInputPrefs.getDockPinnedPackages(ctx)
 
@@ -215,6 +219,10 @@ object AppPrefs {
      */
     fun toggleDockPin(ctx: Context?, pkg: String): DockPinResult =
         DisplayAndInputPrefs.toggleDockPin(ctx, pkg)
+
+    /** Idempotently removes [pkg] from the bottom Dock pinned strip; returns true if removed. */
+    fun removeDockPin(ctx: Context?, pkg: String): Boolean =
+        DisplayAndInputPrefs.removeDockPin(ctx, pkg)
 
     fun setCustomWallpaperPath(ctx: Context?, path: String) =
         DisplayAndInputPrefs.setCustomWallpaperPath(ctx, path)

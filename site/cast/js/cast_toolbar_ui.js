@@ -141,10 +141,15 @@ export function bindStageAndGlobalEvents(app) {
     app.input.focusIme();
   });
   $('tbFullscreenBtn').addEventListener('click', () => {
-    toggleFullscreen();
+    void toggleFullscreen(app);
     app.input.focusIme();
   });
-  document.addEventListener('fullscreenchange', () => syncFullscreenUi());
+  document.addEventListener('fullscreenchange', () => {
+    syncFullscreenUi(app);
+    if (app.authenticated && app.sessionRole !== SESSION_ROLE_STANDALONE_APP) {
+      app.applyLiveResizeConfig({ silent: true });
+    }
+  });
 
   // Quality popover
   $('tbQualityBtn').addEventListener('click', () => {
@@ -261,6 +266,13 @@ function bindGlobalShortcuts(app) {
     const targetTag = (e.target && e.target.tagName) ? e.target.tagName.toUpperCase() : '';
     const isImeBridge = e.target?.id === 'imeBridge';
     const isTyping = !isImeBridge && (targetTag === 'INPUT' || targetTag === 'TEXTAREA' || targetTag === 'SELECT');
+
+    if (app.authenticated && !isTyping && e.key === 'F11' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
+      consumeShortcutEvent(e);
+      void toggleFullscreen(app);
+      app.input.focusIme();
+      return;
+    }
 
     if (e.key === 'Escape') {
       const dismissOrder = [
@@ -522,10 +534,10 @@ export function syncAudioUi(app, st) {
   }
 }
 
-export function syncFullscreenUi() {
+export function syncFullscreenUi(app = null) {
   const btn = $('tbFullscreenBtn');
   if (!btn) return;
-  const isFs = Boolean(document.fullscreenElement);
+  const isFs = Boolean((app && app.isNativeFullscreen) || document.fullscreenElement);
   const enterIcon = btn.querySelector('.tb-icon-fs-enter');
   const exitIcon = btn.querySelector('.tb-icon-fs-exit');
   if (enterIcon) enterIcon.hidden = isFs;
@@ -556,11 +568,30 @@ export function bumpToolbarVisibility(app) {
   }, 2600);
 }
 
-export function toggleFullscreen() {
+export async function toggleFullscreen(app = null) {
+  if (app?.desktop?.enabled) {
+    const next = !app.isNativeFullscreen;
+    try {
+      const actual = await app.desktop.setCurrentWindowFullscreen(next);
+      app.isNativeFullscreen = Boolean(actual);
+      syncFullscreenUi(app);
+      if (app.isNativeFullscreen) {
+        app.showToast(t('stage.fsEnteredToast'));
+      }
+      if (app.authenticated && app.sessionRole !== SESSION_ROLE_STANDALONE_APP) {
+        app.applyLiveResizeConfig({ silent: true });
+      }
+      return;
+    } catch {
+      // Fall through to DOM Fullscreen API if window toggle fails.
+    }
+  }
   if (document.fullscreenElement) {
     document.exitFullscreen().catch(() => {});
   } else {
-    $('stageView').requestFullscreen().catch(() => {});
+    $('stageView').requestFullscreen().then(() => {
+      app?.showToast(t('stage.fsEnteredToast'));
+    }).catch(() => {});
   }
 }
 

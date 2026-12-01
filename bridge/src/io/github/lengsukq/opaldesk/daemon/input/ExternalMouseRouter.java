@@ -32,10 +32,36 @@ public final class ExternalMouseRouter {
         void onPhysicalKeyboardPresenceChanged(boolean connected);
     }
 
+    interface DelayScheduler {
+        void postDelayed(Runnable task, long delayMs);
+        void removeCallbacks(Runnable task);
+    }
+
+    private static final class HandlerDelayScheduler implements DelayScheduler {
+        private final Handler handler;
+
+        HandlerDelayScheduler(Handler handler) {
+            this.handler = handler;
+        }
+
+        @Override
+        public void postDelayed(Runnable task, long delayMs) {
+            handler.postDelayed(task, delayMs);
+        }
+
+        @Override
+        public void removeCallbacks(Runnable task) {
+            handler.removeCallbacks(task);
+        }
+    }
+
+    static final long PHYSICAL_KBD_DISCONNECT_DEBOUNCE_MS = 3_000L;
+
     private final AndroidServices services;
     private final DaemonConfig config;
     private final Handler mainHandler;
     private final ExternalMouseEventSynthesizer synthesizer;
+    private final DelayScheduler delayScheduler;
     private final Object lock = new Object();
     private final Map<String, ExternalMouseEventSynthesizer.BoundMouse> boundByKey = new HashMap<>();
 
@@ -50,6 +76,7 @@ public final class ExternalMouseRouter {
     private int imePolicyOriginalValue = -1;
     private volatile boolean physicalKeyboardConnected = false;
     private volatile boolean externalTouchscreenConnected = false;
+    private Runnable pendingKbdDisconnectRunnable = null;
     private volatile PhysicalKeyboardListener physicalKeyboardListener;
     private volatile Runnable externalImeContextListener;
     private volatile Runnable externalDisplayAddedListener;
@@ -68,10 +95,25 @@ public final class ExternalMouseRouter {
             DaemonConfig config,
             Handler mainHandler,
             ExternalMouseEventSynthesizer synthesizer) {
+        this(
+                services,
+                config,
+                mainHandler,
+                synthesizer,
+                (mainHandler != null) ? new HandlerDelayScheduler(mainHandler) : null);
+    }
+
+    ExternalMouseRouter(
+            AndroidServices services,
+            DaemonConfig config,
+            Handler mainHandler,
+            ExternalMouseEventSynthesizer synthesizer,
+            DelayScheduler delayScheduler) {
         this.services = services;
         this.config = config;
         this.mainHandler = mainHandler;
         this.synthesizer = synthesizer;
+        this.delayScheduler = delayScheduler;
     }
 
     public void setPhysicalKeyboardListener(PhysicalKeyboardListener listener) { this.physicalKeyboardListener = listener; }
@@ -169,6 +211,13 @@ public final class ExternalMouseRouter {
         if (mainHandler != null) {
             mainHandler.removeCallbacks(debouncedTopologyResync);
         }
+        Runnable pendingDisconnect;
+        synchronized (lock) {
+            pendingDisconnect = clearPendingKbdDisconnectLocked();
+        }
+        if (pendingDisconnect != null && delayScheduler != null) {
+            delayScheduler.removeCallbacks(pendingDisconnect);
+        }
         localDesktopPinned = false;
         remoteDesktopActive = false;
         unbindAllInternal(true, true);
@@ -241,7 +290,7 @@ public final class ExternalMouseRouter {
         }
         if (targetMode == BridgeProtocol.MOUSE_TARGET_UNPIN_LOCAL_DISPLAY0) {
             localDesktopPinned = false;
-            int bound = resyncBindings(true);
+            int bound = resyncBindings(false);
             if (services != null && MouseRoutingPolicy.shouldRestoreDefaultDisplayFocusOnLocalExit(
                     false, getBoundDisplayId(), false)) {
                 services.restoreDefaultDisplayTopFocus();
@@ -488,30 +537,101 @@ public final class ExternalMouseRouter {
         return boundMouseCount;
     }
 
-    private void refreshPhysicalKeyboardState(boolean notifyListener) {
+    void refreshPhysicalKeyboardState(boolean notifyListener) {
         int mask = synthesizer.detectHardwareInputFlags();
         boolean kbdDetected = (mask & 1) != 0;
         boolean touchDetected = (mask & 2) != 0;
-        boolean kbdChanged, touchChanged;
+        boolean kbdChanged = false;
+        boolean touchChanged;
+        Runnable taskToSchedule = null;
+        Runnable taskToCancel = null;
         synchronized (lock) {
-            kbdChanged = (kbdDetected != physicalKeyboardConnected);
             touchChanged = (touchDetected != externalTouchscreenConnected);
-            physicalKeyboardConnected = kbdDetected;
             externalTouchscreenConnected = touchDetected;
-            syncExternalDisplayImePolicyLocked();
-        }
-        if (kbdChanged) {
-            System.out.println("OPALDESK_PHYSICAL_KBD_STATE connected=" + kbdDetected);
-            if (notifyListener) {
-                PhysicalKeyboardListener listener = physicalKeyboardListener;
-                if (listener != null) {
-                    try { listener.onPhysicalKeyboardPresenceChanged(kbdDetected); } catch (RuntimeException ignored) {}
+            if (kbdDetected) {
+                taskToCancel = clearPendingKbdDisconnectLocked();
+                if (!physicalKeyboardConnected) {
+                    physicalKeyboardConnected = true;
+                    kbdChanged = true;
+                }
+            } else if (physicalKeyboardConnected) {
+                if (delayScheduler != null && notifyListener) {
+                    if (pendingKbdDisconnectRunnable == null) {
+                        final Runnable disconnectTask = new Runnable() {
+                            @Override
+                            public void run() {
+                                commitDebouncedKbdDisconnect(this);
+                            }
+                        };
+                        pendingKbdDisconnectRunnable = disconnectTask;
+                        taskToSchedule = disconnectTask;
+                    }
+                } else {
+                    taskToCancel = clearPendingKbdDisconnectLocked();
+                    physicalKeyboardConnected = false;
+                    kbdChanged = true;
                 }
             }
+            syncExternalDisplayImePolicyLocked();
+        }
+        if (taskToCancel != null && delayScheduler != null) {
+            delayScheduler.removeCallbacks(taskToCancel);
+        }
+        if (taskToSchedule != null) {
+            delayScheduler.postDelayed(taskToSchedule, PHYSICAL_KBD_DISCONNECT_DEBOUNCE_MS);
+        }
+        if (kbdChanged) {
+            emitPhysicalKeyboardStateChanged(kbdDetected, notifyListener);
         }
         if (touchChanged) {
             System.out.println("OPALDESK_EXTERNAL_TOUCH_STATE connected=" + touchDetected);
             if (notifyListener) notifyExternalImeContextChanged();
+        }
+    }
+
+    private Runnable clearPendingKbdDisconnectLocked() {
+        Runnable pending = pendingKbdDisconnectRunnable;
+        pendingKbdDisconnectRunnable = null;
+        return pending;
+    }
+
+    private void commitDebouncedKbdDisconnect(Runnable task) {
+        int mask = synthesizer.detectHardwareInputFlags();
+        boolean kbdDetected = (mask & 1) != 0;
+        boolean touchDetected = (mask & 2) != 0;
+        boolean kbdChanged = false;
+        boolean touchChanged;
+        synchronized (lock) {
+            if (pendingKbdDisconnectRunnable != task) {
+                return;
+            }
+            pendingKbdDisconnectRunnable = null;
+            touchChanged = (touchDetected != externalTouchscreenConnected);
+            externalTouchscreenConnected = touchDetected;
+            if (kbdDetected) {
+                syncExternalDisplayImePolicyLocked();
+            } else if (physicalKeyboardConnected) {
+                physicalKeyboardConnected = false;
+                kbdChanged = true;
+                syncExternalDisplayImePolicyLocked();
+            }
+        }
+        if (kbdChanged) {
+            emitPhysicalKeyboardStateChanged(false, true);
+        }
+        if (touchChanged) {
+            System.out.println("OPALDESK_EXTERNAL_TOUCH_STATE connected=" + touchDetected);
+            notifyExternalImeContextChanged();
+        }
+    }
+
+    private void emitPhysicalKeyboardStateChanged(boolean connected, boolean notifyListener) {
+        System.out.println("OPALDESK_PHYSICAL_KBD_STATE connected=" + connected);
+        if (notifyListener) {
+            PhysicalKeyboardListener listener = physicalKeyboardListener;
+            if (listener != null) {
+                try { listener.onPhysicalKeyboardPresenceChanged(connected); } catch (RuntimeException ignored) {}
+            }
         }
     }
 

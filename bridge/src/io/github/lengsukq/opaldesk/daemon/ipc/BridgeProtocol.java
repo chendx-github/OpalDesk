@@ -245,7 +245,7 @@ public final class BridgeProtocol {
     public static final int DISPLAY_IME_POLICY_HIDE = 2;
 
     // ---- User-Configurable DeX IME Display Modes ----
-    /** Smart automatic policy: LOCAL when physical/Pogo keyboard connected, FALLBACK otherwise. */
+    /** Smart automatic policy: LOCAL on external displays & physical keyboards, FALLBACK on Display 0 touch. */
     public static final int DEX_IME_DISPLAY_AUTO = 0;
     /** Always render IME inside DeX / external monitor displays (never pop on Display 0). */
     public static final int DEX_IME_DISPLAY_ALWAYS_LOCAL = 1;

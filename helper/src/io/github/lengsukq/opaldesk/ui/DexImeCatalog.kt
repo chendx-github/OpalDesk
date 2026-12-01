@@ -98,15 +98,25 @@ object DexImeCatalog {
         return options.firstOrNull { it.id == clean }?.label ?: fallbackLabelForImeId(clean)
     }
 
-    fun displayModeTitle(mode: Int): String = "自动"
+    fun displayModeTitle(mode: Int): String = when (mode) {
+        BridgeProtocol.DexImeDisplayMode.ALWAYS_LOCAL -> "始终窗口内"
+        BridgeProtocol.DexImeDisplayMode.FALLBACK_HOST -> "手机屏幕"
+        else -> "智能自动"
+    }
 
-    fun displayModeDescription(mode: Int): String =
-        "投屏时自动使用对端输入法，本机 DeX 与有线外屏直调本机输入法（推荐微信输入法）"
+    fun displayModeDescription(mode: Int): String = when (mode) {
+        BridgeProtocol.DexImeDisplayMode.ALWAYS_LOCAL ->
+            "本机 DeX 与外接屏一律在应用窗口内原生弹出系统输入法，不回退到手机主屏"
+        BridgeProtocol.DexImeDisplayMode.FALLBACK_HOST ->
+            "强制将软键盘回退到手机主屏输入（适合手持手机触控板盲打，外屏不弹键盘）"
+        else ->
+            "外接屏与实体键盘自动在窗口内原生弹出输入法，本机纯触控用全宽键盘，远程投屏用对端输入法"
+    }
 
     fun effectivePolicyBadge(policy: Int): String = when (policy) {
-        BridgeProtocol.DisplayImePolicy.LOCAL -> "DeX 屏内生效"
+        BridgeProtocol.DisplayImePolicy.LOCAL -> "窗口内原生"
         BridgeProtocol.DisplayImePolicy.HIDE -> "已屏蔽本机弹键盘"
-        else -> "回退本机屏"
+        else -> "回退手机屏"
     }
 
     fun formatCompactEntrySubtitle(
@@ -114,8 +124,20 @@ object DexImeCatalog {
         lockedImeId: String,
         options: List<DexImeOption>,
     ): String {
-        if (lockedImeId.isBlank()) return "自动 · 推荐微信输入法"
-        return "锁定 ${resolveLabel(lockedImeId, options)}"
+        val modeTitle = displayModeTitle(displayMode)
+        if (lockedImeId.isBlank()) {
+            return if (displayMode == BridgeProtocol.DexImeDisplayMode.AUTO) {
+                "$modeTitle · 推荐微信输入法"
+            } else {
+                "$modeTitle · 自动输入法"
+            }
+        }
+        val lockedLabel = resolveLabel(lockedImeId, options)
+        return if (displayMode == BridgeProtocol.DexImeDisplayMode.AUTO) {
+            "锁定 $lockedLabel"
+        } else {
+            "$modeTitle · 锁定 $lockedLabel"
+        }
     }
 
     fun hardKbdModeToIndex(mode: Int): Int = when (mode) {

@@ -166,8 +166,10 @@ internal object DisplayAndInputPrefs {
         _autoShowPhoneTrackpadFlow.value = p.getBoolean(KEY_AUTO_SHOW_PHONE_TRACKPAD, true)
         _autoEnterDexFlow.value = p.getBoolean(KEY_AUTO_ENTER_DEX, false)
         _externalProjectionModeFlow.value = p.getInt(KEY_EXTERNAL_PROJECTION_MODE, AppPrefs.PROJECTION_MODE_AUTO)
-        _externalRotationDegreesFlow.value = io.github.lengsukq.opaldesk.external.WiredRotationPolicy.sanitize(p.getInt(KEY_EXTERNAL_ROTATION_DEGREES, 0))
             .coerceIn(AppPrefs.PROJECTION_MODE_AUTO, AppPrefs.PROJECTION_MODE_PRESENTATION)
+        _externalRotationDegreesFlow.value = io.github.lengsukq.opaldesk.external.WiredRotationPolicy.sanitize(
+            p.getInt(KEY_EXTERNAL_ROTATION_DEGREES, 0),
+        )
         _externalOverscanPctFlow.value = p.getFloat(KEY_EXTERNAL_OVERSCAN_PCT, AppPrefs.DEFAULT_OVERSCAN_PCT)
             .coerceIn(AppPrefs.MIN_OVERSCAN_PCT, AppPrefs.MAX_OVERSCAN_PCT)
         _dockVisibleFlow.value = p.getBoolean(KEY_DOCK_VISIBLE, true)
@@ -193,8 +195,9 @@ internal object DisplayAndInputPrefs {
         val savedFps = p.getInt(KEY_DEFAULT_CUSTOM_RES_FPS, CustomResolutionPolicy.DEFAULT_CUSTOM_SPEC.fps)
         _defaultCustomResolutionFlow.value = CustomResolutionPolicy.sanitize(savedW, savedH, savedFps)
             ?: CustomResolutionPolicy.DEFAULT_CUSTOM_SPEC
-        // Converged IME policy: display mode is always AUTO; drop any stale Yuyan plugin lock.
-        _dexImeDisplayModeFlow.value = BridgeProtocol.DexImeDisplayMode.AUTO
+        // Preserve user-selected IME display location (AUTO / ALWAYS_LOCAL / FALLBACK_HOST); drop stale bridge locks.
+        _dexImeDisplayModeFlow.value = p.getInt(KEY_DEX_IME_DISPLAY_MODE, BridgeProtocol.DexImeDisplayMode.AUTO)
+            .coerceIn(BridgeProtocol.DexImeDisplayMode.AUTO, BridgeProtocol.DexImeDisplayMode.FALLBACK_HOST)
         val rawLocked = p.getString(KEY_DEX_LOCKED_IME_ID, "").orEmpty().trim()
         _dexLockedImeIdFlow.value =
             if (BridgeProtocol.isManagedOpalImeId(rawLocked)) "" else rawLocked
@@ -296,6 +299,16 @@ internal object DisplayAndInputPrefs {
         return added
     }
 
+    fun removeDesktopShortcut(ctx: Context?, pkg: String): Boolean {
+        AppPrefs.hydrateFlows(ctx)
+        val current = _desktopShortcutsFlow.value
+        if (!current.contains(pkg)) return false
+        val next = current.filterNot { it == pkg }
+        AppPrefs.sharedPrefs(ctx)?.edit()?.putString(KEY_DESKTOP_SHORTCUTS, next.joinToString(","))?.apply()
+        _desktopShortcutsFlow.value = next
+        return true
+    }
+
     fun getDockPinnedPackages(ctx: Context?): List<String> {
         AppPrefs.hydrateFlows(ctx)
         return _dockPinnedFlow.value
@@ -360,6 +373,16 @@ internal object DisplayAndInputPrefs {
         AppPrefs.sharedPrefs(ctx)?.edit()?.putString(KEY_DOCK_PINNED, current.joinToString(","))?.apply()
         _dockPinnedFlow.value = current
         return AppPrefs.DockPinResult.ADDED
+    }
+
+    fun removeDockPin(ctx: Context?, pkg: String): Boolean {
+        AppPrefs.hydrateFlows(ctx)
+        val current = _dockPinnedFlow.value
+        if (!current.contains(pkg)) return false
+        val next = current.filterNot { it == pkg }
+        AppPrefs.sharedPrefs(ctx)?.edit()?.putString(KEY_DOCK_PINNED, next.joinToString(","))?.apply()
+        _dockPinnedFlow.value = next
+        return true
     }
 
     fun setCustomWallpaperPath(ctx: Context?, path: String) {
@@ -553,9 +576,12 @@ internal object DisplayAndInputPrefs {
     }
 
     fun setDexImeDisplayMode(ctx: Context?, mode: Int) {
-        val fixed = BridgeProtocol.DexImeDisplayMode.AUTO
-        AppPrefs.sharedPrefs(ctx)?.edit()?.putInt(KEY_DEX_IME_DISPLAY_MODE, fixed)?.apply()
-        _dexImeDisplayModeFlow.value = fixed
+        val clamped = mode.coerceIn(
+            BridgeProtocol.DexImeDisplayMode.AUTO,
+            BridgeProtocol.DexImeDisplayMode.FALLBACK_HOST,
+        )
+        AppPrefs.sharedPrefs(ctx)?.edit()?.putInt(KEY_DEX_IME_DISPLAY_MODE, clamped)?.apply()
+        _dexImeDisplayModeFlow.value = clamped
     }
 
     fun getDexLockedImeId(ctx: Context?): String {

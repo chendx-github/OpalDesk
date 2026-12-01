@@ -184,9 +184,9 @@ class ExternalMonitorPresentation(
                     val focusedLiveDisplayId = scene.focusedWindow
                         ?.takeIf { !it.isMinimized && it.isLive }
                         ?.displayId ?: -1
-                    val avoidFocusSteal = WorkstationKeyDispatcher.shouldSetCompositorWindowNotFocusable(
+                    val windowFocusFlags = WorkstationKeyDispatcher.resolveCompositorWindowFocusFlags(
                         focusedWindowDisplayId = focusedLiveDisplayId,
-                        bridgeImeActive = imeState.bridgeImeActive ||
+                        windowLocalImeActive = imeState.bridgeImeActive ||
                             imeState.effectiveWindowImePolicy == io.github.lengsukq.opaldesk.protocol.BridgeProtocol.DisplayImePolicy.LOCAL,
                         localOverlayNeedsFocus = localOverlayNeedsFocus,
                         localTextFieldFocused = localTextFieldFocused,
@@ -199,8 +199,8 @@ class ExternalMonitorPresentation(
                     LaunchedEffect(showVirtualCursor) {
                         rootContainer?.syncSystemPointerIcon()
                     }
-                    LaunchedEffect(avoidFocusSteal) {
-                        setPresentationNotFocusable(avoidFocusSteal)
+                    LaunchedEffect(windowFocusFlags) {
+                        WorkstationKeyDispatcher.applyCompositorWindowFocusFlags(window, windowFocusFlags)
                     }
                     LaunchedEffect(status.targetFps) {
                         applyPreferredRefreshRate(status.targetFps)
@@ -270,7 +270,7 @@ class ExternalMonitorPresentation(
                                 externalMonitorSummary = monitorSummary,
                                 imeActive = imeVisible,
                                 onToggleSoftKeyboard = {
-                                    if (!imeVisible) setPresentationNotFocusable(false)
+                                    if (!imeVisible) clearPresentationImeShield()
                                     controller.toggleKeyboard(imeVisible)
                                 },
                                 onLocalOverlayNeedsFocusChanged = { localOverlayNeedsFocus = it },
@@ -359,21 +359,20 @@ class ExternalMonitorPresentation(
     fun hideCursor() = pointerDispatcher.hideCursor()
 
     fun ensureImeHostActive() {
-        setPresentationNotFocusable(false)
+        clearPresentationImeShield()
         if (!imeVisible) {
             imeController?.showKeyboard()
         }
     }
 
-    private fun setPresentationNotFocusable(notFocusable: Boolean) {
-        val win = window ?: return
-        val hasFlag = (win.attributes.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE) != 0
-        if (notFocusable == hasFlag) return
-        if (notFocusable) {
-            win.addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
-        } else {
-            win.clearFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
-        }
+    private fun clearPresentationImeShield() {
+        WorkstationKeyDispatcher.applyCompositorWindowFocusFlags(
+            window = window,
+            flags = io.github.lengsukq.opaldesk.ui.CompositorWindowFocusFlags(
+                notFocusable = false,
+                altFocusableIm = false,
+            ),
+        )
     }
 
     @Deprecated("Deprecated in Java")

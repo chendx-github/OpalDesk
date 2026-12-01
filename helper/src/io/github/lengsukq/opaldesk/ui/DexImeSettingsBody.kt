@@ -71,6 +71,24 @@ internal fun DexImeSettingsBody(
             )
         }
 
+        if (showDisplayModeSection) {
+            ImeDisplayLocationCard(
+                displayMode = displayMode,
+                compact = compact,
+                cardShape = cardShape,
+                onSelectDisplayMode = { nextMode ->
+                    onApplyConfig(
+                        nextMode,
+                        lockedImeId,
+                        muteHostOnCast,
+                        hardKbdMode,
+                        autoBridgeOnCast,
+                        "已切换输入法显示位置：${DexImeCatalog.displayModeTitle(nextMode)}",
+                    )
+                },
+            )
+        }
+
         LockedImeSelectorCard(
             imeState = imeState,
             options = options,
@@ -80,11 +98,11 @@ internal fun DexImeSettingsBody(
             onOpenSystemImeSettings = onOpenSystemImeSettings,
             onSelectLockedIme = { nextLockedId, toastMsg ->
                 onApplyConfig(
-                    BridgeProtocol.DexImeDisplayMode.AUTO,
+                    displayMode,
                     nextLockedId,
-                    false,
-                    BridgeProtocol.HardKbdSoftIme.SYSTEM,
-                    true,
+                    muteHostOnCast,
+                    hardKbdMode,
+                    autoBridgeOnCast,
                     toastMsg,
                 )
             },
@@ -141,8 +159,11 @@ private fun LiveDaemonImeStatusCard(
                 "内置投屏直输通道运行中 · 已绑定输入框 (${bridgeEditor.packageName.ifEmpty { "窗口" }})"
             imeState.bridgeImeActive ->
                 "内置投屏直输通道已生效 · 本机零弹窗，直输不污染剪贴板（退出自动恢复）"
+            imeState.imeLockApplied &&
+                imeState.effectiveWindowImePolicy == BridgeProtocol.DisplayImePolicy.LOCAL ->
+                "已锁定 $activeLabel · 将在当前桌面 / 投屏画面内弹出（退出自动恢复）"
             imeState.imeLockApplied ->
-                "DeX 输入法锁定已生效 · 退出 DeX 或停止服务自动恢复原输入法"
+                "已锁定 $activeLabel · 当前回退至手机主屏显示（退出自动恢复原输入法）"
             lockedImeId.isNotBlank() && !imeState.dexSessionActive ->
                 "已预约锁定 · 进入 DeX 或投屏后自动切换"
             lockedImeId.isNotBlank() && imeState.dexSessionActive ->
@@ -154,6 +175,48 @@ private fun LiveDaemonImeStatusCard(
             text = "$lockSummary$kbdNote",
             fontSize = if (compact) 10.sp else 11.sp,
             color = OpalPalette.TextSecondary,
+        )
+    }
+}
+
+@Composable
+private fun ImeDisplayLocationCard(
+    displayMode: Int,
+    compact: Boolean,
+    cardShape: RoundedCornerShape,
+    onSelectDisplayMode: (Int) -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(cardShape)
+            .background(OpalPalette.ChipFill)
+            .border(0.75.dp, OpalPalette.BorderHairline, cardShape)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        OpalText(
+            text = "输入法显示位置",
+            fontSize = if (compact) 11.5.sp else 12.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = OpalPalette.TextPrimary,
+        )
+        OpalSegmentedRow(
+            options = listOf(
+                DexImeCatalog.displayModeTitle(BridgeProtocol.DexImeDisplayMode.AUTO),
+                DexImeCatalog.displayModeTitle(BridgeProtocol.DexImeDisplayMode.ALWAYS_LOCAL),
+                DexImeCatalog.displayModeTitle(BridgeProtocol.DexImeDisplayMode.FALLBACK_HOST),
+            ),
+            selectedIndex = displayMode.coerceIn(
+                BridgeProtocol.DexImeDisplayMode.AUTO,
+                BridgeProtocol.DexImeDisplayMode.FALLBACK_HOST,
+            ),
+            onSelect = onSelectDisplayMode,
+        )
+        OpalText(
+            text = DexImeCatalog.displayModeDescription(displayMode),
+            fontSize = if (compact) 9.8.sp else 10.8.sp,
+            color = OpalPalette.TextMuted,
         )
     }
 }

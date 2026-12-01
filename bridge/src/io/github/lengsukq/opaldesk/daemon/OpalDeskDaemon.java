@@ -14,6 +14,7 @@ import io.github.lengsukq.opaldesk.daemon.compositor.VirtualDisplayPool;
 import io.github.lengsukq.opaldesk.daemon.compositor.WindowSession;
 import io.github.lengsukq.opaldesk.daemon.input.DexImeManager;
 import io.github.lengsukq.opaldesk.daemon.input.ExternalMouseRouter;
+import io.github.lengsukq.opaldesk.daemon.input.ImeDisplayPolicyResolver;
 import io.github.lengsukq.opaldesk.daemon.input.ImmsDumpInspector;
 import io.github.lengsukq.opaldesk.daemon.input.MouseRoutingPolicy;
 import io.github.lengsukq.opaldesk.daemon.input.PerDisplayInputRouter;
@@ -187,9 +188,13 @@ public final class OpalDeskDaemon implements Runnable {
                 });
             });
         }
-        this.mouseRouter.setPhysicalKeyboardListener(connected -> bgExec.execute(this::syncWindowImePolicy));
+        this.mouseRouter.setPhysicalKeyboardListener(connected -> bgExec.execute(() -> {
+            syncWindowImePolicy();
+            helperBridge.pushRemoteStateChanged();
+        }));
         this.mouseRouter.setExternalImeContextListener(() -> bgExec.execute(() -> {
             syncWindowImePolicy();
+            helperBridge.pushRemoteStateChanged();
             if (services != null && services.isHostScreenOff()
                     && !mouseRouter.hasPhysicalExternalDisplay()
                     && !remoteBridge.hasAnyActiveSession()) {
@@ -471,7 +476,8 @@ public final class OpalDeskDaemon implements Runnable {
         boolean hasPhysicalExt = mouseRouter != null && mouseRouter.hasPhysicalExternalDisplay();
         boolean remoteDesktop = remoteBridge != null && remoteBridge.hasActiveDesktopSession();
         boolean bridgeImeActive = imeManager != null && imeManager.isBridgeImeConfiguredOrActive();
-        int desiredPolicy = MouseRoutingPolicy.resolveWindowDisplayImePolicy(
+        boolean lockedSystemIme = ImeDisplayPolicyResolver.hasLockedSystemIme(config);
+        int desiredPolicy = ImeDisplayPolicyResolver.resolveWindowDisplayImePolicy(
                 hasPhysKbd,
                 remoteDesktop,
                 true,
@@ -479,7 +485,8 @@ public final class OpalDeskDaemon implements Runnable {
                 config.isMuteHostImeOnCast(),
                 hasPhysicalExt,
                 bridgeImeActive,
-                config.getShowImeWithHardKeyboard());
+                config.getShowImeWithHardKeyboard(),
+                lockedSystemIme);
         displayDriver.updateWindowImePolicy(desiredPolicy);
         inputRouter.setPhysicalKeyboardConnected(hasPhysKbd);
         if (!hasPhysKbd) {
@@ -500,8 +507,9 @@ public final class OpalDeskDaemon implements Runnable {
         boolean hasPhysicalExt = mouseRouter != null && mouseRouter.hasPhysicalExternalDisplay();
         boolean remoteDesktop = remoteBridge != null && remoteBridge.hasActiveDesktopSession();
         boolean bridgeImeActive = imeManager != null && imeManager.isBridgeImeConfiguredOrActive();
+        boolean lockedSystemIme = ImeDisplayPolicyResolver.hasLockedSystemIme(config);
         if (config.shuttingDown || windowId <= 0 || displayId <= 0
-                || !MouseRoutingPolicy.shouldRunFallbackImeProbe(
+                || !ImeDisplayPolicyResolver.shouldRunFallbackImeProbe(
                         inputRouter.isLocalImeActive(),
                         hasPhysKbd,
                         remoteDesktop,
@@ -509,7 +517,8 @@ public final class OpalDeskDaemon implements Runnable {
                         hasPhysicalExt,
                         bridgeImeActive,
                         isTouch,
-                        config.getShowImeWithHardKeyboard())) {
+                        config.getShowImeWithHardKeyboard(),
+                        lockedSystemIme)) {
             return;
         }
         final long gen = imeProbeGen.incrementAndGet();
@@ -533,10 +542,11 @@ public final class OpalDeskDaemon implements Runnable {
         boolean hasPhysicalExt = mouseRouter != null && mouseRouter.hasPhysicalExternalDisplay();
         boolean remoteDesktopActive = remoteBridge != null && remoteBridge.hasActiveDesktopSession();
         boolean bridgeImeActive = imeManager != null && imeManager.isBridgeImeConfiguredOrActive();
+        boolean lockedSystemIme = ImeDisplayPolicyResolver.hasLockedSystemIme(config);
         int dexMode = config.getDexImeDisplayMode();
         int hardKbdSoftMode = config.getShowImeWithHardKeyboard();
         if (config.shuttingDown || imeProbeGen.get() != gen
-                || !MouseRoutingPolicy.shouldRunFallbackImeProbe(
+                || !ImeDisplayPolicyResolver.shouldRunFallbackImeProbe(
                         inputRouter.isLocalImeActive(),
                         hasPhysKbd,
                         remoteDesktopActive,
@@ -544,7 +554,8 @@ public final class OpalDeskDaemon implements Runnable {
                         hasPhysicalExt,
                         bridgeImeActive,
                         isTouch,
-                        hardKbdSoftMode)) {
+                        hardKbdSoftMode,
+                        lockedSystemIme)) {
             return;
         }
         WindowSession ws = compositor.getWindowSnapshot(windowId);

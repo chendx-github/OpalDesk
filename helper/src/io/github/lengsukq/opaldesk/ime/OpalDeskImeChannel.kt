@@ -39,13 +39,14 @@ object OpalDeskImeChannel {
         imeOptions: Int,
         fieldId: Int,
         imeDisplayId: Int = -1,
+        expectedAdapter: ImeConnectionAdapter? = null,
     ) {
-        core.onStartInput(packageName, inputType, imeOptions, fieldId, imeDisplayId)
+        core.onStartInput(packageName, inputType, imeOptions, fieldId, imeDisplayId, expectedAdapter)
         _editorStateFlow.value = core.currentEditorSnapshot()
     }
 
-    fun onFinishInput() {
-        core.onFinishInput()
+    fun onFinishInput(expectedAdapter: ImeConnectionAdapter? = null) {
+        core.onFinishInput(expectedAdapter)
         _editorStateFlow.value = core.currentEditorSnapshot()
     }
 

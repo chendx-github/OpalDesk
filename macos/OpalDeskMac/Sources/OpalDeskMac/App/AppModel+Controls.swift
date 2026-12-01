@@ -39,7 +39,8 @@ extension AppModel {
         lastCanvasSize = viewSize
         lastBackingScale = backingScale
 
-        guard isAuthenticated, selectedPreset == .matchWindow else { return }
+        let isFullscreenFill = isWindowFullscreen && displayMode == .dex
+        guard isAuthenticated, (selectedPreset == .matchWindow || isFullscreenFill) else { return }
         resizeDebounceTask?.cancel()
         resizeDebounceTask = Task { [weak self] in
             guard await sleepCancellable(nanoseconds: Tuning.resizeDebounceNs), let self else { return }
@@ -50,6 +51,22 @@ extension AppModel {
             )
             self.sendResizeIfNeeded(width: target.width, height: target.height, dpi: self.selectedDPI)
         }
+    }
+
+    public func toggleMainWindowFullscreen() {
+        guard let window = resolvedMainDisplayWindow() else { return }
+        window.toggleFullScreen(nil)
+    }
+
+    public func handleMainWindowFullscreenChange(_ isFullscreen: Bool) {
+        guard isWindowFullscreen != isFullscreen else { return }
+        isWindowFullscreen = isFullscreen
+        guard isAuthenticated else { return }
+        if !isFullscreen && selectedPreset != .matchWindow {
+            adaptMainWindowToPresetIfNeeded(selectedPreset)
+        }
+        let target = resolveCurrentTargetDimensions()
+        sendResizeIfNeeded(width: target.width, height: target.height, dpi: selectedDPI, force: true)
     }
 
     public func selectResolutionPreset(_ preset: DisplayResolutionPreset) {
@@ -295,7 +312,7 @@ extension AppModel {
 
     func syncCanvasSizeAfterAuth() {
         guard isAuthenticated else { return }
-        if selectedPreset != .matchWindow {
+        if selectedPreset != .matchWindow && !isWindowFullscreen {
             adaptMainWindowToPresetIfNeeded(selectedPreset)
             return
         }
@@ -381,7 +398,9 @@ extension AppModel {
     }
 
     func resolveCurrentTargetDimensions() -> (width: Int, height: Int) {
-        if let fixed = selectedPreset.fixedSize { return fixed }
+        if !(isWindowFullscreen && displayMode == .dex), let fixed = selectedPreset.fixedSize {
+            return fixed
+        }
         return CoordinateMapper.aspectExactAdaptiveResolution(
             viewSize: lastCanvasSize,
             backingScale: lastBackingScale,
