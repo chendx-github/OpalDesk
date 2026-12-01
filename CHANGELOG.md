@@ -6,6 +6,23 @@ All notable changes to **OpalDesk** will be documented in this file.
 
 ---
 
+## [1.0.29] - 2026-12-01
+
+### IME, Stylus & Input Routing
+- **Unified IME Display Policy (`ImeDisplayPolicyResolver`)**: Centralized `DisplayImePolicy` and fallback host soft-keyboard probe decisions across local DeX, wired external displays, physical keyboards, locked system IMEs (such as WeType/Gboard), and remote cast sessions.
+- **Physical Keyboard Disconnect Debounce**: Added a 3-second debounce in `ExternalMouseRouter` before reacting to transient physical keyboard disconnects and refined local Display 0 mouse unpin resync.
+- **Stylus, Eraser & Contact Geometry Normalization**: Added `MotionEventSanitizer` and `WindowStylusInputPolicy` to sanitize forwarded motion flags (`FLAG_CANCELED` for palm rejection), scale contact axes per display, preserve concurrent `SOURCE_TOUCHSCREEN | SOURCE_STYLUS`, and throttle `HOVER_MOVE` (16 ms) without dropping `HOVER_ENTER`/`HOVER_EXIT`.
+
+### Desktop Experience & Cross-Platform Fullscreen
+- **Drag-to-Trash Shortcut & Window Gestures**: Added a drop-to-trash zone in `DockShortcutDragHost` and `SpotlightDropFeedback` supporting unpinning from Dock, closing running windows from Dock icons, removing desktop app shortcuts, and hiding the User Guide icon, alongside refined grid placement persistence.
+- **macOS & Windows Native Fullscreen Fill**: Added native macOS fullscreen toggle (`⌃⌘F`) with adaptive DeX canvas resizing on `OpalDeskMac`, and Windows Tauri v2 native fullscreen toggle (`F11` via `set_current_window_fullscreen` / `get_current_window_fullscreen`).
+
+### Video Decoding & Encoder Compatibility
+- **HEVC Main-Tier & Level Capping (`:bridge`)**: Capped H.264 High/Main at Level 5.2 and HEVC Main strictly at Main-Tier (Level 5.1) with dynamic `resolveEncoderLevelForStream` selection so 1080p/2K hardware encoders remain compatible with Windows D3D11/DXVA decoders.
+- **WebCodecs Recovery & HEVC Auto-Fallback (`site/cast` + Windows)**: Added multi-tier `OpalVideoDecoder` recovery (`hw-avcc-ll` to `auto-annexb-ll`), inline keyframe SPS/PPS updates, and automatic HEVC-to-H.264 downgrade when hardware HEVC decoding fails.
+
+---
+
 ## [1.0.28] - 2026-12-01
 
 ### Cross-Platform Input, IME & Keyboard Fixes
