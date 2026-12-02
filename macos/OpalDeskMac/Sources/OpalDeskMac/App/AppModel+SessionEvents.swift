@@ -381,6 +381,9 @@ extension AppModel {
 
     func teardownCurrentSession(sendRemoteDisconnect: Bool, clearBannerError: Bool = true) async {
         resizeDebounceTask?.cancel()
+        fullscreenTransitionSafetyTask?.cancel()
+        fullscreenTransitionSafetyTask = nil
+        isFullscreenTransitioning = false
         if clearBannerError { bannerError = nil }
 
         if sendRemoteDisconnect && isAuthenticated {

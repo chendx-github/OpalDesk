@@ -10,7 +10,9 @@ import QuartzCore
 public final class DisplayCanvasNSView: NSView {
     private enum Metrics {
         static let topHoverZoneHeight: CGFloat = 18
-        static let toolbarClearZoneY: CGFloat = 84
+        static let fullscreenTopHoverZoneHeight: CGFloat = 26
+        static let toolbarClearZoneY: CGFloat = 92
+        static let fullscreenToolbarClearZoneY: CGFloat = 116
         static let mouseMoveMinIntervalNs: UInt64 = 8_000_000 // ~120Hz coalescing
         static let preciseScrollDivisor: CGFloat = 18.0
         static let fallbackBackingScale: CGFloat = 2.0
@@ -331,18 +333,14 @@ public final class DisplayCanvasNSView: NSView {
         callbacks.onResize(bounds.size, scale)
     }
 
+    private var isHostWindowFullScreen: Bool {
+        window?.styleMask.contains(.fullScreen) == true
+    }
+
     // MARK: - Pointer Mapping, Mouse & Scroll Events
 
     func mapEventPoint(_ event: NSEvent) -> CGPoint {
         let localPoint = convert(event.locationInWindow, from: nil)
-        let nearTop = localPoint.y <= Metrics.topHoverZoneHeight && localPoint.y >= 0
-        if nearTop != lastReportedTopHover {
-            lastReportedTopHover = nearTop
-            callbacks.onTopEdgeHover(nearTop)
-        }
-        if localPoint.y > Metrics.toolbarClearZoneY {
-            callbacks.onCursorClearedTopZone?()
-        }
         if let mapped = CoordinateMapper.mapViewPointToDisplay(
             viewPoint: localPoint,
             viewSize: bounds.size,
@@ -356,7 +354,32 @@ public final class DisplayCanvasNSView: NSView {
         return lastDisplayPoint
     }
 
+    private func updateTopHoverZone(with event: NSEvent) {
+        let localPoint = convert(event.locationInWindow, from: nil)
+        let isDraggingAnyButton = !pressedButtons.isEmpty || NSEvent.pressedMouseButtons != 0
+        let topZoneHeight = isHostWindowFullScreen ? Metrics.fullscreenTopHoverZoneHeight : Metrics.topHoverZoneHeight
+        let clearZoneY = isHostWindowFullScreen ? Metrics.fullscreenToolbarClearZoneY : Metrics.toolbarClearZoneY
+        let nearTop = !isDraggingAnyButton && localPoint.y >= 0 && localPoint.y <= topZoneHeight
+        if nearTop != lastReportedTopHover {
+            lastReportedTopHover = nearTop
+            callbacks.onTopEdgeHover(nearTop)
+        }
+        if !isDraggingAnyButton && localPoint.y > clearZoneY {
+            callbacks.onCursorClearedTopZone?()
+        }
+    }
+
     public override func mouseMoved(with event: NSEvent) {
+        guard !hasAttachedSheet else { return }
+        updateTopHoverZone(with: event)
+        forwardPointerMove(with: event)
+    }
+
+    public override func mouseDragged(with event: NSEvent) { forwardPointerMove(with: event) }
+    public override func rightMouseDragged(with event: NSEvent) { forwardPointerMove(with: event) }
+    public override func otherMouseDragged(with event: NSEvent) { forwardPointerMove(with: event) }
+
+    private func forwardPointerMove(with event: NSEvent) {
         guard !hasAttachedSheet else { return }
         let pt = mapEventPoint(event)
         let nowNs = DispatchTime.now().uptimeNanoseconds
@@ -372,14 +395,9 @@ public final class DisplayCanvasNSView: NSView {
         ))
     }
 
-    public override func mouseDragged(with event: NSEvent) { mouseMoved(with: event) }
-    public override func rightMouseDragged(with event: NSEvent) { mouseMoved(with: event) }
-    public override func otherMouseDragged(with event: NSEvent) { mouseMoved(with: event) }
-
     public override func mouseExited(with event: NSEvent) {
         lastReportedTopHover = false
         callbacks.onTopEdgeHover(false)
-        callbacks.onCursorClearedTopZone?()
         callbacks.onMouse(InputMousePayload(
             action: .hoverExit,
             x: Float(lastDisplayPoint.x),

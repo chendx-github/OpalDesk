@@ -24,6 +24,7 @@ public final class AppModel {
     enum Tuning {
         static let minCanvasDimension: CGFloat = 200
         static let resizeDebounceNs: UInt64 = 300_000_000
+        static let fullscreenTransitionSafetyNs: UInt64 = 1_800_000_000
         static let remoteDisconnectFlushNs: UInt64 = 60_000_000
         static let appListRefreshThrottleNs: UInt64 = 1_500_000_000
         static let postWindowActionRefreshDelayNs: UInt64 = 650_000_000
@@ -169,6 +170,8 @@ public final class AppModel {
     @ObservationIgnored var activeSessionEndpoint: OpalCastEndpoint?
     @ObservationIgnored var pendingAuth = PendingConnectionAuth()
     @ObservationIgnored var resizeDebounceTask: Task<Void, Never>?
+    @ObservationIgnored var fullscreenTransitionSafetyTask: Task<Void, Never>?
+    @ObservationIgnored var isFullscreenTransitioning: Bool = false
     @ObservationIgnored var toastClearTask: Task<Void, Never>?
     @ObservationIgnored var lastRequestedConfig: (width: Int, height: Int, dpi: Int, fps: Int)?
     @ObservationIgnored var lastCanvasSize: CGSize = Tuning.defaultCanvasSize
@@ -537,6 +540,7 @@ public final class AppModel {
         hasCleanedUpOnTerminate = true
 
         resizeDebounceTask?.cancel()
+        fullscreenTransitionSafetyTask?.cancel()
         toastClearTask?.cancel()
         fileBrowserDirectoryTask?.cancel()
         fileBrowserStorageTask?.cancel()

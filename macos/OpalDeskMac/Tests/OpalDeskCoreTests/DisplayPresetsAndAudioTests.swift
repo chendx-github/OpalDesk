@@ -279,4 +279,61 @@ struct DisplayPresetsAndAudioTests {
             #expect(wire.count >= 5)
         }
     }
+
+    @Test("DisplayResizePolicy coordinates fullscreen transitions, DeX fill, and fixed-preset mirror mode")
+    func displayResizePolicyRules() {
+        #expect(DisplayResizePolicy.shouldAdaptWindowFrameOnSync(preset: .fhd1080p, isWindowFullscreen: false))
+        #expect(!DisplayResizePolicy.shouldAdaptWindowFrameOnSync(preset: .fhd1080p, isWindowFullscreen: true))
+        #expect(!DisplayResizePolicy.shouldAdaptWindowFrameOnSync(preset: .matchWindow, isWindowFullscreen: false))
+
+        // Mid-fullscreen animation always suppresses intermediate debounced canvas resizes.
+        #expect(!DisplayResizePolicy.shouldFollowCanvasSize(
+            preset: .matchWindow,
+            isWindowFullscreen: false,
+            isFullscreenTransitioning: true,
+            displayMode: .dex
+        ))
+        #expect(!DisplayResizePolicy.shouldFollowCanvasSize(
+            preset: .portrait,
+            isWindowFullscreen: true,
+            isFullscreenTransitioning: true,
+            displayMode: .dex
+        ))
+
+        // Settled fullscreen DeX fills screen even with a fixed preset; settled mirror fixed preset keeps fixed ratio.
+        #expect(DisplayResizePolicy.shouldFollowCanvasSize(
+            preset: .portrait,
+            isWindowFullscreen: true,
+            isFullscreenTransitioning: false,
+            displayMode: .dex
+        ))
+        #expect(!DisplayResizePolicy.shouldFollowCanvasSize(
+            preset: .portrait,
+            isWindowFullscreen: true,
+            isFullscreenTransitioning: false,
+            displayMode: .mirror
+        ))
+
+        let fsDexTarget = DisplayResizePolicy.resolveTargetDimensions(
+            preset: .portrait,
+            isWindowFullscreen: true,
+            displayMode: .dex,
+            canvasSize: CGSize(width: 1728, height: 1117),
+            backingScale: 2.0,
+            maxLongEdge: 2560
+        )
+        #expect(fsDexTarget.width == 2560)
+        #expect(fsDexTarget.height < 1700)
+
+        let fsMirrorFixedTarget = DisplayResizePolicy.resolveTargetDimensions(
+            preset: .portrait,
+            isWindowFullscreen: true,
+            displayMode: .mirror,
+            canvasSize: CGSize(width: 1728, height: 1117),
+            backingScale: 2.0,
+            maxLongEdge: 2560
+        )
+        #expect(fsMirrorFixedTarget.width == 1080)
+        #expect(fsMirrorFixedTarget.height == 1920)
+    }
 }

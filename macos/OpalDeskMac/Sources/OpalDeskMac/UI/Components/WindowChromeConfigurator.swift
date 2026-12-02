@@ -8,12 +8,14 @@ struct WindowChromeConfigurator: NSViewRepresentable {
     let isImmersiveCanvas: Bool
     var onWindowChanged: ((NSWindow?) -> Void)? = nil
     var onFullscreenChanged: ((Bool) -> Void)? = nil
+    var onFullscreenTransitionChanged: ((Bool) -> Void)? = nil
 
     func makeNSView(context: Context) -> ChromeConfiguratorNSView {
         let view = ChromeConfiguratorNSView()
         view.isImmersiveCanvas = isImmersiveCanvas
         view.onWindowChanged = onWindowChanged
         view.onFullscreenChanged = onFullscreenChanged
+        view.onFullscreenTransitionChanged = onFullscreenTransitionChanged
         return view
     }
 
@@ -21,6 +23,7 @@ struct WindowChromeConfigurator: NSViewRepresentable {
         nsView.isImmersiveCanvas = isImmersiveCanvas
         nsView.onWindowChanged = onWindowChanged
         nsView.onFullscreenChanged = onFullscreenChanged
+        nsView.onFullscreenTransitionChanged = onFullscreenTransitionChanged
         nsView.applyIfNeeded()
     }
 
@@ -29,6 +32,7 @@ struct WindowChromeConfigurator: NSViewRepresentable {
         var isImmersiveCanvas: Bool = false
         var onWindowChanged: ((NSWindow?) -> Void)?
         var onFullscreenChanged: ((Bool) -> Void)?
+        var onFullscreenTransitionChanged: ((Bool) -> Void)?
         private var lastAppliedMode: Bool?
         nonisolated(unsafe) private var fullscreenObservers: [NSObjectProtocol] = []
 
@@ -53,21 +57,31 @@ struct WindowChromeConfigurator: NSViewRepresentable {
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             lastAppliedMode = nil
+            guard let window else { return }
             onWindowChanged?(window)
-            if let window {
-                onFullscreenChanged?(window.styleMask.contains(.fullScreen))
-                let center = NotificationCenter.default
-                fullscreenObservers = [
-                    center.addObserver(forName: NSWindow.didEnterFullScreenNotification, object: window, queue: .main) { [weak self] _ in
-                        Task { @MainActor [weak self] in self?.onFullscreenChanged?(true) }
-                    },
-                    center.addObserver(forName: NSWindow.didExitFullScreenNotification, object: window, queue: .main) { [weak self] _ in
-                        Task { @MainActor [weak self] in self?.onFullscreenChanged?(false) }
-                    },
-                ]
-            } else {
-                onFullscreenChanged?(false)
-            }
+            onFullscreenTransitionChanged?(false)
+            onFullscreenChanged?(window.styleMask.contains(.fullScreen))
+            let center = NotificationCenter.default
+            fullscreenObservers = [
+                center.addObserver(forName: NSWindow.willEnterFullScreenNotification, object: window, queue: .main) { [weak self] _ in
+                    Task { @MainActor [weak self] in self?.onFullscreenTransitionChanged?(true) }
+                },
+                center.addObserver(forName: NSWindow.willExitFullScreenNotification, object: window, queue: .main) { [weak self] _ in
+                    Task { @MainActor [weak self] in self?.onFullscreenTransitionChanged?(true) }
+                },
+                center.addObserver(forName: NSWindow.didEnterFullScreenNotification, object: window, queue: .main) { [weak self] _ in
+                    Task { @MainActor [weak self] in
+                        self?.onFullscreenTransitionChanged?(false)
+                        self?.onFullscreenChanged?(true)
+                    }
+                },
+                center.addObserver(forName: NSWindow.didExitFullScreenNotification, object: window, queue: .main) { [weak self] _ in
+                    Task { @MainActor [weak self] in
+                        self?.onFullscreenTransitionChanged?(false)
+                        self?.onFullscreenChanged?(false)
+                    }
+                },
+            ]
             applyIfNeeded()
         }
 

@@ -39,11 +39,29 @@ extension AppModel {
         lastCanvasSize = viewSize
         lastBackingScale = backingScale
 
-        let isFullscreenFill = isWindowFullscreen && displayMode == .dex
-        guard isAuthenticated, (selectedPreset == .matchWindow || isFullscreenFill) else { return }
+        guard isAuthenticated,
+              DisplayResizePolicy.shouldFollowCanvasSize(
+                  preset: selectedPreset,
+                  isWindowFullscreen: isWindowFullscreen,
+                  isFullscreenTransitioning: isFullscreenTransitioning,
+                  displayMode: displayMode
+              )
+        else {
+            return
+        }
         resizeDebounceTask?.cancel()
         resizeDebounceTask = Task { [weak self] in
             guard await sleepCancellable(nanoseconds: Tuning.resizeDebounceNs), let self else { return }
+            guard self.isAuthenticated,
+                  DisplayResizePolicy.shouldFollowCanvasSize(
+                      preset: self.selectedPreset,
+                      isWindowFullscreen: self.isWindowFullscreen,
+                      isFullscreenTransitioning: self.isFullscreenTransitioning,
+                      displayMode: self.displayMode
+                  )
+            else {
+                return
+            }
             let target = CoordinateMapper.aspectExactAdaptiveResolution(
                 viewSize: viewSize,
                 backingScale: backingScale,
@@ -58,29 +76,48 @@ extension AppModel {
         window.toggleFullScreen(nil)
     }
 
+    public func handleMainWindowFullscreenTransition(_ isTransitioning: Bool) {
+        fullscreenTransitionSafetyTask?.cancel()
+        fullscreenTransitionSafetyTask = nil
+        isFullscreenTransitioning = isTransitioning
+        guard isTransitioning else { return }
+        resizeDebounceTask?.cancel()
+        fullscreenTransitionSafetyTask = Task { [weak self] in
+            guard await sleepCancellable(nanoseconds: Tuning.fullscreenTransitionSafetyNs), let self else { return }
+            self.isFullscreenTransitioning = false
+            self.fullscreenTransitionSafetyTask = nil
+        }
+    }
+
     public func handleMainWindowFullscreenChange(_ isFullscreen: Bool) {
+        fullscreenTransitionSafetyTask?.cancel()
+        fullscreenTransitionSafetyTask = nil
+        isFullscreenTransitioning = false
+        resizeDebounceTask?.cancel()
         guard isWindowFullscreen != isFullscreen else { return }
         isWindowFullscreen = isFullscreen
         guard isAuthenticated else { return }
-        if !isFullscreen && selectedPreset != .matchWindow {
+        if DisplayResizePolicy.shouldAdaptWindowFrameOnSync(preset: selectedPreset, isWindowFullscreen: isFullscreen) {
             adaptMainWindowToPresetIfNeeded(selectedPreset)
         }
         let target = resolveCurrentTargetDimensions()
-        sendResizeIfNeeded(width: target.width, height: target.height, dpi: selectedDPI, force: true)
+        sendResizeIfNeeded(width: target.width, height: target.height, dpi: selectedDPI, force: false)
     }
 
     public func selectResolutionPreset(_ preset: DisplayResolutionPreset) {
         selectedPreset = preset
         preferences.resolutionPreset = preset
+        resizeDebounceTask?.cancel()
         adaptMainWindowToPresetIfNeeded(preset)
         guard isAuthenticated else { return }
         let target = resolveCurrentTargetDimensions()
-        sendResizeIfNeeded(width: target.width, height: target.height, dpi: selectedDPI, force: true)
+        sendResizeIfNeeded(width: target.width, height: target.height, dpi: selectedDPI, force: false)
     }
 
     public func selectDPI(_ dpi: Int) {
         selectedDPI = dpi
         preferences.defaultDPI = dpi
+        resizeDebounceTask?.cancel()
         guard isAuthenticated else { return }
         let target = resolveCurrentTargetDimensions()
         sendResizeIfNeeded(width: target.width, height: target.height, dpi: dpi, force: false)
@@ -88,6 +125,7 @@ extension AppModel {
 
     public func applyTargetFPS(_ fps: Int) {
         preferences.targetFPS = fps
+        resizeDebounceTask?.cancel()
         guard isAuthenticated else { return }
         let target = resolveCurrentTargetDimensions()
         sendResizeIfNeeded(width: target.width, height: target.height, dpi: selectedDPI, force: false)
@@ -95,12 +133,14 @@ extension AppModel {
 
     public func applyBitrateKbps(_ bitrateKbps: Int) {
         preferences.bitrateKbps = DisplayPresets.clampBitrateKbps(bitrateKbps)
+        resizeDebounceTask?.cancel()
         guard isAuthenticated else { return }
         let target = resolveCurrentTargetDimensions()
         sendResizeIfNeeded(width: target.width, height: target.height, dpi: selectedDPI, force: true)
     }
 
     public func toggleDisplayMode() {
+        resizeDebounceTask?.cancel()
         let nextMode: OpalCastDisplayMode = (displayMode == .dex) ? .mirror : .dex
         displayMode = nextMode
         streamBridge.sendSystemAction(.toggleDisplayMode, arg: Int32(nextMode.rawValue), isAuthenticated: isAuthenticated)
@@ -312,16 +352,19 @@ extension AppModel {
 
     func syncCanvasSizeAfterAuth() {
         guard isAuthenticated else { return }
-        if selectedPreset != .matchWindow && !isWindowFullscreen {
+        if DisplayResizePolicy.shouldAdaptWindowFrameOnSync(preset: selectedPreset, isWindowFullscreen: isWindowFullscreen) {
             adaptMainWindowToPresetIfNeeded(selectedPreset)
             return
         }
-        guard lastCanvasSize.width >= Tuning.minCanvasDimension, lastCanvasSize.height >= Tuning.minCanvasDimension else { return }
-        let target = CoordinateMapper.aspectExactAdaptiveResolution(
-            viewSize: lastCanvasSize,
-            backingScale: lastBackingScale,
-            maxLongEdge: effectiveAdaptiveMaxLongEdge()
-        )
+        if DisplayResizePolicy.shouldFollowCanvasSize(
+            preset: selectedPreset,
+            isWindowFullscreen: isWindowFullscreen,
+            isFullscreenTransitioning: isFullscreenTransitioning,
+            displayMode: displayMode
+        ) {
+            guard lastCanvasSize.width >= Tuning.minCanvasDimension, lastCanvasSize.height >= Tuning.minCanvasDimension else { return }
+        }
+        let target = resolveCurrentTargetDimensions()
         sendResizeIfNeeded(width: target.width, height: target.height, dpi: selectedDPI, force: false)
     }
 
@@ -398,11 +441,11 @@ extension AppModel {
     }
 
     func resolveCurrentTargetDimensions() -> (width: Int, height: Int) {
-        if !(isWindowFullscreen && displayMode == .dex), let fixed = selectedPreset.fixedSize {
-            return fixed
-        }
-        return CoordinateMapper.aspectExactAdaptiveResolution(
-            viewSize: lastCanvasSize,
+        DisplayResizePolicy.resolveTargetDimensions(
+            preset: selectedPreset,
+            isWindowFullscreen: isWindowFullscreen,
+            displayMode: displayMode,
+            canvasSize: lastCanvasSize,
             backingScale: lastBackingScale,
             maxLongEdge: effectiveAdaptiveMaxLongEdge()
         )
