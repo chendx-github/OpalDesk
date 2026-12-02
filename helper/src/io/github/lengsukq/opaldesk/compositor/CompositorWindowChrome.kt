@@ -237,10 +237,12 @@ internal fun BoxScope.ResizeHandleZone(
     onCommitFrame: (WindowRect) -> Unit,
     onDragCancelled: () -> Unit,
     showGrip: Boolean = false,
+    topBarDp: Float = CompositorGeometry.TOP_BAR_DP,
 ) {
     val latestWin by rememberUpdatedState(window)
     val latestHeaderPx by rememberUpdatedState(headerHeightPx)
     val latestGetFrameCoords by rememberUpdatedState(getFrameCoords)
+    val latestTopBarDp by rememberUpdatedState(topBarDp)
     val latestOnStart by rememberUpdatedState(onDragStarted)
     val latestOnLive by rememberUpdatedState(onLiveFrameChanged)
     val latestOnCommit by rememberUpdatedState(onCommitFrame)
@@ -299,6 +301,7 @@ internal fun BoxScope.ResizeHandleZone(
                                         canvasW,
                                         canvasH,
                                         densityVal,
+                                        latestTopBarDp,
                                     )
                                     // Smooth 120fps client GPU frame scaling during drag;
                                     // avoid mid-drag VirtualDisplay.resize storms that desync SurfaceFlinger/WM.

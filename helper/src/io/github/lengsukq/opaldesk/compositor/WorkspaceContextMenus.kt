@@ -39,6 +39,7 @@ internal fun WorkspaceContextMenusHost(
     canvasH: Int,
     densityVal: Float,
     effectiveDockInsetDp: Float,
+    effectiveTopBarDp: Float = CompositorGeometry.TOP_BAR_DP,
     canControlPhoneTrackpad: Boolean,
     onPickCustomWallpaper: () -> Unit,
     onOpenConsole: () -> Unit,
@@ -59,6 +60,7 @@ internal fun WorkspaceContextMenusHost(
             canvasW = canvasW,
             canvasH = canvasH,
             density = densityVal,
+            topBarDp = effectiveTopBarDp,
         )
         io.github.lengsukq.opaldesk.ui.GuideIconContextMenu(
             onOpenGuide = { ui.showFeatureGuide = true },
@@ -82,13 +84,14 @@ internal fun WorkspaceContextMenusHost(
         val wallpaperPreset by AppPrefs.wallpaperPresetFlow.collectAsState()
         val customWallpaperPath by AppPrefs.customWallpaperPathFlow.collectAsState()
         val showDesktopGuideIcon by AppPrefs.showDesktopGuideIconFlow.collectAsState()
+        val topBarVisible by AppPrefs.topBarVisibleFlow.collectAsState()
         val phoneTrackpadVisible by ExternalTrackpadBridge.phoneTrackpadVisibleFlow.collectAsState()
 
         val isCurrentlyDark = OpalPalette.isDark
         val menuW = with(density) { 252.dp.toPx() }.roundToInt()
-        val baseMenuDp = ((if (customWallpaperPath.isNotBlank()) 486f else 450f) +
+        val baseMenuDp = ((if (customWallpaperPath.isNotBlank()) 524f else 488f) +
             (if (canControlPhoneTrackpad) 38f else 0f) +
-            (if (!showDesktopGuideIcon) 38f else 0f)).coerceAtMost(560f)
+            (if (!showDesktopGuideIcon) 38f else 0f)).coerceAtMost(590f)
         val menuH = with(density) { baseMenuDp.dp.toPx() }.roundToInt()
         val (xPx, yPx) = CompositorGeometry.computeAnchoredMenuPosition(
             anchorX = pos.x.roundToInt(),
@@ -98,6 +101,7 @@ internal fun WorkspaceContextMenusHost(
             canvasW = canvasW,
             canvasH = canvasH,
             density = densityVal,
+            topBarDp = effectiveTopBarDp,
         )
         DesktopWallpaperContextMenu(
             wallpaperPreset = wallpaperPreset,
@@ -106,6 +110,10 @@ internal fun WorkspaceContextMenusHost(
             phoneTrackpadVisible = phoneTrackpadVisible,
             showDesktopGuideIcon = showDesktopGuideIcon,
             isWidgetEditMode = ui.isWidgetEditMode,
+            topBarVisible = topBarVisible,
+            onToggleTopBarVisible = {
+                TopMenuBarPolicy.toggleTopBarVisible(ctx, !topBarVisible)
+            },
             onOpenWidgetStore = { ui.showWidgetStore = true },
             onOpenDexSettings = {
                 ui.openDexSettings(DexSettingsCategory.APPEARANCE)
@@ -118,11 +126,13 @@ internal fun WorkspaceContextMenusHost(
             },
             onOpenControlCenter = {
                 ui.dismissAllPopovers()
+                ui.controlCenterAnchor = PopoverAnchorSource.DOCK
                 ui.controlCenterInitialTab = 0
                 ui.showControlCenter = true
             },
             onOpenNotifications = {
                 ui.dismissAllPopovers()
+                ui.notificationCenterAnchor = PopoverAnchorSource.DOCK
                 ui.showNotificationCenter = true
                 io.github.lengsukq.opaldesk.notifications.OpalNotificationStore.refreshAccessState(ctx)
                 io.github.lengsukq.opaldesk.notifications.OpalNotificationStore.requestSync()
@@ -138,6 +148,7 @@ internal fun WorkspaceContextMenusHost(
                 Toast.makeText(ctx, ctx.getString(R.string.display_wallpaper_restored_toast), Toast.LENGTH_SHORT).show()
             },
             onOpenTilingMenu = {
+                ui.controlCenterAnchor = PopoverAnchorSource.DOCK
                 ui.controlCenterInitialTab = 1
                 ui.showControlCenter = true
             },
@@ -180,7 +191,7 @@ internal fun WorkspaceContextMenusHost(
             val (x, y) = CompositorGeometry.computeAnchoredMenuPosition(
                 request.anchor.x.roundToInt(), request.anchor.y.roundToInt(),
                 with(density) { width.roundToPx() }, with(density) { height.roundToPx() },
-                canvasW, canvasH, densityVal,
+                canvasW, canvasH, densityVal, effectiveTopBarDp,
             )
             Box(
                 Modifier.fillMaxSize().zIndex(10_051f)
@@ -228,6 +239,7 @@ internal fun WorkspaceContextMenusHost(
             canvasW = canvasW,
             canvasH = canvasH,
             density = densityVal,
+            topBarDp = effectiveTopBarDp,
         )
         TaskbarContextMenuPopover(
             pkg = targetPkg,
@@ -256,7 +268,7 @@ internal fun WorkspaceContextMenusHost(
             onSnapLeft = {
                 if (win != null) {
                     val r = CompositorGeometry.computeSnapPreviewRect(
-                        BridgeProtocol.Presentation.SNAP_LEFT, canvasW, canvasH, densityVal, effectiveDockInsetDp,
+                        BridgeProtocol.Presentation.SNAP_LEFT, canvasW, canvasH, densityVal, effectiveDockInsetDp, effectiveTopBarDp,
                     )
                     BridgeClient.updateWindowFrameAsync(
                         win.windowId, r.left, r.top, r.right, r.bottom,
@@ -267,7 +279,7 @@ internal fun WorkspaceContextMenusHost(
             onSnapRight = {
                 if (win != null) {
                     val r = CompositorGeometry.computeSnapPreviewRect(
-                        BridgeProtocol.Presentation.SNAP_RIGHT, canvasW, canvasH, densityVal, effectiveDockInsetDp,
+                        BridgeProtocol.Presentation.SNAP_RIGHT, canvasW, canvasH, densityVal, effectiveDockInsetDp, effectiveTopBarDp,
                     )
                     BridgeClient.updateWindowFrameAsync(
                         win.windowId, r.left, r.top, r.right, r.bottom,

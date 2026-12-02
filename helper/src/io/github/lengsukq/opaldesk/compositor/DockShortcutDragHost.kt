@@ -88,6 +88,7 @@ internal fun DockShortcutDragHost(
     canvasW: Int = 0,
     canvasH: Int = 0,
     dockPosition: DockPosition = DockPosition.BOTTOM,
+    topBarDp: Float = io.github.lengsukq.opaldesk.protocol.CompositorGeometry.TOP_BAR_DP,
     windows: List<CompositorWindow> = emptyList(),
     content: @Composable () -> Unit,
 ) {
@@ -104,6 +105,7 @@ internal fun DockShortcutDragHost(
     val grid = ui.desktopDropGrid
     val latestWindows by rememberUpdatedState(windows)
     val latestDockPosition by rememberUpdatedState(dockPosition)
+    val latestTopBarDp by rememberUpdatedState(topBarDp)
     val latestCanvasW by rememberUpdatedState(canvasW)
     val latestCanvasH by rememberUpdatedState(canvasH)
     val dockPinnedPkgs by AppPrefs.dockPinnedFlow.collectAsState()
@@ -115,6 +117,7 @@ internal fun DockShortcutDragHost(
                 density = density,
                 dockPosition = latestDockPosition,
                 dockBounds = dockBounds,
+                topBarDp = latestTopBarDp,
             )
         } else {
             null

@@ -81,6 +81,10 @@ internal fun BoxScope.WorkspaceWindowLayer(
     canvasH: Int,
     isCompactWidth: Boolean,
     effectiveDockInsetDp: Float,
+    topBarVisible: Boolean = false,
+    effectiveTopBarDp: Float = CompositorGeometry.TOP_BAR_DP,
+    effectiveTopWorkInsetDp: Float = CompositorGeometry.TOP_BAR_DP,
+    activeSlotLabel: String = "",
     shortcutRowsPerCol: Int,
     fullscreenWin: CompositorWindow?,
     isExternalMonitor: Boolean,
@@ -104,6 +108,11 @@ internal fun BoxScope.WorkspaceWindowLayer(
     val dockOpacity by AppPrefs.dockOpacityFlow.collectAsState()
     val dockScale by AppPrefs.dockScaleFlow.collectAsState()
     val dockCustom by remember(ctx) { io.github.lengsukq.opaldesk.prefs.DockCustomizationStore.observe(ctx) }.collectAsState()
+    val effectiveDockPos = io.github.lengsukq.opaldesk.prefs.DockCustomizationStore.resolveEffectivePosition(
+        position = dockCustom.position,
+        orbMode = dockCustom.orbMode,
+        topBarVisible = topBarVisible,
+    )
     val dockEdgeInsets = DockAppearancePolicy.computeEdgeInsetsDp(
         visible = dockVisible,
         scale = dockScale,
@@ -112,7 +121,7 @@ internal fun BoxScope.WorkspaceWindowLayer(
         floatingStyle = dockCustom.floatingStyle,
         autoHide = dockCustom.autoHide,
         orbMode = dockCustom.orbMode,
-        position = dockCustom.position,
+        position = effectiveDockPos,
     )
     val showDesktopGuideIcon by AppPrefs.showDesktopGuideIconFlow.collectAsState()
     val notifications by io.github.lengsukq.opaldesk.notifications.OpalNotificationStore.notificationsFlow.collectAsState()
@@ -246,6 +255,7 @@ internal fun BoxScope.WorkspaceWindowLayer(
                 },
                 onOpenControlCenter = {
                     ui.dismissAllPopovers()
+                    ui.controlCenterAnchor = PopoverAnchorSource.DOCK
                     ui.controlCenterInitialTab = 0
                     ui.showControlCenter = true
                 },
@@ -294,6 +304,7 @@ internal fun BoxScope.WorkspaceWindowLayer(
                 },
                 onOpenNotifications = {
                     ui.dismissAllPopovers()
+                    ui.notificationCenterAnchor = PopoverAnchorSource.DOCK
                     ui.showNotificationCenter = true
                     io.github.lengsukq.opaldesk.notifications.OpalNotificationStore.refreshAccessState(ctx)
                     io.github.lengsukq.opaldesk.notifications.OpalNotificationStore.requestSync()
@@ -369,7 +380,7 @@ internal fun BoxScope.WorkspaceWindowLayer(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(
-                    top = (CompositorGeometry.TOP_BAR_DP + dockEdgeInsets.top + 10f).dp,
+                    top = (effectiveTopBarDp + dockEdgeInsets.top + 10f).dp,
                     bottom = (dockEdgeInsets.bottom + 10f).dp,
                     start = (dockEdgeInsets.left + 10f).dp,
                     end = (dockEdgeInsets.right + 10f).dp,
@@ -407,6 +418,7 @@ internal fun BoxScope.WorkspaceWindowLayer(
                 canvasW = canvasW,
                 canvasH = canvasH,
                 dockInsetDp = effectiveDockInsetDp,
+                topBarDp = effectiveTopWorkInsetDp,
                 occludedByFullscreen = (fullscreenWin != null && win.windowId != fullscreenWin.windowId),
                 onSnapPreviewChanged = { ui.snapPreviewRect = it },
                 onWindowInteraction = { ui.dexSettingsFocused = false },
@@ -421,7 +433,109 @@ internal fun BoxScope.WorkspaceWindowLayer(
         }
     }
 
-    if (fullscreenWin != null && !suppressFullscreenExitOverlay) {
+    // Optional Global 28dp Translucent Workstation Top Menu Bar (default OFF; hidden during true app fullscreen)
+    if (fullscreenWin == null && topBarVisible) {
+        val focusedWin = scene.focusedWindow
+        val focusedTitle = focusedWin?.let { rememberWindowAppTitle(it, appLabels[it.appKey]) }.orEmpty()
+        MacDesktopMenuBar(
+            focusedWindow = focusedWin,
+            focusedWindowTitle = focusedTitle,
+            activeSlotLabel = activeSlotLabel,
+            tray = trayInfo,
+            isExternalMonitor = isExternalMonitor,
+            hostScreenOff = status.hostScreenOff,
+            showHostScreenToggle = isExternalMonitor || remote.connected || status.hostScreenOff,
+            isCompactWidth = isCompactWidth,
+            showWorkstationMenu = ui.showWorkstationMenu,
+            showTilingPopover = ui.showTilingPopover,
+            showControlCenter = ui.showControlCenter,
+            showDpiPopover = ui.showDpiPopover,
+            notificationCount = notifications.size,
+            showNotificationCenter = ui.showNotificationCenter,
+            doNotDisturb = doNotDisturb,
+            showPhoneTrackpadButton = canControlPhoneTrackpad,
+            phoneTrackpadVisible = phoneTrackpadVisible,
+            showDockFallbackActions = TopMenuBarPolicy.shouldShowDockFallbackActions(dockVisible, dockCustom.orbMode),
+            showAppDrawer = ui.showAppDrawer,
+            showExpose = ui.showExposeOverview,
+            showSpotlight = ui.showSpotlight,
+            onToggleWorkstationMenu = {
+                val next = !ui.showWorkstationMenu
+                ui.dismissAllPopovers()
+                ui.showWorkstationMenu = next
+            },
+            onToggleAppDrawer = {
+                val next = !ui.showAppDrawer
+                ui.dismissAllPopovers()
+                ui.showAppDrawer = next
+            },
+            onToggleExpose = {
+                val next = !ui.showExposeOverview
+                ui.dismissAllPopovers()
+                ui.showExposeOverview = next
+            },
+            onToggleTilingPopover = {
+                val next = !ui.showTilingPopover
+                ui.dismissAllPopovers()
+                ui.showTilingPopover = next
+            },
+            onOpenSlotsTab = {
+                val next = !(ui.showControlCenter && ui.controlCenterInitialTab == 1)
+                ui.dismissAllPopovers()
+                ui.controlCenterAnchor = PopoverAnchorSource.TOP_BAR
+                ui.controlCenterInitialTab = 1
+                ui.showControlCenter = next
+            },
+            onToggleSpotlight = {
+                val next = !ui.showSpotlight
+                ui.dismissAllPopovers()
+                if (next) {
+                    spotlightController.resetSelection()
+                    ui.showSpotlight = true
+                }
+            },
+            onTogglePhoneTrackpad = {
+                ui.dismissAllPopovers()
+                togglePhoneTrackpadAction(ctx, phoneTrackpadVisible, onOpenConsole)
+            },
+            onToggleHostScreenPower = { screenOn ->
+                toggleHostScreenPowerAction(ctx, screenOn)
+            },
+            onToggleDpiPopover = {
+                val next = !ui.showDpiPopover
+                ui.dismissAllPopovers()
+                ui.showDpiPopover = next
+            },
+            onToggleNotificationCenter = {
+                val next = !ui.showNotificationCenter
+                ui.dismissAllPopovers()
+                ui.notificationCenterAnchor = PopoverAnchorSource.TOP_BAR
+                ui.showNotificationCenter = next
+                if (next) {
+                    io.github.lengsukq.opaldesk.notifications.OpalNotificationStore.refreshAccessState(ctx)
+                    io.github.lengsukq.opaldesk.notifications.OpalNotificationStore.requestSync()
+                }
+            },
+            onToggleFullscreen = {
+                val focused = scene.focusedWindow ?: return@MacDesktopMenuBar
+                ui.dismissAllPopovers()
+                BridgeClient.sendWindowActionAsync(
+                    focused.windowId,
+                    BridgeProtocol.WinAction.TOGGLE_FULLSCREEN,
+                )
+            },
+            onToggleControlCenter = {
+                val next = !ui.showControlCenter
+                ui.dismissAllPopovers()
+                ui.controlCenterAnchor = PopoverAnchorSource.TOP_BAR
+                ui.controlCenterInitialTab = 0
+                ui.showControlCenter = next
+            },
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .zIndex(10_012f),
+        )
+    } else if (fullscreenWin != null && !suppressFullscreenExitOverlay) {
         // Unobtrusive top-center pull-down handle to exit fullscreen or return to desktop
         // (suppressed on remote cast displays where the outer receiver already owns the single top-center pill).
         FullscreenExitOverlay(
@@ -478,6 +592,7 @@ internal fun BoxScope.WorkspaceWindowLayer(
             onOpenControlCenter = {
                 val next = !ui.showControlCenter
                 ui.dismissAllPopovers()
+                ui.controlCenterAnchor = PopoverAnchorSource.FULLSCREEN_BAR
                 ui.controlCenterInitialTab = 0
                 ui.showControlCenter = next
             },
@@ -488,7 +603,7 @@ internal fun BoxScope.WorkspaceWindowLayer(
         )
     }
 
-    // Bottom Centered Floating Liquid Frosted Glass Dock (hidden during true app fullscreen or when disabled)
+    // Bottom/Edge Floating Liquid Frosted Glass Dock (hidden during true app fullscreen or when disabled)
     if (fullscreenWin == null && dockVisible) {
         DesktopDockOrbHost(
             allApps = ui.allApps,
@@ -531,12 +646,14 @@ internal fun BoxScope.WorkspaceWindowLayer(
             onToggleControlCenter = {
                 val next = !ui.showControlCenter
                 ui.dismissAllPopovers()
+                ui.controlCenterAnchor = PopoverAnchorSource.DOCK
                 ui.controlCenterInitialTab = 0
                 ui.showControlCenter = next
             },
             onToggleNotificationCenter = {
                 val next = !ui.showNotificationCenter
                 ui.dismissAllPopovers()
+                ui.notificationCenterAnchor = PopoverAnchorSource.DOCK
                 ui.showNotificationCenter = next
                 if (next) {
                     io.github.lengsukq.opaldesk.notifications.OpalNotificationStore.refreshAccessState(ctx)
@@ -574,9 +691,11 @@ internal fun BoxScope.WorkspaceWindowLayer(
                 ui.dismissAllPopovers()
                 ui.contextMenuTarget = Triple(appKey, win, rootPos)
             },
+            topBarVisible = topBarVisible,
+            topBarDp = effectiveTopBarDp,
             modifier = Modifier.zIndex(10_010f),
         )
-    } else if (fullscreenWin == null && !dockVisible) {
+    } else if (fullscreenWin == null && TopMenuBarPolicy.shouldShowHiddenDockPill(dockVisible, topBarVisible)) {
         HiddenDockQuickPill(
             onOpenApps = {
                 val next = !ui.showSpotlight
@@ -589,6 +708,7 @@ internal fun BoxScope.WorkspaceWindowLayer(
             onOpenControlCenter = {
                 val next = !ui.showControlCenter
                 ui.dismissAllPopovers()
+                ui.controlCenterAnchor = PopoverAnchorSource.DOCK
                 ui.controlCenterInitialTab = 0
                 ui.showControlCenter = next
             },

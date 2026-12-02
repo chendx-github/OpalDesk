@@ -32,8 +32,12 @@ import io.github.lengsukq.opaldesk.external.ExternalAutoLaunchState
 import io.github.lengsukq.opaldesk.external.ExternalDisplayPolicy
 import io.github.lengsukq.opaldesk.external.ExternalDisplayTransport
 import io.github.lengsukq.opaldesk.external.ExternalTrackpadBridge
+import io.github.lengsukq.opaldesk.external.ResolutionOutputChannel
+import io.github.lengsukq.opaldesk.external.SlotResolutionEvalInput
+import io.github.lengsukq.opaldesk.external.SlotResolutionPolicy
 import io.github.lengsukq.opaldesk.external.WirelessDisplayHelper
 import io.github.lengsukq.opaldesk.prefs.AppPrefs
+import io.github.lengsukq.opaldesk.prefs.ProfileConfigStore
 import io.github.lengsukq.opaldesk.protocol.BridgeProtocol
 import io.github.lengsukq.opaldesk.protocol.PendingPairingRequest
 import io.github.lengsukq.opaldesk.service.BridgeServiceLifecyclePolicy
@@ -697,43 +701,51 @@ class BridgeService : Service() {
             primary.displayId != ExternalAutoLaunchState.tracker.snapshotDismissedDisplayId() &&
             primary.displayId != ExternalAutoLaunchState.tracker.snapshotLastProjectedDisplayId()
         if (shouldInspectNewPrimary && BridgeClient.statusFlow.value.connected) {
-            when {
-                AppPrefs.isAutoCustomResolutionEnabled(this) -> {
-                    val pref = AppPrefs.getDefaultCustomResolution(this)
-                    if (pref.width != primary.width || pref.height != primary.height) {
-                        BridgeClient.setExternalDisplayModeAsync(
-                            primary.displayId,
-                            pref.width,
-                            pref.height,
-                            pref.fps.toFloat(),
-                        )
-                    }
-                }
-                AppPrefs.isExternalNative1To1Enabled(this) -> {
-                    BridgeClient.setExternalDisplayModeAsync(
-                        primary.displayId,
-                        primary.nativeWidth,
-                        primary.nativeHeight,
-                        0f,
-                        scalingMode = BridgeProtocol.ExternalScaling.NATIVE_1TO1,
-                    )
-                }
-                primary.hasAnisotropyDistortion || primary.logicalMirrorCollapsed -> {
+            ProfileConfigStore.hydrate(this)
+            val storeState = ProfileConfigStore.stateFlow.value
+            val activeSlot = if (storeState.autoMatchTargetSlot) {
+                val target = ProfileConfigStore.resolveDisplayTarget(
+                    isExternalMonitor = true,
+                    remoteConnected = false,
+                    externalDisplayName = primary.name,
+                    externalWidth = primary.width,
+                    externalHeight = primary.height,
+                    externalNativeWidth = primary.nativeWidth,
+                    externalNativeHeight = primary.nativeHeight,
+                )
+                val (matched, changed) = ProfileConfigStore.autoSelectSlotForTarget(this, target)
+                if (changed) {
                     OpalLogStore.i(
-                        "OpalExtDesktop",
-                        "Auto-normalizing external displayId=${primary.displayId} to native " +
-                            "${primary.nativeWidth}x${primary.nativeHeight} " +
-                            "(anisotropy=${primary.hasAnisotropyDistortion}, mirrorCollapsed=${primary.logicalMirrorCollapsed})",
+                        "Slots",
+                        "Auto-matched external display '${primary.name}' (${target.key}) -> Slot ${matched.id + 1} '${matched.name}'",
                     )
-                    BridgeClient.setExternalDisplayModeAsync(
-                        primary.displayId,
-                        primary.nativeWidth,
-                        primary.nativeHeight,
-                        0f,
-                        scalingMode = BridgeProtocol.ExternalScaling.SMART_AUTO,
-                    )
+                    BridgeClient.syncProfileToDaemonAsync(matched)
                 }
+                matched
+            } else {
+                storeState.workingConfig
             }
+            val action = SlotResolutionPolicy.evaluate(
+                SlotResolutionEvalInput(
+                    channel = ResolutionOutputChannel.EXTERNAL_DISPLAY,
+                    slot = activeSlot,
+                    currentWidth = primary.width,
+                    currentHeight = primary.height,
+                    currentFps = primary.refreshRateHz,
+                    nativeWidth = primary.nativeWidth,
+                    nativeHeight = primary.nativeHeight,
+                    isCustomSizeOverride = primary.isCustomSizeOverride,
+                    hasAnisotropyDistortion = primary.hasAnisotropyDistortion,
+                    mirrorCollapsed = primary.logicalMirrorCollapsed,
+                    restoreNativeIfUnset = false,
+                ),
+            )
+            BridgeClient.dispatchSlotResolutionAction(
+                targetDisplayId = primary.displayId,
+                action = action,
+                slotId = activeSlot.id,
+                reason = "external_connect",
+            )
             if (ExternalAutoLaunchState.tracker.shouldAutoProject(primary.displayId, autoExternalEnabled)) {
                 projectToExternalDisplay(this, primary.displayId, primary.transport, primary.isPresentationCapable)
             }

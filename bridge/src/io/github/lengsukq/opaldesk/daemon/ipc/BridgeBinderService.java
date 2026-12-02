@@ -311,9 +311,10 @@ public final class BridgeBinderService extends Binder {
                 int canvasH = data.readInt();
                 int canvasDpi = data.readInt();
                 int dockInsetDp = (data.dataAvail() >= 4) ? data.readInt() : -1;
+                int topBarInsetDp = (data.dataAvail() >= 4) ? data.readInt() : -1;
                 int prevInputMode = config.getInputBackendMode();
                 int prevMaxVd = config.getMaxActiveDisplays();
-                config.updateRuntimeConfig(inputMode, maxVd, canvasW, canvasH, canvasDpi, dockInsetDp);
+                config.updateRuntimeConfig(inputMode, maxVd, canvasW, canvasH, canvasDpi, dockInsetDp, topBarInsetDp);
                 if (maxVd >= DaemonConfig.MIN_MAX_VD && maxVd <= DaemonConfig.HARD_MAX_VD) {
                     compositor.setConfiguredMaxDisplays(config.getMaxActiveDisplays());
                 }

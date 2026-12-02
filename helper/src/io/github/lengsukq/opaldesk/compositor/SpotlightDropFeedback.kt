@@ -58,7 +58,11 @@ internal object SpotlightDropPolicy {
         } else {
             topBarPx + 10f * density
         }
-        val hitTop = if (topDock != null) (visualTop - 4f * density).coerceAtLeast(topDock.bottom) else 0f
+        val hitTop = when {
+            topDock != null -> (visualTop - 4f * density).coerceAtLeast(topDock.bottom)
+            topBarPx > 0f -> (visualTop - 4f * density).coerceAtLeast(topBarPx)
+            else -> 0f
+        }
         val hitBottom = (visualTop + pillH + 10f * density).coerceAtMost(safeH)
         return Rect(left, hitTop, (left + pillW).coerceAtMost(safeW), hitBottom.coerceAtLeast(hitTop + 1f))
     }

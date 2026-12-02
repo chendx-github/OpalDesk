@@ -74,13 +74,17 @@ public final class DaemonConfig {
         }
 
         public IntRect toCanvasRect(int canvasW, int canvasH, int canvasDpi) {
+            return toCanvasRect(canvasW, canvasH, canvasDpi, DisplayGeometryUtil.TOP_BAR_HEIGHT_DP);
+        }
+
+        public IntRect toCanvasRect(int canvasW, int canvasH, int canvasDpi, int topBarInsetDp) {
             int w = Math.max(360, canvasW);
             int h = Math.max(360, canvasH);
             int l = Math.round(leftRatio * w);
             int t = Math.round(topRatio * h);
             int r = Math.round(rightRatio * w);
             int b = Math.round(bottomRatio * h);
-            return DisplayGeometryUtil.clampWindowFrame(new IntRect(l, t, r, b), w, h, canvasDpi);
+            return WindowSnapGeometry.clampWindowFrame(new IntRect(l, t, r, b), w, h, canvasDpi, topBarInsetDp);
         }
 
         public static SavedWindowBounds fromCanvasRect(
@@ -166,6 +170,7 @@ public final class DaemonConfig {
     private int canvasHeight = 1200;
     private int canvasDpi = 240;
     private int dockReservedBottomDp = DisplayGeometryUtil.DOCK_RESERVED_BOTTOM_DP;
+    private int topBarReservedDp = DisplayGeometryUtil.TOP_BAR_HEIGHT_DP;
     private int maxActiveDisplays = DEFAULT_ROOTLESS_MAX_VD;
     private int inputBackendMode = BridgeProtocol.INPUT_BACKEND_AUTO;
     private int targetFps = 0; // 0 = auto match display refresh rate
@@ -375,6 +380,10 @@ public final class DaemonConfig {
 
     public int getDockReservedBottomDp() {
         synchronized (lock) { return dockReservedBottomDp; }
+    }
+
+    public int getTopBarReservedDp() {
+        synchronized (lock) { return topBarReservedDp; }
     }
 
     public int getMaxActiveDisplays() {
@@ -616,10 +625,15 @@ public final class DaemonConfig {
     }
 
     public void updateRuntimeConfig(int inputMode, int maxVd, int workW, int workH, int workDpi) {
-        updateRuntimeConfig(inputMode, maxVd, workW, workH, workDpi, -1);
+        updateRuntimeConfig(inputMode, maxVd, workW, workH, workDpi, -1, -1);
     }
 
     public void updateRuntimeConfig(int inputMode, int maxVd, int workW, int workH, int workDpi, int dockInsetDp) {
+        updateRuntimeConfig(inputMode, maxVd, workW, workH, workDpi, dockInsetDp, -1);
+    }
+
+    public void updateRuntimeConfig(
+            int inputMode, int maxVd, int workW, int workH, int workDpi, int dockInsetDp, int topBarInsetDp) {
         synchronized (lock) {
             if (inputMode >= BridgeProtocol.INPUT_BACKEND_AUTO && inputMode <= BridgeProtocol.INPUT_BACKEND_UHID) {
                 this.inputBackendMode = inputMode;
@@ -636,6 +650,9 @@ public final class DaemonConfig {
             }
             if (dockInsetDp >= 0) {
                 this.dockReservedBottomDp = Math.min(200, dockInsetDp);
+            }
+            if (topBarInsetDp >= 0) {
+                this.topBarReservedDp = Math.min(160, topBarInsetDp);
             }
         }
         saveMainConf();

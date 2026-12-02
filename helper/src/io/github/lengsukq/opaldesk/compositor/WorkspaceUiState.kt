@@ -17,6 +17,12 @@ import io.github.lengsukq.opaldesk.settings.DexSettingsCategory
  * Keeping these mutable states in a single @Stable holder avoids 80-parameter lambda captures
  * (which can exceed the 255-register DEX threshold under R8 full-mode optimization).
  */
+enum class PopoverAnchorSource {
+    DOCK,
+    TOP_BAR,
+    FULLSCREEN_BAR,
+}
+
 @Stable
 class WorkspaceUiState(initialSpotlightPulse: Long) {
     var allApps by mutableStateOf<List<InstalledAppEntry>>(emptyList())
@@ -26,8 +32,12 @@ class WorkspaceUiState(initialSpotlightPulse: Long) {
     var showAppDrawer by mutableStateOf(false)
     var showExposeOverview by mutableStateOf(false)
     var showExposeTools by mutableStateOf(false)
+    var showWorkstationMenu by mutableStateOf(false)
+    var showTilingPopover by mutableStateOf(false)
     var showControlCenter by mutableStateOf(false)
     var controlCenterInitialTab by mutableIntStateOf(0)
+    var controlCenterAnchor by mutableStateOf(PopoverAnchorSource.DOCK)
+    var notificationCenterAnchor by mutableStateOf(PopoverAnchorSource.DOCK)
     var showDexSettings by mutableStateOf(false)
     var dexSettingsMinimized by mutableStateOf(false)
         private set
@@ -126,6 +136,8 @@ class WorkspaceUiState(initialSpotlightPulse: Long) {
         showSpotlight ||
             showAppDrawer ||
             showExposeOverview ||
+            showWorkstationMenu ||
+            showTilingPopover ||
             contextMenuTarget != null ||
             guideIconMenuPos != null ||
             wallpaperMenuPos != null ||
@@ -148,6 +160,8 @@ class WorkspaceUiState(initialSpotlightPulse: Long) {
         showSpotlight ||
             showAppDrawer ||
             showExposeOverview ||
+            showWorkstationMenu ||
+            showTilingPopover ||
             showControlCenter ||
             showDexSettings ||
             showDpiPopover ||
@@ -183,6 +197,8 @@ class WorkspaceUiState(initialSpotlightPulse: Long) {
             showImePopover -> showImePopover = false
             showResolutionModal -> showResolutionModal = false
             showDpiPopover -> showDpiPopover = false
+            showTilingPopover -> showTilingPopover = false
+            showWorkstationMenu -> showWorkstationMenu = false
             showNotificationCenter -> showNotificationCenter = false
             showControlCenter -> showControlCenter = false
             showSpotlight -> showSpotlight = false
@@ -203,6 +219,8 @@ class WorkspaceUiState(initialSpotlightPulse: Long) {
         showAppDrawer = false
         showExposeOverview = false
         showExposeTools = false
+        showWorkstationMenu = false
+        showTilingPopover = false
         showControlCenter = false
         showDpiPopover = false
         showResolutionModal = false

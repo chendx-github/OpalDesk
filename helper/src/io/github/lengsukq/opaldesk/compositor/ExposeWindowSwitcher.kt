@@ -85,6 +85,7 @@ internal fun WorkspaceExposeHost(
     canvasH: Int,
     densityVal: Float,
     effectiveDockInsetDp: Float,
+    effectiveTopBarDp: Float = io.github.lengsukq.opaldesk.protocol.CompositorGeometry.TOP_BAR_DP,
     isCompactWidth: Boolean,
     onOpenConsole: () -> Unit,
 ) {
@@ -170,7 +171,7 @@ internal fun WorkspaceExposeHost(
         },
         onApplyTilingLayout = { layout ->
             ui.closeExposeOverview()
-            applyWindowTilingLayout(layout, scene, canvasW, canvasH, densityVal, effectiveDockInsetDp)
+            applyWindowTilingLayout(layout, scene, canvasW, canvasH, densityVal, effectiveDockInsetDp, effectiveTopBarDp)
         },
         onOpenDpiSettings = {
             ui.closeExposeOverview()

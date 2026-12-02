@@ -1,5 +1,7 @@
 package io.github.lengsukq.opaldesk.prefs
 
+import io.github.lengsukq.opaldesk.external.CustomResolutionPolicy
+import io.github.lengsukq.opaldesk.external.CustomResolutionSpec
 import io.github.lengsukq.opaldesk.protocol.BridgeProtocol
 import io.github.lengsukq.opaldesk.protocol.CompositorScene
 import java.util.Locale
@@ -97,9 +99,10 @@ internal object ProfileConfigCodec {
     }
 
     fun toJson(state: ProfileStoreState): String = buildString(1024) {
-        append("{\"version\":1")
+        append("{\"version\":2")
         append(",\"activeProfileId\":").append(state.activeSlotId.coerceIn(0, ProfileConfigStore.SLOT_COUNT - 1))
         append(",\"autoMatchTargetSlot\":").append(state.autoMatchTargetSlot)
+        append(",\"migratedLegacyResolution\":").append(state.migratedLegacyResolution)
         append(",\"profiles\":[")
         state.slots.forEachIndexed { idx, p ->
             if (idx > 0) append(',')
@@ -113,6 +116,15 @@ internal object ProfileConfigCodec {
             append(",\"inputBackendMode\":").append(p.inputBackendMode)
             append(",\"keepLayoutOnExit\":").append(p.keepLayoutOnExit)
             append(",\"autoRestoreLayout\":").append(p.autoRestoreLayout)
+            append(",\"autoCustomResolutionEnabled\":").append(p.autoCustomResolutionEnabled && !p.isLocalOnlySlot)
+            append(",\"externalNative1To1\":").append(p.externalNative1To1 && !p.isLocalOnlySlot)
+            val resSpec = if (!p.isLocalOnlySlot) p.customResolution else null
+            if (resSpec != null) {
+                append(",\"customResWidth\":").append(resSpec.width)
+                append(",\"customResHeight\":").append(resSpec.height)
+                append(",\"customResFps\":").append(resSpec.fps)
+                append(",\"customResLabel\":").append(MiniJson.quote(resSpec.label))
+            }
 
             append(",\"boundTargets\":[")
             var firstT = true
@@ -169,8 +181,10 @@ internal object ProfileConfigCodec {
         if (raw.isNullOrBlank()) return null
         return try {
             val root = MiniJson.parseObject(raw) ?: return null
+            val version = root.int("version", 1)
             val activeId = root.int("activeProfileId", 0).coerceIn(0, ProfileConfigStore.SLOT_COUNT - 1)
             val autoMatch = root.bool("autoMatchTargetSlot", true)
+            val migratedLegacyRes = root.bool("migratedLegacyResolution", version >= 2)
             val defaults = ProfileConfigStore.defaultSlots()
             val byId = LinkedHashMap<Int, WorkspaceProfileConfig>()
             defaults.forEach { byId[it.id] = it }
@@ -228,6 +242,18 @@ internal object ProfileConfigCodec {
                         }
                     }
 
+                    val rawResW = po.int("customResWidth", 0)
+                    val rawResH = po.int("customResHeight", 0)
+                    val rawResFps = po.int("customResFps", 0)
+                    val rawResLabel = po.str("customResLabel", "")
+                    val parsedCustomRes: CustomResolutionSpec? = if (id > 0 && rawResW > 0 && rawResH > 0) {
+                        CustomResolutionPolicy.sanitize(rawResW, rawResH, rawResFps, rawResLabel)
+                    } else {
+                        null
+                    }
+                    val autoCustomRes = id > 0 && po.bool("autoCustomResolutionEnabled", false)
+                    val native1To1 = id > 0 && po.bool("externalNative1To1", false)
+
                     byId[id] = WorkspaceProfileConfig(
                         id = id,
                         name = po.str("name", base.name).trim().ifEmpty { base.name },
@@ -240,6 +266,9 @@ internal object ProfileConfigCodec {
                             .coerceIn(BridgeProtocol.InputBackend.AUTO, BridgeProtocol.InputBackend.UHID),
                         keepLayoutOnExit = po.bool("keepLayoutOnExit", true),
                         autoRestoreLayout = po.bool("autoRestoreLayout", false),
+                        autoCustomResolutionEnabled = autoCustomRes,
+                        customResolution = parsedCustomRes,
+                        externalNative1To1 = native1To1,
                         boundTargets = boundTargetsList,
                         appCustomDpis = dpisMap,
                         appTopCropDps = topCropMap,
@@ -255,6 +284,7 @@ internal object ProfileConfigCodec {
                 workingConfig = list[activeId],
                 hasUnsavedChanges = false,
                 autoMatchTargetSlot = autoMatch,
+                migratedLegacyResolution = migratedLegacyRes,
             )
         } catch (_: Throwable) {
             null

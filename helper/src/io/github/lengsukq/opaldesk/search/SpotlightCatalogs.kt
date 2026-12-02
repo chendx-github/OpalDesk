@@ -44,6 +44,7 @@ data class DexSpotlightState(
     val isExternalMonitor: Boolean = false,
     val isDarkTheme: Boolean = false,
     val dockVisible: Boolean = true,
+    val topBarVisible: Boolean = false,
     val hostScreenOff: Boolean = false,
     val canControlPhoneTrackpad: Boolean = false,
     val phoneTrackpadVisible: Boolean = false,
@@ -86,6 +87,7 @@ object DexCommandIds {
     const val PICK_WALLPAPER = "dex_cmd_pick_wallpaper"
     const val TOGGLE_THEME = "dex_cmd_toggle_theme"
     const val TOGGLE_DOCK = "dex_cmd_toggle_dock"
+    const val TOGGLE_TOP_BAR = "dex_cmd_toggle_top_bar"
     const val OPEN_GUIDE = "dex_cmd_open_guide"
     const val OPEN_NOTIFICATIONS = "dex_cmd_open_notifications"
     const val OPEN_CONTROL_CENTER = "dex_cmd_open_control_center"
@@ -714,6 +716,15 @@ object DexCommandCatalog {
             badge = if (liveState.dockVisible) "显示中" else "已隐藏",
             keywords = listOf("dock", "taskbar", "bar", "程序坞", "任务栏", "底栏", "隐藏", "显示"),
             pinyinInitials = "ycdbcxw,xsdbcxw,dock,cxw,rwl",
+        ),
+        SpotlightItem(
+            id = DexCommandIds.TOGGLE_TOP_BAR,
+            category = SpotlightCategory.DEX_ACTION,
+            title = if (liveState.topBarVisible) "隐藏顶部菜单栏" else "开启顶部菜单栏",
+            subtitle = "全局应用于全部 5 个插槽 · 含品牌菜单、分屏快捷入口与右上角状态栏",
+            badge = if (liveState.topBarVisible) "显示中" else "已关闭",
+            keywords = listOf("topbar", "top bar", "menubar", "menu bar", "status bar", "顶栏", "顶部栏", "菜单栏", "状态栏"),
+            pinyinInitials = "ycdbcdl,kqdbcdl,dl,dbl,cdl,ztl",
         ),
         SpotlightItem(
             id = DexCommandIds.OPEN_GUIDE,

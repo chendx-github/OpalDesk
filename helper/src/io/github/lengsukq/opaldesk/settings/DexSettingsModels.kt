@@ -64,11 +64,12 @@ object DexSettingsCatalog {
         ),
         DexSettingsCategoryMeta(
             category = DexSettingsCategory.DOCK,
-            titleZh = "Dock 底栏自定义",
-            titleEn = "Dock Customization",
-            subtitleZh = "尺寸、悬浮样式、玻璃质感、小白点悬浮球",
-            subtitleEn = "Size, floating bar, glass style & floating orb mode",
+            titleZh = "顶栏与 Dock 栏",
+            titleEn = "Top Bar & Dock",
+            subtitleZh = "顶部菜单栏、Dock 停靠、尺寸、玻璃质感与悬浮球",
+            subtitleEn = "Top menu bar, Dock edge, size, glass style & floating orb",
             keywords = listOf(
+                "顶栏", "顶部栏", "菜单栏", "状态栏", "topbar", "top bar", "menubar", "menu bar", "status bar",
                 "dock", "底栏", "任务栏", "尺寸", "紧凑", "标准", "大号", "悬浮", "贴边", "自动隐藏", "搜索", "设置",
                 "玻璃", "磨砂", "通透", "指示点", "小白点", "悬浮球", "吸附", "半透明",
                 "taskbar", "size", "floating", "autohide", "glass", "frosted", "orb", "snap", "hover", "dim",

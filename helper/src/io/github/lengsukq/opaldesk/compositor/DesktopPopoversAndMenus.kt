@@ -314,6 +314,8 @@ fun DesktopWallpaperContextMenu(
     phoneTrackpadVisible: Boolean = false,
     showDesktopGuideIcon: Boolean = true,
     isWidgetEditMode: Boolean = false,
+    topBarVisible: Boolean = false,
+    onToggleTopBarVisible: () -> Unit = {},
     onOpenWidgetStore: () -> Unit = {},
     onOpenDexSettings: () -> Unit = {},
     onToggleWidgetEditMode: () -> Unit = {},
@@ -470,6 +472,13 @@ fun DesktopWallpaperContextMenu(
         }
         ContextMenuRow(stringResource(if (isDark) R.string.taskbar_desktop_to_light else R.string.taskbar_desktop_to_dark)) {
             onToggleLightDark()
+            onDismiss()
+        }
+        ContextMenuRow(
+            title = stringResource(if (topBarVisible) R.string.topbar_menu_hide_top_bar else R.string.topbar_menu_show_top_bar),
+            textColor = if (topBarVisible) OpalPalette.TextPrimary else OpalPalette.AccentCyan,
+        ) {
+            onToggleTopBarVisible()
             onDismiss()
         }
         ContextMenuRow(

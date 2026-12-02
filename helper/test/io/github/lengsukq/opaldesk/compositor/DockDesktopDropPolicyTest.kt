@@ -137,4 +137,27 @@ class DockDesktopDropPolicyTest {
         )
         assertEquals("app_com.example.demo", DesktopGridShortcutItem.appPlacementKey("com.example.demo"))
     }
+
+    @Test fun trashBoundsClearsActiveTopBarWithoutBlockingMenuBar() {
+        val d = 2f
+        val trashNoTopBar = SpotlightDropPolicy.trashBounds(
+            canvasW = 1920f,
+            canvasH = 1080f,
+            density = d,
+            topBarDp = 0f,
+        )
+        assertEquals(0f, trashNoTopBar.top, 0.01f)
+
+        val trashWithTopBar = SpotlightDropPolicy.trashBounds(
+            canvasW = 1920f,
+            canvasH = 1080f,
+            density = d,
+            topBarDp = 28f,
+        )
+        assertTrue(
+            "Trash hitTop (${trashWithTopBar.top}) must clear 28dp Top Bar (${28f * d})",
+            trashWithTopBar.top >= 28f * d,
+        )
+        assertTrue(trashWithTopBar.bottom > trashWithTopBar.top)
+    }
 }

@@ -4,6 +4,7 @@ import io.github.lengsukq.opaldesk.daemon.DaemonConfig;
 import io.github.lengsukq.opaldesk.daemon.DaemonConfig.PackagePolicy;
 import io.github.lengsukq.opaldesk.daemon.DisplayGeometryUtil;
 import io.github.lengsukq.opaldesk.daemon.DisplayGeometryUtil.IntRect;
+import io.github.lengsukq.opaldesk.daemon.WindowSnapGeometry;
 import io.github.lengsukq.opaldesk.daemon.ipc.BridgeProtocol;
 import io.github.lengsukq.opaldesk.daemon.platform.UserProfileAppPolicy;
 
@@ -254,29 +255,31 @@ public final class CompositorEngine {
             boolean hasSiblingSamePkg = hasAnyWindowForPackageLocked(pkg);
             IntRect initialFrame;
             String initialPres = BridgeProtocol.PRES_FLOATING;
+            int dockInsetDp = config.getDockReservedBottomDp();
+            int topBarInsetDp = config.getTopBarReservedDp();
             if (reqRight - reqLeft >= DisplayGeometryUtil.MIN_WINDOW_EDGE_PX
                     && reqBottom - reqTop >= DisplayGeometryUtil.MIN_WINDOW_EDGE_PX) {
-                initialFrame = DisplayGeometryUtil.clampWindowFrame(
-                        new IntRect(reqLeft, reqTop, reqRight, reqBottom), canvasW, canvasH, canvasDpi);
+                initialFrame = WindowSnapGeometry.clampWindowFrame(
+                        new IntRect(reqLeft, reqTop, reqRight, reqBottom), canvasW, canvasH, canvasDpi, topBarInsetDp);
             } else if (!hasSiblingSamePkg) {
                 DaemonConfig.SavedWindowBounds remembered = config.getSavedWindowBounds(pkg);
                 if (remembered != null) {
                     initialPres = remembered.presentation;
                     if (!BridgeProtocol.PRES_FLOATING.equals(initialPres)
                             && !BridgeProtocol.PRES_FULLSCREEN.equals(initialPres)) {
-                        initialFrame = DisplayGeometryUtil.computeSnapFrame(
-                                initialPres, canvasW, canvasH, canvasDpi, config.getDockReservedBottomDp());
+                        initialFrame = WindowSnapGeometry.computeSnapFrame(
+                                initialPres, canvasW, canvasH, canvasDpi, dockInsetDp, topBarInsetDp);
                     } else {
                         initialPres = BridgeProtocol.PRES_FLOATING;
-                        initialFrame = remembered.toCanvasRect(canvasW, canvasH, canvasDpi);
+                        initialFrame = remembered.toCanvasRect(canvasW, canvasH, canvasDpi, topBarInsetDp);
                     }
                 } else {
-                    initialFrame = DisplayGeometryUtil.computeInitialWindowFrame(
-                            profile, sessionsById.size(), canvasW, canvasH, canvasDpi, config.getDockReservedBottomDp());
+                    initialFrame = WindowSnapGeometry.computeInitialWindowFrame(
+                            profile, sessionsById.size(), canvasW, canvasH, canvasDpi, dockInsetDp, topBarInsetDp);
                 }
             } else {
-                initialFrame = DisplayGeometryUtil.computeInitialWindowFrame(
-                        profile, sessionsById.size(), canvasW, canvasH, canvasDpi, config.getDockReservedBottomDp());
+                initialFrame = WindowSnapGeometry.computeInitialWindowFrame(
+                        profile, sessionsById.size(), canvasW, canvasH, canvasDpi, dockInsetDp, topBarInsetDp);
             }
 
             int[] spec = layoutManager.computeWindowSpecLocked(initialFrame, false, profile, pkg);
@@ -292,7 +295,7 @@ public final class CompositorEngine {
             created.presentation = initialPres;
             if (!BridgeProtocol.PRES_FLOATING.equals(initialPres)) {
                 DaemonConfig.SavedWindowBounds remembered = config.getSavedWindowBounds(pkg);
-                if (remembered != null) created.restoreFrame = remembered.toCanvasRect(canvasW, canvasH, canvasDpi);
+                if (remembered != null) created.restoreFrame = remembered.toCanvasRect(canvasW, canvasH, canvasDpi, topBarInsetDp);
             }
             sessionsById.put(winId, created);
             layoutManager.focusWindowLocked(sessionsById.values(), created, now);
