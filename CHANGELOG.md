@@ -6,6 +6,20 @@ All notable changes to **OpalDesk** will be documented in this file.
 
 ---
 
+## [1.0.30] - 2026-12-02
+
+### Desktop Workspace & Window Management
+- **Desktop Menu Bar & Control Center**: Added a full desktop menu bar with app, window, and workspace actions, restored desktop entry points, and expanded Mission Control with Liquid Glass styling and reusable task layouts.
+- **Window Layout & Profile Controls**: Added persisted task layout presets, richer profile configuration, per-slot display resolution policies, and controls for custom resolution, DPI, and top-bar workspace spacing.
+- **Safer Workspace Geometry**: Reserved the configurable top bar and Dock areas when placing, snapping, maximizing, and restoring windows, including saved window bounds.
+
+### External Display & Cross-Platform Polish
+- **Wired Display Stability**: Improved external display fallback and lifecycle handling, with more reliable session restoration and desktop state recovery.
+- **macOS Display Controls**: Refined display presets, window chrome, hover toolbar behavior, and display window sizing across fullscreen and session transitions.
+- **Web Cast Toolbar & Decoder Recovery**: Improved fullscreen state reconciliation, touch toolbar reveal and dismissal, IME refocusing, and video decoder fallback handling.
+
+---
+
 ## [1.0.29] - 2026-12-01
 
 ### IME, Stylus & Input Routing
