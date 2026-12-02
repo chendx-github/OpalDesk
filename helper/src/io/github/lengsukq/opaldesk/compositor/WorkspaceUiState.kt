@@ -25,6 +25,7 @@ class WorkspaceUiState(initialSpotlightPulse: Long) {
     var desktopDropGrid by mutableStateOf<io.github.lengsukq.opaldesk.widgets.DesktopDropGrid?>(null)
     var showAppDrawer by mutableStateOf(false)
     var showExposeOverview by mutableStateOf(false)
+    var showExposeTools by mutableStateOf(false)
     var showControlCenter by mutableStateOf(false)
     var controlCenterInitialTab by mutableIntStateOf(0)
     var showDexSettings by mutableStateOf(false)
@@ -96,6 +97,18 @@ class WorkspaceUiState(initialSpotlightPulse: Long) {
         dexSettingsMinimized = false
         dexSettingsFocused = false
         showDexSettings = false
+    }
+
+    fun openExposeOverview(openTools: Boolean = false) {
+        dismissAllPopovers()
+        showExposeTools = openTools
+        showExposeOverview = true
+    }
+
+    fun closeExposeOverview() {
+        showExposeTools = false
+        showExposeOverview = false
+        showExposeTools = false
     }
 
     fun openSpotlightAppMenu(appKey: String, window: CompositorWindow?, anchor: Offset) {
@@ -174,7 +187,10 @@ class WorkspaceUiState(initialSpotlightPulse: Long) {
             showControlCenter -> showControlCenter = false
             showSpotlight -> showSpotlight = false
             showAppDrawer -> showAppDrawer = false
-            showExposeOverview -> showExposeOverview = false
+            showExposeOverview -> {
+                if (showExposeTools) showExposeTools = false
+                else showExposeOverview = false
+            }
             isWidgetEditMode -> isWidgetEditMode = false
             showDexSettings && dexSettingsFocused -> closeDexSettings()
             else -> return false
@@ -186,6 +202,7 @@ class WorkspaceUiState(initialSpotlightPulse: Long) {
         showSpotlight = false
         showAppDrawer = false
         showExposeOverview = false
+        showExposeTools = false
         showControlCenter = false
         showDpiPopover = false
         showResolutionModal = false

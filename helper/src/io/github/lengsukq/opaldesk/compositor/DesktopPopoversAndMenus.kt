@@ -425,6 +425,32 @@ fun DesktopWallpaperContextMenu(
                 .background(OpalPalette.DividerColor),
         )
         ContextMenuRow(
+            title = if (isZh) "全局搜索 / 全部应用" else "Search / All Apps",
+            textColor = OpalPalette.AccentBlue,
+        ) {
+            onDismiss()
+            onOpenSpotlight()
+        }
+        ContextMenuRow(
+            title = if (isZh) "控制中心" else "Control Center",
+        ) {
+            onDismiss()
+            onOpenControlCenter()
+        }
+        ContextMenuRow(
+            title = if (isZh) "通知中心" else "Notifications",
+        ) {
+            onDismiss()
+            onOpenNotifications()
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 4.dp, horizontal = 8.dp)
+                .height(0.8.dp)
+                .background(OpalPalette.DividerColor),
+        )
+        ContextMenuRow(
             title = if (isZh) "组件商店" else "Widget Store",
             textColor = OpalPalette.AccentBlue,
         ) {

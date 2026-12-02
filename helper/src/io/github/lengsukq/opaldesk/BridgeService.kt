@@ -189,11 +189,15 @@ class BridgeService : Service() {
                 return
             }
             val isWireless = transport == ExternalDisplayTransport.WIRELESS_TV
+            val displayFlags = activeInstance?.displayManager?.let { dm ->
+                runCatching { dm.getDisplay(displayId)?.flags }.getOrNull()
+            } ?: if (isPresentationCapable) ExternalDisplayPolicy.FLAG_PRESENTATION else 0
             val preferPresentation = isPresentationCapable && (
-                forcePresentation || ExternalDisplayPolicy.shouldPreferPresentationMode(
+                forcePresentation || ExternalAutoLaunchState.stabilityTracker.shouldPreferPresentation(
                     transport = transport,
                     projectionModePref = AppPrefs.getExternalProjectionMode(ctx),
                     isPresentationCapable = isPresentationCapable,
+                    displayFlags = displayFlags,
                 )
             )
             val intent = Intent(ctx, ExternalDesktopActivity::class.java).apply {
@@ -389,6 +393,22 @@ class BridgeService : Service() {
     private var mediaRouter: MediaRouter? = null
     private var mediaRouterRegistered = false
     private var screenWakeReceiverRegistered = false
+    private var pendingWiredAddScanRunnable: Runnable? = null
+
+    private fun scheduleDebouncedExternalDisplayAutoScan() {
+        pendingWiredAddScanRunnable?.let { handler.removeCallbacks(it) }
+        val task = Runnable {
+            pendingWiredAddScanRunnable = null
+            if (!sUserStopping && activeInstance === this) {
+                scanExternalDisplays(autoLaunchNew = true)
+            }
+        }
+        pendingWiredAddScanRunnable = task
+        handler.postDelayed(
+            task,
+            io.github.lengsukq.opaldesk.external.ExternalDisplayStabilityTracker.WIRED_DISPLAY_SETTLE_DEBOUNCE_MS,
+        )
+    }
 
     @Volatile
     private var foregroundPromoted = false
@@ -436,10 +456,16 @@ class BridgeService : Service() {
         override fun onDisplayAdded(displayId: Int) {
             val name = runCatching { displayManager?.getDisplay(displayId)?.name }.getOrNull()
             if (ExternalDisplayPolicy.isInternalOpalDisplayName(name)) return
-            scanExternalDisplays(autoLaunchNew = true)
+            scheduleDebouncedExternalDisplayAutoScan()
         }
         override fun onDisplayRemoved(displayId: Int) {
             ExternalAutoLaunchState.tracker.onDisplayRemoved(displayId)
+            if (ExternalAutoLaunchState.stabilityTracker.onExternalDisplayRemoved(displayId)) {
+                OpalLogStore.w(
+                    "OpalExtDesktop",
+                    "Detected premature external display teardown on displayId=$displayId -> latching standard Presentation mode",
+                )
+            }
             scanExternalDisplays(autoLaunchNew = false)
         }
         override fun onDisplayChanged(displayId: Int) {
@@ -542,6 +568,8 @@ class BridgeService : Service() {
     override fun onDestroy() {
         foregroundPromoted = false
         if (activeInstance === this) activeInstance = null
+        pendingWiredAddScanRunnable?.let { handler.removeCallbacks(it) }
+        pendingWiredAddScanRunnable = null
         serviceScope.cancel()
         runCatching { io.github.lengsukq.opaldesk.cast.BleNearbyService.stop() }
         runCatching { io.github.lengsukq.opaldesk.notifications.OpalCallControlBridge.stop(this) }

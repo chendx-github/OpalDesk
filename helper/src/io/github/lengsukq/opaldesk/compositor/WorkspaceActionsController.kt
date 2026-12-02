@@ -165,9 +165,7 @@ internal fun handleFeatureGuideAction(
             ui.showDpiPopover = true
         }
         io.github.lengsukq.opaldesk.guide.OpalGuidePolicy.ACTION_OPEN_TILING -> {
-            ui.showFeatureGuide = false
-            ui.controlCenterInitialTab = 1
-            ui.showControlCenter = true
+            ui.openExposeOverview(openTools = true)
         }
         io.github.lengsukq.opaldesk.guide.OpalGuidePolicy.ACTION_OPEN_DOCK_SETTINGS -> {
             ui.showFeatureGuide = false

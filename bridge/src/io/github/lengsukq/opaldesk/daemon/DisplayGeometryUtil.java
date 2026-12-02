@@ -604,6 +604,19 @@ public final class DisplayGeometryUtil {
         return sdkInt >= MIN_STATUS_BAR_INSET_SDK;
     }
 
+    /**
+     * Permanently disables per-display status-bar inset attachment when WindowManager rejects the
+     * shell PID (e.g., {@code IllegalStateException("Unknown pid")} or
+     * {@code SecurityException("Failed to find PID")} on restrictive OEM builds).
+     */
+    public static boolean shouldDisableStatusBarInsetOnError(Throwable t) {
+        if (t == null) return false;
+        String msg = t.getMessage();
+        if (msg == null) return false;
+        return (t instanceof IllegalStateException && msg.contains("Unknown pid"))
+                || (t instanceof SecurityException && msg.contains("Failed to find PID"));
+    }
+
     public static int clampBitrateKbps(int bitrateKbps, int minKbps, int maxKbps) {
         int lo = Math.max(500, minKbps);
         int hi = Math.max(lo, maxKbps);

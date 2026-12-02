@@ -341,25 +341,14 @@ internal fun BoxScope.WorkspaceOverlayHost(
     // Mission Control / Exposé Multi-Window Overview Overlay
     if (ui.showExposeOverview) {
         Box(modifier = Modifier.fillMaxSize().zIndex(10_030f)) {
-            ExposeWindowSwitcherOverlay(
-                windows = scene.windows,
+            WorkspaceExposeHost(
+                ui = ui,
+                canvasW = canvasW,
+                canvasH = canvasH,
+                densityVal = densityVal,
+                effectiveDockInsetDp = effectiveDockInsetDp,
                 isCompactWidth = isCompactWidth,
-                onSelectWindow = { win ->
-                    ui.showExposeOverview = false
-                    BridgeClient.sendWindowActionAsync(win.windowId, BridgeProtocol.WinAction.FOCUS)
-                },
-                onCloseWindow = { win ->
-                    BridgeClient.sendWindowActionAsync(win.windowId, BridgeProtocol.WinAction.CLOSE)
-                },
-                onMinimizeAll = {
-                    ui.showExposeOverview = false
-                    minimizeAllVisibleWindows(scene)
-                },
-                onCloseAll = {
-                    ui.showExposeOverview = false
-                    BridgeClient.closeAllWindowsAsync(removeTasks = true)
-                },
-                onDismiss = { ui.showExposeOverview = false },
+                onOpenConsole = onOpenConsole,
             )
         }
     }

@@ -196,7 +196,12 @@ internal fun buildAndPublishDirectSession(
         isRemoteCastDisplay = isRemoteCast,
         isWirelessDisplay = isWireless,
     )
+    val isNewDirectSession = !isRemoteCast &&
+        ExternalTrackpadBridge.sessionFlow.value.displayId != currentDisplayId
     ExternalTrackpadBridge.publishSession(owner, session)
+    if (isNewDirectSession) {
+        ExternalAutoLaunchState.stabilityTracker.onDirectExtendedStarted(currentDisplayId)
+    }
     return session
 }
 
@@ -224,6 +229,7 @@ internal fun exitExternalDesktopByUser(
     activity: ComponentActivity,
     externalDisplayId: Int,
 ) {
+    ExternalAutoLaunchState.stabilityTracker.onDirectExtendedEndedNormally(externalDisplayId)
     BridgeService.markExternalDisplayUserDismissed(externalDisplayId)
     ExternalTrackpadBridge.clearSessionIfOwner(activity)
     activity.finishAndRemoveTask()

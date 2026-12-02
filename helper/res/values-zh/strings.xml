@@ -273,7 +273,7 @@
     <string name="display_proj_mode_auto">自动 (推荐)</string>
     <string name="display_proj_mode_pres">强制 Presentation</string>
     <string name="display_overscan_title">电视防裁边安全边距（Overscan）</string>
-    <string name="display_overscan_hint">若电视过扫描裁切了顶栏或程序坞，可实时增加纯黑安全留白</string>
+    <string name="display_overscan_hint">若电视过扫描裁切了画面边缘或程序坞，可实时增加纯黑安全留白</string>
     <string name="display_overscan_off">0% 关闭</string>
     <string name="display_open_miracast_btn">打开系统无线投屏（Miracast）</string>
     <string name="display_project_btn">投射</string>
@@ -287,7 +287,7 @@
     <string name="display_dpi_section_sub">自定义全局窗口密度或管理已配置的单个应用独立 DPI</string>
     <string name="display_dpi_global_label">全局窗口 DPI</string>
     <string name="display_dpi_custom_global">自定义全局 DPI</string>
-    <string name="display_dpi_empty_hint">尚未单独设置应用 DPI。进入 DeX 桌面后，可点击顶栏 DPI 按钮或长按应用图标实时可视化调节单 App 独立 DPI。</string>
+    <string name="display_dpi_empty_hint">尚未单独设置应用 DPI。进入 DeX 桌面后，可右键/长按应用图标，或在窗口菜单与全屏控制栏中实时调节单 App 独立 DPI。</string>
     <string name="display_dpi_configured_list">已配置的独立应用 DPI (%1$d)</string>
     <string name="display_dpi_reset_toast">已恢复「%1$s」跟随全局 DPI</string>
     <string name="display_mouse_ext_short">优先外接</string>
@@ -436,7 +436,7 @@
     <string name="settings_badge_up_to_date">已是最新</string>
     <string name="settings_badge_checking">检查中…</string>
     <string name="settings_auto_update_title">启动时自动检查新版本</string>
-    <string name="settings_auto_update_sub">每 6 小时静默检查一次 GitHub Releases，发现正式版后在顶栏轻提醒</string>
+    <string name="settings_auto_update_sub">每 6 小时静默检查一次 GitHub Releases，发现正式版后在控制台顶部轻提醒</string>
     <string name="settings_btn_checking">正在检查…</string>
     <string name="settings_btn_update_to">更新至 %1$s</string>
     <string name="settings_btn_view_download">查看下载</string>
@@ -811,7 +811,8 @@
     <string name="taskbar_cc_dock_custom">Dock 栏自定义</string>
     <string name="taskbar_cc_dock_visible">显示底部 Dock 栏</string>
     <string name="taskbar_cc_dock_visible_on">实时预览下方程序坞外观</string>
-    <string name="taskbar_cc_dock_visible_off">已关闭 · 顶栏提供应用与多任务入口</string>
+    <string name="taskbar_cc_dock_visible_off">已关闭 · 可点击底部悬浮胶囊或右键桌面打开全部应用</string>
+    <string name="taskbar_hidden_dock_apps">全部应用</string>
     <string name="taskbar_cc_dock_opacity">背景不透明度</string>
     <string name="taskbar_cc_dock_scale">Dock 大小</string>
     <string name="taskbar_cc_ui_scale">界面缩放</string>
@@ -868,7 +869,7 @@
     <string name="workspace_trackpad_closed">已关闭手机触控板</string>
     <string name="workspace_trackpad_opened">已在手机屏幕显示触控板</string>
     <string name="workspace_trackpad_no_target">当前未检测到可用的外接屏触控目标</string>
-    <string name="workspace_auto_blackout_toast">已自动熄灭本机屏幕（点顶栏状态或本机电源键随时点亮）</string>
+    <string name="workspace_auto_blackout_toast">已自动熄灭本机屏幕（双击屏幕、双击音量+或按电源键随时点亮）</string>
     <string name="workspace_canvas_label">桌面画布 · %1$d×%2$d @ %3$dHz</string>
     <string name="workspace_auto_slot_toast">已自动载入槽位 %1$d「%2$s」</string>
     <string name="workspace_dock_reset_toast">已恢复默认 Dock 栏外观</string>
@@ -895,7 +896,19 @@
     <string name="workspace_exit_dex_sub">可选择将本次调整的 DPI、应用窗口大小/位置与当前桌面布局保存到 1–5 号任意槽位，或直接退出。</string>
     <string name="workspace_expose_title">调度中心</string>
     <string name="workspace_expose_sub">共 %1$d 个应用窗口 · 点按卡片立即切换或唤醒</string>
+    <string name="workspace_expose_tools_open">布局与工具</string>
+    <string name="workspace_expose_tools_close">收起工具</string>
     <string name="workspace_expose_close_all">全部关闭</string>
+    <string name="workspace_task_layout_title">任务布局</string>
+    <string name="workspace_task_layout_save">固定当前任务</string>
+    <string name="workspace_task_layout_save_sub">保存当前 %1$d 个应用与位置</string>
+    <string name="workspace_task_layout_name_hint">输入任务名称，如：剪辑双屏</string>
+    <string name="workspace_task_layout_confirm_save">保存</string>
+    <string name="workspace_task_layout_empty_hint">打开多个应用排好布局后，点击「固定当前任务」即可随时一键还原</string>
+    <string name="workspace_task_layout_apps_count">%1$d 个应用 · 一键打开</string>
+    <string name="workspace_task_layout_saved_toast">已固定任务布局「%1$s」（%2$d 个窗口）</string>
+    <string name="workspace_task_layout_restoring_toast">正在打开任务布局「%1$s」（%2$d 个窗口）</string>
+    <string name="workspace_task_layout_deleted_toast">已移除任务布局「%1$s」</string>
     <string name="workspace_expose_empty">当前没有打开的窗口</string>
     <string name="workspace_expose_live_vd">实时虚拟屏 #%1$d</string>
     <string name="workspace_expose_tap_wake">点击恢复窗口</string>
