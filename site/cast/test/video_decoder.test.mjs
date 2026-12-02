@@ -161,9 +161,23 @@ test('OpalVideoDecoder automatically downgrades HEVC session to H.264 when all H
 
 test('OpalVideoDecoder applies inline SPS/PPS updates inside keyframes before decoding', () => {
   const { FakeVideoDecoder, created } = makeFakeDecoderClass();
-  const dec = new OpalVideoDecoder(null, {
+  const decodedLogs = [];
+  const drawn = [];
+  const fakeCanvas = {
+    width: 300,
+    height: 150,
+    getContext() {
+      return {
+        drawImage(frame, x, y, w, h) {
+          drawn.push({ frame, x, y, w, h });
+        },
+      };
+    },
+  };
+  const dec = new OpalVideoDecoder(fakeCanvas, {
     VideoDecoderClass: FakeVideoDecoder,
     EncodedVideoChunkClass: FakeEncodedVideoChunk,
+    onLog: (lvl, msg) => decodedLogs.push({ lvl, msg }),
   });
 
   dec.configure({
@@ -178,12 +192,166 @@ test('OpalVideoDecoder applies inline SPS/PPS updates inside keyframes before de
   });
   assert.equal(created[0].configs.length, 1);
   assert.equal(created[0].configs[0].codec, 'avc1.64002a');
+  assert.equal(fakeCanvas.width, 1920);
+  assert.equal(fakeCanvas.height, 1080);
 
   const inlineIdr = new Uint8Array([...H264_CSD_ALT, ...H264_IDR]);
   dec.decodeFrame(inlineIdr, FLAG_VIDEO_KEYFRAME, 4000n);
   assert.equal(created[0].configs.length, 2);
   assert.equal(created[0].configs[1].codec, 'avc1.640033');
   assert.equal(created[0].decodedChunks.length, 1);
+  assert.equal(drawn.length, 1);
+  assert.equal(decodedLogs.some((l) => l.msg.includes('First frame decoded')), true);
+});
+
+test('OpalVideoDecoder continues decoding and rendering across fullscreen/resize VIDEO_CONFIG reconfigurations', () => {
+  const { FakeVideoDecoder, created } = makeFakeDecoderClass();
+  const drawn = [];
+  const resizeEvents = [];
+  const decodedLogs = [];
+  const fakeCanvas = {
+    width: 300,
+    height: 150,
+    getContext() {
+      return {
+        drawImage(frame, x, y, w, h) {
+          drawn.push({ w, h, frameW: frame.displayWidth, frameH: frame.displayHeight });
+        },
+      };
+    },
+  };
+
+  const dec = new OpalVideoDecoder(fakeCanvas, {
+    VideoDecoderClass: FakeVideoDecoder,
+    EncodedVideoChunkClass: FakeEncodedVideoChunk,
+    onResize: (w, h) => resizeEvents.push({ w, h }),
+    onLog: (lvl, msg) => decodedLogs.push({ lvl, msg }),
+  });
+
+  // 1. Standard window session
+  dec.configure({
+    codec: VIDEO_CODEC_HEVC,
+    width: 2480,
+    height: 1640,
+    dpi: 320,
+    rotation: 0,
+    fpsX100: 12000,
+    displayMode: 0,
+    csdAnnexB: HEVC_CSD,
+  });
+  dec.decodeFrame(HEVC_IDR, FLAG_VIDEO_KEYFRAME, 1000n);
+  assert.equal(created.length, 1);
+  assert.equal(drawn.length, 1);
+  assert.deepEqual(drawn[0], { w: 2480, h: 1640, frameW: 2480, frameH: 1640 });
+
+  // 2. Enter fullscreen -> VIDEO_CONFIG changes resolution (existing VideoDecoder reused)
+  dec.configure({
+    codec: VIDEO_CODEC_HEVC,
+    width: 3120,
+    height: 2080,
+    dpi: 320,
+    rotation: 0,
+    fpsX100: 12000,
+    displayMode: 0,
+    csdAnnexB: HEVC_CSD,
+  });
+  // Existing canvas dimensions stay intact until the first frame of the new size arrives (no black flash)
+  assert.equal(fakeCanvas.width, 2480);
+  assert.equal(fakeCanvas.height, 1640);
+
+  dec.decodeFrame(HEVC_IDR, FLAG_VIDEO_KEYFRAME, 2000n);
+  assert.equal(created.length, 1);
+  assert.equal(drawn.length, 2);
+  assert.deepEqual(drawn[1], { w: 3120, h: 2080, frameW: 3120, frameH: 2080 });
+  assert.equal(fakeCanvas.width, 3120);
+  assert.equal(fakeCanvas.height, 2080);
+
+  // 3. Exit fullscreen back to standard window -> frames still decode and render
+  dec.configure({
+    codec: VIDEO_CODEC_HEVC,
+    width: 2480,
+    height: 1640,
+    dpi: 320,
+    rotation: 0,
+    fpsX100: 12000,
+    displayMode: 0,
+    csdAnnexB: HEVC_CSD,
+  });
+  dec.decodeFrame(HEVC_IDR, FLAG_VIDEO_KEYFRAME, 3000n);
+  assert.equal(drawn.length, 3);
+  assert.deepEqual(drawn[2], { w: 2480, h: 1640, frameW: 2480, frameH: 1640 });
+  assert.equal(decodedLogs.filter((l) => l.msg.includes('First frame decoded')).length, 3);
+  assert.equal(resizeEvents.length >= 3, true);
+});
+
+test('OpalVideoDecoder still recovers on decode errors after resize and ignores stale closed instance callbacks', () => {
+  let shouldFail = false;
+  const { FakeVideoDecoder, created } = makeFakeDecoderClass({
+    failWhen: (cfg) => shouldFail && cfg.hardwareAcceleration === 'prefer-hardware',
+  });
+  const drawn = [];
+  const fakeCanvas = {
+    width: 300,
+    height: 150,
+    getContext() {
+      return {
+        drawImage(frame, x, y, w, h) {
+          drawn.push({ w, h });
+        },
+      };
+    },
+  };
+
+  const dec = new OpalVideoDecoder(fakeCanvas, {
+    VideoDecoderClass: FakeVideoDecoder,
+    EncodedVideoChunkClass: FakeEncodedVideoChunk,
+  });
+
+  dec.configure({
+    codec: VIDEO_CODEC_H264,
+    width: 2416,
+    height: 1600,
+    dpi: 320,
+    rotation: 0,
+    fpsX100: 6000,
+    displayMode: 0,
+    csdAnnexB: H264_CSD,
+  });
+  dec.decodeFrame(H264_IDR, FLAG_VIDEO_KEYFRAME, 1000n);
+  assert.equal(drawn.length, 1);
+
+  // Resize in-place, then simulate D3D11 error -> must still trigger recovery because gen stayed valid
+  dec.configure({
+    codec: VIDEO_CODEC_H264,
+    width: 2400,
+    height: 1600,
+    dpi: 320,
+    rotation: 0,
+    fpsX100: 6000,
+    displayMode: 0,
+    csdAnnexB: H264_CSD_ALT,
+  });
+  shouldFail = true;
+  dec.decodeFrame(H264_IDR, FLAG_VIDEO_KEYFRAME, 2000n);
+  assert.equal(created.length, 2);
+  assert.equal(created[0].state, 'closed');
+  assert.equal(created[1].state, 'configured');
+
+  // Stale callback from closed created[0] must still be discarded
+  let staleClosed = false;
+  created[0]._output({
+    displayWidth: 2416,
+    displayHeight: 1600,
+    close() { staleClosed = true; },
+  });
+  assert.equal(staleClosed, true);
+  assert.equal(drawn.length, 1);
+
+  // Active created[1] recovers cleanly
+  shouldFail = false;
+  dec.decodeFrame(H264_IDR, FLAG_VIDEO_KEYFRAME, 3000n);
+  assert.equal(drawn.length, 2);
+  assert.deepEqual(drawn[1], { w: 2400, h: 1600 });
 });
 
 test('probeVideoCodecs returns capabilities via injected VideoDecoderClass', async () => {

@@ -118,6 +118,7 @@ export class OpalVideoDecoder {
     this.framesDecodedInTier = 0;
     this.transientRetriesInTier = 0;
     this.firstFrameLoggedInTier = false;
+    this.hasRenderedFrame = false;
     this.exhausted = false;
     this.hevcFallbackTriggered = false;
 
@@ -169,7 +170,7 @@ export class OpalVideoDecoder {
     this.cachedCsdAnnexB = buildAnnexBFromParameterSets(ps, this.codecId);
     this.cfgInfo = cfgInfo;
 
-    if (this.canvas && (this.canvas.width !== this.width || this.canvas.height !== this.height)) {
+    if (!this.hasRenderedFrame && this.canvas && (this.canvas.width !== this.width || this.canvas.height !== this.height)) {
       this.canvas.width = this.width;
       this.canvas.height = this.height;
     }
@@ -183,9 +184,9 @@ export class OpalVideoDecoder {
     const tiers = getDecoderTiers(this.codecId);
     while (this.tierIndex < tiers.length) {
       const tier = tiers[this.tierIndex];
-      const gen = ++this.decoderGen;
       if (forceRecreate || !this.decoder || this.decoder.state === 'closed') {
         this.closeDecoderQuietly();
+        const gen = ++this.decoderGen;
         try {
           this.decoder = new this.VideoDecoderClass({
             output: (frame) => this.handleDecodedFrame(frame, gen),
@@ -418,6 +419,7 @@ export class OpalVideoDecoder {
       }
       if (this.ctx && this.canvas) {
         this.ctx.drawImage(frame, 0, 0, this.canvas.width, this.canvas.height);
+        this.hasRenderedFrame = true;
       }
     } finally {
       frame.close();
@@ -449,6 +451,7 @@ export class OpalVideoDecoder {
   }
 
   closeDecoderQuietly() {
+    this.decoderGen++;
     if (!this.decoder) return;
     try {
       if (this.decoder.state !== 'closed') this.decoder.close();
@@ -459,7 +462,6 @@ export class OpalVideoDecoder {
   }
 
   reset() {
-    this.decoderGen++;
     if (this.rafId && typeof cancelAnimationFrame === 'function') {
       cancelAnimationFrame(this.rafId);
       this.rafId = 0;
@@ -477,6 +479,7 @@ export class OpalVideoDecoder {
     this.framesDecodedInTier = 0;
     this.transientRetriesInTier = 0;
     this.firstFrameLoggedInTier = false;
+    this.hasRenderedFrame = false;
     this.exhausted = false;
     this.hevcFallbackTriggered = false;
     this.awaitingKeyFrame = true;

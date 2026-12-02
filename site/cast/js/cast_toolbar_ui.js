@@ -142,12 +142,13 @@ export function bindStageAndGlobalEvents(app) {
   });
   $('tbFullscreenBtn').addEventListener('click', () => {
     void toggleFullscreen(app);
-    app.input.focusIme();
   });
   document.addEventListener('fullscreenchange', () => {
     syncFullscreenUi(app);
+    bumpToolbarVisibility(app);
     if (app.authenticated && app.sessionRole !== SESSION_ROLE_STANDALONE_APP) {
-      app.applyLiveResizeConfig({ silent: true });
+      clearTimeout(app.resizeDebounceTimer);
+      app.resizeDebounceTimer = setTimeout(() => app.applyLiveResizeConfig({ silent: true }), 260);
     }
   });
 
@@ -155,10 +156,12 @@ export function bindStageAndGlobalEvents(app) {
   $('tbQualityBtn').addEventListener('click', () => {
     $('appsPopover').hidden = true;
     $('qualityPopover').hidden = !$('qualityPopover').hidden;
+    bumpToolbarVisibility(app);
     if ($('qualityPopover').hidden) app.input.focusIme();
   });
   $('closeQualityPopBtn').addEventListener('click', () => {
     $('qualityPopover').hidden = true;
+    bumpToolbarVisibility(app);
     app.input.focusIme();
   });
   $('qualityPopover').querySelectorAll('[data-preset]').forEach((btn) => {
@@ -171,6 +174,7 @@ export function bindStageAndGlobalEvents(app) {
   $('applyQualityBtn').addEventListener('click', () => {
     app.applyLiveResizeConfig();
     $('qualityPopover').hidden = true;
+    bumpToolbarVisibility(app);
     app.input.focusIme();
   });
   $('hideLocalCursorCheck')?.addEventListener('change', (e) => {
@@ -185,6 +189,7 @@ export function bindStageAndGlobalEvents(app) {
     $('qualityPopover').hidden = true;
     const opening = $('appsPopover').hidden;
     $('appsPopover').hidden = !opening;
+    bumpToolbarVisibility(app);
     if (opening) {
       app.sendOpalFrame(TYPE_LIST_APPS);
       if (!app.input.virtualKeyboardDevice) {
@@ -196,9 +201,54 @@ export function bindStageAndGlobalEvents(app) {
   });
   $('closeAppsPopBtn').addEventListener('click', () => {
     $('appsPopover').hidden = true;
+    bumpToolbarVisibility(app);
     app.input.focusIme();
   });
   $('appSearchInput').addEventListener('input', () => app.renderAppList());
+
+  // Dismiss open stage popovers cleanly on canvas tap/click without forwarding the tap to Android
+  let dismissingTouchSequence = false;
+  const dismissOpenStagePopovers = (e) => {
+    const qPop = $('qualityPopover');
+    const aPop = $('appsPopover');
+    const qOpen = Boolean(qPop && !qPop.hidden);
+    const aOpen = Boolean(aPop && !aPop.hidden);
+    if (e.type.startsWith('touch')) {
+      if (qOpen || aOpen) {
+        if (qPop) qPop.hidden = true;
+        if (aPop) aPop.hidden = true;
+        dismissingTouchSequence = true;
+        e.preventDefault();
+        e.stopPropagation();
+        bumpToolbarVisibility(app);
+        app.input.focusIme();
+        return;
+      }
+      if (dismissingTouchSequence) {
+        e.preventDefault();
+        e.stopPropagation();
+        if ((e.type === 'touchend' || e.type === 'touchcancel') && (!e.touches || e.touches.length === 0)) {
+          dismissingTouchSequence = false;
+        }
+      }
+      return;
+    }
+    if (!qOpen && !aOpen) return;
+    if (qPop) qPop.hidden = true;
+    if (aPop) aPop.hidden = true;
+    if (e.pointerType === 'touch') {
+      dismissingTouchSequence = true;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+    bumpToolbarVisibility(app);
+    app.input.focusIme();
+  };
+  $('canvasWrap').addEventListener('pointerdown', dismissOpenStagePopovers, { capture: true });
+  $('canvasWrap').addEventListener('touchstart', dismissOpenStagePopovers, { capture: true, passive: false });
+  $('canvasWrap').addEventListener('touchmove', dismissOpenStagePopovers, { capture: true, passive: false });
+  $('canvasWrap').addEventListener('touchend', dismissOpenStagePopovers, { capture: true, passive: false });
+  $('canvasWrap').addEventListener('touchcancel', dismissOpenStagePopovers, { capture: true, passive: false });
 
   // Toast action button
   $('toastActionBtn').addEventListener('click', () => {
@@ -206,8 +256,10 @@ export function bindStageAndGlobalEvents(app) {
     $('toastIsland').hidden = true;
   });
 
-  // Stage toolbar auto-hide + reveal handle
-  $('stageRevealHandle').addEventListener('pointerenter', () => {
+  // Stage toolbar auto-hide + touch/mouse reveal handle
+  let revealTouchSession = null;
+  $('stageRevealHandle').addEventListener('pointerenter', (e) => {
+    if (e.pointerType === 'touch' || e.pointerType === 'pen') return;
     clearTimeout(app.revealHoverTimer);
     app.revealHoverTimer = setTimeout(() => bumpToolbarVisibility(app), REVEAL_HANDLE_HOVER_DELAY_MS);
   });
@@ -215,11 +267,45 @@ export function bindStageAndGlobalEvents(app) {
     clearTimeout(app.revealHoverTimer);
     app.revealHoverTimer = null;
   });
+  $('stageRevealHandle').addEventListener('pointerdown', (e) => {
+    if (e.pointerType !== 'touch' && e.pointerType !== 'pen') return;
+    clearTimeout(app.revealHoverTimer);
+    app.revealHoverTimer = null;
+    revealTouchSession = { id: e.pointerId, startY: e.clientY || 0, revealed: false };
+    try { $('stageRevealHandle').setPointerCapture?.(e.pointerId); } catch {}
+  });
+  $('stageRevealHandle').addEventListener('pointermove', (e) => {
+    if (!revealTouchSession || revealTouchSession.id !== e.pointerId || revealTouchSession.revealed) return;
+    if ((e.clientY || 0) - revealTouchSession.startY >= 10) {
+      revealTouchSession.revealed = true;
+      app.toolbarTouchGuardUntil = Date.now() + 260;
+      bumpToolbarVisibility(app);
+    }
+  });
+  const finishRevealTouch = (e) => {
+    if (!revealTouchSession || revealTouchSession.id !== e.pointerId) return;
+    const wasRevealed = revealTouchSession.revealed;
+    revealTouchSession = null;
+    if (!wasRevealed && e.type === 'pointerup') {
+      app.toolbarTouchGuardUntil = Date.now() + 260;
+      bumpToolbarVisibility(app);
+    }
+  };
+  $('stageRevealHandle').addEventListener('pointerup', finishRevealTouch);
+  $('stageRevealHandle').addEventListener('pointercancel', finishRevealTouch);
   $('stageRevealHandle').addEventListener('click', () => {
     clearTimeout(app.revealHoverTimer);
     app.revealHoverTimer = null;
+    if (Date.now() < (app.toolbarTouchGuardUntil || 0)) return;
     bumpToolbarVisibility(app);
   });
+  $('stageToolbar').addEventListener('click', (e) => {
+    if (Date.now() < (app.toolbarTouchGuardUntil || 0)) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  }, { capture: true });
+  $('stageToolbar').addEventListener('pointerdown', () => bumpToolbarVisibility(app));
   $('stageToolbar').addEventListener('pointerleave', () => bumpToolbarVisibility(app));
 
   // Drag-drop visual cue
@@ -270,7 +356,6 @@ function bindGlobalShortcuts(app) {
     if (app.authenticated && !isTyping && e.key === 'F11' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
       consumeShortcutEvent(e);
       void toggleFullscreen(app);
-      app.input.focusIme();
       return;
     }
 
@@ -536,12 +621,16 @@ export function syncAudioUi(app, st) {
 
 export function syncFullscreenUi(app = null) {
   const btn = $('tbFullscreenBtn');
+  const docFs = typeof document !== 'undefined' ? Boolean(document.fullscreenElement) : false;
+  const isFs = Boolean((app && app.isNativeFullscreen) || docFs);
+  $('stageView')?.classList?.toggle?.('stage-fullscreen', isFs);
   if (!btn) return;
-  const isFs = Boolean((app && app.isNativeFullscreen) || document.fullscreenElement);
   const enterIcon = btn.querySelector('.tb-icon-fs-enter');
   const exitIcon = btn.querySelector('.tb-icon-fs-exit');
+  const exitLabel = btn.querySelector('.tb-inline-label');
   if (enterIcon) enterIcon.hidden = isFs;
   if (exitIcon) exitIcon.hidden = !isFs;
+  if (exitLabel) exitLabel.hidden = !isFs;
   btn.classList.toggle('active', isFs);
   btn.title = isFs ? t('stage.fsExitTitle') : t('stage.fsEnterTitle');
   btn.setAttribute('aria-label', isFs ? t('stage.fsExitTitle') : t('stage.fsEnterTitle'));
@@ -559,39 +648,65 @@ export function syncRemoteFullscreenUi(app) {
 
 export function bumpToolbarVisibility(app) {
   const tb = $('stageToolbar');
+  if (!tb) return;
   tb.classList.remove('dimmed');
   clearTimeout(app.toolbarFadeTimer);
+  const holdMs = app?.isStageFullscreen?.() ? 3500 : 2600;
   app.toolbarFadeTimer = setTimeout(() => {
-    if ($('qualityPopover').hidden && $('appsPopover').hidden && !tb.matches(':hover')) {
+    const qualityHidden = $('qualityPopover')?.hidden !== false;
+    const appsHidden = $('appsPopover')?.hidden !== false;
+    const hovered = typeof tb.matches === 'function' && tb.matches(':hover');
+    if (qualityHidden && appsHidden && !hovered) {
       tb.classList.add('dimmed');
     }
-  }, 2600);
+  }, holdMs);
 }
 
 export async function toggleFullscreen(app = null) {
   if (app?.desktop?.enabled) {
-    const next = !app.isNativeFullscreen;
+    let current = Boolean(app.isNativeFullscreen);
+    if (typeof app.desktop.getCurrentWindowFullscreen === 'function') {
+      try {
+        current = Boolean(await app.desktop.getCurrentWindowFullscreen());
+      } catch {
+        // Keep cached state if query fails
+      }
+    }
+    const next = !current;
     try {
       const actual = await app.desktop.setCurrentWindowFullscreen(next);
       app.isNativeFullscreen = Boolean(actual);
       syncFullscreenUi(app);
+      bumpToolbarVisibility(app);
       if (app.isNativeFullscreen) {
-        app.showToast(t('stage.fsEnteredToast'));
+        app.showToast?.(t('stage.fsEnteredToast'));
       }
       if (app.authenticated && app.sessionRole !== SESSION_ROLE_STANDALONE_APP) {
-        app.applyLiveResizeConfig({ silent: true });
+        clearTimeout(app.resizeDebounceTimer);
+        app.resizeDebounceTimer = setTimeout(() => app.applyLiveResizeConfig({ silent: true }), 260);
+      }
+      if (!app.input?.isInputBlocked?.()) {
+        app.input?.focusIme?.();
       }
       return;
     } catch {
       // Fall through to DOM Fullscreen API if window toggle fails.
     }
   }
+  if (typeof document === 'undefined') return;
   if (document.fullscreenElement) {
-    document.exitFullscreen().catch(() => {});
+    await document.exitFullscreen().catch(() => {});
+    if (!app?.input?.isInputBlocked?.()) {
+      app?.input?.focusIme?.();
+    }
   } else {
-    $('stageView').requestFullscreen().then(() => {
-      app?.showToast(t('stage.fsEnteredToast'));
+    await $('stageView')?.requestFullscreen?.().then(() => {
+      app?.showToast?.(t('stage.fsEnteredToast'));
+      if (app) bumpToolbarVisibility(app);
     }).catch(() => {});
+    if (!app?.input?.isInputBlocked?.()) {
+      app?.input?.focusIme?.();
+    }
   }
 }
 

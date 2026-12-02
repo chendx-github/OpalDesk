@@ -662,7 +662,19 @@ class OpalCastWebApp {
 
   installResizeObserver() {
     const ro = new ResizeObserver(() => {
-      if (!this.authenticated || (this.resizeMode !== 'auto' && !this.isStageFullscreen())) return;
+      if (!this.authenticated) return;
+      if (this.desktop?.enabled && this.isNativeFullscreen && typeof this.desktop.getCurrentWindowFullscreen === 'function') {
+        this.desktop.getCurrentWindowFullscreen().then((actual) => {
+          const actualFs = Boolean(actual);
+          if (this.isNativeFullscreen && !actualFs) {
+            this.isNativeFullscreen = false;
+            this.syncFullscreenUi();
+            clearTimeout(this.resizeDebounceTimer);
+            this.resizeDebounceTimer = setTimeout(() => this.applyLiveResizeConfig({ silent: true }), 260);
+          }
+        }).catch(() => {});
+      }
+      if (this.resizeMode !== 'auto' && !this.isStageFullscreen()) return;
       clearTimeout(this.resizeDebounceTimer);
       this.resizeDebounceTimer = setTimeout(() => this.applyLiveResizeConfig(), 260);
     });
