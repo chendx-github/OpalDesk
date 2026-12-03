@@ -52,3 +52,6 @@ scripts/watch-ci.sh
 
 # Local project-level skills
 .agents/skills/
+
+# Original user-uploaded diagnostic logs (kept locally)
+/user-uploaded-logs/
