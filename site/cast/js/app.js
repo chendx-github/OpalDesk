@@ -736,7 +736,7 @@ class OpalCastWebApp {
 
   // Delegated session, frame routing & toolbar methods
   ensureDesktopTlsTunnel(host, port, wsPath, pin = '') { return ensureDesktopTlsTunnel(this, host, port, wsPath, pin); }
-  startCastConnection() { return startCastConnection(this); }
+  startCastConnection(options) { return startCastConnection(this, options); }
   disconnectCast(reason = '') { return disconnectCast(this, reason); }
   startHeartbeat() { return startHeartbeat(this); }
   applyLiveResizeConfig(opts) { return applyLiveResizeConfig(this, opts); }

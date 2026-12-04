@@ -128,7 +128,7 @@ export async function ensureDesktopTlsTunnel(app, host, port, wsPath, explicitPi
   return app.desktop.startTlsWsTunnel(host, port, wsPath, evalRes.actualFingerprint);
 }
 
-export async function startCastConnection(app) {
+export async function startCastConnection(app, { audioOverride = null } = {}) {
   app.setCastError('');
   $('castTrustBox').hidden = true;
 
@@ -151,7 +151,7 @@ export async function startCastConnection(app) {
           app.activeHost = '127.0.0.1';
           app.activePort = port;
           app.activeUsbLocalPort = port;
-          openCastWebSocket(app, `ws://127.0.0.1:${port}/ws`, '127.0.0.1', port, true);
+          openCastWebSocket(app, `ws://127.0.0.1:${port}/ws`, '127.0.0.1', port, true, audioOverride);
           return;
         }
         await flushPendingCustomAdbPath(app);
@@ -168,12 +168,12 @@ export async function startCastConnection(app) {
           app.activeHost = '127.0.0.1';
           app.activePort = fwd.localPort;
           app.activeUsbLocalPort = fwd.localPort;
-          openCastWebSocket(app, fwd.localWsUrl, '127.0.0.1', fwd.localPort, true);
+          openCastWebSocket(app, fwd.localWsUrl, '127.0.0.1', fwd.localPort, true, audioOverride);
           return;
         }
         app.activeHost = '127.0.0.1';
         app.activePort = port;
-        openCastWebSocket(app, `ws://127.0.0.1:${port}/ws`, '127.0.0.1', port, true);
+        openCastWebSocket(app, `ws://127.0.0.1:${port}/ws`, '127.0.0.1', port, true, audioOverride);
         return;
       }
 
@@ -186,7 +186,7 @@ export async function startCastConnection(app) {
       app.activeHost = host;
       app.activePort = port;
       app.activeVerifiedFingerprint = tunnel.verifiedFingerprint;
-      openCastWebSocket(app, tunnel.localWsUrl, host, port, false);
+      openCastWebSocket(app, tunnel.localWsUrl, host, port, false, audioOverride);
     } catch (err) {
       $('connectCastBtn').disabled = false;
       $('connectCastBtn').textContent = defaultBtnLabel;
@@ -213,10 +213,10 @@ export async function startCastConnection(app) {
   app.activeHost = host;
   app.activePort = port;
   const wsUrl = isUsb ? `ws://${host}:${port}/ws` : `wss://${host}:${port}/ws`;
-  openCastWebSocket(app, wsUrl, host, port, isUsb);
+  openCastWebSocket(app, wsUrl, host, port, isUsb, audioOverride);
 }
 
-export function openCastWebSocket(app, wsUrl, host, port, isUsb) {
+export function openCastWebSocket(app, wsUrl, host, port, isUsb, audioOverride = null) {
   if (app.sessionRole === SESSION_ROLE_DESKTOP) {
     app.companion.disconnect('', { quiet: true });
   }
@@ -246,7 +246,7 @@ export function openCastWebSocket(app, wsUrl, host, port, isUsb) {
   const savedToken = isUsb
     ? ''
     : ((app.desktop.enabled && app.desktop.getTrustedToken(host, port)) || getSavedToken(host, port));
-  const wantAudio = shouldRequestSessionAudio(app.sessionRole, Boolean($('castAudioCheck')?.checked));
+  const wantAudio = shouldRequestSessionAudio(app.sessionRole, audioOverride ?? Boolean($('castAudioCheck')?.checked));
   app.audio.setMuted(!wantAudio);
   app.enterStageView(host, !savedToken && !isUsb);
 
@@ -356,12 +356,13 @@ export function handleAutoCodecFallback(app, nextCodec, detail = '') {
   if ($('castCodecSelect')) $('castCodecSelect').value = 'h264';
   app.persistCastPrefs({ preferredCodec: 'h264' });
   app.diagnostics?.log('W', 'Video', `Auto-downgrading session HEVC -> H.264 (${detail})`);
+  const audioOverride = !app.audio.muted;
   disconnectCast(app, '');
   app.showToast(t('cast.hevcAutoFallbackToast'));
   setTimeout(() => {
     app.hevcFallbackInProgress = false;
     if (!app.connected) {
-      app.startCastConnection();
+      app.startCastConnection({ audioOverride });
     }
   }, 250);
 }
@@ -465,6 +466,8 @@ export async function sendDroppedFiles(app, files) {
 }
 
 export function disconnectCast(app, reasonMessage = '') {
+  // Flush held input while the authenticated transport can still deliver releases.
+  app.input.setEnabled(false);
   if (app.ws && app.ws.readyState === WebSocket.OPEN && app.authenticated) {
     try {
       app.sendOpalFrame(TYPE_SYSTEM_ACTION, 0, encodeSystemAction(SYS_DISCONNECT));
@@ -493,7 +496,6 @@ export function disconnectCast(app, reasonMessage = '') {
   app.syncRemoteFullscreenUi();
   teardownCastSocket(app);
   app.companion?.renderCompanionHub();
-  app.input.setEnabled(false);
   app.video.reset();
   app.audio.reset();
   $('stageView').hidden = true;
@@ -517,6 +519,7 @@ export function disconnectCast(app, reasonMessage = '') {
 }
 
 export function teardownCastSocket(app) {
+  app.input.setEnabled(false);
   clearInterval(app.pingTimer);
   app.pingTimer = null;
   clearTimeout(app.toolbarFadeTimer);
