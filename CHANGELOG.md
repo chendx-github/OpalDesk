@@ -6,6 +6,18 @@ All notable changes to **OpalDesk** will be documented in this file.
 
 ---
 
+## [1.0.32] - 2026-12-05
+
+### Update reminders & stability
+- Show an optional startup update reminder with a seven-day snooze and the existing verified APK download flow.
+- Read actual virtual-display trust flags, guard stale Surface geometry and clean up definitively rejected fresh launches without force-stopping unrelated apps.
+- Add a targeted stdin APK install fallback for system-server file-read denial and verify silent wireless activation against Binder readiness.
+- Preserve Web/Windows mute across automatic HEVC fallback, release held input before disconnect, and report actual audio session ownership.
+- Improve title-bar touch handling and wallpaper/audio diagnostics; add targeted regression tests. OEM-specific reports still require real-device validation.
+- Publish Android host and Windows builds; Web Cast updated through GitHub Pages. Unchanged Android receiver and macOS clients remain at v1.0.31.
+
+---
+
 ## [1.0.31] - 2026-12-03
 
 ### Stability & Optional Compatibility
