@@ -249,7 +249,8 @@ final class OpalCastDisplayModeCoordinator {
                             alignedW, alignedH, alignedDpi,
                             OpalCastStandaloneSessionHandler.desktopVdCandidates(), 0f, newSurface, chosenFlags);
                     if (dexVd != null && dexVd.getDisplay() != null) {
-                        boolean trusted = (chosenFlags[0] & BridgeProtocol.VD_FLAG_TRUSTED) != 0;
+                        boolean trusted = VirtualDisplayFactory.resolveTrusted(dexVd,
+                                (chosenFlags[0] & BridgeProtocol.VD_FLAG_TRUSTED) != 0);
                         boolean aborted = false;
                         synchronized (s.lock) {
                             if (s.closed) {

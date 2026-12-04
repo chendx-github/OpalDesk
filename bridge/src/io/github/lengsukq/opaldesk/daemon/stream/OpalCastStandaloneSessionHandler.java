@@ -510,7 +510,8 @@ final class OpalCastStandaloneSessionHandler {
             int[] chosenFlags = new int[1];
             vd = VirtualDisplayFactory.createWithFlagFallback(
                     services.displayManager, vdName, s.width, s.height, s.dpi, candidates, 0f, codecSurf, chosenFlags);
-            s.vdTrusted = (chosenFlags[0] & BridgeProtocol.VD_FLAG_TRUSTED) != 0;
+            s.vdTrusted = VirtualDisplayFactory.resolveTrusted(vd,
+                    (chosenFlags[0] & BridgeProtocol.VD_FLAG_TRUSTED) != 0);
         }
         return vd;
     }

@@ -196,7 +196,8 @@ public final class AndroidDisplayDriver
         Display disp = vd.getDisplay();
         int displayId = disp.getDisplayId();
         String uniqueId = VirtualDisplayFactory.getUniqueId(disp);
-        boolean isTrusted = (chosenFlags[0] & BridgeProtocol.VD_FLAG_TRUSTED) != 0;
+        boolean isTrusted = VirtualDisplayFactory.resolveTrusted(vd,
+                (chosenFlags[0] & BridgeProtocol.VD_FLAG_TRUSTED) != 0);
         int effectiveImePolicy = isTrusted
                 ? desiredWindowImePolicy
                 : BridgeProtocol.DISPLAY_IME_POLICY_FALLBACK_DISPLAY;
@@ -205,7 +206,7 @@ public final class AndroidDisplayDriver
                 + " displayId=" + displayId
                 + " size=" + width + "x" + height + "@" + dpi + "dpi"
                 + " flags=0x" + Integer.toHexString(chosenFlags[0])
-                + " imePolicy=" + imePolicyName(effectiveImePolicy)
+                + " trusted=" + isTrusted + " imePolicy=" + imePolicyName(effectiveImePolicy)
                 + " uid=" + (uniqueId != null ? uniqueId : ""));
         // Use DISPLAY_IME_POLICY_LOCAL on physical external monitors, physical keyboards, ALWAYS_LOCAL,
         // or cast bridge IME so the system IME renders natively inside the trusted OpalWin-* display;
@@ -394,7 +395,7 @@ public final class AndroidDisplayDriver
         if (resolvedLaunch == null) {
             System.err.println("OPALDESK_LAUNCH_NO_INTENT pkg=" + pkg + " user=" + safeUserId
                     + " cls=" + cls + " displayId=" + displayId);
-            return existingOnTarget;
+            return existingOnTarget > 0 ? existingOnTarget : CompositorEngine.LAUNCH_REJECTED;
         }
         Intent launchIntent = resolvedLaunch.intent;
 
@@ -436,6 +437,10 @@ public final class AndroidDisplayDriver
         if (!startActivityWithAmFallback(launchIntent, launchOpts, displayId, cleanedBeforeLaunch, safeUserId)) {
             System.err.println("OPALDESK_LAUNCH_START_FAIL pkg=" + pkg + " user=" + safeUserId
                     + " displayId=" + displayId);
+            if (candidateTid <= 0 && existingOnTarget <= 0) {
+                int landed = taskApi.findTopTaskIdOnDisplay(displayId, pkg, safeUserId);
+                return landed > 0 ? landed : CompositorEngine.LAUNCH_REJECTED;
+            }
             return existingOnTarget;
         }
         services.focusDisplay(displayId);

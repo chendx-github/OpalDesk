@@ -27,6 +27,8 @@ import java.util.function.IntConsumer;
  * {@link CompositorSceneSerializer}, remaining 100% pure JVM unit-testable.
  */
 public final class CompositorEngine {
+    /** Both launch paths rejected a fresh task; unlike -1, this is not an unverified task lookup. */
+    public static final int LAUNCH_REJECTED = -2;
 
     /** Immutable {@code (pkg, userId)} pair identifying a managed window's app instance. */
     public static final class WindowAppTarget {
@@ -324,8 +326,10 @@ public final class CompositorEngine {
             int ch = DisplayGeometryUtil.alignEven(
                     reqContentH > 0 ? reqContentH : ws.contentHeight, 200, DisplayGeometryUtil.MAX_WINDOW_EDGE_PX);
             int customDpi = config.resolveEffectiveCustomDpi(ws.pkg);
+            boolean useCommittedGeometry = reqContentW <= 0 && reqContentH <= 0 && reqDpi <= 0;
             int dpi = (reqDpi > 0) ? DisplayGeometryUtil.clampDpi(reqDpi)
-                    : (customDpi > 0 ? customDpi : ws.profile.resolveContentDpi(cw, ch, config.getWindowDpiScalePct()));
+                    : (useCommittedGeometry && ws.contentDpi > 0 ? DisplayGeometryUtil.clampDpi(ws.contentDpi)
+                    : (customDpi > 0 ? customDpi : ws.profile.resolveContentDpi(cw, ch, config.getWindowDpiScalePct())));
             int cfgFps = config.getTargetFps();
             float effFps = DisplayGeometryUtil.clampFps(cfgFps > 0 ? cfgFps : fps, 60f);
 
@@ -383,6 +387,15 @@ public final class CompositorEngine {
                     markDirtyAndNotifyLocked();
                 }
             }
+        } else if (launchedTid == LAUNCH_REJECTED && prevTaskId <= 0 && !reusedExistingLease) {
+            // Never close a replaced surface or a window that acquired a task in the meantime.
+            if (performWindowActionInternal(windowId, BridgeProtocol.WIN_ACTION_CLOSE, null, false, surface)) {
+                System.err.println("OPALDESK_ATTACH_LAUNCH_REJECTED wid=" + windowId + " pkg=" + pkgToLaunch
+                        + " displayId=" + assignedDisplayId);
+                return -1;
+            }
+        } else {
+            System.out.println("OPALDESK_ATTACH_TASK_PENDING wid=" + windowId + " displayId=" + assignedDisplayId);
         }
         return assignedDisplayId;
     }
@@ -477,6 +490,11 @@ public final class CompositorEngine {
 
     private boolean performWindowActionInternal(
             int windowId, int action, byte[] optionalPreMinimizeSnapshot, boolean forceStopOnClose) {
+        return performWindowActionInternal(windowId, action, optionalPreMinimizeSnapshot, forceStopOnClose, null);
+    }
+
+    private boolean performWindowActionInternal(
+            int windowId, int action, byte[] optionalPreMinimizeSnapshot, boolean forceStopOnClose, Object rejectedSurface) {
         int taskToRemove = -1, displayToRelease = -1, closeUserId = 0;
         String pkgToClose = null, pkgToReload = null, reloadCls = "";
         int reloadUserId = 0, reloadOldTaskId = -1, reloadDisplayId = -1;
@@ -487,6 +505,8 @@ public final class CompositorEngine {
         synchronized (lock) {
             WindowSession ws = sessionsById.get(windowId);
             if (ws == null) return false;
+            if (rejectedSurface != null && (attachedSurfaces.get(windowId) != rejectedSurface
+                    || ws.taskId > 0 || !ws.isLive())) return false;
             long now = System.currentTimeMillis();
             switch (action) {
                 case BridgeProtocol.WIN_ACTION_FOCUS:

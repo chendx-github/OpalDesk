@@ -91,6 +91,7 @@ class ExternalDesktopActivity : ComponentActivity() {
 
     private val handler = Handler(Looper.getMainLooper())
     private val wallpaperPicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        OpalLogStore.i(TAG, "External wallpaper picker result selected=${uri != null} targetDisplay=$targetDisplayId presentation=$runningInPresentationMode")
         if (uri == null) return@registerForActivityResult
         Thread({
             val saved = WallpaperStorage.importWallpaperFromUri(this, uri)
@@ -122,6 +123,16 @@ class ExternalDesktopActivity : ComponentActivity() {
     private var fallbackNoticeShown = false
     private var lastAutoNormalizedDisplayId: Int = -1
     private var activePresentationLabel: String = ""
+
+    private fun launchExternalWallpaperPicker() {
+        OpalLogStore.i(TAG, "External wallpaper picker launch targetDisplay=$targetDisplayId presentation=$runningInPresentationMode focused=${hasWindowFocus()}")
+        try {
+            wallpaperPicker.launch("image/*")
+        } catch (e: RuntimeException) {
+            OpalLogStore.w(TAG, "External wallpaper picker launch failed: ${e.javaClass.simpleName}")
+            Toast.makeText(this, R.string.toast_wallpaper_read_failed, Toast.LENGTH_SHORT).show()
+        }
+    }
     private val presentationTrackpadState = PresentationTrackpadHostState()
 
     private val presentationTrackpadCloser: () -> Unit = {
@@ -342,7 +353,7 @@ class ExternalDesktopActivity : ComponentActivity() {
                 displayLabelOverride = displayLabel,
                 primaryWidthPx = primaryW,
                 primaryHeightPx = primaryH,
-                onPickCustomWallpaper = { wallpaperPicker.launch("image/*") },
+                onPickCustomWallpaper = { launchExternalWallpaperPicker() },
                 onOpenConsole = { openConsoleOnPrimaryDisplay(this) },
                 onExitDesktop = { exitExternalDesktopByUser(this@ExternalDesktopActivity, targetDisplayId) },
             )
@@ -603,7 +614,7 @@ class ExternalDesktopActivity : ComponentActivity() {
                                 onToggleSoftKeyboard = { imeController.toggleKeyboard(directImeVisible) },
                                 onLocalOverlayNeedsFocusChanged = { directLocalOverlayNeedsFocus = it },
                                 virtualCursorPx = directCursor ?: remoteCursor,
-                                onPickCustomWallpaper = { wallpaperPicker.launch("image/*") },
+                                onPickCustomWallpaper = { launchExternalWallpaperPicker() },
                                 onOpenConsole = { openConsoleOnPrimaryDisplay(this@ExternalDesktopActivity) },
                                 onOpenConsoleSection = { tab, section ->
                                     openConsoleSectionOnPrimaryDisplay(this@ExternalDesktopActivity, tab, section)

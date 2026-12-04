@@ -230,14 +230,18 @@ fun WindowSurfaceHost(
                                 LiveWindowPreviewRegistry.register(currentWin.windowId, tv)
                                 val w = currentWin.contentWidth.coerceAtLeast(240)
                                 val h = currentWin.contentHeight.coerceAtLeast(200)
-                                val dpi = currentWin.contentDpi.coerceAtLeast(120)
                                 val activeFps = resolveHostDisplayRefreshRate(tv)
                                 tv.forceSyncBufferSize(w, h)
                                 tv.post {
-                                    tv.forceSyncBufferSize(w, h)
-                                    applyTopCropTransform(tv, currentCropTopPx, h)
+                                    // A rotation/resize or a new texture may arrive before this runs.
+                                    if (tv.surfaceTexture === st) {
+                                        val latestW = currentWin.contentWidth.coerceAtLeast(240)
+                                        val latestH = currentWin.contentHeight.coerceAtLeast(200)
+                                        tv.forceSyncBufferSize(latestW, latestH)
+                                        applyTopCropTransform(tv, currentCropTopPx, latestH)
+                                    }
                                 }
-                                holderState.attachAsync(st, w, h, dpi, activeFps)
+                                holderState.attachAsync(st, activeFps)
                             }
 
                             override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, width: Int, height: Int) {
@@ -248,8 +252,12 @@ fun WindowSurfaceHost(
                                 val ch = currentWin.contentHeight.coerceAtLeast(200)
                                 tv.forceSyncBufferSize(cw, ch)
                                 tv.post {
-                                    tv.forceSyncBufferSize(cw, ch)
-                                    applyTopCropTransform(tv, currentCropTopPx, ch)
+                                    if (tv.surfaceTexture === st) {
+                                        val latestW = currentWin.contentWidth.coerceAtLeast(240)
+                                        val latestH = currentWin.contentHeight.coerceAtLeast(200)
+                                        tv.forceSyncBufferSize(latestW, latestH)
+                                        applyTopCropTransform(tv, currentCropTopPx, latestH)
+                                    }
                                 }
                                 holderState.updateBufferSize(cw, ch)
                             }
@@ -582,9 +590,6 @@ private object WindowSurfaceCoordinator {
         windowId: Int,
         holderToken: Long,
         st: SurfaceTexture,
-        w: Int,
-        h: Int,
-        dpi: Int,
         fps: Float,
     ) {
         val opGen = gate.onAttachRequested(windowId, holderToken)
@@ -593,7 +598,6 @@ private object WindowSurfaceCoordinator {
                 return@execute
             }
             val surf = try {
-                st.setDefaultBufferSize(w, h)
                 Surface(st)
             } catch (_: Throwable) {
                 return@execute
@@ -611,7 +615,8 @@ private object WindowSurfaceCoordinator {
                 }
                 return@execute
             }
-            BridgeClient.attachWindowSurface(windowId, surf, w, h, dpi, fps)
+            // Use daemon committed geometry, not a stale client-side snapshot.
+            BridgeClient.attachWindowSurface(windowId, surf, 0, 0, 0, fps)
         }
     }
 
@@ -656,9 +661,9 @@ private class SurfaceBindHolder(private val windowId: Int) {
     @Volatile
     private var surfaceTexture: SurfaceTexture? = null
 
-    fun attachAsync(st: SurfaceTexture, w: Int, h: Int, dpi: Int, fps: Float) {
+    fun attachAsync(st: SurfaceTexture, fps: Float) {
         surfaceTexture = st
-        WindowSurfaceCoordinator.attachAsync(windowId, holderToken, st, w, h, dpi, fps)
+        WindowSurfaceCoordinator.attachAsync(windowId, holderToken, st, fps)
     }
 
     fun updateBufferSize(w: Int, h: Int) {

@@ -311,7 +311,8 @@ public final class OpalCastCompositorBridge implements RemoteStreamServer.Sessio
                 ? Build.MODEL.trim() : "Android Device";
         this.server = new RemoteStreamServer(this, trustStore, CERT_FILE, devName);
         this.mediaDevices = new RemoteMediaDevicesCoordinator(
-                services, config, compositor, displayDriver, server, sessions, () -> desktopSessionId, worker);
+                services, config, compositor, displayDriver, server, sessions, () -> desktopSessionId, worker,
+                this::pushAudioSessionStates);
         this.appCatalog = new OpalCastAppCatalogBuilder(services, config, displayDriver);
         this.fileManager.setAppStorageStatsProvider(
                 RemoteFileManager.createDefaultAppStorageProvider(appCatalog::resolveCachedHostAppLabel));
@@ -992,11 +993,18 @@ public final class OpalCastCompositorBridge implements RemoteStreamServer.Sessio
         mediaDevices.applyRemoteMediaPolicy(micEnabled, cameraEnabled, triggerMicStart, triggerCameraStart);
     }
 
+    private void pushAudioSessionStates() {
+        for (ActiveRemoteSession s : new ArrayList<>(sessions.values())) {
+            if (s != null && !s.closed && !s.companion) pushDeviceState(s);
+        }
+    }
+
     private void pushDeviceState(ActiveRemoteSession s) {
         boolean mirror = s.isMirror();
         String fsTitle = (s.standalone || s.companion || mirror) ? "" : compositor.getFullscreenWindowTitle();
         s.lastPushedFullscreenTitle = fsTitle;
-        boolean sessionAudioActive = !s.companion && mediaDevices.isAudioActive() && s.audioRequested;
+        boolean sessionAudioActive = !s.companion && s.audioRequested
+                && mediaDevices.isAudioActiveForSession(s.sessionId);
         OpalCastProtocol.DeviceState state = new OpalCastProtocol.DeviceState(
                 server.getDeviceName(), s.sinkType, s.displayMode, s.width, s.height, s.dpi, s.fps,
                 mirror ? s.mirrorRotation : 0, s.bitrateKbps, 100, services.isHostScreenOff(),

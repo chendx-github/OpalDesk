@@ -803,6 +803,7 @@ final class OpalCastInputAdapter {
                 break;
             case OpalCastProtocol.SYS_SET_AUDIO_ENABLED:
                 s.audioRequested = (msg.arg != 0);
+                System.out.println("OPALDESK_REMOTE_AUDIO_REQUEST sid=" + sessionId + " enabled=" + s.audioRequested);
                 worker.execute(() -> {
                     mediaDevices.reconcileAudioOwner();
                     pushDeviceState.accept(s);

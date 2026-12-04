@@ -85,6 +85,7 @@ public class CompositorEngineTest {
         final List<String> forceStoppedPackages = new ArrayList<>();
         final List<String> events;
         int launchCount = 0;
+        Integer forcedLaunchResult = null;
         int focusDisplayCount = 0;
         int allSurfacesDetachedCount = 0;
 
@@ -104,6 +105,7 @@ public class CompositorEngineTest {
         @Override
         public int launchOrMoveFullscreenApp(String pkg, String cls, int displayId, int existingTaskId) {
             launchCount++;
+            if (forcedLaunchResult != null) return forcedLaunchResult;
             int tid = (existingTaskId > 0) ? existingTaskId : nextTaskId.getAndIncrement();
             aliveTasks.add(tid);
             runningBgTasks.add(tid);
@@ -193,6 +195,41 @@ public class CompositorEngineTest {
 
         @Override
         public void releaseSurfaceHandle(Object surface) {}
+    }
+
+    @Test
+    public void testFreshRejectedLaunchClosesOnlyItsWindowWithoutForceStop() throws Exception {
+        DaemonConfig cfg = new DaemonConfig(new File(tmpDir.getRoot(), "c.conf"), new File(tmpDir.getRoot(), "p.conf"));
+        cfg.updateRuntimeConfig(BridgeProtocol.INPUT_BACKEND_AUTO, 4, 1920, 1200, 240);
+        RecordingDriver driver = new RecordingDriver();
+        FakeRuntime runtime = new FakeRuntime();
+        CompositorEngine engine = new CompositorEngine(cfg, new VirtualDisplayPool(driver, 4, false), runtime, () -> {});
+        int wid = engine.openOrFocusWindow("org.mozilla.firefox", "", BridgeProtocol.PROFILE_DESKTOP, 0, 0, 0, 0);
+        runtime.forcedLaunchResult = CompositorEngine.LAUNCH_REJECTED;
+        assertEquals(-1, engine.attachWindowSurface(wid, new Object(), 0, 0, 0, 60f));
+        assertNull(engine.getWindowSnapshot(wid));
+        assertEquals(1, driver.releaseDisplayCount);
+        assertTrue(runtime.forceStoppedPackages.isEmpty());
+        assertTrue(runtime.removedTasks.isEmpty());
+        runtime.forcedLaunchResult = -1;
+        int pending = engine.openOrFocusWindow("org.mozilla.firefox", "", BridgeProtocol.PROFILE_DESKTOP, 0, 0, 0, 0);
+        assertTrue(engine.attachWindowSurface(pending, new Object(), 0, 0, 0, 60f) > 0);
+        assertNotNull(engine.getWindowSnapshot(pending));
+    }
+
+    @Test
+    public void testAsyncSurfaceAttachUsesLatestCommittedGeometry() throws Exception {
+        DaemonConfig cfg = new DaemonConfig(new File(tmpDir.getRoot(), "c.conf"), new File(tmpDir.getRoot(), "p.conf"));
+        cfg.updateRuntimeConfig(BridgeProtocol.INPUT_BACKEND_AUTO, 4, 1920, 1200, 240);
+        RecordingDriver driver = new RecordingDriver();
+        CompositorEngine engine = new CompositorEngine(cfg, new VirtualDisplayPool(driver, 4, false), new FakeRuntime(), () -> {});
+        int wid = engine.openOrFocusWindow("org.mozilla.firefox", "", BridgeProtocol.PROFILE_DESKTOP, 0, 0, 0, 0);
+        assertTrue(engine.resizeWindowDisplay(wid, 800, 600, 260));
+        assertTrue(engine.attachWindowSurface(wid, new Object(), 0, 0, 0, 60f) > 0);
+        WindowSession current = engine.getWindowSnapshot(wid);
+        assertEquals(800, current.contentWidth);
+        assertEquals(600, current.contentHeight);
+        assertEquals(260, current.contentDpi);
     }
 
     @Test

@@ -224,8 +224,9 @@ fun CompositorWindowFrameNode(
                                 while (true) {
                                     val ev = awaitPointerEvent(PointerEventPass.Main)
                                     val change = ev.changes.firstOrNull { it.id == down.id }
-                                        ?: ev.changes.firstOrNull()
                                         ?: break
+                                    // Child controls own consumed gestures; do not turn their touch into a title-bar drag.
+                                    if (change.isConsumed) break
                                     val curRoot = titleCoords?.localToRoot(change.position) ?: change.position
                                     val dx = curRoot.x - startRoot.x
                                     val dy = curRoot.y - startRoot.y
