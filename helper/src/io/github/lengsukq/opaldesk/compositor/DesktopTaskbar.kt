@@ -151,12 +151,15 @@ fun DexMacTaskbar(
     dexSettingsActive: Boolean = false,
     onToggleDexSettings: () -> Unit = {},
     topBarVisible: Boolean = false,
+    stageAutoHideOverride: Boolean? = null,
+    stageMode: Boolean = false,
 ) {
     val ctx = LocalContext.current
     val dockDrag = LocalDockShortcutDrag.current
     val desktopDrag = io.github.lengsukq.opaldesk.ui.LocalDesktopShortcutDrag.current
     val desktopDragActive by remember(desktopDrag) { androidx.compose.runtime.derivedStateOf { desktopDrag?.isTransferActive == true } }
-    val dockCustom by remember(ctx) { DockCustomizationStore.observe(ctx) }.collectAsState()
+    val storedDockCustom by remember(ctx) { DockCustomizationStore.observe(ctx) }.collectAsState()
+    val dockCustom = stageAutoHideOverride?.let { storedDockCustom.copy(autoHide = it) } ?: storedDockCustom
 
     val taskbarEntries = remember(dockPinnedPkgs, windows, allApps, dockCustom.showRunningApps) {
         val installedByKey = allApps.associateBy { it.appKey }
@@ -457,15 +460,15 @@ fun DexMacTaskbar(
                     size = navBtnSize,
                     onClick = onToggleNotificationCenter,
                 )
-                GlassDockButton(
+                if (!stageMode) GlassDockButton(
                     glyph = ChromeGlyph.HOME_DESKTOP,
                     active = false,
                     size = navBtnSize,
                     onClick = onShowDesktopToggle,
                 )
                 GlassDockButton(
-                    glyph = ChromeGlyph.EXPOSE,
-                    active = showExpose,
+                    glyph = if (stageMode) ChromeGlyph.HOME_DESKTOP else ChromeGlyph.EXPOSE,
+                    active = !stageMode && showExpose,
                     size = navBtnSize,
                     onClick = onToggleExpose,
                 )
@@ -618,8 +621,9 @@ private fun TaskbarAppEntryTile(
         ) {
             val loadedIcon = icon
             if (loadedIcon != null) {
-                Image(
+                io.github.lengsukq.opaldesk.ui.DesktopStyledAppIcon(
                     bitmap = loadedIcon,
+                    preserveProfileBadge = slot.userId > 0,
                     contentDescription = slot.label,
                     alpha = if (runningWin?.isMinimized == true) 0.56f else 1f,
                     modifier = Modifier
@@ -851,6 +855,7 @@ fun DexAppDrawerPopover(
     onContextApp: (InstalledAppEntry, Offset) -> Unit,
     maxHeight: Dp = 460.dp,
     modifier: Modifier = Modifier,
+    stageAddMode: Boolean = false,
 ) {
     val launchCounts by AppPrefs.appLaunchCountsFlow.collectAsState()
 
@@ -882,11 +887,15 @@ fun DexAppDrawerPopover(
                 ?: InstalledAppEntry(item.pkg, item.activityClass, item.label, item.userId, item.profileType)
             onLaunch(entry, BridgeProtocol.Profile.AUTO)
         },
-        onContextApp = { item, rootPos ->
+        headerContent = if (stageAddMode) ({
+            OpalText(stringResource(R.string.stage_add_app_title), fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            OpalText(stringResource(R.string.stage_add_app_hint), fontSize = 12.sp, color = OpalPalette.TextSecondary)
+        }) else null,
+        onContextApp = if (stageAddMode) null else ({ item, rootPos ->
             val entry = byKey[item.appKey]
                 ?: InstalledAppEntry(item.pkg, item.activityClass, item.label, item.userId, item.profileType)
             onContextApp(entry, rootPos)
-        },
+        }),
         modifier = modifier,
     )
 }

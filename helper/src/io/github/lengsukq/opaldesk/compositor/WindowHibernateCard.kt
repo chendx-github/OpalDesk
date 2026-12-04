@@ -46,6 +46,7 @@ object LiveWindowPreviewRegistry {
     const val RESIZE_BRIDGE_MAX_LONG_EDGE = 768
     private val liveViews = ConcurrentHashMap<Int, WeakReference<TextureView>>()
     private val liveContainers = ConcurrentHashMap<Int, WeakReference<WindowSurfaceContainerView>>()
+    private val renderedTextures = ConcurrentHashMap<Int, WeakReference<TextureView>>()
     private val cachedPreviews = object : LruCache<Int, Bitmap>(MAX_PREVIEW_CACHE_KB) {
         override fun sizeOf(key: Int, value: Bitmap): Int = (value.allocationByteCount / 1024).coerceAtLeast(1)
     }
@@ -59,6 +60,18 @@ object LiveWindowPreviewRegistry {
         if (current == null || current === view) {
             liveViews.remove(windowId)
         }
+        if (renderedTextures[windowId]?.get() === view) renderedTextures.remove(windowId)
+    }
+
+    /** Updated only after a real buffer arrives, not merely when a Surface is attached. */
+    fun markRendered(windowId: Int, view: TextureView) {
+        if (liveViews[windowId]?.get() === view) renderedTextures[windowId] = WeakReference(view)
+    }
+
+    fun hasRenderedSurface(windowId: Int): Boolean {
+        val view = liveViews[windowId]?.get() ?: return false
+        return view.isAvailable && renderedTextures[windowId]?.get() === view &&
+            liveContainers[windowId]?.get()?.isResizeBridgeShowing != true
     }
 
     internal fun registerContainer(windowId: Int, container: WindowSurfaceContainerView) {
@@ -114,6 +127,7 @@ object LiveWindowPreviewRegistry {
 
     fun evict(windowId: Int) {
         liveViews.remove(windowId)
+        renderedTextures.remove(windowId)
         liveContainers.remove(windowId)
         cachedPreviews.remove(windowId)
     }

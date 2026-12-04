@@ -428,6 +428,7 @@ internal fun ControlCenterDisplayTab(
  */
 @Composable
 internal fun ControlCenterDesktopTab(
+    stageEnabled: Boolean = false,
     topBarVisible: Boolean,
     dockVisible: Boolean,
     dockCustom: DockCustomizationConfig,
@@ -527,7 +528,7 @@ internal fun ControlCenterDesktopTab(
         )
 
         Box(modifier = Modifier.fillMaxWidth().height(0.75.dp).background(OpalPalette.DividerColor))
-        OpalSwitchRow(
+        if (!stageEnabled) OpalSwitchRow(
             title = stringResource(R.string.taskbar_cc_dock_visible),
             subtitle = stringResource(
                 if (dockVisible) R.string.taskbar_cc_dock_visible_on else R.string.taskbar_cc_dock_visible_off,
@@ -648,7 +649,7 @@ internal fun ControlCenterDesktopTab(
     }
 
     // 2. Desktop Widgets & Layout Edit Quick Tiles
-    Row(
+    if (!stageEnabled) Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {

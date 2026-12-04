@@ -1121,4 +1121,12 @@
     <string name="dock_size_standard">标准</string>
     <string name="dock_size_large">大号</string>
     <string name="desktop_editing_badge">编辑中</string>
+    <string name="taskbar_cc_stage_manager">台前调度</string>
+    <string name="stage_true_fullscreen">进入全屏</string>
+    <string name="workspace_switch_to_desktop">切换至桌面</string>
+    <string name="workspace_switch_to_stage">切换至台前调度</string>
+    <string name="workspace_quick_overview">全部窗口</string>
+    <string name="stage_add_app_title">添加并打开应用</string>
+    <string name="stage_add_app_hint">选择应用，即可启动或切换到对应的任务组。</string>
+    <string name="stage_add_app_failed">应用打开失败，请重试。</string>
 </resources>

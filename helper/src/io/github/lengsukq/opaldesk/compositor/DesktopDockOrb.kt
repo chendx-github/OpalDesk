@@ -115,12 +115,14 @@ fun DesktopDockOrbHost(
     onToggleDexSettings: () -> Unit = {},
     topBarVisible: Boolean = false,
     topBarDp: Float = CompositorGeometry.TOP_BAR_DP,
+    stageAutoHideOverride: Boolean? = null,
+    stageMode: Boolean = false,
 ) {
     val ctx = LocalContext.current
     val density = LocalDensity.current
     val dockCustom by remember(ctx) { DockCustomizationStore.observe(ctx) }.collectAsState()
 
-    if (!dockCustom.orbMode) {
+    if (stageMode || !dockCustom.orbMode) {
         val effectivePos = DockCustomizationStore.resolveEffectivePosition(
             position = dockCustom.position,
             orbMode = false,
@@ -173,6 +175,8 @@ fun DesktopDockOrbHost(
                 onLaunchOrToggleApp = onLaunchOrToggleApp,
                 onContextApp = onContextApp,
                 topBarVisible = topBarVisible,
+                stageAutoHideOverride = stageAutoHideOverride,
+                stageMode = stageMode,
             )
         }
         return

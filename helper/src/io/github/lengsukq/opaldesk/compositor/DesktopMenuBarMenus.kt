@@ -49,6 +49,9 @@ fun WorkstationBrandMenuPopover(
     onOpenConsole: () -> Unit,
     onExitDesktop: () -> Unit,
     modifier: Modifier = Modifier,
+    stageEnabled: Boolean = false,
+    stageAvailable: Boolean = true,
+    onToggleStage: () -> Unit = {},
 ) {
     val shape = RoundedCornerShape(16.dp)
     Column(
@@ -73,11 +76,18 @@ fun WorkstationBrandMenuPopover(
         )
         BrandMenuDivider()
         BrandMenuItem(
+            title = stringResource(if (stageEnabled) R.string.workspace_switch_to_desktop else R.string.workspace_switch_to_stage),
+            glyph = if (stageEnabled) ChromeGlyph.HOME_DESKTOP else ChromeGlyph.STAGE_MANAGER,
+            enabled = stageAvailable,
+            accent = OpalPalette.AccentBlue,
+            onClick = onToggleStage,
+        )
+        if (!stageEnabled) BrandMenuItem(
             title = stringResource(R.string.topbar_menu_widget_store),
             glyph = ChromeGlyph.APPS_GRID,
             onClick = onOpenWidgetStore,
         )
-        BrandMenuItem(
+        if (!stageEnabled) BrandMenuItem(
             title = stringResource(
                 if (isWidgetEditMode) R.string.topbar_menu_exit_edit_desktop else R.string.topbar_menu_edit_desktop,
             ),

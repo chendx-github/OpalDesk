@@ -57,6 +57,7 @@ private data class QuickBentoSpec(
     val accent: Color,
     val icon: @Composable (tint: Color) -> Unit,
     val onClick: () -> Unit,
+    val enabled: Boolean = true,
 )
 
 /**
@@ -67,6 +68,10 @@ private data class QuickBentoSpec(
 @Composable
 internal fun ControlCenterQuickTab(
     tray: SystemTrayInfo,
+    stageEnabled: Boolean,
+    stageAvailable: Boolean,
+    onToggleStage: () -> Unit,
+    onOpenOverview: () -> Unit,
     selectedTabKey: Int,
     focusedWindowId: Int,
     audioMgr: AudioManager?,
@@ -131,8 +136,20 @@ internal fun ControlCenterQuickTab(
     val mediaSnap by OpalMediaSessionMonitor.snapshotFlow.collectAsState()
     val isMuted = mediaVolume == 0
     val imeLocalEnabled = dexImeDisplayMode == BridgeProtocol.DexImeDisplayMode.ALWAYS_LOCAL
+    val contextualSlot = QuickControlSlot.resolve(showPhoneTrackpadSection, isExternalMonitor)
 
     val tiles = buildList {
+        add(
+            QuickBentoSpec(
+                title = stringResource(R.string.taskbar_cc_stage_manager),
+                subtitle = stringResource(if (stageEnabled) R.string.workspace_switch_to_desktop else R.string.workspace_switch_to_stage),
+                active = stageEnabled,
+                accent = OpalPalette.AccentBlue,
+                icon = { tint -> OpalGlyphIcon(ChromeGlyph.STAGE_MANAGER, tint = tint, size = 14.dp) },
+                onClick = { if (stageAvailable) onToggleStage() },
+                enabled = stageAvailable,
+            ),
+        )
         add(
             QuickBentoSpec(
                 title = "Wi-Fi",
@@ -237,7 +254,7 @@ internal fun ControlCenterQuickTab(
                 },
             ),
         )
-        if (showPhoneTrackpadSection) {
+        if (contextualSlot == QuickControlSlot.TRACKPAD) {
             add(
                 QuickBentoSpec(
                     title = stringResource(R.string.taskbar_cc_trackpad),
@@ -253,7 +270,7 @@ internal fun ControlCenterQuickTab(
                 ),
             )
         }
-        if (isExternalMonitor) {
+        if (contextualSlot == QuickControlSlot.EXTERNAL_IME) {
             add(
                 QuickBentoSpec(
                     title = stringResource(R.string.taskbar_cc_ext_ime),
@@ -268,6 +285,16 @@ internal fun ControlCenterQuickTab(
                     onClick = { onToggleExternalImeSync(!imeLocalEnabled) },
                 ),
             )
+        }
+        if (contextualSlot == QuickControlSlot.OVERVIEW) {
+            add(QuickBentoSpec(
+                title = stringResource(R.string.taskbar_recents),
+                subtitle = stringResource(R.string.workspace_quick_overview),
+                active = false,
+                accent = OpalPalette.AccentBlue,
+                icon = { tint -> OpalGlyphIcon(ChromeGlyph.EXPOSE, tint = tint, size = 14.dp) },
+                onClick = onOpenOverview,
+            ))
         }
         add(
             QuickBentoSpec(
@@ -303,6 +330,7 @@ internal fun ControlCenterQuickTab(
                     accent = spec.accent,
                     iconContent = spec.icon,
                     onClick = spec.onClick,
+                    enabled = spec.enabled,
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -408,6 +436,17 @@ internal fun ControlCenterQuickTab(
                 modifier = Modifier.weight(0.85f),
             )
         }
+    }
+
+    // External keyboard routing remains accessible when the contextual quick slot
+    // is occupied by the phone trackpad; the main grid always has eight tiles.
+    if (isExternalMonitor && showPhoneTrackpadSection) {
+        OpalSwitchRow(
+            title = stringResource(R.string.taskbar_cc_ext_ime),
+            subtitle = stringResource(if (imeLocalEnabled) R.string.taskbar_cc_ext_ime_local else R.string.taskbar_cc_ext_ime_auto),
+            checked = imeLocalEnabled,
+            onCheckedChange = onToggleExternalImeSync,
+        )
     }
 
     // Window & Desktop Screenshot Actions

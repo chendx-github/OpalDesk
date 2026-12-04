@@ -56,9 +56,14 @@ internal fun WorkspaceControlCenterHost(
     val extDisplay by BridgeService.externalDisplayFlow.collectAsState()
     val phoneTrackpadVisible by ExternalTrackpadBridge.phoneTrackpadVisibleFlow.collectAsState()
 
-    val topBarVisible by AppPrefs.topBarVisibleFlow.collectAsState()
-    val dockVisible by AppPrefs.dockVisibleFlow.collectAsState()
-    val dockCustom by remember(ctx) { DockCustomizationStore.observe(ctx) }.collectAsState()
+    val normalTopBarVisible by AppPrefs.topBarVisibleFlow.collectAsState()
+    val normalDockVisible by AppPrefs.dockVisibleFlow.collectAsState()
+    val stagePrefs by remember(ctx) { io.github.lengsukq.opaldesk.prefs.StageModePrefs.observe(ctx) }.collectAsState()
+    val topBarVisible = stagePrefs.topVisible(ui.stageRequested, normalTopBarVisible)
+    val dockVisible = stagePrefs.dockVisible(ui.stageRequested, normalDockVisible)
+    val normalDockCustom by remember(ctx) { DockCustomizationStore.observe(ctx) }.collectAsState()
+    val dockCustom = normalDockCustom.copy(autoHide = stagePrefs.dockAutoHide(ui.stageRequested, normalDockCustom.autoHide),
+        orbMode = stagePrefs.dockOrbMode(ui.stageRequested, normalDockCustom.orbMode))
     val themeMode by AppPrefs.themeModeFlow.collectAsState()
     val wallpaperPreset by AppPrefs.wallpaperPresetFlow.collectAsState()
     val externalUiScale by AppPrefs.externalUiScaleFlow.collectAsState()
@@ -108,11 +113,21 @@ internal fun WorkspaceControlCenterHost(
         dexImeDisplayMode = dexImeDisplayMode,
         maxHeight = ccMaxH,
         initialTab = ui.controlCenterInitialTab,
+        stageEnabled = ui.stageRequested,
+        stageAvailable = status.connected && !ui.stage.busy,
+        onToggleStage = {
+            if (status.connected && !ui.stage.busy) {
+                ui.stageRequested = !ui.stageRequested
+                ui.showControlCenter = false
+            }
+        },
         onToggleTopBarVisible = { enabled ->
-            TopMenuBarPolicy.toggleTopBarVisible(ctx, enabled)
+            if (ui.stageRequested) io.github.lengsukq.opaldesk.prefs.StageModePrefs.update(ctx) { it.copy(top = if (enabled) io.github.lengsukq.opaldesk.prefs.StageBarVisibility.SHOW else io.github.lengsukq.opaldesk.prefs.StageBarVisibility.HIDE) }
+            else TopMenuBarPolicy.toggleTopBarVisible(ctx, enabled)
         },
         onToggleDockVisible = { enabled ->
-            AppPrefs.setDockVisible(ctx, enabled)
+            if (ui.stageRequested) io.github.lengsukq.opaldesk.prefs.StageModePrefs.update(ctx) { it.copy(dock = if (enabled) io.github.lengsukq.opaldesk.prefs.StageBarVisibility.SHOW else io.github.lengsukq.opaldesk.prefs.StageBarVisibility.AUTO_HIDE) }
+            else AppPrefs.setDockVisible(ctx, enabled)
         },
         onSelectDockPosition = { pos ->
             if (!DockCustomizationStore.setPositionIfAllowed(ctx, pos, topBarVisible)) {
@@ -124,10 +139,11 @@ internal fun WorkspaceControlCenterHost(
             }
         },
         onToggleDockOrbMode = { enabled ->
-            DockCustomizationStore.update(ctx) { it.copy(orbMode = enabled) }
+            if (!ui.stageRequested) DockCustomizationStore.update(ctx) { it.copy(orbMode = enabled) }
         },
         onToggleDockAutoHide = { enabled ->
-            DockCustomizationStore.update(ctx) { it.copy(autoHide = enabled) }
+            if (ui.stageRequested) io.github.lengsukq.opaldesk.prefs.StageModePrefs.update(ctx) { it.copy(dock = if (enabled) io.github.lengsukq.opaldesk.prefs.StageBarVisibility.AUTO_HIDE else io.github.lengsukq.opaldesk.prefs.StageBarVisibility.SHOW) }
+            else DockCustomizationStore.update(ctx) { it.copy(autoHide = enabled) }
         },
         onSelectDockSizePreset = { preset ->
             DockCustomizationStore.update(ctx) { it.copy(sizePreset = preset) }
@@ -140,7 +156,8 @@ internal fun WorkspaceControlCenterHost(
         onResetDockStyle = {
             DockCustomizationStore.reset(ctx)
             AppPrefs.resetDockAppearance(ctx)
-            AppPrefs.setDockVisible(ctx, true)
+            if (ui.stageRequested) io.github.lengsukq.opaldesk.prefs.StageModePrefs.update(ctx) { it.copy(dock = io.github.lengsukq.opaldesk.prefs.StageBarVisibility.FOLLOW) }
+            else AppPrefs.setDockVisible(ctx, true)
         },
         onOpenSystemSettings = { action ->
             ui.showControlCenter = false
@@ -234,6 +251,7 @@ internal fun WorkspaceControlCenterHost(
                 density = densityVal,
                 dockInsetDp = effectiveDockInsetDp,
                 topBarDp = effectiveTopWorkInsetDp,
+                workspace = ui,
             )
         },
         onMinimizeAll = {
@@ -246,11 +264,11 @@ internal fun WorkspaceControlCenterHost(
         },
         onOpenWidgetStore = {
             ui.showControlCenter = false
-            ui.showWidgetStore = true
+            if (!ui.stageRequested) ui.showWidgetStore = true
         },
         onToggleWidgetEditMode = {
             ui.showControlCenter = false
-            ui.isWidgetEditMode = !ui.isWidgetEditMode
+            if (!ui.stageRequested) ui.isWidgetEditMode = !ui.isWidgetEditMode
         },
         onOpenFeatureGuide = {
             ui.dismissAllPopovers()
@@ -288,7 +306,13 @@ internal fun BoxScope.WorkspaceTopBarPopoversHost(
 ) {
     val ctx = LocalContext.current
     if (ui.showWorkstationMenu && !hasFullscreenWindow) {
+        val status by BridgeClient.statusFlow.collectAsState()
         WorkstationBrandMenuPopover(
+            stageEnabled = ui.stageRequested,
+            stageAvailable = status.connected && !ui.stage.busy,
+            onToggleStage = {
+                if (status.connected && !ui.stage.busy) ui.stageRequested = !ui.stageRequested
+            },
             isWidgetEditMode = ui.isWidgetEditMode,
             hasWindows = scene.windows.isNotEmpty(),
             onOpenDexSettings = {
@@ -296,11 +320,11 @@ internal fun BoxScope.WorkspaceTopBarPopoversHost(
             },
             onOpenWidgetStore = {
                 ui.dismissAllPopovers()
-                ui.showWidgetStore = true
+                if (!ui.stageRequested) ui.showWidgetStore = true
             },
             onToggleWidgetEditMode = {
                 ui.dismissAllPopovers()
-                ui.isWidgetEditMode = !ui.isWidgetEditMode
+                if (!ui.stageRequested) ui.isWidgetEditMode = !ui.isWidgetEditMode
             },
             onOpenWindowTiling = {
                 ui.dismissAllPopovers()
@@ -311,7 +335,8 @@ internal fun BoxScope.WorkspaceTopBarPopoversHost(
             },
             onHideTopBar = {
                 ui.showWorkstationMenu = false
-                TopMenuBarPolicy.toggleTopBarVisible(ctx, false)
+                if (ui.stageRequested) io.github.lengsukq.opaldesk.prefs.StageModePrefs.update(ctx) { it.copy(top = io.github.lengsukq.opaldesk.prefs.StageBarVisibility.HIDE) }
+                else TopMenuBarPolicy.toggleTopBarVisible(ctx, false)
             },
             onOpenGuide = {
                 ui.dismissAllPopovers()
@@ -349,6 +374,7 @@ internal fun BoxScope.WorkspaceTopBarPopoversHost(
                     density = densityVal,
                     dockInsetDp = effectiveDockInsetDp,
                     topBarDp = effectiveTopWorkInsetDp,
+                    workspace = ui,
                 )
             },
             modifier = Modifier

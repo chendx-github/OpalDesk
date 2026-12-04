@@ -171,7 +171,7 @@ internal fun WorkspaceExposeHost(
         },
         onApplyTilingLayout = { layout ->
             ui.closeExposeOverview()
-            applyWindowTilingLayout(layout, scene, canvasW, canvasH, densityVal, effectiveDockInsetDp, effectiveTopBarDp)
+            applyWindowTilingLayout(layout, scene, canvasW, canvasH, densityVal, effectiveDockInsetDp, effectiveTopBarDp, ui)
         },
         onOpenDpiSettings = {
             ui.closeExposeOverview()
@@ -677,8 +677,9 @@ private fun ExposeWindowCard(
         ) {
             val loadedIcon = icon
             if (loadedIcon != null) {
-                Image(
+                io.github.lengsukq.opaldesk.ui.DesktopStyledAppIcon(
                     bitmap = loadedIcon,
+                    preserveProfileBadge = win.isSecondaryProfile,
                     contentDescription = displayTitle,
                     modifier = Modifier
                         .size(28.dp)

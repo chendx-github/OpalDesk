@@ -238,11 +238,13 @@ internal fun BoxScope.ResizeHandleZone(
     onDragCancelled: () -> Unit,
     showGrip: Boolean = false,
     topBarDp: Float = CompositorGeometry.TOP_BAR_DP,
+    stageArea: WindowRect? = null,
 ) {
     val latestWin by rememberUpdatedState(window)
     val latestHeaderPx by rememberUpdatedState(headerHeightPx)
     val latestGetFrameCoords by rememberUpdatedState(getFrameCoords)
     val latestTopBarDp by rememberUpdatedState(topBarDp)
+    val latestStageArea by rememberUpdatedState(stageArea)
     val latestOnStart by rememberUpdatedState(onDragStarted)
     val latestOnLive by rememberUpdatedState(onLiveFrameChanged)
     val latestOnCommit by rememberUpdatedState(onCommitFrame)
@@ -293,7 +295,9 @@ internal fun BoxScope.ResizeHandleZone(
                                     latestOnStart()
                                 }
                                 if (moved) {
-                                    cur = CompositorGeometry.computeResize(
+                                    val workArea = latestStageArea
+                                    cur = if (workArea != null) StageWorkspaceLayout.resize(base, workArea, edge, dx, dy, densityVal)
+                                    else CompositorGeometry.computeResize(
                                         base,
                                         edge,
                                         dx,
@@ -318,7 +322,7 @@ internal fun BoxScope.ResizeHandleZone(
                                         top = cur.top,
                                         right = cur.right,
                                         bottom = cur.bottom,
-                                        presentation = BridgeProtocol.Presentation.FLOATING,
+                                        presentation = if (latestStageArea != null) BridgeProtocol.Presentation.STAGE_AREA else BridgeProtocol.Presentation.FLOATING,
                                     )
                                 } else if (!moved) {
                                     // Plain tap/click inside a corner or edge resize zone: pass through to window content.

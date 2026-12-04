@@ -51,91 +51,17 @@ internal fun DexAppearanceSettingsSection(
     bridge: BridgeClient,
     uiState: WorkspaceUiState,
     isZh: Boolean,
+    onPickCustomWallpaper: () -> Unit,
     onOpenWidgetStore: () -> Unit,
     onToggleWidgetEdit: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val ctx = LocalContext.current
-    val themeMode by AppPrefs.themeModeFlow.collectAsState()
-    val wallpaperPreset by AppPrefs.wallpaperPresetFlow.collectAsState()
-    val customWallpaperPath by AppPrefs.customWallpaperPathFlow.collectAsState()
     val languagePref by AppPrefs.languagePrefFlow.collectAsState()
     val profileState by ProfileConfigStore.stateFlow.collectAsState()
     val scene by bridge.sceneFlow.collectAsState()
 
-    // 1. Theme & Wallpaper
-    DexSettingsGroupCard(
-        title = if (isZh) "主题与壁纸" else "Theme & Wallpaper",
-    ) {
-        OpalSegmentedRow(
-            options = if (isZh) listOf("浅色玻璃", "跟随系统", "深色玻璃") else listOf("Light", "System", "Dark"),
-            selectedIndex = themeMode.coerceIn(AppPrefs.THEME_LIGHT, AppPrefs.THEME_DARK),
-            onSelect = { AppPrefs.setThemeMode(ctx, it) },
-        )
-        Spacer(Modifier.height(4.dp))
-        val presetLabels = if (isZh) {
-            listOf("海湾晴空", "霞光暮色", "冰川青蓝", "星夜静谧")
-        } else {
-            listOf("Azure Sky", "Sunset Glow", "Glacier Cyan", "Obsidian Mist")
-        }
-        val presetSwatches = listOf(
-            listOf(Color(0xFF4F8FF7), Color(0xFFA78BFA)),
-            listOf(Color(0xFFF472B6), Color(0xFFFB923C)),
-            listOf(Color(0xFF38BDF8), Color(0xFF34D399)),
-            listOf(Color(0xFF334155), Color(0xFF64748B)),
-        )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            presetSwatches.forEachIndexed { idx, stops ->
-                val active = customWallpaperPath.isBlank() && wallpaperPreset == idx
-                val tileShape = RoundedCornerShape(14.dp)
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(tileShape)
-                        .border(
-                            width = if (active) 1.8.dp else 0.8.dp,
-                            color = if (active) OpalPalette.AccentBlue else OpalPalette.BorderSubtle,
-                            shape = tileShape,
-                        )
-                        .clickable {
-                            AppPrefs.clearCustomWallpaper(ctx)
-                            AppPrefs.setWallpaperPreset(ctx, idx)
-                        }
-                        .padding(4.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(38.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(Brush.linearGradient(stops)),
-                    )
-                    OpalText(
-                        text = presetLabels[idx],
-                        fontSize = 10.5.sp,
-                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                        color = if (active) OpalPalette.AccentBlue else OpalPalette.TextSecondary,
-                        maxLines = 1,
-                    )
-                }
-            }
-        }
-        if (customWallpaperPath.isNotBlank()) {
-            DexSettingsDivider()
-            DexSettingsActionRow(
-                title = if (isZh) "自定义壁纸使用中" else "Custom wallpaper active",
-                subtitle = "",
-                actionLabel = if (isZh) "恢复默认" else "Clear",
-                accent = OpalPalette.AccentAmber,
-                onClick = { AppPrefs.clearCustomWallpaper(ctx) },
-            )
-        }
-    }
+    DexThemeWallpaperSection(isZh, onPickCustomWallpaper)
 
     // 2. Desktop Profile Slots (Slot 0..4)
     DexSettingsGroupCard(
@@ -437,15 +363,10 @@ internal fun DexDockSettingsSection(isZh: Boolean) {
             fontWeight = FontWeight.Medium,
             color = OpalPalette.TextSecondary,
         )
-        OpalSegmentedRow(
-            options = if (isZh) listOf("通透", "标准", "深邃磨砂") else listOf("Clear", "Balanced", "Frosted"),
-            selectedIndex = DockGlassStyle.entries.indexOf(config.glassStyle).coerceAtLeast(1),
-            onSelect = { idx ->
-                val style = DockGlassStyle.entries.getOrElse(idx) { DockGlassStyle.BALANCED }
-                DockCustomizationStore.update(ctx) { it.copy(glassStyle = style) }
-                AppPrefs.setDockOpacity(ctx, config.copy(glassStyle = style).toDockOpacity())
-            },
-        )
+        DockFinishPreview(config, isZh) { style ->
+            DockCustomizationStore.update(ctx) { it.copy(glassStyle = style) }
+            AppPrefs.setDockOpacity(ctx, config.copy(glassStyle = style).toDockOpacity())
+        }
         OpalSwitchRow(
             title = if (isZh) "悬浮胶囊样式" else "Floating Pill Style",
             subtitle = "",
@@ -553,7 +474,6 @@ internal fun DexDisplayCastSettingsSection(bridge: BridgeClient, isZh: Boolean) 
     val profileState by ProfileConfigStore.stateFlow.collectAsState()
     val activeSlot = profileState.activeSavedSlot
     val isLocalSlot = activeSlot.isLocalOnlySlot
-    val externalUiScale by AppPrefs.externalUiScaleFlow.collectAsState()
     val projectionMode by AppPrefs.externalProjectionModeFlow.collectAsState()
     val native1To1 = !isLocalSlot && activeSlot.externalNative1To1
     val autoCustomRes = !isLocalSlot && activeSlot.autoCustomResolutionEnabled
@@ -567,6 +487,7 @@ internal fun DexDisplayCastSettingsSection(bridge: BridgeClient, isZh: Boolean) 
     val curDpiPct = if (status.connected) status.windowDpiScalePct else profileState.workingConfig.windowDpiScalePct
     val curGlobalDpi = if (status.connected) status.globalCustomDpi else profileState.workingConfig.globalCustomDpi
 
+    DesktopScaleSettings(isZh)
     // 1. Clarity, DPI & Frame Rate
     DexSettingsGroupCard(
         title = if (isZh) "分辨率、DPI 与帧率" else "Display & DPI",
@@ -607,20 +528,6 @@ internal fun DexDisplayCastSettingsSection(bridge: BridgeClient, isZh: Boolean) 
         )
 
         DexSettingsDivider()
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            OpalText(text = if (isZh) "外接桌面界面缩放" else "External UI Scale", fontSize = 13.sp, fontWeight = FontWeight.Medium)
-            OpalStatusBadge(label = "${(externalUiScale * 100f).roundToInt()}%", color = OpalPalette.AccentCyan)
-        }
-        OpalGlassSlider(
-            value = externalUiScale.coerceIn(0.85f, 1.50f),
-            valueRange = 0.85f..1.50f,
-            onValueChange = { AppPrefs.setExternalUiScale(ctx, it) },
-            modifier = Modifier.fillMaxWidth(),
-        )
         OpalSegmentedRow(
             options = if (isZh) listOf("外接屏自动模式", "独立演示模式") else listOf("Auto External", "Presentation"),
             selectedIndex = projectionMode.coerceIn(AppPrefs.PROJECTION_MODE_AUTO, AppPrefs.PROJECTION_MODE_PRESENTATION),

@@ -104,6 +104,9 @@ fun MacControlCenterPopover(
     dexImeDisplayMode: Int = BridgeProtocol.DexImeDisplayMode.AUTO,
     maxHeight: Dp = 580.dp,
     initialTab: Int = 0,
+    stageEnabled: Boolean = false,
+    stageAvailable: Boolean = true,
+    onToggleStage: () -> Unit = {},
     onToggleTopBarVisible: (Boolean) -> Unit = {},
     onToggleDockVisible: (Boolean) -> Unit = {},
     onSelectDockPosition: (DockPosition) -> Unit = {},
@@ -294,6 +297,10 @@ fun MacControlCenterPopover(
             when (selectedTab) {
                 0 -> ControlCenterQuickTab(
                     tray = tray,
+                    stageEnabled = stageEnabled,
+                    stageAvailable = stageAvailable,
+                    onToggleStage = onToggleStage,
+                    onOpenOverview = onOpenExpose,
                     selectedTabKey = selectedTab,
                     focusedWindowId = focusedWindowId,
                     audioMgr = audioMgr,
@@ -377,6 +384,7 @@ fun MacControlCenterPopover(
                 )
 
                 else -> ControlCenterDesktopTab(
+                    stageEnabled = stageEnabled,
                     topBarVisible = topBarVisible,
                     dockVisible = dockVisible,
                     dockCustom = dockCustom,
@@ -440,6 +448,7 @@ internal fun ControlBentoTile(
     iconContent: @Composable (tint: Color) -> Unit,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
 ) {
     val tileShape = RoundedCornerShape(14.dp)
     Row(
@@ -451,7 +460,7 @@ internal fun ControlBentoTile(
                 color = if (active) accent.copy(alpha = 0.44f) else OpalPalette.BorderHairline,
                 shape = tileShape,
             )
-            .clickable(onClick = onClick)
+            .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(9.dp),

@@ -164,6 +164,14 @@ internal fun DexAudioSettingsSection(
             }
         }
     }
+    val desktopTheme by androidx.compose.runtime.remember(ctx) { io.github.lengsukq.opaldesk.prefs.DesktopThemePrefs.observe(ctx) }.collectAsState()
+    DexSettingsGroupCard(title = if (isZh) "桌面触控手势" else "Desktop touch gestures",
+        subtitle = if (isZh) "仅在桌面空白区域生效，不拦截应用内手势" else "Works on empty desktop space without intercepting app gestures") {
+        OpalSwitchRow(title = if (isZh) "启用多指手势" else "Enable multi-touch gestures",
+            subtitle = if (isZh) "三指上滑：调度中心 · 左右滑：切换任务组 · 捏合：显示桌面" else "Three fingers: up for overview, sideways for stages, pinch for desktop",
+            checked = desktopTheme.desktopGestures,
+            onCheckedChange = { enabled -> io.github.lengsukq.opaldesk.prefs.DesktopThemePrefs.update(ctx) { it.copy(desktopGestures = enabled) } })
+    }
 }
 
 @Composable
@@ -320,6 +328,7 @@ internal fun DexInputImeSettingsSection(
 @Composable
 internal fun DexWindowsSettingsSection(
     bridge: BridgeClient,
+    uiState: io.github.lengsukq.opaldesk.compositor.WorkspaceUiState,
     isZh: Boolean,
 ) {
     val ctx = LocalContext.current
@@ -336,6 +345,26 @@ internal fun DexWindowsSettingsSection(
     DexSettingsGroupCard(
         title = if (isZh) "窗口与多任务" else "Windows & Multitasking",
     ) {
+        OpalSwitchRow(
+            title = if (isZh) "台前调度" else "Stage Manager",
+            subtitle = if (isZh) "在桌面侧边切换任务组；也可在控制中心快速开启" else "Switch groups from desktop thumbnails; also available in Control Center",
+            checked = uiState.stageRequested,
+            enabled = status.connected && !uiState.stage.busy,
+            onCheckedChange = { if (status.connected && !uiState.stage.busy) uiState.stageRequested = it },
+        )
+        val stagePrefs by remember(ctx) { io.github.lengsukq.opaldesk.prefs.StageModePrefs.observe(ctx) }.collectAsState()
+        val bars = io.github.lengsukq.opaldesk.prefs.StageBarVisibility.entries
+        OpalText(if (isZh) "台前调度 · 顶部菜单栏" else "Stage Manager · Menu bar", fontSize = 12.sp, color = OpalPalette.TextSecondary)
+        OpalSegmentedRow(options = if (isZh) listOf("跟随桌面", "显示", "隐藏") else listOf("Follow", "Show", "Hide"),
+            selectedIndex = stagePrefs.top.ordinal.coerceIn(0, 2), onSelect = { i -> io.github.lengsukq.opaldesk.prefs.StageModePrefs.update(ctx) { it.copy(top = bars[i]) } })
+        OpalText(if (isZh) "台前调度 · Dock 栏" else "Stage Manager · Dock", fontSize = 12.sp, color = OpalPalette.TextSecondary)
+        OpalSegmentedRow(options = if (isZh) listOf("自动隐藏", "始终显示") else listOf("Auto-hide", "Always show"),
+            selectedIndex = if (stagePrefs.dock == io.github.lengsukq.opaldesk.prefs.StageBarVisibility.SHOW) 1 else 0,
+            onSelect = { i -> io.github.lengsukq.opaldesk.prefs.StageModePrefs.update(ctx) { it.copy(dock = if (i == 1) io.github.lengsukq.opaldesk.prefs.StageBarVisibility.SHOW else io.github.lengsukq.opaldesk.prefs.StageBarVisibility.AUTO_HIDE) } })
+        OpalSwitchRow(title = if (isZh) "自动隐藏任务组缩略图" else "Auto-hide recent groups",
+            subtitle = if (isZh) "扩大工作区，触碰左侧边缘显示任务组" else "Expand the workspace and reveal groups at the left edge",
+            checked = stagePrefs.autoHideRail, onCheckedChange = { enabled -> io.github.lengsukq.opaldesk.prefs.StageModePrefs.update(ctx) { it.copy(autoHideRail = enabled) } })
+        DexSettingsDivider()
         OpalSwitchRow(
             title = if (isZh) "互换窗口左右按钮" else "Swap Window Header Buttons",
             subtitle = "",

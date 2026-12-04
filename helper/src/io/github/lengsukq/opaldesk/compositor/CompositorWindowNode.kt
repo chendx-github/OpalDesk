@@ -30,6 +30,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
@@ -79,6 +80,12 @@ fun CompositorWindowFrameNode(
     onWindowInteraction: () -> Unit = {},
     onOpenAppDpi: (() -> Unit)? = null,
     onOpenHeaderMenu: (WindowHeaderMenuRequest) -> Unit = {},
+    onStageDrop: (Offset) -> Boolean = { false },
+    onStageHover: (Offset?) -> Boolean = { false },
+    stageCenterSnap: Boolean = false,
+    stageWorkArea: WindowRect? = null,
+    onStageMinimize: (() -> Unit)? = null,
+    onStageSnap: (String, WindowRect) -> Unit = { _, _ -> },
     topCropPreviewDp: Int? = null,
 ) {
     val ctx = LocalContext.current
@@ -86,6 +93,11 @@ fun CompositorWindowFrameNode(
     val densityVal = density.density
     val currentWin by rememberUpdatedState(window)
     val currentWindowInteraction by rememberUpdatedState(onWindowInteraction)
+    val currentStageDrop by rememberUpdatedState(onStageDrop)
+    val currentStageHover by rememberUpdatedState(onStageHover)
+    val currentStageCenterSnap by rememberUpdatedState(stageCenterSnap)
+    val currentStageArea by rememberUpdatedState(stageWorkArea)
+    val currentOnStageSnap by rememberUpdatedState(onStageSnap)
     val currentDockInsetDp by rememberUpdatedState(dockInsetDp)
     val currentTopBarDp by rememberUpdatedState(topBarDp)
 
@@ -99,6 +111,33 @@ fun CompositorWindowFrameNode(
         LiveWindowPreviewRegistry.armResizeBridgeSync(currentWin.windowId)
         resizeCommitShrink = shrinking
         resizeCommitToken += 1L
+    }
+
+    fun snapFrame(presentation: String): WindowRect =
+        currentStageArea?.let { StageWorkspaceLayout.snap(it, presentation, (8 * densityVal).roundToInt()) }
+            ?: CompositorGeometry.computeSnapPreviewRect(presentation, canvasW, canvasH, densityVal, currentDockInsetDp, currentTopBarDp)
+
+    fun commitStageFrame(frame: WindowRect) {
+        armResizeBridge(shrinking = frame.width < currentWin.frame.width || frame.height < currentWin.frame.height)
+        liveFrame = frame
+        pendingCommitFrame = frame
+        BridgeClient.updateWindowFrameAsync(currentWin.windowId, frame.left, frame.top, frame.right, frame.bottom, BridgeProtocol.Presentation.STAGE_AREA)
+    }
+
+    var stageRestoreFrame by remember(window.windowId) { mutableStateOf<WindowRect?>(null) }
+    fun toggleStageFill(): Boolean {
+        val area = currentStageArea ?: return false
+        if (currentWin.isFullscreen) return false
+        val current = currentWin.frame
+        val frame = if (current == area) {
+            stageRestoreFrame?.let { StageWorkspaceLayout.clamp(it, area) }?.takeIf { it != area }
+                ?: StageWorkspaceLayout.fit(WindowRect(0, 0, (area.width * .78f).toInt(), (area.height * .78f).toInt()), area, true).let { StageWorkspaceLayout.clamp(it, area) }
+        } else {
+            stageRestoreFrame = current
+            area
+        }
+        commitStageFrame(frame)
+        return true
     }
 
     // Keep displaying locally committed frame until daemon confirms it (eliminates drop flicker)
@@ -236,7 +275,16 @@ fun CompositorWindowFrameNode(
                                         isInteracting = true
                                         pendingCommitFrame = null
                                         activeSnap = null
-                                        startFrame = if (currentWin.presentation != BridgeProtocol.Presentation.FLOATING) {
+                                        val stage = currentStageArea
+                                        startFrame = if (stage != null && currentWin.frame == stage) {
+                                            val original = stageRestoreFrame?.takeIf { it != stage }
+                                            val w = original?.width ?: (stage.width * .76f).roundToInt()
+                                            val h = original?.height ?: (stage.height * .76f).roundToInt()
+                                            val fraction = ((startRoot.x - stage.left) / stage.width).coerceIn(.08f, .92f)
+                                            val l = (startRoot.x - w * fraction).roundToInt()
+                                            val t = currentWin.frame.top
+                                            WindowRect(l, t, l + w, t + h).let { StageWorkspaceLayout.clamp(it, stage) }
+                                        } else if (currentWin.presentation != BridgeProtocol.Presentation.FLOATING) {
                                             val portraitCanvas = canvasH > canvasW
                                             val w = (canvasW * (if (portraitCanvas) 0.90f else 0.56f))
                                                 .roundToInt().coerceAtLeast(320)
@@ -273,10 +321,12 @@ fun CompositorWindowFrameNode(
                                                 densityVal,
                                                 currentTopBarDp,
                                             )
-                                            lastLive = next
-                                            liveFrame = next
+                                            val fitted = currentStageArea?.let { StageWorkspaceLayout.clamp(next, it) } ?: next
+                                            lastLive = fitted
+                                            liveFrame = fitted
 
-                                            val snap = CompositorGeometry.detectSnapPresentation(
+                                            val overStage = currentStageHover(curRoot)
+                                            val edgeSnap = CompositorGeometry.detectSnapPresentation(
                                                 curRoot.x.roundToInt().coerceIn(0, canvasW),
                                                 curRoot.y.roundToInt().coerceIn(0, canvasH),
                                                 canvasW,
@@ -284,21 +334,30 @@ fun CompositorWindowFrameNode(
                                                 densityVal,
                                                 currentTopBarDp,
                                             )
+                                            val area = currentStageArea
+                                            val stageSnap = area?.let { StageWorkspaceLayout.detectSnap(it, curRoot.x, curRoot.y, densityVal, canvasW, canvasH) }
+                                            val snap = if (overStage) null else if (area != null) stageSnap else (edgeSnap
+                                                ?: if (currentStageCenterSnap && StageSnapPolicy.isCenterTarget(curRoot.x, curRoot.y, canvasW, canvasH)) BridgeProtocol.Presentation.MAXIMIZED else null)
                                             activeSnap = snap
                                             onSnapPreviewChanged(
                                                 snap?.let {
-                                                    CompositorGeometry.computeSnapPreviewRect(
-                                                        it, canvasW, canvasH, densityVal, currentDockInsetDp, currentTopBarDp,
-                                                    )
+                                                    snapFrame(it)
                                                 },
                                             )
                                         } else {
                                             change.consume()
-                                            val snap = activeSnap
+                                            if (currentStageDrop(curRoot)) {
+                                                // The group transaction owns visibility; do not commit a snap/frame
+                                                // when a window was dropped on the Stage rail.
+                                                break
+                                            }
+                                            val snap = currentStageArea?.let { StageWorkspaceLayout.detectSnap(it, curRoot.x, curRoot.y, densityVal, canvasW, canvasH) }
+                                                ?: activeSnap.takeIf { currentStageArea == null }
+                                            if (snap == BridgeProtocol.Presentation.MAXIMIZED && currentStageArea != null && currentWin.frame != currentStageArea) {
+                                                stageRestoreFrame = currentWin.frame
+                                            }
                                             val finalFrame = if (snap != null) {
-                                                CompositorGeometry.computeSnapPreviewRect(
-                                                    snap, canvasW, canvasH, densityVal, currentDockInsetDp, currentTopBarDp,
-                                                )
+                                                snapFrame(snap)
                                             } else {
                                                 lastLive
                                             }
@@ -317,8 +376,9 @@ fun CompositorWindowFrameNode(
                                                 top = finalFrame.top,
                                                 right = finalFrame.right,
                                                 bottom = finalFrame.bottom,
-                                                presentation = snap ?: BridgeProtocol.Presentation.FLOATING,
+                                                presentation = if (currentStageArea != null) BridgeProtocol.Presentation.STAGE_AREA else snap ?: BridgeProtocol.Presentation.FLOATING,
                                             )
+                                            if (currentStageArea != null && snap != null) currentOnStageSnap(snap, finalFrame)
                                             break
                                         }
                                     } else if (!change.pressed) {
@@ -326,11 +386,10 @@ fun CompositorWindowFrameNode(
                                             val now = SystemClock.uptimeMillis()
                                             if (now - lastTapMs <= 280L) {
                                                 lastTapMs = 0L
-                                                armResizeBridge(shrinking = currentWin.isMaximized || currentWin.isFullscreen)
-                                                BridgeClient.sendWindowActionAsync(
-                                                    currentWin.windowId,
-                                                    BridgeProtocol.WinAction.TOGGLE_MAXIMIZE,
-                                                )
+                                                if (!toggleStageFill()) {
+                                                    armResizeBridge(shrinking = currentWin.isMaximized || currentWin.isFullscreen)
+                                                    BridgeClient.sendWindowActionAsync(currentWin.windowId, BridgeProtocol.WinAction.TOGGLE_MAXIMIZE)
+                                                }
                                             } else {
                                                 lastTapMs = now
                                                 if (!currentWin.focused) {
@@ -345,6 +404,7 @@ fun CompositorWindowFrameNode(
                                     }
                                 }
                             } finally {
+                                currentStageHover(null)
                                 onSnapPreviewChanged(null)
                                 if (dragging && !committed) {
                                     pendingCommitFrame = null
@@ -367,11 +427,14 @@ fun CompositorWindowFrameNode(
                             BridgeClient.sendWindowActionAsync(window.windowId, BridgeProtocol.WinAction.CLOSE)
                         },
                         onMinimize = {
-                            BridgeClient.sendWindowActionAsync(window.windowId, BridgeProtocol.WinAction.MINIMIZE)
+                            if (onStageMinimize != null) onStageMinimize()
+                            else BridgeClient.sendWindowActionAsync(window.windowId, BridgeProtocol.WinAction.MINIMIZE)
                         },
                         onToggleFullscreen = {
-                            armResizeBridge(shrinking = WindowTrafficLightPolicy.shouldArmShrinkOnFullscreenToggle(window.isFullscreen))
-                            BridgeClient.sendWindowActionAsync(window.windowId, BridgeProtocol.WinAction.TOGGLE_FULLSCREEN)
+                            if (!toggleStageFill()) {
+                                armResizeBridge(shrinking = WindowTrafficLightPolicy.shouldArmShrinkOnFullscreenToggle(window.isFullscreen))
+                                BridgeClient.sendWindowActionAsync(window.windowId, BridgeProtocol.WinAction.TOGGLE_FULLSCREEN)
+                            }
                         },
                     )
                 }
@@ -390,11 +453,10 @@ fun CompositorWindowFrameNode(
                                     io.github.lengsukq.opaldesk.protocol.OpalWindowPinStore.toggle(currentWin.windowId)
                                 })
                                 fun snap(presentation: String) {
-                                    val rect = CompositorGeometry.computeSnapPreviewRect(
-                                        presentation, canvasW, canvasH, densityVal, currentDockInsetDp, currentTopBarDp,
-                                    )
+                                    val rect = snapFrame(presentation)
                                     armResizeBridge(shrinking = rect.width < currentWin.frame.width || rect.height < currentWin.frame.height)
-                                    BridgeClient.updateWindowFrameAsync(currentWin.windowId, rect.left, rect.top, rect.right, rect.bottom, presentation)
+                                    BridgeClient.updateWindowFrameAsync(currentWin.windowId, rect.left, rect.top, rect.right, rect.bottom, if (currentStageArea != null) BridgeProtocol.Presentation.STAGE_AREA else presentation)
+                                    if (currentStageArea != null) currentOnStageSnap(presentation, rect)
                                 }
                                 add(WindowHeaderAction(ctx.getString(io.github.lengsukq.opaldesk.R.string.taskbar_ctx_snap_left), icon = WindowMenuIcon.SNAP_LEFT) {
                                     snap(BridgeProtocol.Presentation.SNAP_LEFT)
@@ -402,10 +464,17 @@ fun CompositorWindowFrameNode(
                                 add(WindowHeaderAction(ctx.getString(io.github.lengsukq.opaldesk.R.string.taskbar_ctx_snap_right), icon = WindowMenuIcon.SNAP_RIGHT) {
                                     snap(BridgeProtocol.Presentation.SNAP_RIGHT)
                                 })
-                                add(WindowHeaderAction(ctx.getString(if (window.isMaximized)
-                                    io.github.lengsukq.opaldesk.R.string.taskbar_ctx_restore_size else io.github.lengsukq.opaldesk.R.string.taskbar_ctx_maximize), icon = if (window.isMaximized) WindowMenuIcon.RESTORE else WindowMenuIcon.MAXIMIZE) {
-                                    armResizeBridge(shrinking = currentWin.isMaximized)
-                                    BridgeClient.sendWindowActionAsync(currentWin.windowId, BridgeProtocol.WinAction.TOGGLE_MAXIMIZE)
+                                val filled = window.isMaximized || stageWorkArea == window.frame
+                                add(WindowHeaderAction(ctx.getString(if (filled)
+                                    io.github.lengsukq.opaldesk.R.string.taskbar_ctx_restore_size else io.github.lengsukq.opaldesk.R.string.taskbar_ctx_maximize), icon = if (filled) WindowMenuIcon.RESTORE else WindowMenuIcon.MAXIMIZE) {
+                                    if (!toggleStageFill()) {
+                                        armResizeBridge(shrinking = currentWin.isMaximized)
+                                        BridgeClient.sendWindowActionAsync(currentWin.windowId, BridgeProtocol.WinAction.TOGGLE_MAXIMIZE)
+                                    }
+                                })
+                                if (stageWorkArea != null) add(WindowHeaderAction(ctx.getString(io.github.lengsukq.opaldesk.R.string.stage_true_fullscreen), icon = WindowMenuIcon.MAXIMIZE) {
+                                    armResizeBridge(shrinking = false)
+                                    BridgeClient.sendWindowActionAsync(currentWin.windowId, BridgeProtocol.WinAction.TOGGLE_FULLSCREEN)
                                 })
                                 listOf(
                                     Triple(BridgeProtocol.Profile.DESKTOP, BridgeProtocol.WinAction.SET_PROFILE_DESKTOP, io.github.lengsukq.opaldesk.R.string.window_profile_desktop),
@@ -476,8 +545,9 @@ fun CompositorWindowFrameNode(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (appIcon != null) {
-                        Image(
+                        io.github.lengsukq.opaldesk.ui.DesktopStyledAppIcon(
                             bitmap = appIcon,
+                            preserveProfileBadge = window.isSecondaryProfile,
                             contentDescription = window.title,
                             modifier = Modifier
                                 .size(16.dp)
@@ -576,14 +646,14 @@ fun CompositorWindowFrameNode(
             }
 
             val getFrameCoords = { frameCoords }
-            ResizeHandleZone(ResizeEdge.E, Alignment.CenterEnd, Modifier.width(14.dp).height((frameHeightDp - 52.dp).coerceAtLeast(36.dp)), currentWin, headerHeightPx, getFrameCoords, canvasW, canvasH, densityVal, onStart, { liveFrame = it }, onCommit, onCancel, topBarDp = currentTopBarDp)
-            ResizeHandleZone(ResizeEdge.W, Alignment.CenterStart, Modifier.width(14.dp).height((frameHeightDp - 52.dp).coerceAtLeast(36.dp)), currentWin, headerHeightPx, getFrameCoords, canvasW, canvasH, densityVal, onStart, { liveFrame = it }, onCommit, onCancel, topBarDp = currentTopBarDp)
-            ResizeHandleZone(ResizeEdge.S, Alignment.BottomCenter, Modifier.height(14.dp).width((frameWidthDp - 52.dp).coerceAtLeast(36.dp)), currentWin, headerHeightPx, getFrameCoords, canvasW, canvasH, densityVal, onStart, { liveFrame = it }, onCommit, onCancel, topBarDp = currentTopBarDp)
-            ResizeHandleZone(ResizeEdge.N, Alignment.TopCenter, Modifier.height(5.dp).width((frameWidthDp - 180.dp).coerceAtLeast(36.dp)), currentWin, headerHeightPx, getFrameCoords, canvasW, canvasH, densityVal, onStart, { liveFrame = it }, onCommit, onCancel, topBarDp = currentTopBarDp)
-            ResizeHandleZone(ResizeEdge.SE, Alignment.BottomEnd, Modifier.size(26.dp), currentWin, headerHeightPx, getFrameCoords, canvasW, canvasH, densityVal, onStart, { liveFrame = it }, onCommit, onCancel, showGrip = true, topBarDp = currentTopBarDp)
-            ResizeHandleZone(ResizeEdge.SW, Alignment.BottomStart, Modifier.size(26.dp), currentWin, headerHeightPx, getFrameCoords, canvasW, canvasH, densityVal, onStart, { liveFrame = it }, onCommit, onCancel, topBarDp = currentTopBarDp)
-            ResizeHandleZone(ResizeEdge.NE, Alignment.TopEnd, Modifier.size(16.dp), currentWin, headerHeightPx, getFrameCoords, canvasW, canvasH, densityVal, onStart, { liveFrame = it }, onCommit, onCancel, topBarDp = currentTopBarDp)
-            ResizeHandleZone(ResizeEdge.NW, Alignment.TopStart, Modifier.size(16.dp), currentWin, headerHeightPx, getFrameCoords, canvasW, canvasH, densityVal, onStart, { liveFrame = it }, onCommit, onCancel, topBarDp = currentTopBarDp)
+            ResizeHandleZone(ResizeEdge.E, Alignment.CenterEnd, Modifier.width(14.dp).height((frameHeightDp - 52.dp).coerceAtLeast(36.dp)), currentWin, headerHeightPx, getFrameCoords, canvasW, canvasH, densityVal, onStart, { liveFrame = it }, onCommit, onCancel, topBarDp = currentTopBarDp, stageArea = stageWorkArea)
+            ResizeHandleZone(ResizeEdge.W, Alignment.CenterStart, Modifier.width(14.dp).height((frameHeightDp - 52.dp).coerceAtLeast(36.dp)), currentWin, headerHeightPx, getFrameCoords, canvasW, canvasH, densityVal, onStart, { liveFrame = it }, onCommit, onCancel, topBarDp = currentTopBarDp, stageArea = stageWorkArea)
+            ResizeHandleZone(ResizeEdge.S, Alignment.BottomCenter, Modifier.height(14.dp).width((frameWidthDp - 52.dp).coerceAtLeast(36.dp)), currentWin, headerHeightPx, getFrameCoords, canvasW, canvasH, densityVal, onStart, { liveFrame = it }, onCommit, onCancel, topBarDp = currentTopBarDp, stageArea = stageWorkArea)
+            ResizeHandleZone(ResizeEdge.N, Alignment.TopCenter, Modifier.height(5.dp).width((frameWidthDp - 180.dp).coerceAtLeast(36.dp)), currentWin, headerHeightPx, getFrameCoords, canvasW, canvasH, densityVal, onStart, { liveFrame = it }, onCommit, onCancel, topBarDp = currentTopBarDp, stageArea = stageWorkArea)
+            ResizeHandleZone(ResizeEdge.SE, Alignment.BottomEnd, Modifier.size(26.dp), currentWin, headerHeightPx, getFrameCoords, canvasW, canvasH, densityVal, onStart, { liveFrame = it }, onCommit, onCancel, showGrip = true, topBarDp = currentTopBarDp, stageArea = stageWorkArea)
+            ResizeHandleZone(ResizeEdge.SW, Alignment.BottomStart, Modifier.size(26.dp), currentWin, headerHeightPx, getFrameCoords, canvasW, canvasH, densityVal, onStart, { liveFrame = it }, onCommit, onCancel, topBarDp = currentTopBarDp, stageArea = stageWorkArea)
+            ResizeHandleZone(ResizeEdge.NE, Alignment.TopEnd, Modifier.size(16.dp), currentWin, headerHeightPx, getFrameCoords, canvasW, canvasH, densityVal, onStart, { liveFrame = it }, onCommit, onCancel, topBarDp = currentTopBarDp, stageArea = stageWorkArea)
+            ResizeHandleZone(ResizeEdge.NW, Alignment.TopStart, Modifier.size(16.dp), currentWin, headerHeightPx, getFrameCoords, canvasW, canvasH, densityVal, onStart, { liveFrame = it }, onCommit, onCancel, topBarDp = currentTopBarDp, stageArea = stageWorkArea)
         }
     }
 }

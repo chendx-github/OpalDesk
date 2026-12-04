@@ -276,6 +276,7 @@ fun WindowSurfaceHost(
                             override fun onSurfaceTextureUpdated(st: SurfaceTexture) {
                                 liveFrameCounter.incrementAndGet()
                                 if (!hasRenderedLiveFrame) {
+                                    LiveWindowPreviewRegistry.markRendered(currentWin.windowId, tv)
                                     val cw = currentWin.contentWidth.coerceAtLeast(240)
                                     val ch = currentWin.contentHeight.coerceAtLeast(200)
                                     tv.forceSyncBufferSize(cw, ch)

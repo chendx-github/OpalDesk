@@ -31,6 +31,7 @@ enum class ChromeGlyph {
     ORIENTATION,
     APPS_GRID,
     EXPOSE,
+    STAGE_MANAGER,
     CONSOLE,
     SEARCH,
     RELOAD,
@@ -119,6 +120,12 @@ fun OpalGlyphIcon(
                     for (gy in listOf(0.20f, 0.50f, 0.80f)) {
                         drawCircle(tint, radius = r, center = Offset(w * gx, h * gy))
                     }
+                }
+            }
+            ChromeGlyph.STAGE_MANAGER -> {
+                drawRoundRect(tint, Offset(w * .37f, h * .15f), Size(w * .56f, h * .70f), CornerRadius(1.6.dp.toPx()), Stroke(sw))
+                for (i in 0..2) {
+                    drawRoundRect(tint, Offset(w * .07f, h * (.15f + .25f * i)), Size(w * .18f, h * .18f), CornerRadius(1.dp.toPx()), Stroke(sw * .7f))
                 }
             }
             ChromeGlyph.EXPOSE -> {

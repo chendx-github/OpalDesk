@@ -102,12 +102,14 @@ internal fun BoxScope.WorkspaceWindowLayer(
     val scene by BridgeClient.sceneFlow.collectAsState()
     val remote by BridgeClient.remoteStatusFlow.collectAsState()
     val phoneTrackpadVisible by ExternalTrackpadBridge.phoneTrackpadVisibleFlow.collectAsState()
-    val desktopPkgs by AppPrefs.desktopShortcutsFlow.collectAsState()
     val dockPinnedPkgs by AppPrefs.dockPinnedFlow.collectAsState()
-    val dockVisible by AppPrefs.dockVisibleFlow.collectAsState()
+    val normalDockVisible by AppPrefs.dockVisibleFlow.collectAsState()
+    val stagePrefs by remember(ctx) { io.github.lengsukq.opaldesk.prefs.StageModePrefs.observe(ctx) }.collectAsState()
+    val dockVisible = stagePrefs.dockVisible(ui.stageRequested, normalDockVisible)
     val dockOpacity by AppPrefs.dockOpacityFlow.collectAsState()
     val dockScale by AppPrefs.dockScaleFlow.collectAsState()
-    val dockCustom by remember(ctx) { io.github.lengsukq.opaldesk.prefs.DockCustomizationStore.observe(ctx) }.collectAsState()
+    val storedDockCustom by remember(ctx) { io.github.lengsukq.opaldesk.prefs.DockCustomizationStore.observe(ctx) }.collectAsState()
+    val dockCustom = storedDockCustom.copy(orbMode = stagePrefs.dockOrbMode(ui.stageRequested, storedDockCustom.orbMode))
     val effectiveDockPos = io.github.lengsukq.opaldesk.prefs.DockCustomizationStore.resolveEffectivePosition(
         position = dockCustom.position,
         orbMode = dockCustom.orbMode,
@@ -119,289 +121,44 @@ internal fun BoxScope.WorkspaceWindowLayer(
         isCompactWidth = isCompactWidth,
         sizePreset = dockCustom.sizePreset,
         floatingStyle = dockCustom.floatingStyle,
-        autoHide = dockCustom.autoHide,
+        autoHide = stagePrefs.dockAutoHide(ui.stageRequested, dockCustom.autoHide),
         orbMode = dockCustom.orbMode,
         position = effectiveDockPos,
     )
-    val showDesktopGuideIcon by AppPrefs.showDesktopGuideIconFlow.collectAsState()
+    // The recent-app rail is consistently on the left, beside (not over) a left Dock.
+    val stageRailWidthDp = minOf(if (isCompactWidth) 84f else 112f,
+        ((canvasW - 260f) / density.density - dockEdgeInsets.left - dockEdgeInsets.right - 24f).coerceAtLeast(48f))
+    val stageWorkArea = if (ui.stageRequested || ui.stage.groups != null)
+        StageWorkspaceLayout.workArea(canvasW, canvasH, density.density, if (stagePrefs.autoHideRail) 0f else stageRailWidthDp, false,
+            dockEdgeInsets.left, dockEdgeInsets.right, effectiveTopWorkInsetDp, dockEdgeInsets.bottom)
+        else null
     val notifications by io.github.lengsukq.opaldesk.notifications.OpalNotificationStore.notificationsFlow.collectAsState()
     val notifAccessGranted by io.github.lengsukq.opaldesk.notifications.OpalNotificationStore.accessGrantedFlow.collectAsState()
     val doNotDisturb by io.github.lengsukq.opaldesk.notifications.OpalNotificationStore.doNotDisturbFlow.collectAsState()
     val pinnedWindowIds by io.github.lengsukq.opaldesk.protocol.OpalWindowPinStore.pinnedIdsFlow.collectAsState()
-    val widgetInstances by DesktopWidgetStore.instancesFlow.collectAsState()
     val mediaSnap by io.github.lengsukq.opaldesk.notifications.OpalMediaSessionMonitor.snapshotFlow.collectAsState()
     val audioMgr = remember(ctx) { ctx.applicationContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager }
     var isMuted by remember(audioMgr) {
         mutableStateOf(runCatching { audioMgr?.isStreamMute(AudioManager.STREAM_MUSIC) == true }.getOrDefault(false))
     }
     LaunchedEffect(Unit) {
-        DesktopWidgetStore.hydrate(ctx)
         io.github.lengsukq.opaldesk.notifications.OpalMediaSessionMonitor.ensureStartedIfPermitted(ctx)
     }
     LaunchedEffect(scene.windows.size, notifAccessGranted) {
         io.github.lengsukq.opaldesk.notifications.OpalMediaSessionMonitor.ensureStartedIfPermitted(ctx)
     }
 
-    // Desktop wallpaper: single tap dismisses popovers; right-click or touchscreen long-press opens desktop/wallpaper menu
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .onTapOrContextAction(
-                ui.showSpotlight, ui.showAppDrawer, ui.showExposeOverview, ui.showControlCenter,
-                ui.showDpiPopover, ui.showResolutionModal, ui.showShortcutsPopover, ui.showFeatureGuide,
-                ui.showDexSettings, ui.showFaqModal,
-                ui.contextMenuTarget, ui.guideIconMenuPos, ui.wallpaperMenuPos,
-                onPrimaryTap = { ui.dexSettingsFocused = false; ui.dismissAllPopovers() },
-                onContextAction = { pos ->
-                    ui.dismissAllPopovers()
-                    ui.wallpaperMenuPos = pos
-                },
-            ),
-    )
-
-    LaunchedEffect(fullscreenWin) { if (fullscreenWin != null) ui.desktopDropGrid = null }
-    // Unified Desktop Liquid Glass Widget & App Shortcut Grid Layer (above wallpaper, below live app windows)
-    if (fullscreenWin == null) {
-        val desktopGridShortcuts = remember(status.connected, showDesktopGuideIcon, ui.allApps, desktopPkgs) {
-            if (!status.connected) {
-                emptyList()
-            } else {
-                buildDesktopGridShortcuts(
-                    showGuideIcon = showDesktopGuideIcon,
-                    allApps = ui.allApps,
-                    desktopAppKeys = desktopPkgs,
-                )
-            }
-        }
-        val mediaArtwork = remember(mediaSnap.artworkBase64) {
-            if (mediaSnap.artworkBase64.isBlank()) {
-                null
-            } else {
-                runCatching {
-                    val bytes = Base64.decode(mediaSnap.artworkBase64, Base64.DEFAULT)
-                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                }.getOrNull()
-            }
-        }
-        val widgetMediaSnapshot = remember(mediaSnap, mediaArtwork, notifAccessGranted) {
-            WidgetMediaSnapshot(
-                title = mediaSnap.title,
-                artist = mediaSnap.artist,
-                appName = mediaSnap.appLabel,
-                isPlaying = mediaSnap.playing,
-                hasSession = mediaSnap.active,
-                artworkBitmap = mediaArtwork,
-                needsNotificationAccess = !notifAccessGranted && !mediaSnap.active,
-            )
-        }
-        val widgetWorkstationSnapshot = remember(trayInfo, status, remote, scene.visibleWindows.size, isMuted, isExternalMonitor) {
-            val connLabel = when {
-                remote.connected -> remote.peerName.ifBlank { remote.channelLabel }
-                isExternalMonitor -> "External"
-                status.connected -> "Connected"
-                else -> "Offline"
-            }
-            WidgetWorkstationSnapshot(
-                batteryPercent = trayInfo.batteryPct,
-                isCharging = trayInfo.charging,
-                isConnected = status.connected,
-                connectionLabel = connLabel,
-                activeWindowCount = scene.visibleWindows.size,
-                isPhoneScreenOff = status.hostScreenOff,
-                isMuted = isMuted,
-            )
-        }
-        val widgetNotifications = remember(notifications) {
-            notifications.take(12).map { item ->
-                WidgetNotificationItem(
-                    key = item.key,
-                    appName = item.appLabel.ifBlank { item.packageName },
-                    title = item.title,
-                    text = item.text,
-                    timestampMs = item.postTimeMs,
-                )
-            }
-        }
-        val widgetAppShortcuts = remember(ui.allApps) {
-            ui.allApps.distinctBy { it.pkg }.map { entry ->
-                val bmp = runCatching { AppCatalogRepository.getCachedIcon(entry.pkg, entry.userId)?.asAndroidBitmap() }.getOrNull()
-                WidgetAppShortcut(packageName = entry.pkg, label = entry.label, iconBitmap = bmp)
-            }
-        }
-        val widgetCallbacks = remember(ctx, scope, ui, audioMgr, status.hostScreenOff, phoneTrackpadVisible, canvasW, canvasH, effectiveDockInsetDp) {
-            DesktopWidgetCallbacks(
-                onMediaPrev = {
-                    if (!io.github.lengsukq.opaldesk.notifications.OpalMediaSessionMonitor.handleRemoteAction("previous", 0L)) {
-                        ControlCenterActions.dispatchMediaKey(audioMgr, KeyEvent.KEYCODE_MEDIA_PREVIOUS)
-                    }
-                },
-                onMediaPlayPause = {
-                    if (!io.github.lengsukq.opaldesk.notifications.OpalMediaSessionMonitor.handleRemoteAction("toggle", 0L)) {
-                        ControlCenterActions.dispatchMediaKey(audioMgr, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
-                    }
-                },
-                onMediaNext = {
-                    if (!io.github.lengsukq.opaldesk.notifications.OpalMediaSessionMonitor.handleRemoteAction("next", 0L)) {
-                        ControlCenterActions.dispatchMediaKey(audioMgr, KeyEvent.KEYCODE_MEDIA_NEXT)
-                    }
-                },
-                onTogglePhoneScreenOff = { toggleHostScreenPowerAction(ctx, screenOn = status.hostScreenOff) },
-                onOpenTrackpad = { togglePhoneTrackpadAction(ctx, phoneTrackpadVisible, onOpenConsole) },
-                onToggleMute = {
-                    runCatching {
-                        audioMgr?.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_TOGGLE_MUTE, 0)
-                        isMuted = audioMgr?.isStreamMute(AudioManager.STREAM_MUSIC) == true
-                    }
-                },
-                onOpenControlCenter = {
-                    ui.dismissAllPopovers()
-                    ui.controlCenterAnchor = PopoverAnchorSource.DOCK
-                    ui.controlCenterInitialTab = 0
-                    ui.showControlCenter = true
-                },
-                onCopyText = { text ->
-                    runCatching {
-                        val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                        cm?.setPrimaryClip(ClipData.newPlainText("OpalDesk", text))
-                        Toast.makeText(ctx, text, Toast.LENGTH_SHORT).show()
-                    }
-                },
-                onReadClipboard = {
-                    runCatching {
-                        val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                        cm?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(ctx)?.toString()
-                    }.getOrNull()
-                },
-                onLaunchApp = { pkg ->
-                    val entry = ui.allApps.firstOrNull { it.pkg == pkg }
-                    AppPrefs.recordAppLaunch(ctx, entry?.appKey ?: pkg)
-                    scope.launch(Dispatchers.IO) {
-                        BridgeClient.openWindow(pkg, entry?.activityClass.orEmpty(), BridgeProtocol.Profile.AUTO, userId = entry?.userId ?: 0)
-                    }
-                },
-                onSplitLaunchApps = { pkg1, pkg2 ->
-                    val e1 = ui.allApps.firstOrNull { it.pkg == pkg1 }
-                    val e2 = ui.allApps.firstOrNull { it.pkg == pkg2 }
-                    scope.launch(Dispatchers.IO) {
-                        BridgeClient.openWindow(pkg1, e1?.activityClass.orEmpty(), BridgeProtocol.Profile.AUTO, userId = e1?.userId ?: 0)
-                        delay(180L)
-                        BridgeClient.openWindow(pkg2, e2?.activityClass.orEmpty(), BridgeProtocol.Profile.AUTO, userId = e2?.userId ?: 0)
-                    }
-                },
-                onUpdateWidgetConfig = { id, json -> DesktopWidgetStore.updateWidgetConfig(ctx, id, json) },
-                onOpenSpotlight = {
-                    ui.dismissAllPopovers()
-                    spotlightController.resetSelection()
-                    ui.showSpotlight = true
-                },
-                onOpenWidgetStore = {
-                    ui.dismissAllPopovers()
-                    ui.showWidgetStore = true
-                },
-                onToggleWidgetEditMode = {
-                    ui.dismissAllPopovers()
-                    ui.isWidgetEditMode = !ui.isWidgetEditMode
-                },
-                onOpenNotifications = {
-                    ui.dismissAllPopovers()
-                    ui.notificationCenterAnchor = PopoverAnchorSource.DOCK
-                    ui.showNotificationCenter = true
-                    io.github.lengsukq.opaldesk.notifications.OpalNotificationStore.refreshAccessState(ctx)
-                    io.github.lengsukq.opaldesk.notifications.OpalNotificationStore.requestSync()
-                },
-                onOpenNotificationAccess = {
-                    io.github.lengsukq.opaldesk.notifications.OpalNotificationStore.openNotificationAccessSettings(ctx)
-                },
-                onOpenSettings = { ui.openDexSettings(io.github.lengsukq.opaldesk.settings.DexSettingsCategory.APPEARANCE) },
-            )
-        }
-        DesktopWidgetHostLayer(
-            instances = widgetInstances,
-            isEditMode = ui.isWidgetEditMode,
-            mediaSnapshot = widgetMediaSnapshot,
-            workstationSnapshot = widgetWorkstationSnapshot,
-            notifications = widgetNotifications,
-            appShortcuts = widgetAppShortcuts,
-            callbacks = widgetCallbacks,
-            desktopShortcuts = desktopGridShortcuts,
-            onOpenDexSettings = {
-                ui.openDexSettings(io.github.lengsukq.opaldesk.settings.DexSettingsCategory.APPEARANCE)
-            },
-            onOpenGuide = {
-                ui.dismissAllPopovers()
-                ui.showFeatureGuide = true
-            },
-            onContextGuide = { rootPos ->
-                ui.dismissAllPopovers()
-                ui.guideIconMenuPos = rootPos
-            },
-            onLaunchDesktopApp = { entry ->
-                ui.dismissAllPopovers()
-                AppPrefs.recordAppLaunch(ctx, entry.appKey)
-                scope.launch(Dispatchers.IO) {
-                    BridgeClient.openWindow(
-                        entry.pkg, entry.activityClass, BridgeProtocol.Profile.AUTO, userId = entry.userId,
-                    )
-                }
-            },
-            onContextDesktopApp = { appKey, rootPos ->
-                ui.dismissAllPopovers()
-                val running = scene.windows.firstOrNull { it.appKey == appKey }
-                ui.contextMenuTarget = Triple(appKey, running, rootPos)
-            },
-            onRemoveDesktopShortcut = { item ->
-                val activeSlotId = DesktopWidgetStore.activeSlotIdFlow.value
-                when (item) {
-                    DesktopGridShortcutItem.BuiltinDexSettings -> Unit
-                    DesktopGridShortcutItem.BuiltinGuide -> {
-                        AppPrefs.setDesktopGuideIconVisible(ctx, false)
-                        io.github.lengsukq.opaldesk.widgets.DesktopPlacementStore.remove(ctx, activeSlotId, item.stableKey)
-                        Toast.makeText(ctx, ctx.getString(R.string.workspace_guide_hidden_toast), Toast.LENGTH_SHORT).show()
-                    }
-                    is DesktopGridShortcutItem.App -> {
-                        if (AppPrefs.removeDesktopShortcut(ctx, item.entry.appKey)) {
-                            io.github.lengsukq.opaldesk.widgets.DesktopPlacementStore.remove(ctx, activeSlotId, item.stableKey)
-                            Toast.makeText(ctx, ctx.getString(R.string.workspace_desktop_unpinned), Toast.LENGTH_SHORT).show()
-                        }
-                    }
-                }
-            },
-            onEnterEditMode = { ui.isWidgetEditMode = true },
-            onExitEditMode = { ui.isWidgetEditMode = false },
-            onOpenWidgetStore = {
-                ui.dismissAllPopovers()
-                ui.showWidgetStore = true
-            },
-            onMoveWidget = { id, col, row -> DesktopWidgetStore.moveWidget(ctx, id, col, row) },
-            onResizeWidget = { id, colSpan, rowSpan -> DesktopWidgetStore.resizeWidget(ctx, id, colSpan, rowSpan) },
-            onRemoveWidget = { id -> DesktopWidgetStore.removeWidget(ctx, id) },
-            onResetDefaults = { DesktopWidgetStore.resetToDefaults(ctx) },
-            onDropGridChanged = { ui.desktopDropGrid = it },
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(
-                    top = (effectiveTopBarDp + dockEdgeInsets.top + 10f).dp,
-                    bottom = (dockEdgeInsets.bottom + 10f).dp,
-                    start = (dockEdgeInsets.left + 10f).dp,
-                    end = (dockEdgeInsets.right + 10f).dp,
-                ),
-        )
+    // Mode-owned backdrop and content; the common window layer stays mounted.
+    when (ui.workMode) {
+        WorkspaceMode.DESKTOP -> if (fullscreenWin == null) {
+            DesktopModeSurface(ui, trayInfo, spotlightController, canvasW, canvasH,
+                effectiveDockInsetDp, effectiveTopBarDp, dockEdgeInsets, isExternalMonitor, phoneTrackpadVisible, onOpenConsole)
+        } else WorkspaceModeBackdrop(ui, stage = false, fullscreen = true)
+        WorkspaceMode.STAGE -> WorkspaceModeBackdrop(ui, stage = true, fullscreen = fullscreenWin != null)
     }
 
     // Edge/corner snap frosted-glass preview frame
-    ui.snapPreviewRect?.let { snapRect ->
-        Box(
-            modifier = Modifier
-                .offset { IntOffset(snapRect.left, snapRect.top) }
-                .size(
-                    width = with(density) { snapRect.width.toDp() },
-                    height = with(density) { snapRect.height.toDp() },
-                )
-                .clip(RoundedCornerShape(14.dp))
-                .background(OpalPalette.AccentBlue.copy(alpha = 0.20f))
-                .border(1.5.dp, OpalPalette.AccentBlue.copy(alpha = 0.78f), RoundedCornerShape(14.dp)),
-        )
-    }
+    AnimatedSnapPreview(ui.snapPreviewRect, if (ui.stageRequested) Modifier.zIndex(10_003f) else Modifier)
 
     // Live Z-ordered macOS Compositor Windows:
     // Keep composition order STABLE by windowId so AndroidView(TextureView) never detaches
@@ -427,6 +184,45 @@ internal fun BoxScope.WorkspaceWindowLayer(
                     ui.editingAppDpiTarget = win.pkg to displayTitle
                 },
                 onOpenHeaderMenu = ui::openWindowHeaderMenu,
+                stageWorkArea = stageWorkArea?.takeIf { ui.stageRequested && ui.stage.groups?.active?.windows?.contains(win.windowId) == true },
+                onStageMinimize = if (ui.stageRequested && ui.stage.groups?.active?.windows?.contains(win.windowId) == true) ({
+                    if (!ui.stage.busy) ui.stage.moveRequest = win.windowId to StageTaskGroups.NEW_GROUP_TARGET
+                }) else null,
+                onStageSnap = { presentation, rect ->
+                    val group = ui.stage.groups?.active
+                    val area = stageWorkArea
+                    if (group != null && area != null && group.windows == setOf(win.windowId) &&
+                        presentation in setOf(BridgeProtocol.Presentation.SNAP_LEFT, BridgeProtocol.Presentation.SNAP_RIGHT) && rect != area) {
+                        val other = if (presentation == BridgeProtocol.Presentation.SNAP_LEFT) BridgeProtocol.Presentation.SNAP_RIGHT else BridgeProtocol.Presentation.SNAP_LEFT
+                        ui.stage.splitAssist = StageSplitAssist(group.id, win.windowId, rect,
+                            StageWorkspaceLayout.snap(area, other, with(density) { 8.dp.roundToPx() }))
+                    } else ui.stage.splitAssist = null
+                },
+                onStageDrop = { root ->
+                    val groups = ui.stage.groups
+                    val target = ui.stage.dropTargets.entries.firstOrNull { (id, rect) ->
+                        groups != null && id != groups.activeId &&
+                            (groups.groups.any { it.id == id } || (id == StageTaskGroups.NEW_GROUP_TARGET && groups.groups.size < 16)) && rect.contains(root)
+                    }?.key
+                    if (target != null && !ui.stage.busy) {
+                        ui.stage.moveRequest = win.windowId to target
+                        true
+                    } else false
+                },
+                onStageHover = { root ->
+                    val groups = ui.stage.groups
+                    if (root != null && groups != null && !ui.stage.busy) {
+                        val edge = with(density) { (dockEdgeInsets.left + 22f).dp.toPx() }
+                        if (root.x <= edge) ui.stage.railRevealed = true
+                    }
+                    val target = if (root == null || groups == null || ui.stage.busy) null else
+                        ui.stage.dropTargets.entries.firstOrNull { (id, rect) ->
+                            (groups.groups.any { it.id == id && id != groups.activeId } ||
+                                (id == StageTaskGroups.NEW_GROUP_TARGET && groups.groups.size < 16)) && rect.contains(root)
+                        }?.key
+                    ui.stage.hoverId = target
+                    target != null
+                },
                 topCropPreviewDp = ui.appTopCropPreviewFor(win.pkg),
                 modifier = Modifier.zIndex(CompositorGeometry.effectiveZOrder(win, pinnedWindowIds).toFloat()),
             )
@@ -603,6 +399,12 @@ internal fun BoxScope.WorkspaceWindowLayer(
         )
     }
 
+    // Controller must also be mounted during exit to restore daemon window frames.
+    if (ui.workMode == WorkspaceMode.STAGE || ui.stage.groups != null || ui.stage.busy || ui.stage.managedWindows.isNotEmpty()) {
+        StageModeSurface(ui, scene, status.connected, fullscreenWin != null, canvasW, canvasH,
+            stageWorkArea, stageRailWidthDp, effectiveTopWorkInsetDp, dockEdgeInsets, stagePrefs.autoHideRail)
+    }
+
     // Bottom/Edge Floating Liquid Frosted Glass Dock (hidden during true app fullscreen or when disabled)
     if (fullscreenWin == null && dockVisible) {
         DesktopDockOrbHost(
@@ -661,9 +463,13 @@ internal fun BoxScope.WorkspaceWindowLayer(
                 }
             },
             onToggleExpose = {
-                val next = !ui.showExposeOverview
-                ui.dismissAllPopovers()
-                ui.showExposeOverview = next
+                if (ui.stageRequested) {
+                    if (status.connected && !ui.stage.busy) ui.stageRequested = false
+                } else {
+                    val next = !ui.showExposeOverview
+                    ui.dismissAllPopovers()
+                    ui.showExposeOverview = next
+                }
             },
             onSendBackToFocused = {
                 val focused = scene.focusedWindow
@@ -693,10 +499,15 @@ internal fun BoxScope.WorkspaceWindowLayer(
             },
             topBarVisible = topBarVisible,
             topBarDp = effectiveTopBarDp,
+            stageAutoHideOverride = stagePrefs.dockAutoHide(ui.stageRequested, dockCustom.autoHide),
+            stageMode = ui.stageRequested,
             modifier = Modifier.zIndex(10_010f),
         )
-    } else if (fullscreenWin == null && TopMenuBarPolicy.shouldShowHiddenDockPill(dockVisible, topBarVisible)) {
+    } else if (!ui.stageRequested && fullscreenWin == null && TopMenuBarPolicy.shouldShowHiddenDockPill(dockVisible, topBarVisible)) {
         HiddenDockQuickPill(
+            stageEnabled = ui.stageRequested,
+            stageAvailable = status.connected && !ui.stage.busy,
+            onToggleStage = { if (status.connected && !ui.stage.busy) ui.stageRequested = !ui.stageRequested },
             onOpenApps = {
                 val next = !ui.showSpotlight
                 ui.dismissAllPopovers()
@@ -725,6 +536,9 @@ private fun HiddenDockQuickPill(
     onOpenApps: () -> Unit,
     onOpenControlCenter: () -> Unit,
     modifier: Modifier = Modifier,
+    stageEnabled: Boolean = false,
+    stageAvailable: Boolean = true,
+    onToggleStage: () -> Unit = {},
 ) {
     Row(
         modifier = modifier
@@ -752,5 +566,13 @@ private fun HiddenDockQuickPill(
             contentDescription = stringResource(R.string.taskbar_cc_title),
             onClick = onOpenControlCenter,
         )
+        if (stageAvailable) {
+            OpalTopPillDivider()
+            OpalTopPillIconButton(
+                glyph = if (stageEnabled) ChromeGlyph.HOME_DESKTOP else ChromeGlyph.STAGE_MANAGER,
+                contentDescription = stringResource(if (stageEnabled) R.string.workspace_switch_to_desktop else R.string.workspace_switch_to_stage),
+                onClick = onToggleStage,
+            )
+        }
     }
 }

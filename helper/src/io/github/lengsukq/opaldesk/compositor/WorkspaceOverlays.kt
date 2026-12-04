@@ -79,7 +79,12 @@ fun applyWindowTilingLayout(
     density: Float,
     dockInsetDp: Float = CompositorGeometry.DOCK_INSET_DP,
     topBarDp: Float = CompositorGeometry.TOP_BAR_DP,
+    workspace: WorkspaceUiState? = null,
 ) {
+    if (workspace?.stageRequested == true) {
+        workspace.stage.tilingRequest = layout
+        return
+    }
     val candidates = scene.visibleWindows.sortedByDescending { it.zOrder }
         .ifEmpty { scene.windows.sortedByDescending { it.zOrder } }
     if (candidates.isEmpty()) return
@@ -176,8 +181,9 @@ internal fun DesktopShortcutColumn(
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     if (icon != null) {
-                                        Image(
+                                        io.github.lengsukq.opaldesk.ui.DesktopStyledAppIcon(
                                             bitmap = icon,
+                                            preserveProfileBadge = app.userId > 0,
                                             contentDescription = app.label,
                                             modifier = Modifier.fillMaxSize(),
                                         )

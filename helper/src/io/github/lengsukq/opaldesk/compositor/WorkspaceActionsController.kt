@@ -247,31 +247,31 @@ internal fun handleWorkspaceSpotlightSelection(
             when (chosen.id) {
                 DexCommandIds.SPLIT_2 -> {
                     ui.dismissAllPopovers()
-                    applyWindowTilingLayout(WindowTilingLayout.SPLIT_2_COLS, scene, canvasW, canvasH, densityVal, effectiveDockInsetDp, effectiveTopWorkInsetDp)
+                    applyWindowTilingLayout(WindowTilingLayout.SPLIT_2_COLS, scene, canvasW, canvasH, densityVal, effectiveDockInsetDp, effectiveTopWorkInsetDp, ui)
                 }
                 DexCommandIds.SPLIT_2_MAIN_SIDE -> {
                     ui.dismissAllPopovers()
-                    applyWindowTilingLayout(WindowTilingLayout.SPLIT_2_MAIN_SIDE, scene, canvasW, canvasH, densityVal, effectiveDockInsetDp, effectiveTopWorkInsetDp)
+                    applyWindowTilingLayout(WindowTilingLayout.SPLIT_2_MAIN_SIDE, scene, canvasW, canvasH, densityVal, effectiveDockInsetDp, effectiveTopWorkInsetDp, ui)
                 }
                 DexCommandIds.SPLIT_3 -> {
                     ui.dismissAllPopovers()
-                    applyWindowTilingLayout(WindowTilingLayout.SPLIT_3_COLS, scene, canvasW, canvasH, densityVal, effectiveDockInsetDp, effectiveTopWorkInsetDp)
+                    applyWindowTilingLayout(WindowTilingLayout.SPLIT_3_COLS, scene, canvasW, canvasH, densityVal, effectiveDockInsetDp, effectiveTopWorkInsetDp, ui)
                 }
                 DexCommandIds.SPLIT_4_COLS -> {
                     ui.dismissAllPopovers()
-                    applyWindowTilingLayout(WindowTilingLayout.SPLIT_4_COLS, scene, canvasW, canvasH, densityVal, effectiveDockInsetDp, effectiveTopWorkInsetDp)
+                    applyWindowTilingLayout(WindowTilingLayout.SPLIT_4_COLS, scene, canvasW, canvasH, densityVal, effectiveDockInsetDp, effectiveTopWorkInsetDp, ui)
                 }
                 DexCommandIds.SPLIT_4_GRID -> {
                     ui.dismissAllPopovers()
-                    applyWindowTilingLayout(WindowTilingLayout.SPLIT_4_GRID, scene, canvasW, canvasH, densityVal, effectiveDockInsetDp, effectiveTopWorkInsetDp)
+                    applyWindowTilingLayout(WindowTilingLayout.SPLIT_4_GRID, scene, canvasW, canvasH, densityVal, effectiveDockInsetDp, effectiveTopWorkInsetDp, ui)
                 }
                 DexCommandIds.SPLIT_6_GRID -> {
                     ui.dismissAllPopovers()
-                    applyWindowTilingLayout(WindowTilingLayout.SPLIT_6_GRID, scene, canvasW, canvasH, densityVal, effectiveDockInsetDp, effectiveTopWorkInsetDp)
+                    applyWindowTilingLayout(WindowTilingLayout.SPLIT_6_GRID, scene, canvasW, canvasH, densityVal, effectiveDockInsetDp, effectiveTopWorkInsetDp, ui)
                 }
                 DexCommandIds.CASCADE -> {
                     ui.dismissAllPopovers()
-                    applyWindowTilingLayout(WindowTilingLayout.CASCADE, scene, canvasW, canvasH, densityVal, effectiveDockInsetDp, effectiveTopWorkInsetDp)
+                    applyWindowTilingLayout(WindowTilingLayout.CASCADE, scene, canvasW, canvasH, densityVal, effectiveDockInsetDp, effectiveTopWorkInsetDp, ui)
                 }
                 DexCommandIds.EXPOSE -> ui.showExposeOverview = true
                 DexCommandIds.MINIMIZE_ALL -> minimizeAllVisibleWindows(scene)

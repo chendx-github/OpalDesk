@@ -89,9 +89,12 @@ internal fun BoxScope.WorkspaceOverlayHost(
     val scene by BridgeClient.sceneFlow.collectAsState()
     val desktopPkgs by AppPrefs.desktopShortcutsFlow.collectAsState()
     val dockPinnedPkgs by AppPrefs.dockPinnedFlow.collectAsState()
-    val dockVisible by AppPrefs.dockVisibleFlow.collectAsState()
+    val normalDockVisible by AppPrefs.dockVisibleFlow.collectAsState()
+    val stagePrefs by remember(ctx) { io.github.lengsukq.opaldesk.prefs.StageModePrefs.observe(ctx) }.collectAsState()
+    val dockVisible = stagePrefs.dockVisible(ui.stageRequested, normalDockVisible)
     val dockScale by AppPrefs.dockScaleFlow.collectAsState()
-    val dockCustom by remember(ctx) { io.github.lengsukq.opaldesk.prefs.DockCustomizationStore.observe(ctx) }.collectAsState()
+    val storedDockCustom by remember(ctx) { io.github.lengsukq.opaldesk.prefs.DockCustomizationStore.observe(ctx) }.collectAsState()
+    val dockCustom = storedDockCustom.copy(orbMode = stagePrefs.dockOrbMode(ui.stageRequested, storedDockCustom.orbMode))
     val effectiveDockPos = io.github.lengsukq.opaldesk.prefs.DockCustomizationStore.resolveEffectivePosition(
         position = dockCustom.position,
         orbMode = dockCustom.orbMode,
@@ -103,7 +106,7 @@ internal fun BoxScope.WorkspaceOverlayHost(
         isCompactWidth = isCompactWidth,
         sizePreset = dockCustom.sizePreset,
         floatingStyle = dockCustom.floatingStyle,
-        autoHide = dockCustom.autoHide,
+        autoHide = stagePrefs.dockAutoHide(ui.stageRequested, dockCustom.autoHide),
         orbMode = dockCustom.orbMode,
         position = effectiveDockPos,
     )
@@ -172,16 +175,25 @@ internal fun BoxScope.WorkspaceOverlayHost(
             .coerceIn(220.dp, 480.dp)
         DexAppDrawerPopover(
             apps = ui.allApps,
-            desktopPkgs = desktopPkgs,
+            desktopPkgs = if (ui.stageRequested) emptyList() else desktopPkgs,
             dockPinnedPkgs = dockPinnedPkgs,
             maxHeight = drawerMaxH,
+            stageAddMode = ui.stageRequested && ui.stage.addAppPicker,
             onLaunch = { entry, profileCode ->
+                val addToStage = ui.stageRequested && ui.stage.addAppPicker
                 ui.showAppDrawer = false
                 AppPrefs.recordAppLaunch(ctx, entry.appKey)
                 scope.launch(Dispatchers.IO) {
-                    BridgeClient.openWindow(
+                    val opened = BridgeClient.openWindow(
                         entry.pkg, entry.activityClass, profileCode, userId = entry.userId,
                     )
+                    if (addToStage) {
+                        BridgeClient.refreshSceneSnapshot()
+                        if (opened <= 0) withContext(Dispatchers.Main) {
+                            android.widget.Toast.makeText(ctx, ctx.getString(R.string.stage_add_app_failed), android.widget.Toast.LENGTH_SHORT).show()
+                            if (ui.stageRequested && !ui.stage.busy && !ui.hasAnyOpenOverlay()) ui.openStageAppPicker()
+                        }
+                    }
                 }
             },
             onContextApp = { entry, rootPos ->
@@ -317,7 +329,7 @@ internal fun BoxScope.WorkspaceOverlayHost(
     )
 
     // Desktop Liquid Glass Widget / Plugin Store Modal
-    if (ui.showWidgetStore) {
+    if (ui.showWidgetStore && !ui.stageRequested) {
         val widgetInstances by DesktopWidgetStore.instancesFlow.collectAsState()
         val storeMaxH = (maxHeight - (effectiveTopBarDp + effectiveDockInsetDp + 28f).dp)
             .coerceAtLeast(320.dp)
@@ -350,13 +362,18 @@ internal fun BoxScope.WorkspaceOverlayHost(
                 bridge = BridgeClient,
                 uiState = ui,
                 initialCategory = ui.dexSettingsInitialCategory,
+                onPickCustomWallpaper = onPickCustomWallpaper,
                 onOpenWidgetStore = {
-                    ui.closeDexSettings()
-                    ui.showWidgetStore = true
+                    if (!ui.stageRequested) {
+                        ui.closeDexSettings()
+                        ui.showWidgetStore = true
+                    }
                 },
                 onToggleWidgetEdit = {
-                    ui.closeDexSettings()
-                    ui.isWidgetEditMode = !ui.isWidgetEditMode
+                    if (!ui.stageRequested) {
+                        ui.closeDexSettings()
+                        ui.isWidgetEditMode = !ui.isWidgetEditMode
+                    }
                 },
                 onOpenKeyBindings = {
                     ui.closeDexSettings()

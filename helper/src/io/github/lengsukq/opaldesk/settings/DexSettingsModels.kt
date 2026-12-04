@@ -7,6 +7,7 @@ import java.util.Locale
 
 enum class DexSettingsCategory {
     APPEARANCE,
+    THEME,
     DOCK,
     DISPLAY_CAST,
     AUDIO,
@@ -60,6 +61,16 @@ object DexSettingsCatalog {
                 "appearance", "theme", "light", "dark", "wallpaper", "slot", "profile", "widget", "language", "locale",
             ),
             badgeColor = Color(0xFF0A84FF),
+            glyph = ChromeGlyph.HOME_DESKTOP,
+        ),
+        DexSettingsCategoryMeta(
+            category = DexSettingsCategory.THEME,
+            titleZh = "主题中心",
+            titleEn = "Theme Center",
+            subtitleZh = "配色、图标风格与主题方案",
+            subtitleEn = "Accent colors, icon styles & theme schemes",
+            keywords = listOf("强调色", "颜色", "图标风格", "主题中心", "theme center", "accent", "icon style", "theme scheme"),
+            badgeColor = Color(0xFFAF52DE),
             glyph = ChromeGlyph.HOME_DESKTOP,
         ),
         DexSettingsCategoryMeta(
@@ -123,7 +134,7 @@ object DexSettingsCatalog {
             subtitleZh = "布局记忆、虚拟屏配额、输入后端与分屏辅助",
             subtitleEn = "Layout restore, VD quota, input backend & multitasking",
             keywords = listOf(
-                "窗口", "多任务", "分屏", "缩放", "布局", "恢复", "虚拟屏", "配额", "uhid", "应用列表", "按钮", "互换", "红绿灯", "标题栏",
+                "窗口", "多任务", "分屏", "缩放", "布局", "恢复", "虚拟屏", "配额", "uhid", "应用列表", "按钮", "互换", "红绿灯", "标题栏", "台前调度", "任务组", "stage manager", "task groups",
                 "window", "multitask", "snap", "layout", "restore", "quota", "vd", "backend", "drawer", "swap", "header", "traffic",
             ),
             badgeColor = Color(0xFF30D158),

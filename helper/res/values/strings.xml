@@ -1121,4 +1121,12 @@
     <string name="dock_size_standard">Standard</string>
     <string name="dock_size_large">Large</string>
     <string name="desktop_editing_badge">Editing</string>
+    <string name="taskbar_cc_stage_manager">Stage Manager</string>
+    <string name="stage_true_fullscreen">Enter full screen</string>
+    <string name="workspace_switch_to_desktop">Switch to Desktop</string>
+    <string name="workspace_switch_to_stage">Switch to Stage</string>
+    <string name="workspace_quick_overview">All windows</string>
+    <string name="stage_add_app_title">Add and open an app</string>
+    <string name="stage_add_app_hint">Choose an app to open its stage group.</string>
+    <string name="stage_add_app_failed">Could not open app. Please try again.</string>
 </resources>
