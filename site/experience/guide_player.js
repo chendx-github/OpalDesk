@@ -129,8 +129,8 @@ export function createGuidePlayer() {
     });
     const hibernated = POOL_SLOTS.length - liveCount;
     poolSummaryLine.textContent = state.lang === 'en'
-      ? `Active VirtualDisplays: ${liveCount} / 6 · TaskSnapshot Hibernated: ${hibernated} (0 VD cost, 150ms wake)`
-      : `当前活跃实时虚拟屏：${liveCount} / 6 上限 · TaskSnapshot 快照休眠：${hibernated} 窗（0 虚拟屏配额 · 150ms 唤醒）`;
+      ? 'Illustrative stage state · Active cards: ' + liveCount + ' · Snapshot cards: ' + hibernated
+      : '舞台状态示意 · 活动卡片：' + liveCount + ' · 快照卡片：' + hibernated;
   }
 
   function renderTopoDetails() {
@@ -321,7 +321,7 @@ export function createGuidePlayer() {
   };
 }
 
-/* Graceful Canvas 2D Fallback (Also Uses Real Hardware Screenshots!) */
+/* Canvas 2D fallback using the same device capture references */
 export function mountCanvasFallback(container, state) {
   const canvas = document.createElement('canvas');
   container.appendChild(canvas);
