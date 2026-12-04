@@ -12,6 +12,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import io.github.lengsukq.opaldesk.compositor.DockAppearancePolicy
 import io.github.lengsukq.opaldesk.prefs.AppPrefs
+import io.github.lengsukq.opaldesk.prefs.DesktopThemePrefs
+import io.github.lengsukq.opaldesk.prefs.DesktopAccent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.produceState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Semantic macOS Liquid Frosted Glass (液态毛玻璃) color tokens supporting:
@@ -176,8 +184,22 @@ fun OpalTheme(content: @Composable () -> Unit) {
         AppPrefs.THEME_SYSTEM -> systemDark
         else -> false
     }
-    val colors = if (isDark) DarkOpalColors else LightOpalColors
-    CompositionLocalProvider(LocalOpalColors provides colors) {
+    val base = if (isDark) DarkOpalColors else LightOpalColors
+    val customization by remember(ctx) { DesktopThemePrefs.observe(ctx) }.collectAsState()
+    val wallpaperPreset by AppPrefs.wallpaperPresetFlow.collectAsState()
+    val wallpaperPath by AppPrefs.customWallpaperPathFlow.collectAsState()
+    val extracted by produceState<DesktopAccent?>(null, wallpaperPath, customization.accent) {
+        value = if (customization.accent == DesktopAccent.WALLPAPER && wallpaperPath.isNotBlank()) {
+            withContext(Dispatchers.IO) { runCatching { DesktopAccent.fromWallpaper(wallpaperPath) }.getOrNull() }
+        } else null
+    }
+    val accent by animateColorAsState((extracted ?: customization.accent).color(isDark, wallpaperPreset), tween(200), label = "desktopAccent")
+    val colors = if (customization.accent == DesktopAccent.DEFAULT && accent == base.accentBlue) base else base.copy(
+        accentBlue = accent,
+        borderFocused = accent.copy(alpha = 0.36f),
+        chipActiveFill = accent.copy(alpha = if (isDark) 0.24f else 0.15f),
+    )
+    CompositionLocalProvider(LocalOpalColors provides colors, LocalDesktopIconStyle provides customization.iconStyle) {
         content()
     }
 }

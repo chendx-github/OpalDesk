@@ -266,14 +266,14 @@ private fun fastBoxBlurInPlace(bitmap: Bitmap, radius: Int, passes: Int) {
     bitmap.setPixels(pix, 0, w, 0, 0, w, h)
 }
 
-private data class WallpaperGradientSpec(
+internal data class WallpaperGradientSpec(
     val stops: List<Color>,
     val glowA: Color,
     val glowB: Color,
     val glowC: Color,
 )
 
-private fun resolveWallpaperGradientSpec(wallpaperPreset: Int, isDark: Boolean): WallpaperGradientSpec {
+internal fun resolveWallpaperGradientSpec(wallpaperPreset: Int, isDark: Boolean): WallpaperGradientSpec {
     val stops = if (isDark) {
         when (wallpaperPreset) {
             1 -> listOf(Color(0xFF0E1324), Color(0xFF212950), Color(0xFF422D5C), Color(0xFF1A1628))

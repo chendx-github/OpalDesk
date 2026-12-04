@@ -265,8 +265,9 @@ private fun SpotlightResultRow(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         if (appIcon != null) {
-            Image(
+            io.github.lengsukq.opaldesk.ui.DesktopStyledAppIcon(
                 bitmap = appIcon,
+                preserveProfileBadge = io.github.lengsukq.opaldesk.protocol.AppProfileKey.parse(item.payload).second > 0,
                 contentDescription = item.title,
                 modifier = Modifier
                     .size(30.dp)

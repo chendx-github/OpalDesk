@@ -361,8 +361,9 @@ fun UnifiedAppLauncherPanel(
                             Box(contentAlignment = Alignment.Center) {
                                 val resolvedIcon = icon
                                 if (resolvedIcon != null) {
-                                    Image(
+                                    io.github.lengsukq.opaldesk.ui.DesktopStyledAppIcon(
                                         bitmap = resolvedIcon,
+                                        preserveProfileBadge = app.userId > 0,
                                         contentDescription = app.label,
                                         filterQuality = FilterQuality.Medium,
                                         modifier = Modifier

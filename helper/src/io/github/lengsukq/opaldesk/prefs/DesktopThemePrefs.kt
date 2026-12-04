@@ -1,0 +1,101 @@
+package io.github.lengsukq.opaldesk.prefs
+
+import android.content.Context
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asAndroidBitmap
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+enum class DesktopAccent(val light: Long, val dark: Long) {
+    DEFAULT(0xFF007AFF, 0xFF0A84FF),
+    VIOLET(0xFF7048C9, 0xFFB699FF),
+    TEAL(0xFF007E73, 0xFF58D6C4),
+    ROSE(0xFFBC386C, 0xFFFF98BC),
+    AMBER(0xFF976000, 0xFFFFCB70),
+    GRAPHITE(0xFF526075, 0xFFB5C2D3),
+    WALLPAPER(0xFF007AFF, 0xFF0A84FF);
+
+    fun color(isDark: Boolean, wallpaperPreset: Int): Color {
+        val choice = if (this == WALLPAPER) when (wallpaperPreset) {
+            1 -> ROSE
+            2 -> TEAL
+            3 -> GRAPHITE
+            else -> DEFAULT
+        } else this
+        return Color(if (isDark) choice.dark else choice.light)
+    }
+
+    companion object {
+        /** Choose a legible curated hue from a bounded wallpaper sample. */
+        fun fromWallpaper(path: String): DesktopAccent? {
+            if (path.isBlank()) return null
+            val bitmap = WallpaperStorage.loadCachedWallpaper(path)?.asAndroidBitmap() ?: return null
+            if (bitmap.width < 1 || bitmap.height < 1 || bitmap.isRecycled) return null
+            val bins = FloatArray(6)
+            val hsv = FloatArray(3)
+            var total = 0f
+            for (y in 0 until 16) for (x in 0 until 16) {
+                val px = bitmap.getPixel(x * (bitmap.width - 1) / 15, y * (bitmap.height - 1) / 15)
+                android.graphics.Color.colorToHSV(px, hsv)
+                val weight = hsv[1] * hsv[2]
+                if (hsv[1] < .20f || hsv[2] < .15f) continue
+                val index = when (hsv[0]) {
+                    in 25f..80f -> 4
+                    in 80f..190f -> 2
+                    in 190f..255f -> 0
+                    in 255f..300f -> 1
+                    else -> 3
+                }
+                bins[index] += weight
+                total += weight
+            }
+            return if (total < 5f) GRAPHITE else entries[bins.indices.maxByOrNull { bins[it] } ?: 0]
+        }
+    }
+
+}
+
+enum class DesktopIconStyle { NATIVE, ROUNDED, MONOCHROME }
+
+data class DesktopThemeConfig(
+    val accent: DesktopAccent = DesktopAccent.DEFAULT,
+    val iconStyle: DesktopIconStyle = DesktopIconStyle.NATIVE,
+    val localUiScale: Float = 1f,
+    val desktopGestures: Boolean = false,
+)
+
+object DesktopThemePrefs {
+    fun sanitizeScale(raw: Float): Float = if (raw.isFinite()) raw.coerceIn(.85f, 1.5f) else 1f
+    private val lock = Any()
+    private var hydrated = false
+    private val state = MutableStateFlow(DesktopThemeConfig())
+    private fun prefs(ctx: Context) = ctx.applicationContext.getSharedPreferences("desktop_theme_v1", Context.MODE_PRIVATE)
+
+    fun observe(ctx: Context): kotlinx.coroutines.flow.StateFlow<DesktopThemeConfig> {
+        synchronized(lock) {
+            if (!hydrated) {
+                val p = prefs(ctx)
+                state.value = DesktopThemeConfig(
+                    accent = DesktopAccent.entries.firstOrNull { it.name == p.getString("accent", "") } ?: DesktopAccent.DEFAULT,
+                    iconStyle = DesktopIconStyle.entries.firstOrNull { it.name == p.getString("iconStyle", "") } ?: DesktopIconStyle.NATIVE,
+                    localUiScale = sanitizeScale(p.getFloat("localUiScale", 1f)),
+                    desktopGestures = p.getBoolean("desktopGestures", false),
+                )
+                hydrated = true
+            }
+        }
+        return state.asStateFlow()
+    }
+
+    fun update(ctx: Context, transform: (DesktopThemeConfig) -> DesktopThemeConfig) {
+        observe(ctx)
+        synchronized(lock) {
+            val proposed = transform(state.value)
+            val next = proposed.copy(localUiScale = sanitizeScale(proposed.localUiScale))
+            if (next == state.value) return
+            prefs(ctx).edit().putString("accent", next.accent.name).putString("iconStyle", next.iconStyle.name)
+                .putFloat("localUiScale", next.localUiScale).putBoolean("desktopGestures", next.desktopGestures).apply()
+            state.value = next
+        }
+    }
+}

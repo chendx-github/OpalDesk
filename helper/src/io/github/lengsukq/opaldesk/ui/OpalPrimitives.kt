@@ -1,5 +1,11 @@
 package io.github.lengsukq.opaldesk.ui
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -322,7 +328,7 @@ fun OpalText(
 ) {
     BasicText(
         text = text,
-        modifier = modifier,
+        modifier = modifier.settingSearchHighlight(text),
         maxLines = maxLines,
         overflow = TextOverflow.Ellipsis,
         style = TextStyle(
@@ -411,6 +417,8 @@ fun OpalTextInput(
     placeholder: String,
     modifier: Modifier = Modifier,
     singleLine: Boolean = true,
+    leading: (@Composable () -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null,
 ) {
     val colors = LocalOpalColors.current
     val hostView = LocalView.current
@@ -428,7 +436,7 @@ fun OpalTextInput(
         value = value,
         onValueChange = onValueChange,
         singleLine = singleLine,
-        modifier = Modifier.onFocusChanged { st ->
+        modifier = modifier.onFocusChanged { st ->
             fieldFocused = st.isFocused
             val dispId = hostView.display?.displayId ?: android.view.Display.DEFAULT_DISPLAY
             OpalImeFocusTracker.setLocalTextFieldFocused(st.isFocused, dispId)
@@ -440,18 +448,35 @@ fun OpalTextInput(
         ),
         cursorBrush = SolidColor(colors.accentBlue),
         decorationBox = { inner ->
-            Box(
-                modifier = modifier
+            if (leading == null && trailing == null) {
+                Box(
+                    Modifier.clip(shape).background(colors.inputBg)
+                        .border(0.8.dp, if (fieldFocused) colors.accentBlue else colors.borderSubtle, shape)
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    if (value.isEmpty()) OpalText(text = placeholder, color = colors.textMuted, fontSize = 13.sp, maxLines = 1)
+                    inner()
+                }
+            } else {
+            Row(
+                modifier = Modifier.fillMaxWidth()
                     .clip(shape)
                     .background(colors.inputBg)
-                    .border(0.8.dp, colors.borderSubtle, shape)
+                    .border(0.8.dp, if (fieldFocused) colors.accentBlue else colors.borderSubtle, shape)
                     .padding(horizontal = 12.dp, vertical = 9.dp),
-                contentAlignment = Alignment.CenterStart,
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
             ) {
-                if (value.isEmpty()) {
-                    OpalText(text = placeholder, color = colors.textMuted, fontSize = 13.sp, maxLines = 1)
+                leading?.invoke()
+                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                    if (value.isEmpty()) {
+                        OpalText(text = placeholder, color = colors.textMuted, fontSize = 13.sp, maxLines = 1)
+                    }
+                    inner()
                 }
-                inner()
+                trailing?.invoke()
+            }
             }
         },
     )
@@ -464,13 +489,16 @@ fun OpalSwitchRow(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
 ) {
     val colors = LocalOpalColors.current
+    val track by animateColorAsState(if (checked) colors.accentEmerald else colors.switchTrackOff, tween(180), label = "switchTrack")
+    val thumbX by animateDpAsState(if (checked) 19.dp else 0.dp, tween(180, easing = DesktopMotion.Ease), label = "switchThumb")
     Row(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .clickable { onCheckedChange(!checked) }
+            .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onCheckedChange)
             .padding(vertical = 8.dp, horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -487,12 +515,13 @@ fun OpalSwitchRow(
                 .width(44.dp)
                 .height(25.dp)
                 .clip(CircleShape)
-                .background(if (checked) colors.accentEmerald else colors.switchTrackOff)
+                .background(track.copy(alpha = if (enabled) track.alpha else track.alpha * .5f))
                 .padding(2.5.dp),
-            contentAlignment = if (checked) Alignment.CenterEnd else Alignment.CenterStart,
+            contentAlignment = Alignment.CenterStart,
         ) {
             Box(
                 modifier = Modifier
+                    .offset(x = thumbX)
                     .size(20.dp)
                     .shadow(3.dp, CircleShape)
                     .clip(CircleShape)
@@ -526,14 +555,16 @@ fun OpalSegmentedRow(
             val disabled = index in disabledIndices
             val selected = !disabled && index == selectedIndex
             val pillShape = RoundedCornerShape(9.dp)
+            val fill by animateColorAsState(if (selected) colors.segmentedSelected else Color.Transparent, tween(160), label = "segmentFill")
+            val rim by animateColorAsState(if (selected) colors.segmentedSelectedBorder else Color.Transparent, tween(160), label = "segmentBorder")
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .clip(pillShape)
-                    .background(if (selected) colors.segmentedSelected else Color.Transparent)
+                    .background(fill)
                     .border(
-                        width = if (selected) 0.75.dp else 0.dp,
-                        color = if (selected) colors.segmentedSelectedBorder else Color.Transparent,
+                        width = 0.75.dp,
+                        color = rim,
                         shape = pillShape,
                     )
                     .then(
