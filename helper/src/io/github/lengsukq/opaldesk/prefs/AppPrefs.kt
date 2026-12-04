@@ -316,11 +316,11 @@ object AppPrefs {
     fun setLastUpdateCheckMs(ctx: Context?, timestampMs: Long) =
         CastAndCompanionPrefs.setLastUpdateCheckMs(ctx, timestampMs)
 
-    fun getIgnoredUpdateTag(ctx: Context?): String =
-        CastAndCompanionPrefs.getIgnoredUpdateTag(ctx)
+    fun getUpdateReminderUntilMs(ctx: Context?): Long =
+        CastAndCompanionPrefs.getUpdateReminderUntilMs(ctx)
 
-    fun setIgnoredUpdateTag(ctx: Context?, tagName: String) =
-        CastAndCompanionPrefs.setIgnoredUpdateTag(ctx, tagName)
+    fun setUpdateReminderUntilMs(ctx: Context?, timestampMs: Long) =
+        CastAndCompanionPrefs.setUpdateReminderUntilMs(ctx, timestampMs)
 
     fun getUpdateDownloadRoute(ctx: Context?): Int =
         CastAndCompanionPrefs.getUpdateDownloadRoute(ctx)

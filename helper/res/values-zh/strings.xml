@@ -601,7 +601,8 @@
     <string name="update_checking_msg">正在连接 GitHub Releases 检查最新版本…</string>
     <string name="update_up_to_date_msg">当前已是最新版本（v%1$s），无需更新。</string>
     <string name="update_got_it">知道了</string>
-    <string name="update_ignore_btn">忽略此版本</string>
+    <string name="update_snooze_7_days">7 天内不再提醒</string>
+    <string name="update_go_update">去更新</string>
     <string name="update_download_install_btn">下载并安装</string>
     <string name="update_downloading_label">正在下载安装包…</string>
     <string name="update_cancel_download">取消下载</string>

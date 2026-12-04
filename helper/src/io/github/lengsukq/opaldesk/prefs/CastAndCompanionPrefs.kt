@@ -22,7 +22,7 @@ internal object CastAndCompanionPrefs {
     private const val KEY_APP_LAUNCH_COUNTS = "app_launch_counts_v1"
     private const val KEY_AUTO_CHECK_UPDATE = "auto_check_app_update"
     private const val KEY_LAST_UPDATE_CHECK_MS = "last_update_check_ms"
-    private const val KEY_IGNORED_UPDATE_TAG = "ignored_update_tag"
+    private const val KEY_UPDATE_REMINDER_UNTIL = "update_reminder_until_ms_v1"
     private const val KEY_UPDATE_DOWNLOAD_ROUTE = "update_download_route"
     private const val KEY_INSTALLATION_ID = "anonymous_installation_id_v1"
     private const val KEY_FEEDBACK_REPORT_DATE = "feedback_report_date_v1"
@@ -293,11 +293,11 @@ internal object CastAndCompanionPrefs {
         AppPrefs.sharedPrefs(ctx)?.edit()?.putLong(KEY_LAST_UPDATE_CHECK_MS, timestampMs)?.apply()
     }
 
-    fun getIgnoredUpdateTag(ctx: Context?): String =
-        AppPrefs.sharedPrefs(ctx)?.getString(KEY_IGNORED_UPDATE_TAG, "").orEmpty()
+    fun getUpdateReminderUntilMs(ctx: Context?): Long =
+        AppPrefs.sharedPrefs(ctx)?.getLong(KEY_UPDATE_REMINDER_UNTIL, 0L) ?: 0L
 
-    fun setIgnoredUpdateTag(ctx: Context?, tagName: String) {
-        AppPrefs.sharedPrefs(ctx)?.edit()?.putString(KEY_IGNORED_UPDATE_TAG, tagName.trim())?.apply()
+    fun setUpdateReminderUntilMs(ctx: Context?, timestampMs: Long) {
+        AppPrefs.sharedPrefs(ctx)?.edit()?.putLong(KEY_UPDATE_REMINDER_UNTIL, timestampMs)?.apply()
     }
 
     fun getUpdateDownloadRoute(ctx: Context?): Int {

@@ -378,6 +378,12 @@ internal fun OpalConsoleScreen(
             )
         }
 
+        io.github.lengsukq.opaldesk.ui.StartupUpdatePrompt(
+            canShow = !autoEnterDexArmed && !showActivationModal && !showGuideModal && !showFaqModal &&
+                !showExitConfirmModal && !exitingApp && !showSpotlight && floatingPickerTarget == null && pendingPairing == null,
+            manualUpdateVisible = showUpdateModal,
+        )
+
         if (showGuideModal) {
             ConsoleFeatureGuideModal(
                 onAction = { action, url ->

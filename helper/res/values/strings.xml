@@ -601,7 +601,8 @@
     <string name="update_checking_msg">Connecting to GitHub Releases…</string>
     <string name="update_up_to_date_msg">You are already on the latest version (v%1$s).</string>
     <string name="update_got_it">Got It</string>
-    <string name="update_ignore_btn">Ignore Version</string>
+    <string name="update_snooze_7_days">Remind in 7 days</string>
+    <string name="update_go_update">Update Now</string>
     <string name="update_download_install_btn">Download &amp; Install</string>
     <string name="update_downloading_label">Downloading APK…</string>
     <string name="update_cancel_download">Cancel Download</string>

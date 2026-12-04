@@ -91,6 +91,11 @@ fun OpalCompositorWorkspace(
     }
 
     ProvideOpalModalPortal(modifier = Modifier.fillMaxSize()) { modalPortal ->
+        if (!isExternalMonitor) {
+            io.github.lengsukq.opaldesk.ui.StartupUpdatePrompt(
+                canShow = pendingPairing == null && !ui.hasAnyOpenOverlay(),
+            )
+        }
         val localOverlayNeedsFocus = ui.localOverlayNeedsFocus(hasPendingPairing = pendingPairing != null) || modalPortal.hasOpenModal
         LaunchedEffect(localOverlayNeedsFocus) {
             onLocalOverlayNeedsFocusChanged(localOverlayNeedsFocus)
