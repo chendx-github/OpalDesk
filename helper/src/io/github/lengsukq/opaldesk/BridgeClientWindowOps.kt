@@ -126,8 +126,14 @@ internal fun BridgeClient.updateWindowFrameAsyncImpl(
     presentation: String,
 ) {
     ioExec.execute {
-        val svc = getService() ?: return@execute
-        transact(
+        updateWindowFrameSync(windowId, left, top, right, bottom, presentation)
+    }
+}
+
+/** Ordered frame update for stage layout transactions; call off the main thread. */
+internal fun BridgeClient.updateWindowFrameSync(windowId: Int, left: Int, top: Int, right: Int, bottom: Int, presentation: String): Boolean {
+        val svc = getService() ?: return false
+        return transact(
             svc,
             BridgeProtocol.Tx.UPDATE_WINDOW_FRAME,
             oneway = false,
@@ -139,8 +145,7 @@ internal fun BridgeClient.updateWindowFrameAsyncImpl(
                 d.writeInt(bottom)
                 d.writeString(presentation)
             },
-        ) { it.readInt() }
-    }
+        ) { it.readInt() != 0 } ?: false
 }
 
 internal fun BridgeClient.resizeWindowDisplayOnewayImpl(windowId: Int, contentW: Int, contentH: Int, dpi: Int) {
@@ -163,17 +168,22 @@ internal fun BridgeClient.resizeWindowDisplayOnewayImpl(windowId: Int, contentW:
 
 internal fun BridgeClient.sendWindowActionAsyncImpl(windowId: Int, action: Int) {
     ioExec.execute {
-        val svc = getService() ?: return@execute
-        transact(
-            svc,
-            BridgeProtocol.Tx.WINDOW_ACTION,
-            oneway = false,
-            writeArgs = { d ->
-                d.writeInt(windowId)
-                d.writeInt(action)
-            },
-        ) { it.readInt() }
+        performWindowActionSync(windowId, action)
     }
+}
+
+/** Blocking IPC for ordered workspace transactions; callers must dispatch off the UI thread. */
+internal fun BridgeClient.performWindowActionSync(windowId: Int, action: Int): Boolean {
+    val svc = getService() ?: return false
+    return transact(
+        svc,
+        BridgeProtocol.Tx.WINDOW_ACTION,
+        oneway = false,
+        writeArgs = { d ->
+            d.writeInt(windowId)
+            d.writeInt(action)
+        },
+    ) { it.readInt() != 0 } ?: false
 }
 
 internal fun BridgeClient.injectWindowMotionOnewayImpl(

@@ -25,6 +25,9 @@ public final class WindowSession {
     public IntRect restoreFrame;  // Saved floating frame prior to maximize/snap
     public IntRect preFullscreenFrame; // Exact frame immediately before entering fullscreen
     public String preFullscreenPresentation; // Exact presentation immediately before entering fullscreen
+    public IntRect preStageFrame;
+    public IntRect preStageRestoreFrame;
+    public String preStagePresentation;
 
     public int contentWidth;      // VirtualDisplay internal pixel width
     public int contentHeight;     // VirtualDisplay internal pixel height

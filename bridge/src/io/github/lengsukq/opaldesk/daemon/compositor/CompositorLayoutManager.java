@@ -126,6 +126,35 @@ final class CompositorLayoutManager {
 
         String nextPres = (presentation != null && !presentation.isEmpty())
                 ? presentation : BridgeProtocol.PRES_FLOATING;
+        if (BridgeProtocol.PRES_STAGE_AREA.equals(nextPres)) {
+            if (ws.preStageFrame == null) {
+                ws.preStageFrame = ws.frame;
+                ws.preStageRestoreFrame = ws.restoreFrame;
+                ws.preStagePresentation = ws.presentation;
+            }
+            IntRect stage = WindowSnapGeometry.clampWindowFrame(
+                    new IntRect(left, top, right, bottom), canvasW, canvasH, canvasDpi,
+                    config.getTopBarReservedDp());
+            applyStageFrameLocked(ws, stage, BridgeProtocol.PRES_FLOATING, outResizes);
+            return;
+        }
+        if (BridgeProtocol.PRES_STAGE_RESTORE.equals(nextPres)) {
+            if (ws.preStageFrame == null) return;
+            IntRect original = WindowSnapGeometry.clampWindowFrame(ws.preStageFrame,
+                    canvasW, canvasH, canvasDpi, config.getTopBarReservedDp());
+            String originalPresentation = ws.preStagePresentation;
+            if (!BridgeProtocol.PRES_FLOATING.equals(originalPresentation)) {
+                original = WindowSnapGeometry.computeSnapFrame(originalPresentation, canvasW, canvasH,
+                        canvasDpi, config.getDockReservedBottomDp(), config.getTopBarReservedDp());
+            }
+            ws.restoreFrame = ws.preStageRestoreFrame;
+            ws.preStageFrame = null;
+            ws.preStageRestoreFrame = null;
+            ws.preStagePresentation = null;
+            applyStageFrameLocked(ws, original, originalPresentation, outResizes);
+            rememberWindowBoundsLocked(ws);
+            return;
+        }
         if (BridgeProtocol.PRES_FLOATING.equals(ws.presentation)
                 && !BridgeProtocol.PRES_FLOATING.equals(nextPres)) {
             ws.restoreFrame = ws.frame;
@@ -157,6 +186,19 @@ final class CompositorLayoutManager {
             recordDisplaySpecLocked(ws, spec, now, outResizes);
         }
         rememberWindowBoundsLocked(ws);
+    }
+
+    private void applyStageFrameLocked(WindowSession ws, IntRect frame, String presentation,
+            List<PendingDisplayResize> outResizes) {
+        boolean fullscreen = BridgeProtocol.PRES_FULLSCREEN.equals(presentation);
+        boolean changed = frame.width() != ws.frame.width() || frame.height() != ws.frame.height()
+                || fullscreen != BridgeProtocol.PRES_FULLSCREEN.equals(ws.presentation);
+        ws.frame = frame;
+        ws.presentation = presentation;
+        if (changed) {
+            int[] spec = computeResizeWindowSpecLocked(ws, frame, fullscreen, ws.profile);
+            recordDisplaySpecLocked(ws, spec, System.currentTimeMillis(), outResizes);
+        }
     }
 
     void applyToggleMaximizeLocked(
@@ -306,6 +348,7 @@ final class CompositorLayoutManager {
 
     void rememberWindowBoundsLocked(WindowSession ws) {
         if (ws == null) return;
+        if (ws.preStageFrame != null) return;
         IntRect rectToSave = BridgeProtocol.PRES_FLOATING.equals(ws.presentation)
                 ? ws.frame
                 : (ws.restoreFrame != null && !ws.restoreFrame.isEmpty() ? ws.restoreFrame : ws.frame);

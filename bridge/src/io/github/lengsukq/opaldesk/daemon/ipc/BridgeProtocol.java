@@ -207,6 +207,9 @@ public final class BridgeProtocol {
 
     // ---- Window Presentations / Snap States ----
     public static final String PRES_FLOATING = "FLOATING";
+    // Transient frame commands; never persisted as normal window presentation.
+    public static final String PRES_STAGE_AREA = "STAGE_AREA";
+    public static final String PRES_STAGE_RESTORE = "STAGE_RESTORE";
     public static final String PRES_MAXIMIZED = "MAXIMIZED";
     public static final String PRES_FULLSCREEN = "FULLSCREEN";
     public static final String PRES_SNAP_LEFT = "SNAP_LEFT";

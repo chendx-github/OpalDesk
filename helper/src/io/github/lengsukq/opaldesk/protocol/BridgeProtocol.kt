@@ -205,6 +205,8 @@ object BridgeProtocol {
 
     object Presentation {
         const val FLOATING = "FLOATING"
+        const val STAGE_AREA = "STAGE_AREA"
+        const val STAGE_RESTORE = "STAGE_RESTORE"
         const val MAXIMIZED = "MAXIMIZED"
         const val FULLSCREEN = "FULLSCREEN"
         const val SNAP_LEFT = "SNAP_LEFT"

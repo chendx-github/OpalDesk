@@ -233,6 +233,46 @@ public class CompositorEngineTest {
     }
 
     @Test
+    public void testTransientStageLayoutRestoresNormalGeometryAndDoesNotStealFocus() throws Exception {
+        DaemonConfig cfg = new DaemonConfig(new File(tmpDir.getRoot(), "stage.conf"), new File(tmpDir.getRoot(), "stage-profiles.conf"));
+        cfg.updateRuntimeConfig(BridgeProtocol.INPUT_BACKEND_AUTO, 4, 1920, 1200, 240);
+        CompositorEngine engine = new CompositorEngine(cfg, new VirtualDisplayPool(new RecordingDriver(), 4, false), new FakeRuntime(), null);
+        int w1 = engine.openOrFocusWindow("com.example.notes", "", BridgeProtocol.PROFILE_DESKTOP, 0, 0, 0, 0);
+        engine.updateWindowFrame(w1, 200, 160, 1000, 760, BridgeProtocol.PRES_FLOATING);
+        IntRect original = engine.getWindowSnapshot(w1).frame;
+        int w2 = engine.openOrFocusWindow("com.example.browser", "", BridgeProtocol.PROFILE_DESKTOP, 0, 0, 0, 0);
+        assertTrue(engine.getWindowSnapshot(w2).focused);
+        assertTrue(engine.updateWindowFrame(w1, 300, 100, 1900, 1100, BridgeProtocol.PRES_STAGE_AREA));
+        assertEquals(new IntRect(300, 100, 1900, 1100), engine.getWindowSnapshot(w1).frame);
+        assertTrue(engine.getWindowSnapshot(w2).focused);
+        assertTrue(engine.updateWindowFrame(w1, 500, 200, 1300, 800, BridgeProtocol.PRES_STAGE_AREA));
+        assertTrue(engine.updateWindowFrame(w1, 0, 0, 0, 0, BridgeProtocol.PRES_STAGE_RESTORE));
+        assertEquals(original, engine.getWindowSnapshot(w1).frame);
+        assertTrue(engine.getWindowSnapshot(w2).focused);
+        assertTrue(engine.updateWindowFrame(w1, 0, 0, 0, 0, BridgeProtocol.PRES_STAGE_RESTORE));
+        assertEquals(original, engine.getWindowSnapshot(w1).frame);
+    }
+
+    @Test
+    public void testStageRestorePreservesMaximizedPresentationAndFloatingRestoreFrame() throws Exception {
+        DaemonConfig cfg = new DaemonConfig(new File(tmpDir.getRoot(), "stage2.conf"), new File(tmpDir.getRoot(), "stage2-profiles.conf"));
+        cfg.updateRuntimeConfig(BridgeProtocol.INPUT_BACKEND_AUTO, 4, 1920, 1200, 240);
+        CompositorEngine engine = new CompositorEngine(cfg, new VirtualDisplayPool(new RecordingDriver(), 4, false), new FakeRuntime(), null);
+        int w = engine.openOrFocusWindow("com.example.notes", "", BridgeProtocol.PROFILE_DESKTOP, 0, 0, 0, 0);
+        engine.updateWindowFrame(w, 200, 160, 1000, 760, BridgeProtocol.PRES_FLOATING);
+        IntRect floating = engine.getWindowSnapshot(w).frame;
+        engine.performWindowAction(w, BridgeProtocol.WIN_ACTION_TOGGLE_MAXIMIZE, null);
+        IntRect maximized = engine.getWindowSnapshot(w).frame;
+        assertTrue(engine.updateWindowFrame(w, 300, 100, 1900, 1100, BridgeProtocol.PRES_STAGE_AREA));
+        assertEquals(BridgeProtocol.PRES_FLOATING, engine.getWindowSnapshot(w).presentation);
+        assertTrue(engine.updateWindowFrame(w, 0, 0, 0, 0, BridgeProtocol.PRES_STAGE_RESTORE));
+        assertEquals(BridgeProtocol.PRES_MAXIMIZED, engine.getWindowSnapshot(w).presentation);
+        assertEquals(maximized, engine.getWindowSnapshot(w).frame);
+        engine.performWindowAction(w, BridgeProtocol.WIN_ACTION_TOGGLE_MAXIMIZE, null);
+        assertEquals(floating, engine.getWindowSnapshot(w).frame);
+    }
+
+    @Test
     public void testMoveWithoutSizeChangePerformsZeroVirtualDisplayResizes() throws Exception {
         DaemonConfig cfg = new DaemonConfig(new File(tmpDir.getRoot(), "c.conf"), new File(tmpDir.getRoot(), "p.conf"));
         cfg.updateRuntimeConfig(BridgeProtocol.INPUT_BACKEND_AUTO, 4, 1920, 1200, 240);
