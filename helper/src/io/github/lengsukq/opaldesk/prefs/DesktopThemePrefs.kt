@@ -65,7 +65,7 @@ data class DesktopThemeConfig(
 )
 
 object DesktopThemePrefs {
-    fun sanitizeScale(raw: Float): Float = if (raw.isFinite()) raw.coerceIn(.85f, 1.5f) else 1f
+    fun sanitizeScale(raw: Float): Float = DesktopScalePolicy.sanitize(raw, external = false)
     private val lock = Any()
     private var hydrated = false
     private val state = MutableStateFlow(DesktopThemeConfig())

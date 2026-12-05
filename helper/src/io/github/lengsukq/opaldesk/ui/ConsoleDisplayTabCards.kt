@@ -123,12 +123,10 @@ internal fun ConsoleExternalDisplayCard(
             color = OpalPalette.TextMuted,
         )
         Spacer(Modifier.height(6.dp))
-        val overscanOpts = listOf(0f, 2f, 3.5f, 5f)
-        val overscanIdx = overscanOpts.indexOfFirst { abs(it - overscanPct) < 0.25f }.let { if (it >= 0) it else 0 }
-        OpalSegmentedRow(
-            options = listOf(stringResource(R.string.display_overscan_off), "2%", "3.5%", "5%"),
-            selectedIndex = overscanIdx,
-            onSelect = { idx -> AppPrefs.setExternalOverscanPct(ctx, overscanOpts[idx]) },
+        OpalNumericControl(
+            value = overscanPct, range = AppPrefs.MIN_OVERSCAN_PCT..AppPrefs.MAX_OVERSCAN_PCT,
+            defaultValue = AppPrefs.DEFAULT_OVERSCAN_PCT, suffix = "%", decimals = 1,
+            onCommit = { AppPrefs.setExternalOverscanPct(ctx, it) },
         )
 
         Spacer(Modifier.height(12.dp))
@@ -252,19 +250,12 @@ internal fun ConsolePerAppDpiCard(
         )
         if (isCustomGlobal) {
             Spacer(Modifier.height(8.dp))
-            OpalGlassSlider(
-                value = draftGlobalDpi.toFloat(),
-                valueRange = ProfileConfigStore.MIN_DPI.toFloat()..ProfileConfigStore.MAX_DPI.toFloat(),
-                onValueChange = { v ->
-                    draftGlobalDpi = ((v / 10f).roundToInt() * 10)
-                        .coerceIn(ProfileConfigStore.MIN_DPI, ProfileConfigStore.MAX_DPI)
-                },
-                onValueChangeFinished = {
-                    if (draftGlobalDpi != workingProfile.globalCustomDpi) {
-                        BridgeClient.setGlobalCustomDpiAsync(ctx, draftGlobalDpi)
-                    }
-                },
-                modifier = Modifier.fillMaxWidth(),
+            OpalNumericControl(
+                value = workingProfile.globalCustomDpi.toFloat(),
+                range = ProfileConfigStore.MIN_DPI.toFloat()..ProfileConfigStore.MAX_DPI.toFloat(),
+                defaultValue = 240f, suffix = " DPI", step = 1f,
+
+                onCommit = { BridgeClient.setGlobalCustomDpiAsync(ctx, it.roundToInt()) },
             )
             Spacer(Modifier.height(6.dp))
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -447,13 +438,15 @@ internal fun ConsolePeripheralsWallpaperCard(
         )
 
         Spacer(Modifier.height(14.dp))
+        MousePointerSettings()
+        Spacer(Modifier.height(14.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             OpalText(
-                text = stringResource(R.string.display_pointer_speed_title),
+                text = stringResource(R.string.mouse_trackpad_speed),
                 fontSize = 12.sp,
                 color = OpalPalette.TextSecondary,
                 modifier = Modifier.weight(1f),
@@ -468,19 +461,15 @@ internal fun ConsolePeripheralsWallpaperCard(
                 maxLines = 1,
                 modifier = Modifier.clickable {
                     AppPrefs.setTrackpadSensitivity(ctx, AppPrefs.DEFAULT_TRACKPAD_SENSITIVITY)
-                    BridgeClient.setPointerSpeedAsync(AppPrefs.DEFAULT_TRACKPAD_SENSITIVITY)
+
                 },
             )
         }
         Spacer(Modifier.height(6.dp))
-        OpalGlassSlider(
-            value = trackpadSens,
-            valueRange = AppPrefs.MIN_TRACKPAD_SENSITIVITY..AppPrefs.MAX_TRACKPAD_SENSITIVITY,
-            onValueChange = { next ->
-                AppPrefs.setTrackpadSensitivity(ctx, next)
-                BridgeClient.setPointerSpeedAsync(next)
-            },
-            modifier = Modifier.fillMaxWidth(),
+        OpalNumericControl(
+            value = trackpadSens, range = AppPrefs.MIN_TRACKPAD_SENSITIVITY..AppPrefs.MAX_TRACKPAD_SENSITIVITY,
+            defaultValue = AppPrefs.DEFAULT_TRACKPAD_SENSITIVITY, suffix = "×", decimals = 2,
+            onCommit = { AppPrefs.setTrackpadSensitivity(ctx, it) },
         )
         Row(
             modifier = Modifier.fillMaxWidth(),

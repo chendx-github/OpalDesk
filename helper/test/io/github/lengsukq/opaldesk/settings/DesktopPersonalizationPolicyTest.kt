@@ -18,8 +18,8 @@ class DesktopPersonalizationPolicyTest {
     }
 
     @Test fun scaleIsBoundedAndNonFiniteValuesFallBack() {
-        assertEquals(.85f, DesktopThemePrefs.sanitizeScale(.1f), .0001f)
-        assertEquals(1.5f, DesktopThemePrefs.sanitizeScale(10f), .0001f)
+        assertEquals(.5f, DesktopThemePrefs.sanitizeScale(.1f), .0001f)
+        assertEquals(2.5f, DesktopThemePrefs.sanitizeScale(10f), .0001f)
         assertEquals(1f, DesktopThemePrefs.sanitizeScale(Float.NaN), .0001f)
     }
 

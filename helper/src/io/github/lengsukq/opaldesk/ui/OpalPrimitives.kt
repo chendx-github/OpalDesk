@@ -14,8 +14,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -67,7 +65,6 @@ import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.isTertiaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -608,82 +605,6 @@ fun OpalSegmentedRow(
                 )
             }
         }
-    }
-}
-
-/**
- * Smooth macOS-style stepless continuous glass slider supporting both tap-to-jump and fluid dragging.
- */
-@Composable
-fun OpalGlassSlider(
-    value: Float,
-    valueRange: ClosedFloatingPointRange<Float>,
-    onValueChange: (Float) -> Unit,
-    onValueChangeFinished: (() -> Unit)? = null,
-    modifier: Modifier = Modifier,
-) {
-    val colors = LocalOpalColors.current
-    val density = LocalDensity.current
-    val curOnChange by rememberUpdatedState(onValueChange)
-    val curOnFinished by rememberUpdatedState(onValueChangeFinished)
-    var trackWidthPx by remember { mutableIntStateOf(1) }
-
-    val span = (valueRange.endInclusive - valueRange.start).coerceAtLeast(0.0001f)
-    val fraction = ((value - valueRange.start) / span).coerceIn(0f, 1f)
-    val thumbSizeDp = 20.dp
-    val thumbSizePx = with(density) { thumbSizeDp.toPx() }
-    val usablePx = (trackWidthPx - thumbSizePx).coerceAtLeast(1f)
-
-    fun updateFromPx(xPx: Float) {
-        val norm = ((xPx - thumbSizePx * 0.5f) / usablePx).coerceIn(0f, 1f)
-        curOnChange(valueRange.start + norm * span)
-    }
-
-    Box(
-        modifier = modifier
-            .height(30.dp)
-            .onSizeChanged { trackWidthPx = it.width.coerceAtLeast(1) }
-            .pointerInput(valueRange) {
-                detectTapGestures { offset ->
-                    updateFromPx(offset.x)
-                    curOnFinished?.invoke()
-                }
-            }
-            .pointerInput(valueRange) {
-                detectHorizontalDragGestures(
-                    onDragEnd = { curOnFinished?.invoke() },
-                    onDragCancel = { curOnFinished?.invoke() },
-                ) { change, _ ->
-                    change.consume()
-                    updateFromPx(change.position.x)
-                }
-            },
-        contentAlignment = Alignment.CenterStart,
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(6.dp)
-                .clip(CircleShape)
-                .background(colors.segmentedTrack)
-                .border(0.6.dp, colors.borderHairline, CircleShape),
-        )
-        Box(
-            modifier = Modifier
-                .fillMaxWidth(fraction.coerceIn(0.01f, 1f))
-                .height(6.dp)
-                .clip(CircleShape)
-                .background(colors.accentBlue),
-        )
-        Box(
-            modifier = Modifier
-                .offset { IntOffset((fraction * usablePx).roundToInt(), 0) }
-                .size(thumbSizeDp)
-                .shadow(5.dp, CircleShape)
-                .clip(CircleShape)
-                .background(Color.White)
-                .border(0.8.dp, Color(0x300F172A), CircleShape),
-        )
     }
 }
 

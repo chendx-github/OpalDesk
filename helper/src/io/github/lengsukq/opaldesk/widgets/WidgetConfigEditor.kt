@@ -200,7 +200,7 @@ private fun WidgetDurationChoice(title: String, values: List<Int>, selected: Int
         OpalText("$safe", fontSize = 12.sp, color = OpalPalette.AccentBlue)
         OpalButton(label = "+", compact = true, filled = false, enabled = safe < max, onClick = { onSelect(safe + 1) })
     }
-    OpalGlassSlider(value = safe.toFloat(), valueRange = 1f..max.toFloat(), onValueChange = { onSelect(kotlin.math.round(it).toInt().coerceIn(1,max)) }, modifier = Modifier.fillMaxWidth())
+    OpalGlassSlider(value = safe.toFloat(), valueRange = 1f..max.toFloat(), onCommit = { onSelect(kotlin.math.round(it).toInt().coerceIn(1,max)) }, modifier = Modifier.fillMaxWidth())
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         values.forEach { value -> OpalButton(label = "$value", compact = true, filled = safe == value, onClick = { onSelect(value) }, modifier = Modifier.weight(1f)) }
     }

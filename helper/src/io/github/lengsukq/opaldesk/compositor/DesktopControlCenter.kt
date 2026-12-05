@@ -506,7 +506,7 @@ internal fun ControlCompactSliderRow(
     onActionClick: () -> Unit,
     value: Float,
     valueRange: ClosedFloatingPointRange<Float>,
-    onValueChange: (Float) -> Unit,
+    onCommit: (Float) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(
@@ -539,7 +539,7 @@ internal fun ControlCompactSliderRow(
         OpalGlassSlider(
             value = value,
             valueRange = valueRange,
-            onValueChange = onValueChange,
+            onCommit = onCommit,
             modifier = Modifier.fillMaxWidth(),
         )
     }

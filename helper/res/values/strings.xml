@@ -248,7 +248,7 @@
     <string name="display_fps_scale_title">Frame Rate, Scale &amp; Quality</string>
     <string name="display_fps_auto">Auto FPS</string>
     <string name="display_target_fps">Target Frame Rate</string>
-    <string name="display_ui_scale_title">Desktop UI Scale (175% / 200% for TV)</string>
+    <string name="display_ui_scale_title">Desktop UI Scale</string>
     <string name="display_supersample_title">Window Supersampling (Clarity vs. Thermals)</string>
     <string name="display_supersample_balanced_hint">Moderate supersampling (up to 1.45× / 1080p): ~40% less GPU heat with crisp text</string>
     <string name="display_supersample_native_hint">1:1 native pixel rendering: sharpest text, lowest heat (switch back if app fonts look large)</string>
@@ -1132,4 +1132,18 @@
     <string name="stage_minimize_group">Minimize group</string>
     <string name="stage_close_group">Close group windows</string>
     <string name="stage_tiling_count">%1$d window(s) in current group</string>
+    <string name="mouse_physical_title">Physical mouse</string>
+    <string name="mouse_mode_native">System native</string>
+    <string name="mouse_mode_precision">High precision</string>
+    <string name="mouse_pointer_gain">Pointer speed (tap to reset)</string>
+    <string name="mouse_acceleration">Mouse acceleration</string>
+    <string name="mouse_precision_hint">Move the mouse on the desktop to request relative pointer capture. If unavailable, system mouse input remains active.</string>
+    <string name="mouse_native_hint">Uses Android system pointer speed (15 levels).</string>
+    <string name="mouse_trackpad_speed">Virtual trackpad speed</string>
+    <string name="mouse_capture_idle">Waiting for mouse movement in a supported desktop</string>
+    <string name="mouse_capture_requesting">Requesting pointer capture…</string>
+    <string name="mouse_capture_active">High precision active</string>
+    <string name="mouse_capture_fallback">Capture unavailable — using system mouse</string>
+    <string name="numeric_apply">Apply</string>
+    <string name="numeric_reset">Reset</string>
 </resources>

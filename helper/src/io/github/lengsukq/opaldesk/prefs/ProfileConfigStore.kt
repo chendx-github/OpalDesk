@@ -62,7 +62,7 @@ data class WorkspaceProfileConfig(
     val id: Int,
     val name: String,
     val globalCustomDpi: Int = 0, // 0 = auto, 120..560 = fixed global custom DPI
-    val windowDpiScalePct: Int = 100, // 70..160 when globalCustomDpi == 0
+    val windowDpiScalePct: Int = 100, // 50..200 when globalCustomDpi == 0
     val targetFps: Int = 0, // 0 = auto, 60/90/100/120
     // Retained for v1 JSON compatibility; live UI scale is persisted globally in AppPrefs.
     val externalUiScale: Float = 1.25f,
@@ -396,7 +396,7 @@ object ProfileConfigStore {
         updateWorkingConfig { it.copy(globalCustomDpi = clampDpiOrAuto(dpi)) }
 
     fun setWorkingWindowDpiScalePct(pct: Int): WorkspaceProfileConfig =
-        updateWorkingConfig { it.copy(windowDpiScalePct = pct.coerceIn(70, 160)) }
+        updateWorkingConfig { it.copy(windowDpiScalePct = io.github.lengsukq.opaldesk.input.DisplayTuningBounds.clampDpiScalePercent(pct)) }
 
     fun setWorkingTargetFps(fps: Int): WorkspaceProfileConfig =
         updateWorkingConfig {
@@ -416,7 +416,7 @@ object ProfileConfigStore {
     ): WorkspaceProfileConfig {
         hydrate(ctx)
         val validFps = if (targetFps == 0 || targetFps in 30..165) targetFps else 0
-        val validDpiPct = windowDpiScalePct.coerceIn(70, 160)
+        val validDpiPct = io.github.lengsukq.opaldesk.input.DisplayTuningBounds.clampDpiScalePercent(windowDpiScalePct)
         return synchronized(lock) {
             val cur = _stateFlow.value
             val updatedWorking = cur.workingConfig.copy(

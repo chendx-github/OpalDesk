@@ -170,7 +170,7 @@ internal object DisplayAndInputPrefs {
         _customWallpaperPathFlow.value = p.getString(KEY_CUSTOM_WALLPAPER_PATH, "").orEmpty()
         _trackpadSensitivityFlow.value = p.getFloat(KEY_TRACKPAD_SENSITIVITY, AppPrefs.DEFAULT_TRACKPAD_SENSITIVITY)
             .coerceIn(AppPrefs.MIN_TRACKPAD_SENSITIVITY, AppPrefs.MAX_TRACKPAD_SENSITIVITY)
-        _externalUiScaleFlow.value = p.getFloat(KEY_EXTERNAL_UI_SCALE, 1.25f).coerceIn(0.85f, 2.0f)
+        _externalUiScaleFlow.value = DesktopScalePolicy.sanitize(p.getFloat(KEY_EXTERNAL_UI_SCALE, 1.25f), external = true)
         _mouseTargetFlow.value = p.getInt(KEY_MOUSE_TARGET, AppPrefs.MOUSE_TARGET_EXTERNAL)
             .coerceIn(AppPrefs.MOUSE_TARGET_LOCAL, AppPrefs.MOUSE_TARGET_EXTERNAL)
         _desktopShortcutsFlow.value = loadPkgList(p, KEY_DESKTOP_SHORTCUTS, fallbackKey = KEY_PINNED_PKGS)
@@ -437,11 +437,11 @@ internal object DisplayAndInputPrefs {
 
     fun getExternalUiScale(ctx: Context?): Float {
         AppPrefs.hydrateFlows(ctx)
-        return (AppPrefs.sharedPrefs(ctx)?.getFloat(KEY_EXTERNAL_UI_SCALE, 1.25f) ?: 1.25f).coerceIn(0.85f, 2.0f)
+        return DesktopScalePolicy.sanitize(AppPrefs.sharedPrefs(ctx)?.getFloat(KEY_EXTERNAL_UI_SCALE, 1.25f) ?: 1.25f, external = true)
     }
 
     fun setExternalUiScale(ctx: Context?, scale: Float) {
-        val clamped = scale.coerceIn(0.85f, 2.0f)
+        val clamped = DesktopScalePolicy.sanitize(scale, external = true)
         AppPrefs.sharedPrefs(ctx)?.edit()?.putFloat(KEY_EXTERNAL_UI_SCALE, clamped)?.apply()
         _externalUiScaleFlow.value = clamped
     }
@@ -454,7 +454,7 @@ internal object DisplayAndInputPrefs {
     }
 
     fun setTrackpadSensitivity(ctx: Context?, sensitivity: Float) {
-        val clamped = sensitivity.coerceIn(AppPrefs.MIN_TRACKPAD_SENSITIVITY, AppPrefs.MAX_TRACKPAD_SENSITIVITY)
+        val clamped = sensitivity.takeIf { it.isFinite() }?.coerceIn(AppPrefs.MIN_TRACKPAD_SENSITIVITY, AppPrefs.MAX_TRACKPAD_SENSITIVITY) ?: AppPrefs.DEFAULT_TRACKPAD_SENSITIVITY
         AppPrefs.sharedPrefs(ctx)?.edit()?.putFloat(KEY_TRACKPAD_SENSITIVITY, clamped)?.apply()
         _trackpadSensitivityFlow.value = clamped
     }

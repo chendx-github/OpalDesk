@@ -298,18 +298,17 @@ internal fun DexInputImeSettingsSection(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            OpalText(text = if (isZh) "触控板与指针灵敏度" else "Trackpad & Pointer Speed", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+            OpalText(text = if (isZh) "虚拟触控板灵敏度" else "Virtual Trackpad Speed", fontSize = 13.sp, fontWeight = FontWeight.Medium)
             OpalStatusBadge(label = String.format(Locale.US, "%.2fx", trackpadSensitivity), color = OpalPalette.AccentAmber)
         }
-        OpalGlassSlider(
-            value = trackpadSensitivity.coerceIn(AppPrefs.MIN_TRACKPAD_SENSITIVITY, AppPrefs.MAX_TRACKPAD_SENSITIVITY),
-            valueRange = AppPrefs.MIN_TRACKPAD_SENSITIVITY..AppPrefs.MAX_TRACKPAD_SENSITIVITY,
-            onValueChange = { next ->
-                AppPrefs.setTrackpadSensitivity(ctx, next)
-                bridge.setPointerSpeedAsync(next)
-            },
-            modifier = Modifier.fillMaxWidth(),
+        io.github.lengsukq.opaldesk.ui.OpalNumericControl(
+            value = trackpadSensitivity, range = AppPrefs.MIN_TRACKPAD_SENSITIVITY..AppPrefs.MAX_TRACKPAD_SENSITIVITY,
+            defaultValue = AppPrefs.DEFAULT_TRACKPAD_SENSITIVITY, suffix = "×", decimals = 2,
+            onCommit = { AppPrefs.setTrackpadSensitivity(ctx, it) },
         )
+        DexSettingsDivider()
+        io.github.lengsukq.opaldesk.ui.MousePointerSettings()
+        DexSettingsDivider()
         OpalText(text = if (isZh) "外接鼠标默认目标屏" else "Default Mouse Target", fontSize = 12.5.sp, color = OpalPalette.TextSecondary)
         OpalSegmentedRow(
             options = if (isZh) listOf("手机本机屏", "外接 DeX 屏") else listOf("Host Screen", "External DeX"),

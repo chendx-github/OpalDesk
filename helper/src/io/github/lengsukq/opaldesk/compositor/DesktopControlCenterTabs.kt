@@ -375,12 +375,11 @@ internal fun ControlCenterDisplayTab(
                     fontWeight = FontWeight.SemiBold,
                     color = OpalPalette.TextSecondary,
                 )
-                val scaleOpts = listOf(1.0f, 1.25f, 1.5f, 1.75f, 2.0f)
-                val scaleIdx = scaleOpts.indexOfFirst { abs(it - externalUiScale) < 0.08f }.let { if (it >= 0) it else 1 }
-                OpalSegmentedRow(
-                    options = listOf("100%", "125%", "150%", "175%", "200%"),
-                    selectedIndex = scaleIdx,
-                    onSelect = { onSelectUiScale(scaleOpts[it]) },
+                io.github.lengsukq.opaldesk.ui.OpalNumericControl(
+                    value = externalUiScale,
+                    range = io.github.lengsukq.opaldesk.prefs.DesktopScalePolicy.externalRange,
+                    defaultValue = 1.25f, suffix = "%", displayFactor = 100f, decimals = 1,
+                    onCommit = onSelectUiScale,
                 )
 
                 OpalText(

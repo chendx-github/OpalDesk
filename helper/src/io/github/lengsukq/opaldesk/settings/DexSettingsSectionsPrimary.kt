@@ -303,13 +303,9 @@ internal fun DexDockSettingsSection(isZh: Boolean) {
             )
             OpalStatusBadge(label = "$opacityPct%", color = OpalPalette.AccentBlue)
         }
-        OpalGlassSlider(
-            value = orbOpacity,
-            valueRange = 0.25f..1.0f,
-            onValueChange = { next ->
-                DockCustomizationStore.update(ctx) { it.copy(orbOpacity = next.coerceIn(0.25f, 1.0f)) }
-            },
-            modifier = Modifier.fillMaxWidth(),
+        io.github.lengsukq.opaldesk.ui.OpalNumericControl(
+            value = orbOpacity, range = .25f..1f, defaultValue = .86f, suffix = "%", displayFactor = 100f, decimals = 1,
+            onCommit = { next -> DockCustomizationStore.update(ctx) { it.copy(orbOpacity = next) } },
         )
         OpalSwitchRow(
             title = if (isZh) "靠边自动吸附" else "Auto-snap to edge",
@@ -356,6 +352,19 @@ internal fun DexDockSettingsSection(isZh: Boolean) {
                 AppPrefs.setDockScale(ctx, config.copy(sizePreset = preset).toDockScale())
             },
         )
+        val dockScale by AppPrefs.dockScaleFlow.collectAsState()
+        val effectiveScale = io.github.lengsukq.opaldesk.compositor.DockAppearancePolicy.clampScale(
+            dockScale * io.github.lengsukq.opaldesk.compositor.DockAppearancePolicy.sizePresetScale(config.sizePreset))
+        io.github.lengsukq.opaldesk.ui.OpalNumericControl(
+            value = effectiveScale,
+            range = io.github.lengsukq.opaldesk.compositor.DockAppearancePolicy.MIN_SCALE..
+                io.github.lengsukq.opaldesk.compositor.DockAppearancePolicy.MAX_SCALE,
+            defaultValue = 1f, suffix = "%", displayFactor = 100f, decimals = 1,
+            onCommit = {
+                DockCustomizationStore.update(ctx) { current -> current.copy(sizePreset = DockSizePreset.STANDARD) }
+                AppPrefs.setDockScale(ctx, it)
+            },
+        )
         Spacer(Modifier.height(4.dp))
         OpalText(
             text = if (isZh) "玻璃质感" else "Glass Finish",
@@ -398,14 +407,12 @@ internal fun DexDockSettingsSection(isZh: Boolean) {
                 )
                 OpalStatusBadge(label = "${delaySec}s", color = OpalPalette.AccentBlue)
             }
-            OpalGlassSlider(
+            io.github.lengsukq.opaldesk.ui.OpalNumericControl(
                 value = delaySec.toFloat(),
-                valueRange = io.github.lengsukq.opaldesk.compositor.DockAppearancePolicy.MIN_AUTO_HIDE_DELAY_SEC.toFloat()..io.github.lengsukq.opaldesk.compositor.DockAppearancePolicy.MAX_AUTO_HIDE_DELAY_SEC.toFloat(),
-                onValueChange = { next ->
-                    val sec = io.github.lengsukq.opaldesk.compositor.DockAppearancePolicy.clampAutoHideDelaySec(next.roundToInt())
-                    DockCustomizationStore.update(ctx) { it.copy(autoHideDelaySec = sec) }
-                },
-                modifier = Modifier.fillMaxWidth(),
+                range = io.github.lengsukq.opaldesk.compositor.DockAppearancePolicy.MIN_AUTO_HIDE_DELAY_SEC.toFloat()..
+                    io.github.lengsukq.opaldesk.compositor.DockAppearancePolicy.MAX_AUTO_HIDE_DELAY_SEC.toFloat(),
+                defaultValue = 3f, suffix = " s", step = 1f,
+                onCommit = { next -> DockCustomizationStore.update(ctx) { it.copy(autoHideDelaySec = next.roundToInt()) } },
             )
         }
     }
@@ -502,21 +509,24 @@ internal fun DexDisplayCastSettingsSection(bridge: BridgeClient, isZh: Boolean) 
         )
 
         OpalText(text = if (isZh) "窗口内容 DPI 缩放" else "Window DPI Scale", fontSize = 12.5.sp, color = OpalPalette.TextSecondary)
-        val dpiScaleValues = listOf(85, 100, 115, 130)
-        val dpiScaleIdx = dpiScaleValues.indexOf(curDpiPct).let { if (it >= 0) it else 1 }
-        OpalSegmentedRow(
-            options = dpiScaleValues.map { "$it%" },
-            selectedIndex = dpiScaleIdx,
-            onSelect = { idx -> bridge.updateDisplayPrefsAsync(curFps, dpiScaleValues[idx], status.windowSupersampleMode) },
+        io.github.lengsukq.opaldesk.ui.OpalNumericControl(
+            value = curDpiPct.toFloat(),
+            range = io.github.lengsukq.opaldesk.input.DisplayTuningBounds.MIN_DPI_SCALE_PERCENT.toFloat()..
+                io.github.lengsukq.opaldesk.input.DisplayTuningBounds.MAX_DPI_SCALE_PERCENT.toFloat(),
+            defaultValue = 100f, suffix = "%", step = 1f,
+            onCommit = { bridge.updateDisplayPrefsAsync(curFps, it.roundToInt(), status.windowSupersampleMode) },
         )
 
         OpalText(text = if (isZh) "全局自定义 DPI" else "Global Custom DPI", fontSize = 12.5.sp, color = OpalPalette.TextSecondary)
-        val customDpiPresets = listOf(0, 160, 200, 240, 280)
-        val customDpiIdx = customDpiPresets.indexOf(curGlobalDpi).let { if (it >= 0) it else 0 }
         OpalSegmentedRow(
-            options = customDpiPresets.map { if (it == 0) (if (isZh) "自动" else "Auto") else "$it" },
-            selectedIndex = customDpiIdx,
-            onSelect = { idx -> bridge.setGlobalCustomDpiAsync(ctx, customDpiPresets[idx]) },
+            options = if (isZh) listOf("自动", "自定义") else listOf("Auto", "Custom"),
+            selectedIndex = if (curGlobalDpi > 0) 1 else 0,
+            onSelect = { idx -> bridge.setGlobalCustomDpiAsync(ctx, if (idx == 0) 0 else curGlobalDpi.takeIf { it > 0 } ?: 240) },
+        )
+        if (curGlobalDpi > 0) io.github.lengsukq.opaldesk.ui.OpalNumericControl(
+            value = curGlobalDpi.toFloat(), range = ProfileConfigStore.MIN_DPI.toFloat()..ProfileConfigStore.MAX_DPI.toFloat(),
+            defaultValue = 240f, suffix = " DPI", step = 1f,
+            onCommit = { bridge.setGlobalCustomDpiAsync(ctx, it.roundToInt()) },
         )
 
         OpalText(text = if (isZh) "窗口渲染清晰度" else "Window Clarity", fontSize = 12.5.sp, color = OpalPalette.TextSecondary)

@@ -258,9 +258,9 @@ internal object ProfileConfigCodec {
                         id = id,
                         name = po.str("name", base.name).trim().ifEmpty { base.name },
                         globalCustomDpi = ProfileConfigStore.clampDpiOrAuto(po.int("globalCustomDpi", 0)),
-                        windowDpiScalePct = po.int("windowDpiScalePct", 100).coerceIn(70, 160),
+                        windowDpiScalePct = io.github.lengsukq.opaldesk.input.DisplayTuningBounds.clampDpiScalePercent(po.int("windowDpiScalePct", 100)),
                         targetFps = po.int("targetFps", 0).let { if (it == 0 || it in 30..165) it else 0 },
-                        externalUiScale = po.double("externalUiScale", 1.25).toFloat().coerceIn(0.85f, 2.0f),
+                        externalUiScale = DesktopScalePolicy.sanitize(po.double("externalUiScale", 1.25).toFloat(), external = true),
                         maxVdCount = po.int("maxVdCount", 6).coerceIn(2, 12),
                         inputBackendMode = po.int("inputBackendMode", BridgeProtocol.InputBackend.AUTO)
                             .coerceIn(BridgeProtocol.InputBackend.AUTO, BridgeProtocol.InputBackend.UHID),

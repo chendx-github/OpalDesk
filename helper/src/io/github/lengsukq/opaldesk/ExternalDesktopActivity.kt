@@ -577,7 +577,7 @@ class ExternalDesktopActivity : ComponentActivity() {
                     )
                     val baseDensity = LocalDensity.current
                     val effDensity = Density(
-                        density = (baseDensity.density * uiScale).coerceIn(0.85f, 3.5f),
+                        density = io.github.lengsukq.opaldesk.prefs.DesktopScalePolicy.density(baseDensity.density, uiScale, external = true),
                         fontScale = baseDensity.fontScale,
                     )
                     val directCursor = if (dispatcher.showVirtualCursorState.value) {

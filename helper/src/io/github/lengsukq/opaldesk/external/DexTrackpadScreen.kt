@@ -320,20 +320,18 @@ fun DexTrackpadScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     OpalText(
-                        text = stringResource(if (mouseOnExternal) R.string.trackpad_pointer_speed else R.string.trackpad_touch_speed),
+                        text = stringResource(R.string.mouse_trackpad_speed),
                         fontSize = 11.5.sp,
                         color = OpalPalette.TextSecondary,
                         modifier = Modifier.clickable {
                             AppPrefs.setTrackpadSensitivity(ctx, AppPrefs.DEFAULT_TRACKPAD_SENSITIVITY)
-                            BridgeClient.setPointerSpeedAsync(AppPrefs.DEFAULT_TRACKPAD_SENSITIVITY)
                         },
                     )
                     OpalGlassSlider(
                         value = sensitivity,
                         valueRange = AppPrefs.MIN_TRACKPAD_SENSITIVITY..AppPrefs.MAX_TRACKPAD_SENSITIVITY,
-                        onValueChange = { next ->
+                        onCommit = { next ->
                             AppPrefs.setTrackpadSensitivity(ctx, next)
-                            BridgeClient.setPointerSpeedAsync(next)
                         },
                         modifier = Modifier.weight(1f),
                     )

@@ -141,7 +141,7 @@ public final class DisplayGeometryUtil {
         }
 
         int baseDpi = Math.round(streamShort * 160f / targetShortDp);
-        int clampedPct = Math.max(70, Math.min(140, dpiScalePct <= 0 ? 100 : dpiScalePct));
+        int clampedPct = io.github.lengsukq.opaldesk.input.DisplayTuningBounds.clampDpiScalePercent(dpiScalePct);
         int scaled = Math.round(baseDpi * (clampedPct / 100f));
         return Math.max(MIN_DPI, Math.min(MAX_DPI, scaled));
     }
@@ -163,7 +163,7 @@ public final class DisplayGeometryUtil {
         int[] aligned = alignForEncoder(reqW, reqH, 8);
         int baseW = aligned[0];
         int baseH = aligned[1];
-        int clampedPct = Math.max(70, Math.min(140, dpiScalePct <= 0 ? 100 : dpiScalePct));
+        int clampedPct = io.github.lengsukq.opaldesk.input.DisplayTuningBounds.clampDpiScalePercent(dpiScalePct);
         int baseDpi;
         if (reqDpi >= 120 && reqDpi <= MAX_DPI) {
             baseDpi = Math.max(MIN_DPI, Math.min(MAX_DPI, Math.round(reqDpi * (clampedPct / 100f))));

@@ -1,7 +1,5 @@
 package io.github.lengsukq.opaldesk.settings
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -33,11 +31,7 @@ internal fun DesktopScaleSettings(isZh: Boolean) {
             "本机桌面界面缩放", "Local UI Scale" -> showExternal = false
         }
     }
-    var localDraft by remember(config.localUiScale) { mutableStateOf(config.localUiScale) }
-    var externalDraft by remember(external) { mutableStateOf(external) }
-    val draft = if (showExternal) externalDraft else localDraft
     val active = if (showExternal) external else config.localUiScale
-    val animated by animateFloatAsState(draft, tween(200), label = "workspaceScalePreview")
     val accent = OpalPalette.AccentBlue
     val glass = OpalPalette.GlassSurface
     val preset by AppPrefs.wallpaperPresetFlow.collectAsState()
@@ -49,7 +43,7 @@ internal fun DesktopScaleSettings(isZh: Boolean) {
         Box(Modifier.fillMaxWidth().height(140.dp).clip(RoundedCornerShape(14.dp))) {
             WallpaperPreview(preset, dark)
             Canvas(Modifier.fillMaxSize()) {
-                val scale = animated.coerceIn(.85f, 2f)
+                val scale = active.coerceIn(.5f, 3f)
                 val u = size.minDimension / 140f
                 val barH = 12f * u * scale
                 drawRoundRect(glass, size = Size(size.width, barH), cornerRadius = CornerRadius(4f*u))
@@ -70,19 +64,19 @@ internal fun DesktopScaleSettings(isZh: Boolean) {
             }
         }
         OpalText(text = if (showExternal) (if (isZh) "外接桌面界面缩放" else "External UI Scale") else (if (isZh) "本机桌面界面缩放" else "Local UI Scale"), fontSize = 13.sp)
-        val values = listOf(.85f, 1f, 1.15f, 1.3f)
-        OpalSegmentedRow(options = values.map { "${(it*100).roundToInt()}%" },
-            selectedIndex = values.indexOfFirst { kotlin.math.abs(it-draft)<.005f },
-            onSelect = { index -> if (showExternal) externalDraft = values[index] else localDraft = values[index] })
-        OpalGlassSlider(value = draft, valueRange = .85f..(if (showExternal) 2f else 1.5f),
-            onValueChange = { if (showExternal) externalDraft = it else localDraft = it }, modifier = Modifier.fillMaxWidth())
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            OpalStatusBadge(label = "${(draft*100).roundToInt()}%", color = OpalPalette.AccentBlue)
-            OpalButton(label = if (isZh) "应用" else "Apply", compact = true, enabled = kotlin.math.abs(draft-active) > .005f,
-                onClick = {
-                    if (showExternal) AppPrefs.setExternalUiScale(ctx, externalDraft)
-                    else DesktopThemePrefs.update(ctx) { it.copy(localUiScale = localDraft) }
-                })
+        key(showExternal) {
+            OpalNumericControl(
+                value = active,
+                range = if (showExternal) io.github.lengsukq.opaldesk.prefs.DesktopScalePolicy.externalRange
+                    else io.github.lengsukq.opaldesk.prefs.DesktopScalePolicy.localRange,
+                defaultValue = if (showExternal) 1.25f else 1f,
+                suffix = "%", displayFactor = 100f, decimals = 1,
+
+                onCommit = {
+                    if (showExternal) AppPrefs.setExternalUiScale(ctx, it)
+                    else DesktopThemePrefs.update(ctx) { config -> config.copy(localUiScale = it) }
+                },
+            )
         }
     }
 }

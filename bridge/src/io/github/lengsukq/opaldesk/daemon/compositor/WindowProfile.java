@@ -66,7 +66,7 @@ public enum WindowProfile {
                 baseDpi = Math.round(shortEdge * 160f / targetDp);
                 break;
         }
-        int clampedPct = Math.max(70, Math.min(140, dpiScalePct <= 0 ? 100 : dpiScalePct));
+        int clampedPct = io.github.lengsukq.opaldesk.input.DisplayTuningBounds.clampDpiScalePercent(dpiScalePct);
         int scaledDpi = Math.round(baseDpi * (clampedPct / 100f));
         if (this == TABLET) {
             // Never let dpiScalePct push a TABLET VirtualDisplay below sw600dp (breaks native 2-pane / Activity Embedding).

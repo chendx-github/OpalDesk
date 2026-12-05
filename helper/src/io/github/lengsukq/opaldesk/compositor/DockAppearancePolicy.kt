@@ -54,8 +54,8 @@ object DockAppearancePolicy {
     const val MAX_OPACITY = 1.0f
     const val DEFAULT_OPACITY = 0.65f
 
-    const val MIN_SCALE = 0.75f
-    const val MAX_SCALE = 1.35f
+    const val MIN_SCALE = 0.5f
+    const val MAX_SCALE = 2.0f
     const val DEFAULT_SCALE = 1.00f
 
     /** Reserved bottom inset when Dock is hidden, auto-hidden, or in Floating Orb mode. */

@@ -552,7 +552,7 @@ public final class DaemonConfig {
             if (reqTargetFps == 0 || (reqTargetFps >= 30 && reqTargetFps <= 165)) {
                 this.targetFps = reqTargetFps;
             }
-            if (reqDpiScalePct >= 70 && reqDpiScalePct <= 160) {
+            if (reqDpiScalePct >= io.github.lengsukq.opaldesk.input.DisplayTuningBounds.MIN_DPI_SCALE_PERCENT && reqDpiScalePct <= io.github.lengsukq.opaldesk.input.DisplayTuningBounds.MAX_DPI_SCALE_PERCENT) {
                 this.windowDpiScalePct = reqDpiScalePct;
             }
             if (reqSupersampleMode >= 0) {
@@ -739,7 +739,7 @@ public final class DaemonConfig {
                 }
                 if (parts.length >= 7) {
                     int dpiPct = Integer.parseInt(parts[6].trim());
-                    if (dpiPct >= 70 && dpiPct <= 160) windowDpiScalePct = dpiPct;
+                    if (dpiPct >= io.github.lengsukq.opaldesk.input.DisplayTuningBounds.MIN_DPI_SCALE_PERCENT && dpiPct <= io.github.lengsukq.opaldesk.input.DisplayTuningBounds.MAX_DPI_SCALE_PERCENT) windowDpiScalePct = dpiPct;
                 }
                 if (parts.length >= 8) {
                     int mt = Integer.parseInt(parts[7].trim());

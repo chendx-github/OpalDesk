@@ -103,7 +103,7 @@ fun OpalCompositorWorkspace(
     val inheritedDensity = LocalDensity.current
     // External hosts already supply their existing external UI density. Local scaling is independent.
     val workspaceDensity = if (isExternalMonitor || desktopTheme.localUiScale == 1f) inheritedDensity else
-        Density((inheritedDensity.density * desktopTheme.localUiScale).coerceIn(.75f, 4f), inheritedDensity.fontScale)
+        Density(io.github.lengsukq.opaldesk.prefs.DesktopScalePolicy.density(inheritedDensity.density, desktopTheme.localUiScale, external = false), inheritedDensity.fontScale)
 
     LaunchedEffect(Unit) {
         io.github.lengsukq.opaldesk.prefs.ProfileConfigStore.hydrate(ctx)
@@ -116,7 +116,13 @@ fun OpalCompositorWorkspace(
         LiveWindowPreviewRegistry.prunePreviews(ids)
     }
 
-    CompositionLocalProvider(LocalDensity provides workspaceDensity) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+    val safeDensity = Density(
+        io.github.lengsukq.opaldesk.prefs.DesktopScalePolicy.fitViewport(
+            workspaceDensity.density, constraints.maxWidth, constraints.maxHeight),
+        workspaceDensity.fontScale,
+    )
+    CompositionLocalProvider(LocalDensity provides safeDensity) {
     ProvideOpalModalPortal(modifier = Modifier.fillMaxSize()) { modalPortal ->
         if (!isExternalMonitor) {
             io.github.lengsukq.opaldesk.ui.StartupUpdatePrompt(
@@ -222,6 +228,7 @@ fun OpalCompositorWorkspace(
                 )
             }
         }
+    }
     }
     }
 }

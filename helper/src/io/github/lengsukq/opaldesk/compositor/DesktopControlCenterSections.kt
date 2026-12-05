@@ -363,7 +363,7 @@ internal fun ControlCenterQuickTab(
             },
             value = mediaVolume.toFloat(),
             valueRange = 0f..maxVolume.toFloat(),
-            onValueChange = { v -> onApplyMediaVolume(v.roundToInt()) },
+            onCommit = { v -> onApplyMediaVolume(v.roundToInt()) },
         )
 
         if (!isExternalMonitor) {
@@ -377,7 +377,7 @@ internal fun ControlCenterQuickTab(
                 onActionClick = onSetBrightnessAuto,
                 value = screenBrightness,
                 valueRange = 0.05f..1.0f,
-                onValueChange = onChangeBrightness,
+                onCommit = onChangeBrightness,
             )
         }
 

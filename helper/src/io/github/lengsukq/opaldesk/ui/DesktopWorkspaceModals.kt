@@ -358,8 +358,9 @@ fun PerAppDpiEditorModal(
                         onSelect = { if (isOpen) custom = it == 1 },
                     )
                     if (custom) {
-                        OpalGlassSlider(value = dpiVal.toFloat(), valueRange = range.first.toFloat()..range.last.toFloat(),
-                            onValueChange = { if (isOpen) dpiVal = snapDpiStep(it) }, modifier = Modifier.fillMaxWidth())
+                        OpalNumericControl(value = dpiVal.toFloat(), range = range.first.toFloat()..range.last.toFloat(),
+                            defaultValue = autoDpi.toFloat(), suffix = " DPI", step = 1f,
+                            onCommit = { if (isOpen) dpiVal = it.roundToInt() })
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             DPI_PRESET_OPTIONS.forEach { preset ->
                                 OpalButton(label = "$preset", compact = true, filled = dpiVal == preset, enabled = isOpen,
@@ -390,16 +391,10 @@ fun PerAppDpiEditorModal(
                             OpalText(stringResource(R.string.app_display_editor_crop_height), fontSize = 11.5.sp, color = OpalPalette.TextSecondary)
                             OpalText("$displayCrop dp", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = OpalPalette.AccentBlue)
                         }
-                        OpalGlassSlider(
-                            value = cropDp.toFloat(),
-                            valueRange = 1f..ProfileConfigStore.MAX_TOP_CROP_DP.toFloat(),
-                            onValueChange = { value ->
-                                if (isOpen) {
-                                    cropDp = value.roundToInt().coerceIn(1, ProfileConfigStore.MAX_TOP_CROP_DP)
-                                    onPreviewTopCrop(cropDp)
-                                }
-                            },
-                            modifier = Modifier.fillMaxWidth(),
+                        OpalNumericControl(
+                            value = cropDp.toFloat(), range = 1f..ProfileConfigStore.MAX_TOP_CROP_DP.toFloat(),
+                            defaultValue = ProfileConfigStore.DEFAULT_TOP_CROP_DP.toFloat(), suffix = " dp", step = 1f,
+                            onCommit = { if (isOpen) { cropDp = it.roundToInt(); onPreviewTopCrop(cropDp) } },
                         )
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             listOf(16, 24, 28, 40, 48).forEach { preset ->
@@ -599,16 +594,11 @@ private fun GlobalDpiControlCard(
             },
         )
         if (isCustomGlobal) {
-            OpalGlassSlider(
-                value = draftGlobalDpi.toFloat(),
-                valueRange = ProfileConfigStore.MIN_DPI.toFloat()..ProfileConfigStore.MAX_DPI.toFloat(),
-                onValueChange = { v -> draftGlobalDpi = snapDpiStep(v) },
-                onValueChangeFinished = {
-                    if (draftGlobalDpi != globalCustomDpi) {
-                        onCommitDpi(draftGlobalDpi)
-                    }
-                },
-                modifier = Modifier.fillMaxWidth(),
+            OpalNumericControl(
+                value = globalCustomDpi.toFloat(), range = ProfileConfigStore.MIN_DPI.toFloat()..ProfileConfigStore.MAX_DPI.toFloat(),
+                defaultValue = 240f, suffix = " DPI", step = 1f,
+
+                onCommit = { onCommitDpi(it.roundToInt()) },
             )
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 DPI_PRESET_OPTIONS.forEach { preset ->
@@ -708,16 +698,12 @@ private fun OpenWindowDpiControlCard(
                 }
             }
         }
-        OpalGlassSlider(
-            value = draftWinDpi.toFloat(),
-            valueRange = ProfileConfigStore.MIN_DPI.toFloat()..ProfileConfigStore.MAX_DPI.toFloat(),
-            onValueChange = { v -> draftWinDpi = snapDpiStep(v) },
-            onValueChangeFinished = {
-                if (draftWinDpi != customDpi) {
-                    onCommitDpi(draftWinDpi)
-                }
-            },
-            modifier = Modifier.fillMaxWidth(),
+        OpalNumericControl(
+            value = (customDpi.takeIf { it > 0 } ?: effectiveDpi).toFloat(),
+            range = ProfileConfigStore.MIN_DPI.toFloat()..ProfileConfigStore.MAX_DPI.toFloat(),
+            defaultValue = effectiveDpi.toFloat(), suffix = " DPI", step = 1f,
+
+            onCommit = { onCommitDpi(it.roundToInt()) },
         )
         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Row(
@@ -744,17 +730,10 @@ private fun OpenWindowDpiControlCard(
                 )
             }
             if (isCropTop) {
-                OpalGlassSlider(
-                    value = cropDp.toFloat(),
-                    valueRange = 8f..ProfileConfigStore.MAX_TOP_CROP_DP.toFloat(),
-                    onValueChange = { v ->
-                        val snapped = ((v / 2f).roundToInt() * 2)
-                            .coerceIn(8, ProfileConfigStore.MAX_TOP_CROP_DP)
-                        if (snapped != cropDp) {
-                            onUpdateTopCropDp(snapped)
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
+                OpalNumericControl(
+                    value = cropDp.toFloat(), range = 8f..ProfileConfigStore.MAX_TOP_CROP_DP.toFloat(),
+                    defaultValue = ProfileConfigStore.DEFAULT_TOP_CROP_DP.toFloat(), suffix = " dp", step = 1f,
+                    onCommit = { onUpdateTopCropDp(it.roundToInt()) },
                 )
             }
         }
@@ -828,6 +807,3 @@ private fun ClosedAppDpiOverridesSection(
         }
     }
 }
-
-private fun snapDpiStep(value: Float): Int =
-    ((value / 10f).roundToInt() * 10).coerceIn(ProfileConfigStore.MIN_DPI, ProfileConfigStore.MAX_DPI)

@@ -26,8 +26,8 @@ object AppPrefs {
     const val UPDATE_ROUTE_PROXY_1 = 1
     const val UPDATE_ROUTE_PROXY_2 = 2
 
-    const val MIN_TRACKPAD_SENSITIVITY = 0.50f
-    const val MAX_TRACKPAD_SENSITIVITY = 3.00f
+    const val MIN_TRACKPAD_SENSITIVITY = 0.10f
+    const val MAX_TRACKPAD_SENSITIVITY = 5.00f
     const val DEFAULT_TRACKPAD_SENSITIVITY = 1.45f
     const val MAX_DOCK_PINNED = 8
 

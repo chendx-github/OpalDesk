@@ -248,7 +248,7 @@
     <string name="display_fps_scale_title">帧率、缩放与画质</string>
     <string name="display_fps_auto">自动帧率</string>
     <string name="display_target_fps">目标帧率</string>
-    <string name="display_ui_scale_title">桌面界面缩放（175% / 200% 适合客厅电视远看）</string>
+    <string name="display_ui_scale_title">桌面界面缩放</string>
     <string name="display_supersample_title">窗口渲染超采样（清晰度 / 发热权衡）</string>
     <string name="display_supersample_balanced_hint">适度超采（上限 1.45× / 1080p）：降低约 40% GPU 发热并保持常规应用清晰</string>
     <string name="display_supersample_native_hint">1:1 物理像素点对点渲染：文字最锐利、发热最低（若微信等应用字体偏大请切回兼容超采）</string>
@@ -1132,4 +1132,18 @@
     <string name="stage_minimize_group">最小化当前组</string>
     <string name="stage_close_group">关闭当前组窗口</string>
     <string name="stage_tiling_count">当前任务组 %1$d 个窗口</string>
+    <string name="mouse_physical_title">实体鼠标</string>
+    <string name="mouse_mode_native">系统原生</string>
+    <string name="mouse_mode_precision">高精度调速</string>
+    <string name="mouse_pointer_gain">指针速度（点击重置）</string>
+    <string name="mouse_acceleration">鼠标加速度</string>
+    <string name="mouse_precision_hint">在桌面移动鼠标以请求相对指针捕获；若设备不支持，将保留系统原生输入。</string>
+    <string name="mouse_native_hint">使用 Android 系统指针速度，共 15 档。</string>
+    <string name="mouse_trackpad_speed">虚拟触控板速度</string>
+    <string name="mouse_capture_idle">等待在支持的桌面中移动鼠标</string>
+    <string name="mouse_capture_requesting">正在请求指针捕获…</string>
+    <string name="mouse_capture_active">高精度模式已生效</string>
+    <string name="mouse_capture_fallback">暂无法捕获，使用系统原生鼠标</string>
+    <string name="numeric_apply">应用</string>
+    <string name="numeric_reset">重置</string>
 </resources>
