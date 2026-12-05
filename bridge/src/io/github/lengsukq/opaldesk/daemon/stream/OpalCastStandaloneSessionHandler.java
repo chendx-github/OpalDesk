@@ -44,6 +44,7 @@ final class OpalCastStandaloneSessionHandler {
         void onPushCompanionSnapshots(int sessionId, boolean requestSyncIfEmpty);
         void onCompositorWindowsChanged();
         void onRemoteStateChanged();
+        void onEncoderFailed(OpalCastCompositorBridge.ActiveRemoteSession session);
     }
 
     private final AndroidServices services;
@@ -325,6 +326,11 @@ final class OpalCastStandaloneSessionHandler {
             callbacks.onPushCompanionSnapshots(sessionId, true);
         }
         callbacks.onRemoteStateChanged();
+        s.setupComplete = true;
+        if (s.sink != null && !s.sink.isActive()) {
+            callbacks.onEncoderFailed(s);
+            return;
+        }
         System.out.println("OPALDESK_REMOTE_SESSION_READY sid=" + sessionId
                 + " role=" + (standalone ? "standalone" : (s.isMirror() ? "mirror" : "desktop"))
                 + " displayId=" + s.displayId + " " + s.width + "x" + s.height + "@" + s.fps
@@ -431,6 +437,10 @@ final class OpalCastStandaloneSessionHandler {
             }
             @Override public void onEncoderError(String reason) {
                 System.err.println("OPALDESK_REMOTE_ENC_ERR sid=" + sessionId + ": " + reason);
+            }
+            @Override public void onEncoderRuntimeError(String reason) {
+                onEncoderError(reason);
+                if (s.setupComplete && !s.closed) callbacks.onEncoderFailed(s);
             }
         });
         sink.setMaxBitrateKbps(OpalCastCompositorBridge.resolveMaxBitrateKbpsForSink(sinkType));

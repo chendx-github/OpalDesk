@@ -198,12 +198,7 @@ internal fun applyTopCropTransform(view: FixedBufferTextureView, cropTopDisplayP
 }
 
 internal fun mapViewYToDisplayY(viewY: Float, viewH: Int, contentH: Int, cropTopDisplayPx: Int): Float {
-    if (cropTopDisplayPx <= 0 || cropTopDisplayPx >= contentH - 2) {
-        return CompositorGeometry.mapViewToDisplayCoord(viewY, viewH, contentH)
-    }
-    val visibleH = (contentH - cropTopDisplayPx).coerceAtLeast(2)
-    val norm = (viewY / viewH.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
-    return (cropTopDisplayPx + norm * (visibleH - 1)).coerceIn(0f, (contentH - 1).toFloat())
+    return io.github.lengsukq.opaldesk.input.RectInputMatrix.mapCroppedY(viewY, viewH, contentH, cropTopDisplayPx)
 }
 
 internal fun handleGenericMotionForWindow(

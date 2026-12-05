@@ -424,13 +424,9 @@ public final class DisplayGeometryUtil {
         int sh = Math.max(2, streamH);
         int tw = Math.max(2, targetW);
         int th = Math.max(2, targetH);
-        float clampedX = Math.max(0f, Math.min(sw - 1f, x));
-        float clampedY = Math.max(0f, Math.min(sh - 1f, y));
-        float mappedX = (sw == tw) ? clampedX : (clampedX * ((float) tw / (float) sw));
-        float mappedY = (sh == th) ? clampedY : (clampedY * ((float) th / (float) sh));
         return new float[]{
-                Math.max(0f, Math.min(tw - 1f, mappedX)),
-                Math.max(0f, Math.min(th - 1f, mappedY))
+                io.github.lengsukq.opaldesk.input.RectInputMatrix.mapAxis(x, sw, tw),
+                io.github.lengsukq.opaldesk.input.RectInputMatrix.mapAxis(y, sh, th)
         };
     }
 

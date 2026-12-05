@@ -211,6 +211,8 @@ public final class OpalCastCompositorBridge implements RemoteStreamServer.Sessio
         volatile String lastPushedFullscreenTitle = "";
         volatile boolean audioRequested = false;
         volatile boolean closed = false;
+        volatile boolean setupComplete = false;
+        int encoderRecoveryAttempts = 0;
 
         ActiveRemoteSession(
                 int sessionId, int sinkType, boolean standalone, boolean companion,
@@ -376,6 +378,9 @@ public final class OpalCastCompositorBridge implements RemoteStreamServer.Sessio
                         OpalCastCompositorBridge.this.onCompositorWindowsChanged();
                     }
                     @Override public void onRemoteStateChanged() { notifyRemoteStateChanged(); }
+                    @Override public void onEncoderFailed(ActiveRemoteSession s) {
+                        worker.execute(() -> displayModeCoordinator.recoverFailedEncoder(s));
+                    }
                 });
         this.displayModeCoordinator = new OpalCastDisplayModeCoordinator(
                 services, config, mouseRouter, server, mediaDevices, sessions,

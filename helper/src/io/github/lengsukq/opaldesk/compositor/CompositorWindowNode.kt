@@ -201,12 +201,16 @@ fun CompositorWindowFrameNode(
                             BridgeClient.sendWindowActionAsync(currentWin.windowId, BridgeProtocol.WinAction.FOCUS)
                         }
                     }
-                    // Main pass runs bottom-up (children first, then parent): safely absorbs clicks
-                    // on empty chrome without interfering with AndroidView(TextureView) scrolling!
-                    while (true) {
-                        val ev = awaitPointerEvent(PointerEventPass.Main)
-                        ev.changes.forEach { if (!it.isConsumed) it.consume() }
-                        if (ev.changes.all { !it.pressed }) break
+                    // Shield only a DOWN which no child claimed. Consuming unclaimed MOVE/UP
+                    // after a child accepted DOWN cancels Foundation touch clicks and drags.
+                    val first = awaitPointerEvent(PointerEventPass.Main)
+                    val shieldOwnsGesture = first.changes.none { it.isConsumed }
+                    if (shieldOwnsGesture) first.changes.forEach { it.consume() }
+                    if (first.changes.any { it.pressed }) {
+                        do {
+                            val ev = awaitPointerEvent(PointerEventPass.Main)
+                            if (shieldOwnsGesture) ev.changes.forEach { if (!it.isConsumed) it.consume() }
+                        } while (ev.changes.any { it.pressed })
                     }
                 }
             },
@@ -251,6 +255,9 @@ fun CompositorWindowFrameNode(
                         var lastTapMs = 0L
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = true)
+                            // The title bar owns this gesture only after child chrome
+                            // declined DOWN on the Main pass.
+                            down.consume()
                             val startRoot = titleCoords?.localToRoot(down.position) ?: down.position
                             val slop = viewConfiguration.touchSlop
                             var dragging = false

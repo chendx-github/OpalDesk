@@ -416,6 +416,32 @@ final class OpalCastDisplayModeCoordinator {
         }
     }
 
+    void recoverFailedEncoder(OpalCastCompositorBridge.ActiveRemoteSession s) {
+        synchronized (s.mediaTransitionLock) {
+            while (!s.closed && s.sink != null && !s.sink.isActive()) {
+                if (++s.encoderRecoveryAttempts > 2) {
+                    server.disconnectSession(s.sessionId, "video_encoder_failed");
+                    return;
+                }
+                boolean reduced = s.encoderRecoveryAttempts > 1;
+                s.codecPref = RemoteStreamSink.CODEC_PREF_H264;
+                int w = s.isMirror() ? s.dexWidth : s.width;
+                int h = s.isMirror() ? s.dexHeight : s.height;
+                if (reduced) {
+                    float scale = Math.min(1f, 1920f / Math.max(w, h));
+                    w = Math.max(8, Math.round(w * scale));
+                    h = Math.max(8, Math.round(h * scale));
+                }
+                float fps = Math.min(s.fps, reduced ? 30f : 60f);
+                System.out.println("OPALDESK_REMOTE_ENCODER_RECOVERY sid=" + s.sessionId
+                        + " attempt=" + s.encoderRecoveryAttempts + " " + w + "x" + h + "@" + fps);
+                reconfigureSession(s, new OpalCastProtocol.ResizeConfig(
+                        w, h, s.dpi, Math.round(fps * 100f), 0,
+                        OpalCastProtocol.DISPLAY_MODE_UNCHANGED, 0xFF));
+            }
+        }
+    }
+
     void reconfigureSession(OpalCastCompositorBridge.ActiveRemoteSession s, OpalCastProtocol.ResizeConfig cfg) {
         synchronized (s.mediaTransitionLock) {
             RemoteStreamSink sink;
@@ -500,6 +526,7 @@ final class OpalCastDisplayModeCoordinator {
                     sink.getWidth(), sink.getHeight(), sink.getDpi(),
                     sink.getFps(), s.bitrateKbps, sink.getDisplayMode(), sink.getRotation(),
                     nextW, nextH, nextDpi, nextFps, nextBitrate, nextMode, nextRot);
+            if (!sink.isActive()) action = DisplayGeometryUtil.ReconfigureAction.FULL_RECONFIGURE;
             if (action == DisplayGeometryUtil.ReconfigureAction.NO_OP) return;
             if (action == DisplayGeometryUtil.ReconfigureAction.BITRATE_ONLY) {
                 sink.updateBitrateKbps(nextBitrate);
@@ -542,6 +569,9 @@ final class OpalCastDisplayModeCoordinator {
             sink.setRepeatPreviousFrameAfterUs(
                     RemoteStreamSink.resolveRepeatPreviousFrameAfterUs(s.clientPlatform, nextFps));
             final int finalNextBitrate = nextBitrate;
+            if (nextW != sink.getWidth() || nextH != sink.getHeight() || nextRot != sink.getRotation()) {
+                releaseHeldInput.accept(s);
+            }
             boolean ok = sink.reconfigureAndSwap(
                     nextW, nextH, nextDpi, nextFps, nextBitrate,
                     s.codecPref, nextMode, nextRot,
@@ -551,7 +581,7 @@ final class OpalCastDisplayModeCoordinator {
                             s.width = alignedW;
                             s.height = alignedH;
                             s.dpi = alignedDpi;
-                            s.fps = nextFps;
+                            s.fps = sink.getFps();
                             s.bitrateKbps = finalNextBitrate;
                             if (!s.standalone && !s.isMirror()) {
                                 s.dexWidth = alignedW;

@@ -49,6 +49,7 @@ import io.github.lengsukq.opaldesk.BridgeClient
 import io.github.lengsukq.opaldesk.performWindowActionSync
 import io.github.lengsukq.opaldesk.updateWindowFrameSync
 import io.github.lengsukq.opaldesk.protocol.WindowRect
+import io.github.lengsukq.opaldesk.protocol.WindowTilingLayout
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.unit.IntOffset
 import kotlin.math.roundToInt
@@ -332,7 +333,19 @@ internal fun StageManagerHost(
         ui.stage.tilingRequest = null
         val windows = BridgeClient.sceneFlow.value.visibleWindows.filter { it.windowId in active.active.windows }
         val before = windows.associate { it.windowId to it.frame }
-        val desired = frameRequest?.filterKeys { it in before } ?: StageWorkspaceLayout.tiling(tilingRequest!!, windows.sortedByDescending { it.zOrder }.map { it.windowId }, area, density.density)
+        // A two-window preset with only one visible app previously returned the full
+        // work area, making the split button appear to do nothing. Reuse split assist.
+        val splitAssist = if (frameRequest == null && windows.size == 1 &&
+            (tilingRequest == WindowTilingLayout.SPLIT_2_COLS || tilingRequest == WindowTilingLayout.SPLIT_2_MAIN_SIDE)) {
+            val fraction = if (tilingRequest == WindowTilingLayout.SPLIT_2_MAIN_SIDE) 2f / 3f else .5f
+            StageWorkspaceLayout.splitPair(area, area.left + (area.width * fraction).roundToInt(),
+                with(density) { 8.dp.roundToPx() })?.let { (anchor, vacant) ->
+                StageSplitAssist(active.activeId, windows.single().windowId, anchor, vacant)
+            }
+        } else null
+        val desired = frameRequest?.filterKeys { it in before }
+            ?: splitAssist?.let { mapOf(it.anchorId to it.anchor) }
+            ?: StageWorkspaceLayout.tiling(tilingRequest!!, windows.sortedByDescending { it.zOrder }.map { it.windowId }, area, density.density)
         if (desired.isEmpty()) return@LaunchedEffect
         ui.stage.busy = true
         ui.stage.splitAssist = null
@@ -352,6 +365,9 @@ internal fun StageManagerHost(
                 ui.stage.managedWindows.addAll(desired.keys)
                 ui.stage.layoutStamps[active.activeId] = StageLayoutStamp(area, before.keys)
                 ui.stage.layoutFailures.remove(active.activeId)
+                if (splitAssist != null && ui.stage.groups?.activeId == active.activeId) {
+                    ui.stage.splitAssist = splitAssist
+                }
             } else Toast.makeText(ctx, label("布局调整失败", "Layout adjustment failed"), Toast.LENGTH_SHORT).show()
         } finally { ui.stage.busy = false }
         }

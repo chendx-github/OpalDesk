@@ -117,7 +117,13 @@ class MainActivity : ComponentActivity() {
         OpalLogStore.i("App", "MainActivity started (API ${Build.VERSION.SDK_INT})")
         WindowCompat.setDecorFitsSystemWindows(window, false)
 
-        requestNotificationPermissionIfNeeded()
+        // Notification permission is optional; never let an OEM permission controller
+        // prevent the console from being created.
+        if (savedInstanceState == null) {
+            window.decorView.post {
+                if (!isFinishing && !isDestroyed) requestNotificationPermissionIfNeeded()
+            }
+        }
         localNetworkPermGranted = OpalPeerDiscovery.hasLocalNetworkPermission(this)
         BridgeService.sUserStopping = false
         BridgeService.ensureStarted(this)
@@ -346,7 +352,11 @@ class MainActivity : ComponentActivity() {
     private fun requestNotificationPermissionIfNeeded() {
         if (Build.VERSION.SDK_INT >= 33) {
             if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                try {
+                    notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                } catch (e: RuntimeException) {
+                    OpalLogStore.w("App", "Notification permission dialog unavailable: ${e.javaClass.simpleName}")
+                }
             }
         }
     }

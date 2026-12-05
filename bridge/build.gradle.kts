@@ -342,6 +342,7 @@ val generateBridgeBuildConfig = tasks.register<GenerateBridgeBuildConfigTask>("g
 sourceSets {
     named("main") {
         java.setSrcDirs(listOf("src"))
+        java.srcDir(rootProject.file("shared/input/src"))
         java.srcDir(generateBridgeBuildConfig.map { it.outputDir })
     }
     named("test") {

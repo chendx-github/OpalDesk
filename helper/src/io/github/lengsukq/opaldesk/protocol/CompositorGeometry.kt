@@ -318,9 +318,7 @@ object CompositorGeometry {
      * VirtualDisplay pixel space [contentW × contentH].
      */
     fun mapViewToDisplayCoord(coord: Float, viewSize: Int, contentSize: Int): Float {
-        if (viewSize <= 1 || contentSize <= 1) return 0f
-        val scaled = coord * (contentSize.toFloat() / viewSize.toFloat())
-        return min((contentSize - 1).toFloat(), max(0f, scaled))
+        return io.github.lengsukq.opaldesk.input.RectInputMatrix.mapAxis(coord, viewSize, contentSize)
     }
 
     /**
@@ -350,7 +348,8 @@ object CompositorGeometry {
                 (otherZ == targetZ && other.focused && !target.focused)
             ) {
                 val f = other.frame
-                if (canvasX >= f.left && canvasX <= f.right && canvasY >= f.top && canvasY <= f.bottom) {
+                if (io.github.lengsukq.opaldesk.input.RectInputMatrix.contains(canvasX, canvasY,
+                        f.left.toFloat(), f.top.toFloat(), f.right.toFloat(), f.bottom.toFloat())) {
                     return true
                 }
             }

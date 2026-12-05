@@ -30,6 +30,7 @@ public final class RemoteStreamSink implements DisplaySink {
     public static final long AGGRESSIVE_REPEAT_FRAME_AFTER_US = DisplayGeometryUtil.AGGRESSIVE_REPEAT_FRAME_AFTER_US;
     public static final long DEFAULT_REPEAT_FRAME_AFTER_US = DisplayGeometryUtil.DEFAULT_REPEAT_FRAME_AFTER_US;
     private static final long DEQUEUE_TIMEOUT_US = 10_000L;
+    private static final long FIRST_FRAME_TIMEOUT_MS = 10_000L;
     private static final long ABR_SOFT_CONGESTION_COOLDOWN_MS = 2_500L;
     private static final long ABR_CONGESTION_COOLDOWN_MS = 2_000L;
     private static final long ABR_IDR_COOLDOWN_MS = 350L;
@@ -53,6 +54,7 @@ public final class RemoteStreamSink implements DisplaySink {
             }
         }
         void onEncoderError(String reason);
+        default void onEncoderRuntimeError(String reason) { onEncoderError(reason); }
     }
 
     /**
@@ -251,12 +253,11 @@ public final class RemoteStreamSink implements DisplaySink {
         this.targetBitrateKbps = clampedTarget;
         this.currentBitrateKbps = clampedTarget;
         this.session = nextSession;
-        startDrainThread(nextSession);
-
         if (swapper != null) {
             swapper.onNewSurfaceReady(
                     nextSession.inputSurface, nextSession.width, nextSession.height, nextSession.dpi);
         }
+        startDrainThread(nextSession);
         if (oldSession != null) {
             stopSessionQuietly(oldSession);
         }
@@ -497,6 +498,11 @@ public final class RemoteStreamSink implements DisplaySink {
                                         ? MediaCodec.createByCodecName(codecName)
                                         : MediaCodec.createEncoderByType(mime);
                                 String activeName = (codecName != null) ? codecName : codec.getName();
+                                if (!RemoteVideoEncoderConfig.supportsSizeAndRate(codec.getCodecInfo(), mime, w, h, candFps)) {
+                                    codec.release();
+                                    codec = null;
+                                    break;
+                                }
                                 MediaFormat fmt = RemoteVideoEncoderConfig.buildVideoFormat(
                                         mime, activeName, w, h, candFps, effectiveBitrateKbps,
                                         selected.preferredProfile, selected.preferredLevel,
@@ -553,10 +559,17 @@ public final class RemoteStreamSink implements DisplaySink {
         }
         MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
         long fpsWindowStartMs = SystemClock.uptimeMillis();
+        long firstFrameDeadlineMs = fpsWindowStartMs + FIRST_FRAME_TIMEOUT_MS;
+        boolean emittedFrame = false;
         int fpsWindowFrames = 0;
 
         while (s.running && this.session == s) {
             try {
+                if (!emittedFrame && SystemClock.uptimeMillis() >= firstFrameDeadlineMs) {
+                    handleDrainFailure(s, "OPALDESK_ENCODER_FIRST_FRAME_TIMEOUT",
+                            "Video encoder first frame timeout", new IllegalStateException("No video frame"));
+                    break;
+                }
                 int outIndex = s.codec.dequeueOutputBuffer(info, DEQUEUE_TIMEOUT_US);
                 if (outIndex == MediaCodec.INFO_TRY_AGAIN_LATER) {
                     continue;
@@ -605,6 +618,7 @@ public final class RemoteStreamSink implements DisplaySink {
                             }
                             if (listener != null && s.running && this.session == s) {
                                 listener.onVideoFrame(data, frameLen, frameFlags, ptsUs, framePool::release);
+                                emittedFrame = true;
                             } else {
                                 framePool.release(data);
                             }
@@ -623,7 +637,8 @@ public final class RemoteStreamSink implements DisplaySink {
                 }
 
                 if ((info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
-                    s.running = false;
+                    handleDrainFailure(s, "OPALDESK_ENCODER_UNEXPECTED_EOS",
+                            "Video encoder unexpectedly ended", new IllegalStateException("Unexpected EOS"));
                     break;
                 }
             } catch (IllegalStateException ise) {
@@ -644,7 +659,7 @@ public final class RemoteStreamSink implements DisplaySink {
         if (wasActive) {
             System.err.println(tag + ": " + err);
             if (listener != null) {
-                listener.onEncoderError(reason);
+                listener.onEncoderRuntimeError(reason);
             }
         }
     }
