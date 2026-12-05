@@ -351,7 +351,7 @@ internal fun DexWindowsSettingsSection(
             enabled = status.connected && !uiState.stage.busy,
             onCheckedChange = { if (status.connected && !uiState.stage.busy) uiState.stageRequested = it },
         )
-        val stagePrefs by remember(ctx) { io.github.lengsukq.opaldesk.prefs.StageModePrefs.observe(ctx) }.collectAsState()
+        val stagePrefs by remember(ctx) { io.github.lengsukq.opaldesk.prefs.StageModePrefs.observe(ctx) }.collectAsState(initial = io.github.lengsukq.opaldesk.prefs.StageModePrefs.current(ctx))
         val bars = io.github.lengsukq.opaldesk.prefs.StageBarVisibility.entries
         OpalText(if (isZh) "台前调度 · 顶部菜单栏" else "Stage Manager · Menu bar", fontSize = 12.sp, color = OpalPalette.TextSecondary)
         OpalSegmentedRow(options = if (isZh) listOf("跟随桌面", "显示", "隐藏") else listOf("Follow", "Show", "Hide"),

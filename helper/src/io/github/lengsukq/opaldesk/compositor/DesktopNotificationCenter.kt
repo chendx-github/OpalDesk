@@ -1,5 +1,7 @@
 package io.github.lengsukq.opaldesk.compositor
 
+import io.github.lengsukq.opaldesk.ui.OpalShapes
+
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -230,7 +232,7 @@ fun DesktopNotificationBanner(
         onDismiss()
     }
 
-    val shape = RoundedCornerShape(18.dp)
+    val shape = OpalShapes.card
     SwipeableNotificationContainer(
         itemKey = "${item.key}:${item.postTimeMs}",
         swipeEnabled = true,
@@ -324,7 +326,7 @@ fun DesktopNotificationCenterPopover(
     onRequestAccess: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val shape = RoundedCornerShape(16.dp)
+    val shape = OpalShapes.panel
     Column(
         modifier = modifier
             .widthIn(min = 290.dp, max = 360.dp)
@@ -448,7 +450,7 @@ fun DesktopNotificationCenterPopover(
             ) {
                 notifications.forEach { item ->
                     key(item.key) {
-                    val itemShape = RoundedCornerShape(15.dp)
+                    val itemShape = OpalShapes.card
                     SwipeableNotificationContainer(
                         itemKey = item.key,
                         swipeEnabled = item.clearable,

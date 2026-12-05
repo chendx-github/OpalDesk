@@ -60,7 +60,7 @@ internal fun WorkspaceControlCenterHost(
 
     val normalTopBarVisible by AppPrefs.topBarVisibleFlow.collectAsState()
     val normalDockVisible by AppPrefs.dockVisibleFlow.collectAsState()
-    val stagePrefs by remember(ctx) { io.github.lengsukq.opaldesk.prefs.StageModePrefs.observe(ctx) }.collectAsState()
+    val stagePrefs by remember(ctx) { io.github.lengsukq.opaldesk.prefs.StageModePrefs.observe(ctx) }.collectAsState(initial = io.github.lengsukq.opaldesk.prefs.StageModePrefs.current(ctx))
     val topBarVisible = stagePrefs.topVisible(ui.stageRequested, normalTopBarVisible)
     val dockVisible = stagePrefs.dockVisible(ui.stageRequested, normalDockVisible)
     val normalDockCustom by remember(ctx) { DockCustomizationStore.observe(ctx) }.collectAsState()

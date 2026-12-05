@@ -608,7 +608,8 @@ object BridgeClient {
         right: Int = 0,
         bottom: Int = 0,
         userId: Int = 0,
-    ): Int = openWindowImpl(pkg, activityClass, profileCode, left, top, right, bottom, userId)
+        independent: Boolean = false,
+    ): Int = openWindowImpl(pkg, activityClass, profileCode, left, top, right, bottom, userId, independent)
 
     fun attachWindowSurface(
         windowId: Int,

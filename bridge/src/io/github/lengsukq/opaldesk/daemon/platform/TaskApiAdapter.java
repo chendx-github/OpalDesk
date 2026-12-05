@@ -175,6 +175,45 @@ public final class TaskApiAdapter {
         return null;
     }
 
+    /** Strict lookup: no fallback to another package or user on this display. */
+    public boolean matchesTaskIdentity(int taskId, String pkg, int userId) {
+        if (taskId <= 0 || pkg == null) return false;
+        List<?> running = getTasks();
+        if (running == null) return false;
+        for (Object t : running) {
+            if (t != null && extractTaskId(t) == taskId && pkg.equals(extractTaskPkg(t))
+                    && extractTaskUserId(t) == userId) return true;
+        }
+        return false;
+    }
+
+    public int findExactVisibleTaskOnDisplay(int displayId, String pkg, int userId, int ownedTaskId) {
+        if (displayId <= 0 || pkg == null) return -1;
+        List<?> running = getTasks();
+        if (running == null) return -1;
+        for (Object t : running) {
+            if (t == null || readIntField(t, "displayId", -1) != displayId || !isTaskVisibleAndActive(t)
+                    || !pkg.equals(extractTaskPkg(t)) || extractTaskUserId(t) != userId) continue;
+            int id = extractTaskId(t);
+            if (id > 0 && (ownedTaskId <= 0 || id == ownedTaskId)) return id;
+        }
+        return -1;
+    }
+
+    public int findExactTaskOnDisplay(int displayId, String pkg, int userId) {
+        if (displayId <= 0 || pkg == null) return -1;
+        List<?> running = getTasks();
+        if (running == null) return -1;
+        for (Object t : running) {
+            if (t != null && readIntField(t, "displayId", -1) == displayId &&
+                    pkg.equals(extractTaskPkg(t)) && extractTaskUserId(t) == userId) {
+                int id = extractTaskId(t);
+                if (id > 0) return id;
+            }
+        }
+        return -1;
+    }
+
     public int findTopTaskIdOnDisplay(int displayId, String expectedPkg) {
         return findTopTaskIdOnDisplay(displayId, expectedPkg, -1);
     }

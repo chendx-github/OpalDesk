@@ -16,6 +16,7 @@ public final class WindowSession {
     public final String profileType;
     public String activityClass;
     public boolean pendingActivitySwitch = false;
+    public boolean independentTask = false;
 
     public String title;
     public WindowProfile profile;

@@ -176,7 +176,10 @@ fun ConsoleSlotsAndLayoutContent(
             onCheckedChange = { ProfileConfigStore.setWorkingAutoRestoreLayout(it) },
         )
 
-        if (activeSlot.savedLayout.isNotEmpty()) {
+        if (activeSlot.stageWorkspace?.enabled == true && !activeSlot.stageWorkspace.groups.isEmpty()) {
+            StageSlotRestoreButton(activeSlot, status.connected)
+        }
+        if (activeSlot.stageWorkspace?.enabled != true && activeSlot.savedLayout.isNotEmpty()) {
             OpalButton(
                 label = stringResource(R.string.slot_restore_now_btn, activeSlot.id + 1, activeSlot.savedLayout.size),
                 compact = true,
@@ -362,7 +365,10 @@ fun ConsoleAdvancedSettingsSection(
                 onCheckedChange = { ProfileConfigStore.setWorkingAutoRestoreLayout(it) },
             )
 
-            if (activeSlot.savedLayout.isNotEmpty()) {
+            if (activeSlot.stageWorkspace?.enabled == true && !activeSlot.stageWorkspace.groups.isEmpty()) {
+                StageSlotRestoreButton(activeSlot, status.connected)
+            }
+            if (activeSlot.stageWorkspace?.enabled != true && activeSlot.savedLayout.isNotEmpty()) {
                 Spacer(Modifier.height(10.dp))
                 OpalButton(
                     label = "立即恢复槽位 ${activeSlot.id + 1} 已存布局 (${activeSlot.savedLayout.size}窗)",
@@ -431,7 +437,14 @@ fun QuickSlotSwitcherStrip(
                     maxLines = 1,
                 )
             }
-            if (showRestoreButton && activeSlot.savedLayout.isNotEmpty()) {
+            if (showRestoreButton && activeSlot.stageWorkspace?.enabled == true && activeSlot.stageWorkspace.groups.isNotEmpty()) {
+                OpalText(stringResource(R.string.stage_slot_restore), fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
+                    color = OpalPalette.AccentBlue, modifier = Modifier.clickable {
+                        if (ProfileConfigStore.requestStageRestore(activeSlot.id))
+                            Toast.makeText(ctx, ctx.getString(R.string.stage_slot_restore_requested), Toast.LENGTH_SHORT).show()
+                    }.padding(horizontal = 6.dp, vertical = 2.dp))
+            }
+            if (showRestoreButton && activeSlot.stageWorkspace?.enabled != true && activeSlot.savedLayout.isNotEmpty()) {
                 OpalText(
                     text = stringResource(R.string.slot_quick_restore, activeSlot.savedLayout.size),
                     fontSize = 11.sp,
@@ -485,4 +498,14 @@ fun QuickSlotSwitcherStrip(
             }
         }
     }
+}
+
+@Composable
+private fun StageSlotRestoreButton(slot: io.github.lengsukq.opaldesk.prefs.WorkspaceProfileConfig, connected: Boolean) {
+    val ctx = LocalContext.current
+    OpalButton(label = stringResource(R.string.stage_slot_restore), compact = true, filled = false,
+        enabled = connected, onClick = {
+            if (ProfileConfigStore.requestStageRestore(slot.id))
+                Toast.makeText(ctx, ctx.getString(R.string.stage_slot_restore_requested), Toast.LENGTH_SHORT).show()
+        })
 }

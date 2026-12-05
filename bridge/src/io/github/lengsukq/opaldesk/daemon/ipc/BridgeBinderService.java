@@ -139,6 +139,7 @@ public final class BridgeBinderService extends Binder {
                 }
                 return true;
             }
+            case BridgeProtocol.TX_OPEN_INDEPENDENT_WINDOW:
             case BridgeProtocol.TX_OPEN_WINDOW: {
                 String pkg = data.readString();
                 String cls = data.readString();
@@ -148,7 +149,7 @@ public final class BridgeBinderService extends Binder {
                 int right = data.readInt();
                 int bottom = data.readInt();
                 int userId = (data.dataAvail() >= 4) ? Math.max(0, data.readInt()) : 0;
-                int winId = compositor.openOrFocusWindow(pkg, cls, userId, profileCode, left, top, right, bottom);
+                int winId = compositor.openOrFocusWindow(pkg, cls, userId, profileCode, left, top, right, bottom, code == BridgeProtocol.TX_OPEN_INDEPENDENT_WINDOW);
                 if (reply != null) reply.writeInt(winId);
                 return true;
             }

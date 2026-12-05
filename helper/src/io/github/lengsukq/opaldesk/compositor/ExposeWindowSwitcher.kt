@@ -1,5 +1,7 @@
 package io.github.lengsukq.opaldesk.compositor
 
+import io.github.lengsukq.opaldesk.ui.OpalShapes
+
 import android.graphics.Bitmap
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
@@ -534,7 +536,7 @@ private fun ExposeToolsToggleButton(
     expanded: Boolean,
     onClick: () -> Unit,
 ) {
-    val pillShape = RoundedCornerShape(10.dp)
+    val pillShape = OpalShapes.capsule
     val tint = if (expanded) OpalPalette.AccentBlue else OpalPalette.TextPrimary
     Row(
         modifier = Modifier
@@ -621,8 +623,8 @@ private fun ExposeWindowCard(
         win.isHibernated -> OpalPalette.TextMuted
         else -> Color(0xFF34C759)
     }
-    val cardShape = RoundedCornerShape(12.dp)
-    val previewShape = RoundedCornerShape(8.dp)
+    val cardShape = OpalShapes.card
+    val previewShape = OpalShapes.control
     val badgeBg = if (isDark) Color(0xB30D1320) else Color(0xDCF7FAFF)
     val badgeBorder = if (isDark) Color.White.copy(alpha = 0.18f) else Color(0x300F172A)
     val badgeText = if (isDark) Color.White.copy(alpha = 0.92f) else Color(0xFF0F172A)

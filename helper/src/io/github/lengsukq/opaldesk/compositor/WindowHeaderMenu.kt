@@ -1,5 +1,7 @@
 package io.github.lengsukq.opaldesk.compositor
 
+import io.github.lengsukq.opaldesk.ui.OpalShapes
+
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -128,7 +130,7 @@ internal fun WindowHeaderMenu(
             .heightIn(max = maxHeight)
             .desktopPanelEntrance(travelDp = 3f)
             .liquidGlassSurface(
-                shape = RoundedCornerShape(14.dp),
+                shape = OpalShapes.card,
                 fill = OpalPalette.SolidPopoverFill,
                 rim = OpalPalette.LiquidGlassRim,
                 elevation = 16.dp,

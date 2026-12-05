@@ -9,11 +9,20 @@ import androidx.compose.runtime.setValue
 @Stable
 internal class StageSessionState {
     var groups by mutableStateOf<StageTaskGroups?>(null)
+    var slotRestore by mutableStateOf<io.github.lengsukq.opaldesk.prefs.SavedStageWorkspace?>(null)
+    var failedSlotRevision by mutableStateOf<Long?>(null)
+    var failedRestoreGroup by mutableStateOf<Int?>(null)
+    var slotRevision by mutableStateOf<Long?>(null)
+    var workArea by mutableStateOf<io.github.lengsukq.opaldesk.protocol.WindowRect?>(null)
     var busy by mutableStateOf(false)
     var addAppPicker by mutableStateOf(false)
     var pickerSplitAssist by mutableStateOf<StageSplitAssist?>(null)
     var moveRequest by mutableStateOf<Pair<Int, Int>?>(null)
     var switchRequest by mutableStateOf<StageGroupSwitchRequest?>(null)
+    var catalogDrop by mutableStateOf<StageCatalogDrop?>(null)
+    var catalogLaunch by mutableStateOf<StageCatalogDrop?>(null)
+    var catalogReturnGroup by mutableStateOf<Int?>(null)
+    var catalogDragging by mutableStateOf(false)
     var appDropRequest by mutableStateOf<Pair<String, Int>?>(null)
     var hoverId by mutableStateOf<Int?>(null)
     var railRevealed by mutableStateOf(false)
@@ -40,6 +49,11 @@ internal class StageSessionState {
         moveRequest = null
         switchRequest = null
         appDropRequest = null
+        failedRestoreGroup = null
+        catalogDrop = null
+        catalogLaunch = null
+        catalogReturnGroup = null
+        catalogDragging = false
         mergeRequest = null
         snapRequest = null
         tilingRequest = null

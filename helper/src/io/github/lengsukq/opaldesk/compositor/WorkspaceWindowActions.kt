@@ -62,13 +62,18 @@ internal object WorkspaceWindowActions {
         BridgeClient.sendWindowActionAsync(window.windowId, BridgeProtocol.WinAction.FOCUS)
     }
 
-    fun selectSplitCompanion(ui: WorkspaceUiState, appKey: String, scene: CompositorScene): Boolean {
+    fun selectSplitCompanion(ui: WorkspaceUiState, appKey: String, scene: CompositorScene, target: WindowRect? = null): Boolean {
         if (!ui.stageRequested || ui.stage.busy) return false
         val assist = ui.stage.splitAssist ?: return false
-        if (scene.windows.any { it.windowId == assist.anchorId && it.appKey == appKey }) return true
+        val existing = scene.windows.firstOrNull { it.windowId in assist.occupied && it.appKey == appKey }
+        if (existing != null) {
+            focus(ui, existing)
+            return true
+        }
+        if (target != null && target !in assist.vacancies) return false
         if (ui.stage.groups?.activeId != assist.groupId) return false
         ui.dismissAllPopovers()
-        ui.stage.splitSelection = StageSplitSelection(assist, appKey)
+        ui.stage.splitSelection = StageSplitSelection(assist, appKey, target?.takeIf { it in assist.vacancies } ?: assist.vacant)
         return true
     }
 
@@ -87,21 +92,53 @@ internal object WorkspaceWindowActions {
 internal object StageQuickLayoutPolicy {
     fun canApplyPreset(layout: WindowTilingLayout, count: Int): Boolean =
         count > 0 && (layout == WindowTilingLayout.CASCADE || count <= layout.maxSlots) &&
-            (count > 1 || layout == WindowTilingLayout.SPLIT_2_COLS || layout == WindowTilingLayout.SPLIT_2_MAIN_SIDE)
+            (count > 1 || layout == WindowTilingLayout.SPLIT_2_COLS ||
+                layout == WindowTilingLayout.SPLIT_2_MAIN_SIDE || layout == WindowTilingLayout.SPLIT_4_GRID)
 
-    fun snap(groupId: Int, ids: List<Int>, request: StageSnapRequest, area: WindowRect, gap: Int): StageSnapPlan? {
+    fun grid(groupId: Int, ids: List<Int>, area: WindowRect, gap: Int): StageSnapPlan? {
+        val slots = StageVacancyPolicy.quarters(area, gap)
+        if (slots.size != 4 || ids.isEmpty() || ids.size > slots.size) return null
+        val frames = ids.zip(slots).toMap()
+        return StageSnapPlan(frames, StageVacancyPolicy.assist(groupId, ids.first(), area, frames, slots))
+    }
+
+    fun snap(groupId: Int, ids: List<Int>, request: StageSnapRequest, area: WindowRect, gap: Int,
+        currentFrames: Map<Int, WindowRect> = emptyMap()): StageSnapPlan? {
         if (request.windowId !in ids) return null
         val anchor = StageWorkspaceLayout.snap(area, request.presentation, gap)
+        val otherIds = ids.filterNot { it == request.windowId }
+        if (anchor == area) return StageSnapPlan(mapOf(request.windowId to anchor))
+        val quarter = StageVacancyPolicy.isQuarter(request.presentation)
         val opposite = when (request.presentation) {
             BridgeProtocol.Presentation.SNAP_LEFT -> BridgeProtocol.Presentation.SNAP_RIGHT
             BridgeProtocol.Presentation.SNAP_RIGHT -> BridgeProtocol.Presentation.SNAP_LEFT
             else -> null
         }
-        if (opposite == null || anchor == area) return StageSnapPlan(mapOf(request.windowId to anchor))
-        val vacant = StageWorkspaceLayout.snap(area, opposite, gap)
-        if (ids.size == 1) return StageSnapPlan(mapOf(request.windowId to anchor),
-            StageSplitAssist(groupId, request.windowId, anchor, vacant))
-        return StageSnapPlan(mapOf(request.windowId to anchor) +
-            StageWorkspaceLayout.defaultFrames(ids.filterNot { it == request.windowId }, vacant, gap))
+        if (!quarter && opposite == null) return StageSnapPlan(mapOf(request.windowId to anchor))
+        val candidates = if (quarter) StageVacancyPolicy.quarters(area, gap)
+            else listOf(StageWorkspaceLayout.snap(area, opposite!!, gap))
+        val frames = linkedMapOf(request.windowId to anchor)
+        // Keep all unaffected windows in their existing positions. Only move windows
+        // intersecting the newly snapped anchor (or each other).
+        val displaced = mutableListOf<Int>()
+        for (id in otherIds) {
+            val frame = currentFrames[id]
+            if (frame != null && StageWorkspaceLayout.clamp(frame, area) == frame &&
+                frames.values.none { StageVacancyPolicy.overlaps(it, frame) }) frames[id] = frame
+            else displaced.add(id)
+        }
+        val remaining = StageVacancyPolicy.freeSlots(candidates, frames.values)
+        if (displaced.isNotEmpty()) {
+            if (!quarter && frames.size == 1 && remaining.size == 1) {
+                frames.putAll(StageWorkspaceLayout.defaultFrames(displaced, remaining.single(), gap))
+            } else {
+                if (remaining.size < displaced.size) return null
+                frames.putAll(displaced.zip(remaining))
+            }
+        }
+        // A partly occupied half may still have a free quarter.
+        val available = if (!quarter && StageVacancyPolicy.freeSlots(candidates, frames.values).isEmpty())
+            StageVacancyPolicy.quarters(area, gap) else candidates
+        return StageSnapPlan(frames, StageVacancyPolicy.assist(groupId, request.windowId, area, frames, available))
     }
 }

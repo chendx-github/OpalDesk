@@ -116,12 +116,14 @@ internal fun DexAppearanceSettingsSection(
                 label = if (isZh) "保存到当前插槽" else "Save Slot",
                 compact = true,
                 filled = profileState.hasUnsavedChanges,
+                enabled = !uiState.stage.busy,
                 onClick = {
                     ProfileConfigStore.saveWorkingToSlot(
                         ctx = ctx,
                         targetSlotId = profileState.activeSlotId,
                         scene = scene,
                         saveCurrentLayout = true,
+                        stageSnapshot = io.github.lengsukq.opaldesk.compositor.captureStageSlot(uiState, scene, ctx),
                     )
                     Toast.makeText(
                         ctx,
@@ -130,6 +132,23 @@ internal fun DexAppearanceSettingsSection(
                     ).show()
                 },
             )
+        }
+        val savedStage = activeSlot.stageWorkspace
+        if (savedStage?.enabled == true) {
+            OpalText(if (isZh) "工作台 · 已保存 \${savedStage.groups.size} 个任务组 / \${savedStage.windowCount} 个应用"
+                else "Stage · \${savedStage.groups.size} saved groups / \${savedStage.windowCount} apps",
+                color = OpalPalette.TextSecondary, fontSize = 12.sp)
+        }
+        OpalSwitchRow(
+            title = if (isZh) "进入工作台时自动恢复布局" else "Auto-restore workspace layout",
+            subtitle = if (isZh) "优先恢复当前任务组，其他组按需启动" else "Restore the active group first; other groups launch on demand",
+            checked = profileState.workingConfig.autoRestoreLayout,
+            onCheckedChange = { ProfileConfigStore.setWorkingAutoRestoreLayout(it) },
+        )
+        if (!savedStage?.groups.isNullOrEmpty()) {
+            OpalButton(label = if (isZh) "恢复已保存的工作台" else "Restore saved Stage",
+                compact = true, enabled = !uiState.stage.busy, filled = false,
+                onClick = { ProfileConfigStore.requestStageRestore(activeSlot.id) })
         }
         OpalSwitchRow(
             title = if (isZh) "按显示设备自动匹配插槽" else "Auto-match slot by display",

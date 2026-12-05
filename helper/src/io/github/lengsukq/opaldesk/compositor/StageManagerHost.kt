@@ -1,61 +1,20 @@
 package io.github.lengsukq.opaldesk.compositor
 
 import android.widget.Toast
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.ui.input.pointer.pointerHoverIcon
-import androidx.compose.ui.input.pointer.PointerIcon
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.layout.positionInRoot
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.zIndex
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.ui.graphics.Color
-import io.github.lengsukq.opaldesk.protocol.CompositorGeometry
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import io.github.lengsukq.opaldesk.BridgeClient
 import io.github.lengsukq.opaldesk.performWindowActionSync
 import io.github.lengsukq.opaldesk.updateWindowFrameSync
 import io.github.lengsukq.opaldesk.protocol.WindowRect
 import io.github.lengsukq.opaldesk.protocol.WindowTilingLayout
-import androidx.compose.ui.input.pointer.PointerEventType
-import androidx.compose.ui.unit.IntOffset
 import kotlin.math.roundToInt
 import io.github.lengsukq.opaldesk.prefs.AppPrefs
-import io.github.lengsukq.opaldesk.prefs.TaskLayoutPresetStore
+import io.github.lengsukq.opaldesk.prefs.ProfileConfigStore
 import io.github.lengsukq.opaldesk.protocol.BridgeProtocol
 import io.github.lengsukq.opaldesk.protocol.CompositorScene
 import io.github.lengsukq.opaldesk.ui.*
@@ -91,13 +50,7 @@ internal fun StageManagerHost(
     val language by AppPrefs.languagePrefFlow.collectAsState()
     val zh = io.github.lengsukq.opaldesk.settings.isDexSettingsZh(language)
     fun label(zhText: String, en: String) = if (zh) zhText else en
-    var draft by remember { mutableStateOf("") }
-    var menuAnchor by remember { mutableStateOf(Offset.Zero) }
-    var draggingId by remember { mutableStateOf<Int?>(null) }
-    var dragPosition by remember { mutableStateOf(Offset.Zero) }
     val density = LocalDensity.current
-    val currentState by rememberUpdatedState(ui.stage.groups)
-    val currentBusy by rememberUpdatedState(ui.stage.busy)
     val state = ui.stage.groups
     val busy = ui.stage.busy
 
@@ -107,12 +60,27 @@ internal fun StageManagerHost(
         val stamp = StageLayoutStamp(area, ids.toSet())
         if (ui.stage.layoutStamps[groupId] == stamp || ui.stage.layoutFailures[groupId] == stamp) return null
         val pending = ui.stage.pendingSplit?.takeIf { it.assist.groupId == groupId }
-        val companion = pending?.let { selection -> windows.firstOrNull { it.appKey == selection.appKey && it.windowId != selection.assist.anchorId } }
-        val frames = if (pending != null && companion != null && pending.assist.anchorId in ids && ids.size == 2) {
-            mapOf(pending.assist.anchorId to StageWorkspaceLayout.clamp(pending.assist.anchor, area),
-                companion.windowId to StageWorkspaceLayout.clamp(pending.assist.vacant, area))
-        } else StageWorkspaceLayout.planRemembered(ids, area, with(density) { 8.dp.roundToPx() }, ui.stage.savedLayouts[groupId])
+        val companion = pending?.let { selection -> windows.firstOrNull { it.appKey == selection.appKey && it.windowId !in selection.assist.occupied } }
+        val filled = if (pending != null && companion != null &&
+            windows.filter { it.windowId in pending.assist.occupied }.associate { it.windowId to it.frame } == pending.assist.occupied) {
+            StageVacancyPolicy.fill(pending, companion.windowId, ids.toSet(), area)
+        } else null
+        val frames = filled ?: StageWorkspaceLayout.planRemembered(ids, area, with(density) { 8.dp.roundToPx() }, ui.stage.savedLayouts[groupId])
         return stamp to frames
+    }
+
+    fun completeSplit(groupId: Int, frames: Map<Int, WindowRect>) {
+        val selection = ui.stage.pendingSplit?.takeIf { it.assist.groupId == groupId } ?: return
+        val snapshot = BridgeClient.sceneFlow.value
+        val companion = snapshot.windows.firstOrNull { it.appKey == selection.appKey && it.windowId in frames && it.windowId !in selection.assist.occupied } ?: return
+        ui.stage.pendingSplit = null
+        ui.stage.joinNextAppKey = null
+        val expected = StageVacancyPolicy.fill(selection, companion.windowId, frames.keys, selection.assist.area)
+        val actual = snapshot.visibleWindows.filter { it.windowId in frames }.associate { it.windowId to it.frame }
+        val continuation = if (expected == frames && actual == frames) StageVacancyPolicy.remaining(selection, frames) else null
+        ui.stage.splitAssist = continuation
+        // Save the mixed half/quarter layout before the next group reconciliation.
+        if (expected == frames) ui.stage.savedLayouts[groupId] = StageSavedLayout(selection.assist.area, frames, companion.windowId, true)
     }
 
     fun placeActiveWindows(active: StageTaskGroups) {
@@ -139,7 +107,7 @@ internal fun StageManagerHost(
                 if (applied.size == frames.size) {
                     ui.stage.layoutStamps[active.activeId] = stamp
                     ui.stage.layoutFailures.remove(active.activeId)
-                    if (ui.stage.pendingSplit?.assist?.groupId == active.activeId && frames.size == 2) ui.stage.pendingSplit = null
+                    completeSplit(active.activeId, frames)
                 } else {
                     ui.stage.layoutFailures[active.activeId] = stamp
                     Toast.makeText(ctx, label("部分窗口未能调整，使用整理布局重试", "Some windows could not fit; retry with a layout preset"), Toast.LENGTH_SHORT).show()
@@ -150,7 +118,7 @@ internal fun StageManagerHost(
         }
     }
 
-    fun transition(next: StageTaskGroups, target: Int, disable: Boolean = false, explicit: Boolean = false, afterSuccess: () -> Unit = {}) {
+    fun transition(next: StageTaskGroups, target: Int, disable: Boolean = false, explicit: Boolean = false, afterSuccess: () -> Unit = {}, afterFailure: () -> Unit = {}) {
         if (ui.stage.busy || !connected) return
         val current = ui.stage.groups ?: return
         val latest = BridgeClient.sceneFlow.value
@@ -242,10 +210,11 @@ internal fun StageManagerHost(
             if (layout != null && outcome.ok && outcome.stageApplied.containsAll(targetFrames.keys)) {
                 ui.stage.layoutStamps[target] = layout.first
                 ui.stage.layoutFailures.remove(target)
-                if (ui.stage.pendingSplit?.assist?.groupId == target && targetFrames.size == 2) ui.stage.pendingSplit = null
+                completeSplit(target, targetFrames)
             } else if (layout != null && !outcome.ok) ui.stage.layoutFailures[target] = layout.first
             if (outcome.ok) {
                 ui.stage.groups = if (disable) null else next.applied(target, outcome.minimized, outcome.restored)
+                if (target != current.activeId) ui.stage.failedRestoreGroup = null
                 if (disable) {
                     ui.stage.layoutStamps.clear()
                     ui.stage.savedLayouts.clear()
@@ -262,20 +231,60 @@ internal fun StageManagerHost(
                 ui.stageRequested = true
                 ui.stage.splitAssist = null
                 ui.stage.pendingSplit = null
+                ui.stage.catalogLaunch = null
+                ui.stage.catalogReturnGroup = null
                 Toast.makeText(ctx, label("任务组切换失败，已尝试恢复窗口", "Group switch failed; window recovery attempted"), Toast.LENGTH_SHORT).show()
             }
-            if (outcome.ok) afterSuccess()
+            if (outcome.ok) afterSuccess() else afterFailure()
             } finally { ui.stage.busy = false }
         }
     }
 
-    LaunchedEffect(connected, ui.stageRequested, busy, scene, stageWorkArea) {
+    fun materializeActive(groups: StageTaskGroups, area: WindowRect) {
+        if (groups.active.deferred.isEmpty() || ui.stage.busy || ui.stage.failedRestoreGroup == groups.activeId) return
+        ui.stage.busy = true
+        scope.launch {
+            try {
+                restoreStageGroup(ui, groups, area, ::applyStageFrameWithRetry) {
+                    Toast.makeText(ctx, label("部分应用无法恢复，切换任务组后可重试", "Some apps could not be restored; switch groups to retry"), Toast.LENGTH_SHORT).show()
+                }
+            } finally { ui.stage.busy = false }
+        }
+    }
+
+    LaunchedEffect(connected, ui.stageRequested, busy, scene, stageWorkArea, ui.stage.slotRestore, ui.stage.slotRevision) {
         if (!connected) {
             if (!busy) { ui.stageRequested = false; ui.stage.ghosts = emptyList(); ui.stage.clearTransientRequests() }
             return@LaunchedEffect
         }
-        if (busy) return@LaunchedEffect
+        if (busy || ui.stage.slotRevision != ProfileConfigStore.stateFlow.value.loadRevision) return@LaunchedEffect
+        if (ui.stage.catalogLaunch != null && (ui.stage.groups?.active?.deferred.isNullOrEmpty() || ui.stage.failedRestoreGroup == ui.stage.groups?.activeId)) return@LaunchedEffect
         val current = ui.stage.groups
+        val savedSlot = ui.stage.slotRestore
+        if (ui.stageRequested && savedSlot != null) {
+            val area = stageWorkArea ?: return@LaunchedEffect
+            val plan = StageSlotPolicy.prepare(savedSlot, BridgeClient.sceneFlow.value, area, current) { label("任务组 $it", "Group $it") }
+            val oldLayouts = ui.stage.savedLayouts.toMap()
+            val oldStamps = ui.stage.layoutStamps.toMap()
+            val oldFailures = ui.stage.layoutFailures.toMap()
+            ui.stage.clearTransientRequests()
+            ui.stage.layoutStamps.clear()
+            ui.stage.layoutFailures.clear()
+            ui.stage.savedLayouts.clear()
+            ui.stage.savedLayouts.putAll(plan.layouts)
+            if (current == null) ui.stage.groups = plan.groups
+            transition(plan.groups, plan.groups.activeId, explicit = true, afterSuccess = {
+                ui.stage.slotRestore = null
+            }, afterFailure = {
+                ui.stage.savedLayouts.clear(); ui.stage.savedLayouts.putAll(oldLayouts)
+                ui.stage.layoutStamps.clear(); ui.stage.layoutStamps.putAll(oldStamps)
+                ui.stage.layoutFailures.clear(); ui.stage.layoutFailures.putAll(oldFailures)
+                ui.stage.slotRestore = null
+                ui.stage.failedSlotRevision = ui.stage.slotRevision
+                if (current == null) ui.stage.groups = null
+            })
+            return@LaunchedEffect
+        }
         if (current == null && ui.stage.managedWindows.isNotEmpty()) {
             // A failed exit restore remains pending instead of being silently forgotten.
             // Retry once on the next scene/connection change; avoid a tight busy loop.
@@ -291,12 +300,16 @@ internal fun StageManagerHost(
             if (ui.stage.managedWindows.isNotEmpty()) return@LaunchedEffect
         }
         if (ui.stageRequested && current == null) {
-            val initial = StageTaskGroups.startDesktop(scene.windows.map { it.windowId }, scene.focusedWindow?.windowId, scene.visibleWindows.map { it.windowId }.toSet()) { label("任务组 $it", "Group $it") }
+            val initial = StageTaskGroups.startDesktop(scene.windows.map { it.windowId }, scene.focusedWindow?.windowId, scene.visibleWindows.map { it.windowId }.toSet(), scene.windows.associate { it.windowId to it.appKey }) { label("任务组 $it", "Group $it") }
             ui.stage.groups = initial
             transition(initial, initial.activeId)
         } else if (!ui.stageRequested && current != null) {
             transition(current, current.activeId, disable = true)
         } else if (current != null) {
+            if (ui.stageRequested && current.active.deferred.isNotEmpty() && ui.stage.failedRestoreGroup != current.activeId) {
+                stageWorkArea?.let { materializeActive(current, it) }
+                return@LaunchedEffect
+            }
             val existing = scene.windows.map { it.windowId }.toSet()
             val visible = scene.visibleWindows.map { it.windowId }.toSet()
             ui.stage.managedWindows.retainAll(existing)
@@ -304,8 +317,29 @@ internal fun StageManagerHost(
             ui.stage.savedLayouts.keys.retainAll(current.groups.map { it.id }.toSet())
             ui.stage.layoutFailures.keys.retainAll(current.groups.map { it.id }.toSet())
             val joinIds = scene.windows.filter { it.appKey == ui.stage.joinNextAppKey }.map { it.windowId }.toSet()
-            val prepared = if (joinIds.isNotEmpty()) current.joinUnassigned(joinIds).also { ui.stage.joinNextAppKey = null } else current
-            val next = prepared.reconcileDesktop(existing, visible, scene.focusedWindow?.windowId) { label("任务组 $it", "Group $it") }
+            val joined = if (joinIds.isNotEmpty()) current.joinUnassigned(joinIds, scene.windows.associate { it.windowId to it.appKey }).also { ui.stage.joinNextAppKey = null } else current
+            val assigned = joined.groups.flatMap { it.windows }.toMutableSet()
+            val fresh = scene.windows.filterNot { it.windowId in assigned }
+            val adopted = joined.groups.map { group ->
+                val matches = group.deferred.mapNotNull { entry ->
+                    fresh.firstOrNull { it.appKey == StageSlotPolicy.key(entry) && it.windowId !in assigned }?.let { win ->
+                        assigned.add(win.windowId)
+                        win to entry
+                    }
+                }
+                if (matches.isNotEmpty() && stageWorkArea != null) {
+                    val saved = ui.stage.savedLayouts[group.id]
+                    val frames = saved?.frames?.mapValues { StageWorkspaceLayout.remap(it.value, saved.area, stageWorkArea) }.orEmpty() +
+                        matches.associate { (win, entry) -> win.windowId to StageSlotPolicy.frame(entry, stageWorkArea) }
+                    ui.stage.savedLayouts[group.id] = StageSavedLayout(stageWorkArea, frames,
+                        matches.firstOrNull { it.first.appKey == group.deferredFocusKey }?.first?.windowId ?: saved?.focusId, true)
+                }
+                val matchedKeys = matches.map { it.first.appKey }.toSet()
+                group.copy(windows = group.windows + matches.map { it.first.windowId },
+                    deferred = group.deferred.filterNot { StageSlotPolicy.key(it) in matchedKeys })
+            }
+            val prepared = joined.copy(groups = adopted)
+            val next = prepared.reconcileDesktop(existing, visible, scene.focusedWindow?.windowId, scene.windows.associate { it.windowId to it.appKey }) { label("任务组 $it", "Group $it") }
             if (next.first.activeId != current.activeId || next.second != current.activeId || next.first.transition(next.second, visible)?.minimize?.isNotEmpty() == true) {
                 transition(next.first, next.second)
             } else {
@@ -328,7 +362,7 @@ internal fun StageManagerHost(
     val tilingRequest = ui.stage.tilingRequest
     val snapRequest = ui.stage.snapRequest
     LaunchedEffect(frameRequest, tilingRequest, snapRequest, busy, connected) {
-        if (ui.stage.busy || !connected || !ui.stageRequested) return@LaunchedEffect
+        if (ui.stage.busy || !connected || !ui.stageRequested || !StageLaunchController.isCurrent(ui.stage.slotRevision)) return@LaunchedEffect
         val active = ui.stage.groups ?: return@LaunchedEffect
         val area = stageWorkArea ?: return@LaunchedEffect
         if (frameRequest == null && tilingRequest == null && snapRequest == null) return@LaunchedEffect
@@ -359,7 +393,11 @@ internal fun StageManagerHost(
         }
         val windows = snapshot.visibleWindows.filter { it.windowId in active.active.windows && !it.isFullscreen }
         val before = windows.associate { it.windowId to it.frame }
-        val snapPlan = snapRequest?.let { StageQuickLayoutPolicy.snap(active.activeId, windows.map { it.windowId }, it, area, with(density) { 8.dp.roundToPx() }) }
+        val gap = with(density) { 8.dp.roundToPx() }
+        val snapPlan = snapRequest?.let { StageQuickLayoutPolicy.snap(active.activeId, windows.map { it.windowId }, it, area, gap, before) }
+            ?: if (snapRequest == null && frameRequest == null && tilingRequest == WindowTilingLayout.SPLIT_4_GRID)
+                StageQuickLayoutPolicy.grid(active.activeId, windows.sortedByDescending { it.zOrder }.map { it.windowId }, area, gap)
+            else null
         if (snapRequest != null && snapPlan == null) return@LaunchedEffect
         if (tilingRequest != null && !StageQuickLayoutPolicy.canApplyPreset(tilingRequest, windows.size)) return@LaunchedEffect
         // A two-window preset with only one visible app previously returned the full
@@ -369,7 +407,7 @@ internal fun StageManagerHost(
             val fraction = if (tilingRequest == WindowTilingLayout.SPLIT_2_MAIN_SIDE) 2f / 3f else .5f
             StageWorkspaceLayout.splitPair(area, area.left + (area.width * fraction).roundToInt(),
                 with(density) { 8.dp.roundToPx() })?.let { (anchor, vacant) ->
-                StageSplitAssist(active.activeId, windows.single().windowId, anchor, vacant)
+                StageVacancyPolicy.assist(active.activeId, windows.single().windowId, area, mapOf(windows.single().windowId to anchor), listOf(vacant))
             }
         } else null
         val desired = snapPlan?.frames ?: frameRequest?.filterKeys { it in before }
@@ -378,13 +416,14 @@ internal fun StageManagerHost(
         if (desired.isEmpty()) return@LaunchedEffect
         ui.stage.busy = true
         ui.stage.splitAssist = null
-        desired.keys.forEach { LiveWindowPreviewRegistry.armResizeBridgeSync(it) }
+        desired.filter { (id, frame) -> before[id] != frame }.keys.forEach { LiveWindowPreviewRegistry.armResizeBridgeSync(it) }
         scope.launch {
         try {
             val success = withContext(Dispatchers.IO) {
                 val applied = mutableListOf<Int>()
                 for ((id, raw) in desired) {
-                    if (applyStageFrameWithRetry(id, StageWorkspaceLayout.clamp(raw, area))) applied.add(id) else break
+                    val frame = StageWorkspaceLayout.clamp(raw, area)
+                    if (before[id] == frame || applyStageFrameWithRetry(id, frame)) applied.add(id) else break
                 }
                 if (applied.size != desired.size) applied.forEach { id -> before[id]?.let { applyStageFrameWithRetry(id, it) } }
                 BridgeClient.refreshSceneSnapshot()
@@ -394,8 +433,12 @@ internal fun StageManagerHost(
                 ui.stage.managedWindows.addAll(desired.keys)
                 ui.stage.layoutStamps[active.activeId] = StageLayoutStamp(area, before.keys)
                 ui.stage.layoutFailures.remove(active.activeId)
-                if (splitAssist != null && ui.stage.groups?.activeId == active.activeId) {
-                    ui.stage.splitAssist = splitAssist
+                val actual = BridgeClient.sceneFlow.value.visibleWindows.filter { it.windowId in before }.associate { it.windowId to it.frame }
+                if (actual.keys == before.keys) {
+                    ui.stage.savedLayouts[active.activeId] = StageSavedLayout(area, actual, snapshot.focusedWindow?.windowId, true)
+                }
+                if (splitAssist != null && ui.stage.groups?.activeId == active.activeId && actual.keys == splitAssist.occupied.keys) {
+                    ui.stage.splitAssist = StageVacancyPolicy.assist(active.activeId, splitAssist.anchorId, area, actual, splitAssist.vacancies)
                 }
             } else Toast.makeText(ctx, label("布局调整失败", "Layout adjustment failed"), Toast.LENGTH_SHORT).show()
         } finally { ui.stage.busy = false }
@@ -406,10 +449,122 @@ internal fun StageManagerHost(
         if (selection == null || ui.stage.busy || !connected || !ui.stageRequested) return@LaunchedEffect
         ui.stage.splitSelection = null
         val current = ui.stage.groups ?: return@LaunchedEffect
-        if (current.activeId != selection.assist.groupId || selection.assist.anchorId !in current.active.windows) return@LaunchedEffect
+        val area = stageWorkArea ?: return@LaunchedEffect
+        val snapshot = BridgeClient.sceneFlow.value
+        val occupied = snapshot.visibleWindows.filter { it.windowId in current.active.windows && !it.isFullscreen }.associate { it.windowId to it.frame }
+        if (!StageVacancyPolicy.matches(selection.assist, current.activeId, area, occupied) ||
+            selection.target !in selection.assist.vacancies ||
+            snapshot.windows.any { it.windowId in occupied && it.appKey == selection.appKey }) return@LaunchedEffect
         ui.stage.pendingSplit = selection
-        ui.stage.appDropRequest = selection.appKey to current.activeId
+        ui.stage.catalogDrop = StageCatalogDrop(selection.appKey, current.activeId, selection.target)
     }
+    val catalogDrop = ui.stage.catalogDrop
+    LaunchedEffect(catalogDrop, busy, connected) {
+        if (catalogDrop == null || busy || !connected || !ui.stageRequested ||
+            ui.stage.slotRevision != ProfileConfigStore.stateFlow.value.loadRevision) return@LaunchedEffect
+        ui.stage.catalogDrop = null
+        val current = ui.stage.groups ?: return@LaunchedEffect
+        val snapshot = BridgeClient.sceneFlow.value
+        val appKey = catalogDrop.appKey
+        val entry = ui.allApps.firstOrNull { it.appKey == appKey } ?: return@LaunchedEffect
+        val requested = catalogDrop.groupId
+        val isNew = requested == StageTaskGroups.NEW_GROUP_TARGET
+        if (isNew && current.groups.size >= 16) {
+            Toast.makeText(ctx, label("任务组数量已达上限", "Group limit reached"), Toast.LENGTH_SHORT).show()
+            return@LaunchedEffect
+        }
+        val next = if (isNew) current.create(label("任务组 ${current.nextId}", "Group ${current.nextId}")) else current
+        val targetId = if (isNew) current.nextId else requested
+        val target = next.groups.firstOrNull { it.id == targetId } ?: return@LaunchedEffect
+        val live = snapshot.windows.firstOrNull { it.windowId in target.windows && it.appKey == appKey }
+        val deferred = target.deferred.any { StageSlotPolicy.key(it) == appKey }
+        if (live != null || deferred) {
+            ui.stage.pendingSplit = null
+            Toast.makeText(ctx, label("该任务组已包含此应用", "This group already contains the app"), Toast.LENGTH_SHORT).show()
+            if (targetId != current.activeId) transition(next, targetId, explicit = true, afterSuccess = {
+                live?.let { BridgeClient.sendWindowActionAsync(it.windowId, BridgeProtocol.WinAction.FOCUS) }
+            }) else live?.let { BridgeClient.sendWindowActionAsync(it.windowId, BridgeProtocol.WinAction.FOCUS) }
+            return@LaunchedEffect
+        }
+        val request = catalogDrop.copy(groupId = targetId)
+        ui.stage.catalogReturnGroup = current.activeId
+        if (targetId == current.activeId) ui.stage.catalogLaunch = request
+        else transition(next, targetId, explicit = true, afterSuccess = { ui.stage.catalogLaunch = request })
+    }
+
+    val catalogLaunch = ui.stage.catalogLaunch
+    LaunchedEffect(catalogLaunch, busy, connected, stageWorkArea) {
+        if (catalogLaunch == null || busy || !connected || !ui.stageRequested ||
+            ui.stage.slotRevision != ProfileConfigStore.stateFlow.value.loadRevision) return@LaunchedEffect
+        val area = stageWorkArea ?: return@LaunchedEffect
+        val current = ui.stage.groups ?: return@LaunchedEffect
+        // Restoring a saved group has priority over adding another app.
+        if (current.active.deferred.isNotEmpty() && ui.stage.failedRestoreGroup != current.activeId) return@LaunchedEffect
+        ui.stage.catalogLaunch = null
+        if (current.activeId != catalogLaunch.groupId) { ui.stage.pendingSplit = null; return@LaunchedEffect }
+        val entry = ui.allApps.firstOrNull { it.appKey == catalogLaunch.appKey } ?: return@LaunchedEffect
+        val revision = ui.stage.slotRevision
+        val prior = BridgeClient.sceneFlow.value
+        val priorIds = prior.windows.map { it.windowId }.toSet()
+        if (StageCatalogDropPolicy.duplicate(current.active, entry.appKey, prior.windows.associate { it.windowId to it.appKey })) return@LaunchedEffect
+        val assist = ui.stage.pendingSplit?.takeIf { it.assist.groupId == current.activeId && it.appKey == entry.appKey }
+        val vacancy = assist?.target?.takeIf { assist.assist.area == area &&
+            StageVacancyPolicy.matches(assist.assist, current.activeId, area,
+                prior.visibleWindows.filter { it.windowId in current.active.windows && !it.isFullscreen }.associate { it.windowId to it.frame }) }
+        if (catalogLaunch.vacancy != null && vacancy == null) {
+            ui.stage.pendingSplit = null
+            Toast.makeText(ctx, label("分屏布局已变化，请重新选择", "Split layout changed; choose again"), Toast.LENGTH_SHORT).show()
+            return@LaunchedEffect
+        }
+        val independent = prior.windows.any { it.appKey == entry.appKey }
+        val previousGroup = ui.stage.catalogReturnGroup
+        ui.stage.catalogReturnGroup = null
+        ui.stage.busy = true
+        scope.launch {
+            var opened = -1
+            var confirmed = false
+            try {
+                opened = withContext(Dispatchers.IO) {
+                    val rect = vacancy
+                    val id = BridgeClient.openWindow(entry.pkg, entry.activityClass, catalogLaunch.profileCode,
+                        rect?.left ?: 0, rect?.top ?: 0, rect?.right ?: 0, rect?.bottom ?: 0, entry.userId,
+                        independent = independent)
+                    if (id > 0 && id !in priorIds && rect != null) applyStageFrameWithRetry(id, rect)
+                    BridgeClient.refreshSceneSnapshot()
+                    id
+                }
+                if (opened <= 0 || opened in priorIds || ProfileConfigStore.stateFlow.value.loadRevision != revision ||
+                    ui.stage.groups?.activeId != current.activeId) return@launch
+                // Assign the returned ID directly. App-key matching would adopt a sibling instance.
+                val live = ui.stage.groups ?: return@launch
+                ui.stage.groups = live.copy(groups = live.groups.map {
+                    if (it.id == current.activeId) it.copy(windows = it.windows + opened) else it
+                })
+                if (vacancy != null) ui.stage.managedWindows.add(opened)
+                ui.stage.layoutStamps.remove(current.activeId)
+                // The binder returns an allocated session before the Surface starts the Android task.
+                // Wait for a distinct task and display; never treat a provisional session as success.
+                confirmed = StageLaunchController.awaitConfirmed(opened, entry.appKey, revision)
+                if (confirmed) AppPrefs.recordAppLaunch(ctx, entry.appKey)
+            } finally {
+                if (!confirmed) {
+                    StageLaunchController.rollback(opened, priorIds, entry.appKey, revision)
+                    if (ui.stage.slotRevision == revision) {
+                        ui.stage.groups = ui.stage.groups?.let { groups ->
+                            groups.copy(groups = groups.groups.map { it.copy(windows = it.windows - opened) })
+                        }
+                        ui.stage.pendingSplit = null
+                        if (assist != null && ui.stage.groups?.activeId == assist.assist.groupId) ui.stage.splitAssist = assist.assist
+                        if (previousGroup != null && previousGroup != current.activeId)
+                            ui.stage.switchRequest = StageGroupSwitchRequest(previousGroup)
+                        Toast.makeText(ctx, label("应用未能独立打开，已保留原有窗口", "App could not open independently; existing windows kept"), Toast.LENGTH_SHORT).show()
+                    }
+                }
+                ui.stage.busy = false
+            }
+        }
+    }
+
     val appDrop = ui.stage.appDropRequest
     LaunchedEffect(appDrop, busy) {
         if (appDrop == null || ui.stage.busy || !connected || !ui.stageRequested) return@LaunchedEffect
@@ -420,20 +575,23 @@ internal fun StageManagerHost(
         val running = BridgeClient.sceneFlow.value.windows.firstOrNull { it.appKey == appKey }
         val entry = ui.allApps.firstOrNull { it.appKey == appKey }
         if (running != null) {
+            val group = current.groups.first { it.id == target }
+            val existing = BridgeClient.sceneFlow.value.windows.firstOrNull { it.appKey == appKey && it.windowId in group.windows }
+            if (existing != null) {
+                transition(current, target, explicit = true, afterSuccess = { BridgeClient.sendWindowActionAsync(existing.windowId, BridgeProtocol.WinAction.FOCUS) })
+                return@LaunchedEffect
+            }
+            if (group.deferred.any { StageSlotPolicy.key(it) == appKey }) {
+                Toast.makeText(ctx, label("该任务组已包含此应用", "This group already contains the app"), Toast.LENGTH_SHORT).show()
+                return@LaunchedEffect
+            }
             val next = current.moveWindow(running.windowId, target)
             transition(next, target, explicit = true, afterSuccess = {
                 BridgeClient.sendWindowActionAsync(running.windowId, BridgeProtocol.WinAction.FOCUS)
             })
         } else if (entry != null) {
-            transition(current, target, afterSuccess = {
-                ui.stage.joinNextAppKey = entry.appKey
-                AppPrefs.recordAppLaunch(ctx, entry.appKey)
-                scope.launch(Dispatchers.IO) {
-                    val opened = BridgeClient.openWindow(entry.pkg, entry.activityClass, BridgeProtocol.Profile.AUTO, userId = entry.userId)
-                    BridgeClient.refreshSceneSnapshot()
-                    if (opened <= 0) withContext(Dispatchers.Main) { ui.stage.joinNextAppKey = null; ui.stage.pendingSplit = null }
-                }
-            })
+            ui.stage.catalogDrop = StageCatalogDrop(entry.appKey, target)
+
         }
     }
     val switchRequest = ui.stage.switchRequest
@@ -460,9 +618,16 @@ internal fun StageManagerHost(
         ui.stage.moveRequest = null
         val current = ui.stage.groups ?: return@LaunchedEffect
         if (request.second == StageTaskGroups.NEW_GROUP_TARGET && current.active.windows == setOf(request.first)) {
-            val replacement = current.groups.firstOrNull { it.id != current.activeId && it.windows.isNotEmpty() }
+            val replacement = current.groups.firstOrNull { it.id != current.activeId && it.hasMembers }
             if (replacement != null) transition(current, replacement.id)
             else if (current.groups.size < 16) transition(current.create(label("任务组 ${current.nextId}", "Group ${current.nextId}")), current.nextId)
+            return@LaunchedEffect
+        }
+        val targetGroup = current.groups.firstOrNull { it.id == request.second }
+        val window = BridgeClient.sceneFlow.value.windows.firstOrNull { it.windowId == request.first }
+        if (targetGroup != null && window != null && request.first !in targetGroup.windows &&
+            StageCatalogDropPolicy.duplicate(targetGroup, window.appKey, BridgeClient.sceneFlow.value.windows.associate { it.windowId to it.appKey })) {
+            Toast.makeText(ctx, label("目标任务组已包含此应用", "Target group already contains this app"), Toast.LENGTH_SHORT).show()
             return@LaunchedEffect
         }
         val next = if (request.second == StageTaskGroups.NEW_GROUP_TARGET) current.splitWindow(request.first, label("任务组 ${current.nextId}", "Group ${current.nextId}")) else current.moveWindow(request.first, request.second)
@@ -476,238 +641,15 @@ internal fun StageManagerHost(
         if (mergeRequest == null || ui.stage.busy || !connected || !ui.stageRequested) return@LaunchedEffect
         ui.stage.mergeRequest = null
         val current = ui.stage.groups ?: return@LaunchedEffect
+        val source = current.groups.firstOrNull { it.id == mergeRequest } ?: return@LaunchedEffect
+        if (StageCatalogDropPolicy.conflicts(source, current.active, BridgeClient.sceneFlow.value.windows.associate { it.windowId to it.appKey })) {
+            Toast.makeText(ctx, label("任务组存在相同应用，请先移除重复项", "Groups contain the same app; remove duplicates first"), Toast.LENGTH_SHORT).show()
+            return@LaunchedEffect
+        }
         transition(current.mergeIntoActive(mergeRequest), current.activeId)
     }
-    // The rail belongs to the desktop, not to the popover stack.
-    val inactive = state?.groups.orEmpty().filter { it.id != state?.activeId && it.windows.isNotEmpty() }
-    val railVisible = connected && ui.stageRequested && showPanel && state != null
-    val topRail = StageWorkspaceLayout.usesTopRail(canvasW, canvasH)
-    DisposableEffect(railVisible, topRail) {
-        onDispose {
-            ui.stage.dropTargets.clear()
-            ui.stage.hoverId = null
-            ui.stage.railBounds = null
-            ui.stage.menuGroupId = null
-            draggingId = null
-        }
-    }
-    if (!railVisible) { LaunchedEffect(Unit) { ui.stage.menuGroupId = null; draggingId = null }; return }
-    val railWidth = railWidthDp.dp
-    val originRef = remember { mutableStateOf(Offset.Zero) }
-    val reveal = ui.stage.railRevealed || draggingId != null || ui.stage.hoverId != null
-    val activeOverlaps = scene.visibleWindows.any { win ->
-        val edge = with(density) { (railWidth + 10.dp).toPx() }
-        if (topRail) win.frame.top < with(density) { (railTopInsetDp + StageWorkspaceLayout.TOP_RAIL_HEIGHT_DP).dp.toPx() }
-        else if (towardRight) win.frame.right > canvasW - edge else win.frame.left < edge + with(density) { railSideInsetDp.dp.toPx() }
-    }
-    // A window may intentionally occupy the rail area. Keep a small edge handle
-    // available rather than intercepting input over the application.
-    val collapsed = (autoHideRail || activeOverlaps) && !reveal
-    val slide by animateFloatAsState(if (collapsed) 0f else 1f, tween(230, easing = DesktopMotion.Ease), label = "stageRailReveal")
-    LaunchedEffect(collapsed) {
-        if (collapsed) { ui.stage.dropTargets.clear(); ui.stage.railBounds = null; ui.stage.menuGroupId = null }
-    }
-    LaunchedEffect(inactive.map { it.id }) {
-        ui.stage.dropTargets.keys.retainAll(inactive.map { it.id }.toSet() + StageTaskGroups.NEW_GROUP_TARGET)
-    }
-    Box(modifier.fillMaxSize().onGloballyPositioned { originRef.value = it.positionInRoot() }) {
-        val railAlignment = if (topRail) Alignment.TopCenter else if (towardRight) Alignment.CenterEnd else Alignment.CenterStart
-        val railContainer = if (topRail) Modifier.align(railAlignment)
-            .padding(top = (railTopInsetDp + 6f).dp, start = (railSideInsetDp + 6f).dp, end = (railRightInsetDp + 6f).dp)
-            .fillMaxWidth()
-        else Modifier.align(railAlignment)
-            .padding(top = (railTopInsetDp + 6f).dp, bottom = (railBottomInsetDp + 6f).dp, start = (if (towardRight) 6f else railSideInsetDp + 6f).dp, end = (if (towardRight) railSideInsetDp + 6f else 6f).dp)
-            .width(railWidth)
-        Box(railContainer) {
-        if (collapsed) {
-            Box(
-                Modifier.align(railAlignment)
-                    .width(if (topRail) 64.dp else 16.dp).height(if (topRail) 16.dp else 64.dp).clip(RoundedCornerShape(8.dp))
-                    .background(OpalPalette.GlassSurface)
-                    .pointerInput(Unit) { awaitPointerEventScope { while (true) { if (awaitPointerEvent().type == PointerEventType.Enter) ui.stage.railRevealed = true } } }
-                    .onTapOrContextAction(onPrimaryTap = { ui.stage.railRevealed = true }, onContextAction = { ui.stage.railRevealed = true }),
-                contentAlignment = Alignment.Center
-            ) {
-                OpalText(if (topRail) "⌄" else if (towardRight) "‹" else "›", fontSize = 16.sp)
-            }
-        }
-        val railContent: @Composable () -> Unit = {
-            inactive.forEach { group ->
-                key(group.id) {
-                    val members = scene.windows.filter { it.windowId in group.windows }.sortedByDescending { it.zOrder }
-                    val hovered = ui.stage.hoverId == group.id || (draggingId != null && draggingId != group.id && ui.stage.dropTargets[group.id]?.contains(dragPosition) == true)
-                    var origin by remember { mutableStateOf(Offset.Zero) }
-                    val scale by animateFloatAsState(if (hovered || draggingId == group.id) 1.06f else 1f, tween(160), label = "stageThumbnailScale")
-                    val alpha by animateFloatAsState(if (draggingId == group.id) .45f else 1f, tween(140), label = "stageThumbnailAlpha")
-                    Box((if (topRail) Modifier.width(railWidth) else Modifier.fillMaxWidth()).height(82.dp)
-                        .onGloballyPositioned {
-                            origin = it.positionInRoot()
-                            if (!collapsed) ui.stage.dropTargets[group.id] = it.boundsInRoot()
-                        }
-                        .semantics { contentDescription = group.name }
-                        .pointerHoverIcon(PointerIcon.Hand)
-                        .onTapOrContextAction(group.id, onPrimaryTap = {
-                            if (!collapsed) { ui.stage.menuGroupId = null; ui.stage.railRevealed = false; ui.stage.switchRequest = StageGroupSwitchRequest(group.id) }
-                        }, onContextAction = { anchor ->
-                            if (!busy && !collapsed) { ui.stage.menuGroupId = if (ui.stage.menuGroupId == group.id) null else group.id; draft = group.name; menuAnchor = anchor }
-                        })
-                        .pointerInput(group.id, collapsed, towardRight, topRail, canvasW, canvasH) {
-                            if (collapsed) return@pointerInput
-                            detectDragGestures(
-                                onDragStart = { local ->
-                                    if (!currentBusy) { draggingId = group.id; dragPosition = origin + local; ui.stage.menuGroupId = null }
-                                },
-                                onDrag = { change, delta ->
-                                    if (draggingId == group.id) { change.consume(); dragPosition += delta }
-                                },
-                                onDragCancel = { draggingId = null },
-                                onDragEnd = {
-                                    if (draggingId == group.id) {
-                                        val latest = currentState
-                                        val rail = ui.stage.railBounds
-                                        val position = dragPosition
-                                        if (latest != null && rail != null && !currentBusy) {
-                                            val inward = if (topRail) position.y > rail.bottom + 24.dp.toPx()
-                                                else if (towardRight) position.x < rail.left - 24.dp.toPx() else position.x > rail.right + 24.dp.toPx()
-                                            val insideCanvas = position.x in 0f..canvasW.toFloat() && position.y in 0f..canvasH.toFloat()
-                                            if (inward && insideCanvas) {
-                                                ui.stage.mergeRequest = group.id
-                                            } else if (rail.contains(position)) {
-                                                val target = ui.stage.dropTargets.entries.firstOrNull { it.key != group.id && it.key != StageTaskGroups.NEW_GROUP_TARGET && it.value.contains(position) }?.key
-                                                if (target != null) ui.stage.groups = latest.reorderTo(group.id, target)
-                                            }
-                                        }
-                                    }
-                                    draggingId = null
-                                }
-                            )
-                        }
-                        .graphicsLayer { scaleX = scale; scaleY = scale; this.alpha = alpha },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        val previews = members.take(3).reversed()
-                        if (previews.isEmpty()) {
-                            Box(Modifier.fillMaxWidth(.82f).height(56.dp).clip(RoundedCornerShape(9.dp))
-                                .border(1.dp, OpalPalette.BorderHairline, RoundedCornerShape(9.dp)), contentAlignment = Alignment.Center) {
-                                OpalText("+", fontSize = 24.sp, color = OpalPalette.TextSecondary)
-                            }
-                        }
-                        previews.forEachIndexed { index, win ->
-                            val shape = RoundedCornerShape(8.dp)
-                            val bmp = LiveWindowPreviewRegistry.getCachedPreview(win.windowId)
-                            Box(Modifier.fillMaxWidth(.82f).height(56.dp)
-                                .offset(x = ((index - previews.lastIndex) * 5).dp, y = ((index - previews.lastIndex) * 5 - 4).dp)
-                                .clip(shape).background(OpalPalette.GlassSurface)
-                                .border(1.dp, if (hovered) OpalPalette.AccentBlue else OpalPalette.BorderHairline, shape),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                if (bmp != null && !bmp.isRecycled) Image(bmp.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
-                                else OpalText(win.title.take(16), fontSize = 10.sp, maxLines = 2, modifier = Modifier.padding(4.dp))
-                            }
-                        }
-                        Box(Modifier.align(Alignment.BottomEnd).offset(x = (-4).dp, y = (-2).dp)
-                            .size(25.dp).clip(RoundedCornerShape(7.dp)).background(OpalPalette.GlassSurface)
-                            .border(1.dp, OpalPalette.BorderHairline, RoundedCornerShape(7.dp)),
-                            contentAlignment = Alignment.Center) {
-                            val win = members.firstOrNull()
-                            val appIcon by produceState<androidx.compose.ui.graphics.ImageBitmap?>(win?.let { AppCatalogRepository.getCachedIcon(it.pkg, it.userId) }, win?.appKey) {
-                                value = win?.let { AppCatalogRepository.loadAppIconAsync(ctx, it.pkg, it.userId, it.profileType) }
-                            }
-                            if (appIcon != null) DesktopStyledAppIcon(appIcon!!, null, Modifier.size(21.dp))
-                            else OpalGlyphIcon(ChromeGlyph.STAGE_MANAGER, size = 15.dp, tint = OpalPalette.TextPrimary)
-                        }
-                        OpalText(
-                            if (members.size == 1) ui.allApps.firstOrNull { it.appKey == members.first().appKey }?.label ?: members.first().title else group.name,
-                            fontSize = 10.sp, maxLines = 1,
-                            modifier = Modifier.align(Alignment.BottomCenter).padding(start = 4.dp, end = 24.dp),
-                            color = OpalPalette.TextPrimary,
-                        )
-                    }
-
-                }
-            }
-            // Drag a live window here to split; tapping opens the shared app center.
-            // Groups are created only after a real app window appears.
-            Box((if (topRail) Modifier.width(42.dp) else Modifier.fillMaxWidth(.72f)).height(34.dp)
-                .onGloballyPositioned { if (!collapsed) ui.stage.dropTargets[StageTaskGroups.NEW_GROUP_TARGET] = it.boundsInRoot() }
-                .clip(RoundedCornerShape(11.dp))
-                .background(if (ui.stage.hoverId == StageTaskGroups.NEW_GROUP_TARGET) OpalPalette.ChipActiveFill else OpalPalette.GlassSurface)
-                .semantics { contentDescription = label("添加并打开应用", "Add and open app") }
-                .pointerHoverIcon(PointerIcon.Hand)
-                .onTapOrContextAction(onPrimaryTap = {
-                    ui.openStageAppPicker()
-                }, onContextAction = { ui.stage.railRevealed = false }),
-                contentAlignment = Alignment.Center) {
-                OpalText("+", fontSize = 22.sp, color = OpalPalette.TextSecondary)
-            }
-            if ((autoHideRail || activeOverlaps) && reveal) OpalButton(label = if (topRail) "⌃" else if (towardRight) "›" else "‹", compact = true, filled = false, onClick = { ui.stage.railRevealed = false })
-        }
-        if (!collapsed || slide > .01f) {
-            val railModifier = Modifier.fillMaxWidth().graphicsLayer {
-                alpha = slide
-                if (topRail) translationY = -(1f - slide) * 82.dp.toPx()
-                else translationX = (1f - slide) * railWidth.toPx() * if (towardRight) 1f else -1f
-            }.onGloballyPositioned { if (!collapsed) ui.stage.railBounds = it.boundsInRoot() }
-            if (topRail) {
-                Row(railModifier.height(82.dp).horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                    verticalAlignment = Alignment.CenterVertically) { railContent() }
-            } else {
-                Column(railModifier.verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally) { railContent() }
-            }
-        }
-        }
-        // A true anchored context menu, outside the rail's narrow layout and scroll bounds.
-        val editingGroup = state.groups.firstOrNull { it.id == ui.stage.menuGroupId }
-        if (editingGroup != null && !collapsed) {
-            val members = scene.windows.filter { it.windowId in editingGroup.windows }
-            Box(Modifier.fillMaxSize().zIndex(3f).clickable(
-                interactionSource = remember { MutableInteractionSource() }, indication = null
-            ) { ui.stage.menuGroupId = null })
-            val menuWidth = minOf(216.dp, with(density) { (canvasW - 20.dp.toPx()).coerceAtLeast(1f).toDp() })
-            val (x, y) = CompositorGeometry.computeAnchoredMenuPosition(
-                menuAnchor.x.roundToInt(), menuAnchor.y.roundToInt(),
-                with(density) { menuWidth.roundToPx() }, with(density) { 220.dp.roundToPx() },
-                canvasW, canvasH, density.density, railTopInsetDp,
-            )
-            Column(Modifier.offset { IntOffset(x - originRef.value.x.roundToInt(), y - originRef.value.y.roundToInt()) }
-                .width(menuWidth).zIndex(4f).desktopPanelEntrance()
-                .liquidGlassSurface(RoundedCornerShape(14.dp), fill = OpalPalette.LiquidPopoverFill, rim = OpalPalette.LiquidGlassRim, elevation = 12.dp)
-                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
-                .padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OpalText(editingGroup.name, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                OpalText(label("${members.size} 个窗口", "${members.size} windows"), fontSize = 11.sp, color = OpalPalette.TextSecondary)
-                OpalTextInput(value = draft, onValueChange = { draft = it.take(60) }, placeholder = label("名称", "Name"), modifier = Modifier.fillMaxWidth())
-                OpalButton(label = label("重命名", "Rename"), compact = true, enabled = !busy, onClick = { ui.stage.groups = state.rename(editingGroup.id, draft); ui.stage.menuGroupId = null })
-                OpalButton(label = label("合并到前台", "Merge into stage"), compact = true, enabled = !busy, onClick = { ui.stage.mergeRequest = editingGroup.id; ui.stage.menuGroupId = null })
-                OpalButton(label = label("保存布局", "Save layout"), compact = true, filled = false, onClick = {
-                    val saved = TaskLayoutPresetStore.saveCurrentScene(ctx, scene.copy(windows = members.map { win ->
-                        if (win.windowId in state.hiddenByStage) win.copy(state = BridgeProtocol.WinState.LIVE) else win
-                    }), { pkg, userId -> ui.allApps.firstOrNull { it.pkg == pkg && it.userId == userId }?.label ?: pkg }, editingGroup.name)
-                    Toast.makeText(ctx, if (saved != null) label("已保存任务布局", "Layout saved") else label("没有可保存的窗口", "No windows to save"), Toast.LENGTH_SHORT).show()
-                    ui.stage.menuGroupId = null
-                })
-            }
-        }
-        val dragged = draggingId?.let { id -> state.groups.firstOrNull { it.id == id } }
-        if (dragged != null) {
-            val win = scene.windows.filter { it.windowId in dragged.windows }.maxByOrNull { it.zOrder }
-            val bmp = win?.let { LiveWindowPreviewRegistry.getCachedPreview(it.windowId) }
-            val width = 96.dp
-            val height = 64.dp
-            Box(Modifier.offset {
-                val local = dragPosition - originRef.value
-                IntOffset((local.x - width.toPx()/2f).roundToInt(), (local.y - height.toPx()/2f).roundToInt())
-            }.size(width, height).zIndex(2f)
-                .liquidGlassSurface(RoundedCornerShape(9.dp), elevation = 12.dp)
-                .border(1.dp, OpalPalette.AccentBlue, RoundedCornerShape(9.dp)), contentAlignment = Alignment.Center) {
-                if (bmp != null && !bmp.isRecycled) Image(bmp.asImageBitmap(), null, Modifier.fillMaxSize().clip(RoundedCornerShape(9.dp)), contentScale = ContentScale.Fit)
-                else OpalText(dragged.name, fontSize = 10.sp, modifier = Modifier.padding(5.dp))
-            }
-        }
-    }
+    StageTaskRail(ui, scene, connected, showPanel, railWidthDp, towardRight, canvasW, canvasH,
+        railTopInsetDp, railBottomInsetDp, railSideInsetDp, railRightInsetDp, autoHideRail, modifier)
 }
 
 private data class StageSwitchResult(val ok: Boolean, val minimized: Set<Int>, val restored: Set<Int>, val stageApplied: Set<Int>, val failedRestore: Set<Int>)

@@ -1146,4 +1146,7 @@
     <string name="mouse_capture_fallback">暂无法捕获，使用系统原生鼠标</string>
     <string name="numeric_apply">应用</string>
     <string name="numeric_reset">重置</string>
+    <string name="stage_slot_restore">恢复工作台布局</string>
+    <string name="stage_slot_restore_requested">已请求恢复工作台，进入桌面后优先恢复当前任务组。</string>
+    <string name="stage_catalog_drag_hint">拖动应用到任务组或当前工作区，快速添加应用。</string>
 </resources>

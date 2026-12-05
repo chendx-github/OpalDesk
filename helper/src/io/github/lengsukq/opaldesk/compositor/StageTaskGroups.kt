@@ -1,7 +1,12 @@
 package io.github.lengsukq.opaldesk.compositor
 
-/** Live group membership is session-scoped; persistent layouts use TaskLayoutPresetStore. */
-internal data class StageTaskGroup(val id: Int, val name: String, val windows: Set<Int>)
+import io.github.lengsukq.opaldesk.prefs.SavedLayoutWindow
+
+/** Deferred members have no virtual display until their group is activated. */
+internal data class StageTaskGroup(val id: Int, val name: String, val windows: Set<Int>,
+    val deferred: List<SavedLayoutWindow> = emptyList(), val deferredFocusKey: String? = null) {
+    val hasMembers: Boolean get() = windows.isNotEmpty() || deferred.isNotEmpty()
+}
 
 internal data class StageTaskGroups(
     val groups: List<StageTaskGroup>,
@@ -30,9 +35,14 @@ internal data class StageTaskGroups(
     fun create(name: String): StageTaskGroups =
         copy(groups = groups + StageTaskGroup(nextId, name, emptySet()), nextId = nextId + 1)
 
-    fun joinUnassigned(ids: Set<Int>): StageTaskGroups {
+    fun joinUnassigned(ids: Set<Int>, keys: Map<Int, String> = emptyMap()): StageTaskGroups {
         val fresh = ids - groups.flatMap { it.windows }.toSet()
-        return copy(groups = groups.map { if (it.id == activeId) it.copy(windows = it.windows + fresh) else it })
+        var target = active
+        fresh.sorted().forEach { id ->
+            if (keys[id]?.let { StageCatalogDropPolicy.duplicate(target, it, keys) } != true)
+                target = target.copy(windows = target.windows + id)
+        }
+        return copy(groups = groups.map { if (it.id == activeId) target else it })
     }
 
     fun splitWindow(windowId: Int, name: String): StageTaskGroups {
@@ -47,13 +57,13 @@ internal data class StageTaskGroups(
     }
 
     /** Explicitly focusing an inactive group switches to it instead of stealing its windows. */
-    fun reconcileDesktop(existing: Set<Int>, visible: Set<Int>, focused: Int?, name: (Int) -> String): Pair<StageTaskGroups, Int> {
+    fun reconcileDesktop(existing: Set<Int>, visible: Set<Int>, focused: Int?, keys: Map<Int, String> = emptyMap(), name: (Int) -> String): Pair<StageTaskGroups, Int> {
         var next = copy(groups = groups.map { it.copy(windows = it.windows intersect existing) },
             hiddenByStage = (hiddenByStage intersect existing) - visible)
         val fresh = existing - next.groups.flatMap { it.windows }.toSet()
         for (id in fresh.sorted()) {
-            if (next.active.windows.isEmpty() || next.groups.size >= 16) {
-                next = next.joinUnassigned(setOf(id))
+            if (!next.active.hasMembers || next.groups.size >= 16) {
+                next = next.admitExisting(id, keys)
             } else {
                 next = next.create(name(next.nextId)).let { created ->
                     created.copy(groups = created.groups.map { if (it.id == next.nextId) it.copy(windows = setOf(id)) else it })
@@ -61,10 +71,20 @@ internal data class StageTaskGroups(
             }
         }
         val target = next.groups.firstOrNull { focused != null && focused in it.windows }?.id
-            ?: if (active.windows.isNotEmpty() && next.active.windows.isEmpty())
-                next.groups.firstOrNull { it.id != next.activeId && it.windows.any { id -> id in next.hiddenByStage } }?.id ?: next.activeId
+            ?: if (active.hasMembers && !next.active.hasMembers)
+                next.groups.firstOrNull { it.id != next.activeId && (it.deferred.isNotEmpty() || it.windows.any { id -> id in next.hiddenByStage }) }?.id ?: next.activeId
             else next.activeId
-        return next.copy(groups = next.groups.filter { it.windows.isNotEmpty() || it.id == target || it.id == next.activeId }) to target
+        return next.copy(groups = next.groups.filter { it.hasMembers || it.id == target || it.id == next.activeId }) to target
+    }
+
+    /** At capacity use a group without this identity; leave overflow unassigned
+     * rather than closing a live app or violating per-group uniqueness. */
+    fun admitExisting(id: Int, keys: Map<Int, String>): StageTaskGroups {
+        if (groups.any { id in it.windows }) return this
+        val target = (listOf(active) + groups.filter { it.id != activeId }).firstOrNull { group ->
+            keys[id]?.let { !StageCatalogDropPolicy.duplicate(group, it, keys) } ?: true
+        } ?: return this
+        return copy(groups = groups.map { if (it.id == target.id) it.copy(windows = it.windows + id) else it })
     }
 
     fun rename(id: Int, name: String): StageTaskGroups =
@@ -86,7 +106,7 @@ internal data class StageTaskGroups(
         if (id == activeId) return this
         val source = groups.firstOrNull { it.id == id } ?: return this
         return copy(groups = groups.filterNot { it.id == id }.map {
-            if (it.id == activeId) it.copy(windows = it.windows + source.windows) else it
+            if (it.id == activeId) it.copy(windows = it.windows + source.windows, deferred = it.deferred + source.deferred) else it
         })
     }
 
@@ -102,15 +122,16 @@ internal data class StageTaskGroups(
         const val NEW_GROUP_TARGET = -1
         fun start(name: String, windows: Set<Int>) = StageTaskGroups(listOf(StageTaskGroup(1, name, windows)), 1)
 
-        fun startDesktop(windows: List<Int>, focused: Int?, visible: Set<Int>, name: (Int) -> String): StageTaskGroups {
+        fun startDesktop(windows: List<Int>, focused: Int?, visible: Set<Int>, keys: Map<Int, String> = emptyMap(), name: (Int) -> String): StageTaskGroups {
             val activeWindow = focused?.takeIf { it in visible } ?: windows.firstOrNull { it in visible }
             val others = windows.distinct().filter { it != activeWindow }
             val groups = mutableListOf(StageTaskGroup(1, name(1), setOfNotNull(activeWindow)))
             others.take(15).forEachIndexed { index, id ->
                 groups.add(StageTaskGroup(index + 2, name(index + 2), setOf(id)))
             }
-            if (others.size > 15) groups[groups.lastIndex] = groups.last().copy(windows = groups.last().windows + others.drop(15))
-            return StageTaskGroups(groups, 1, nextId = groups.size + 1)
+            var result = StageTaskGroups(groups, 1, nextId = groups.size + 1)
+            others.drop(15).forEach { result = result.admitExisting(it, keys) }
+            return result
         }
     }
 }

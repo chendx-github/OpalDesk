@@ -175,7 +175,7 @@ internal fun WallpaperPreview(index: Int, dark: Boolean) {
 
 @Composable
 internal fun ThemePreviewTile(label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit, preview: @Composable BoxScope.() -> Unit) {
-    val shape = RoundedCornerShape(14.dp)
+    val shape = OpalShapes.card
     val border by animateColorAsState(if (selected) OpalPalette.AccentBlue else OpalPalette.BorderHairline, tween(180), label = "themeTileBorder")
     val bg by animateColorAsState(if (selected) OpalPalette.ChipActiveFill else OpalPalette.ChipFill, tween(180), label = "themeTileFill")
     Column(modifier.clip(shape).background(bg).border(1.dp, border, shape).desktopMotionClick(onClick = onClick).padding(5.dp),

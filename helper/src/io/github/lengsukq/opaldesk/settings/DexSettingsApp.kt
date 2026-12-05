@@ -1,5 +1,7 @@
 package io.github.lengsukq.opaldesk.settings
 
+import io.github.lengsukq.opaldesk.ui.OpalShapes
+
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -146,7 +148,7 @@ internal fun DexSettingsOverlay(
         }
         val windowHeight = if (maximized) maxHeight else (maxHeight * 0.88f).coerceAtMost(680.dp)
         val layoutMode = computeDexSettingsLayoutMode(windowWidth.value)
-        val outerShape = RoundedCornerShape(if (maximized) 8.dp else 18.dp)
+        val outerShape = if (maximized) OpalShapes.compact else OpalShapes.panel
         val limitX = with(density) { ((maxWidth - windowWidth) / 2f).toPx() }.coerceAtLeast(0f)
         val limitY = with(density) { ((maxHeight - windowHeight) / 2f).toPx() }.coerceAtLeast(0f)
         val containerModifier = Modifier
@@ -609,7 +611,7 @@ internal fun DexSettingsGroupCard(
     contentPadding: PaddingValues = PaddingValues(12.dp),
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val shape = RoundedCornerShape(9.dp)
+    val shape = OpalShapes.card
     Column(
         modifier = modifier
             .fillMaxWidth()

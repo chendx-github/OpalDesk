@@ -221,7 +221,7 @@ private fun SpotlightResultRow(
     val dragController = LocalSpotlightDrag.current
     val draggable = dragController != null && (item.category == SpotlightCategory.APP || item.category == SpotlightCategory.RUNNING_WINDOW) && item.payload.isNotBlank()
     val isDark = OpalPalette.isDark
-    val rowShape = RoundedCornerShape(13.dp)
+    val rowShape = OpalShapes.control
     val bg = if (selected) {
         OpalPalette.AccentBlue.copy(alpha = if (isDark) 0.24f else 0.13f)
     } else {

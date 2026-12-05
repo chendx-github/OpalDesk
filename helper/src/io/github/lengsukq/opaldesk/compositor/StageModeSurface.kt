@@ -14,14 +14,17 @@ internal fun StageModeSurface(ui: WorkspaceUiState, scene: CompositorScene, conn
     topInset: Float, dockEdgeInsets: DockEdgeInsetsDp, autoHideRail: Boolean) {
     StageTransitionGhostLayer(ui, false, canvasW, canvasH,
         Modifier.zIndex(10_004f))
-    if (stageWorkArea != null && ui.stageRequested && !fullscreen && !ui.hasAnyOpenOverlay()) {
-        StageWorkspaceOverlays(ui, scene, stageWorkArea, Modifier.zIndex(10_003.5f))
+    val policy = StageOverlayPolicy.from(ui, connected, fullscreen)
+    if (stageWorkArea != null && policy.visible) {
+        StageWorkspaceOverlays(ui, scene, stageWorkArea, Modifier.zIndex(10_003.5f), interactive = policy.interactive)
     }
     StageManagerHost(
         ui = ui,
         scene = scene,
         connected = connected,
-        showPanel = !fullscreen && !ui.hasAnyOpenOverlay(),
+        // The app catalog is a drag source, not an exclusive overlay: keep the
+        // rail mounted so its drop targets exist before a gesture starts.
+        showPanel = policy.visible,
         railWidthDp = stageRailWidthDp,
         towardRight = false,
         canvasW = canvasW,

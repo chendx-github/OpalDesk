@@ -1,5 +1,7 @@
 package io.github.lengsukq.opaldesk.compositor
 
+import io.github.lengsukq.opaldesk.ui.OpalShapes
+
 import android.os.SystemClock
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
@@ -102,6 +104,8 @@ fun CompositorWindowFrameNode(
     val density = LocalDensity.current
     val densityVal = density.density
     val currentWin by rememberUpdatedState(window)
+    val closeToken = WindowCloseMotion.token(window.windowId)
+    val currentCloseToken by rememberUpdatedState(closeToken)
     val currentWindowInteraction by rememberUpdatedState(onWindowInteraction)
     val currentStageDrop by rememberUpdatedState(onStageDrop)
     val currentStageHover by rememberUpdatedState(onStageHover)
@@ -169,8 +173,8 @@ fun CompositorWindowFrameNode(
     val winShape = RoundedCornerShape(
         when {
             isFullscreen -> 0.dp
-            window.isMaximized -> 8.dp
-            else -> 12.dp
+            window.isMaximized -> OpalShapes.compactRadius
+            else -> OpalShapes.windowRadius
         },
     )
     val borderColor by animateColorAsState(if (window.focused) OpalPalette.BorderFocused else OpalPalette.BorderHairline,
@@ -194,7 +198,7 @@ fun CompositorWindowFrameNode(
             .offset { IntOffset(activeFrame.left, activeFrame.top) }
             .size(width = frameWidthDp, height = frameHeightDp)
             .windowGeometryMotion(activeFrame, isFullscreen, isInteracting || suppressWindowMotion,
-                animateEntrance && !suppressWindowMotion, window.appKey, restoringWindow)
+                animateEntrance && !suppressWindowMotion, window.appKey, restoringWindow, window.windowId, closeToken)
             .onGloballyPositioned { frameCoords = it; visualGeometry?.update(window.windowId, it) }
             // Focus immediately on initial press (zero double-tap delay, zero 120Hz hover churn) and absorb
             // any leftover unconsumed pointer event on the bottom-up Main pass (NEVER Final, which is
@@ -202,6 +206,14 @@ fun CompositorWindowFrameNode(
             .pointerInput(window.windowId, "focus_and_shield") {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    if (currentCloseToken != null) {
+                        down.consume()
+                        do {
+                            val ev = awaitPointerEvent(PointerEventPass.Initial)
+                            ev.changes.forEach { it.consume() }
+                        } while (ev.changes.any { it.pressed })
+                        return@awaitEachGesture
+                    }
                     currentWindowInteraction()
                     if (!currentWin.focused) {
                         val pt = down.position
@@ -391,15 +403,18 @@ fun CompositorWindowFrameNode(
                                             liveFrame = finalFrame
                                             pendingCommitFrame = finalFrame
                                             committed = true
-                                            BridgeClient.updateWindowFrameAsync(
-                                                windowId = currentWin.windowId,
-                                                left = finalFrame.left,
-                                                top = finalFrame.top,
-                                                right = finalFrame.right,
-                                                bottom = finalFrame.bottom,
-                                                presentation = if (currentStageArea != null) BridgeProtocol.Presentation.STAGE_AREA else snap ?: BridgeProtocol.Presentation.FLOATING,
-                                            )
-                                            if (currentStageArea != null && snap != null) currentOnStageSnap(snap, finalFrame)
+                                            if (currentStageArea != null && snap != null) {
+                                                currentOnStageSnap(snap, finalFrame)
+                                            } else {
+                                                BridgeClient.updateWindowFrameAsync(
+                                                    windowId = currentWin.windowId,
+                                                    left = finalFrame.left,
+                                                    top = finalFrame.top,
+                                                    right = finalFrame.right,
+                                                    bottom = finalFrame.bottom,
+                                                    presentation = if (currentStageArea != null) BridgeProtocol.Presentation.STAGE_AREA else snap ?: BridgeProtocol.Presentation.FLOATING,
+                                                )
+                                            }
                                             break
                                         }
                                     } else if (!change.pressed) {
@@ -476,8 +491,8 @@ fun CompositorWindowFrameNode(
                                 fun snap(presentation: String) {
                                     val rect = snapFrame(presentation)
                                     armResizeBridge(shrinking = rect.width < currentWin.frame.width || rect.height < currentWin.frame.height)
-                                    BridgeClient.updateWindowFrameAsync(currentWin.windowId, rect.left, rect.top, rect.right, rect.bottom, if (currentStageArea != null) BridgeProtocol.Presentation.STAGE_AREA else presentation)
                                     if (currentStageArea != null) currentOnStageSnap(presentation, rect)
+                                    else BridgeClient.updateWindowFrameAsync(currentWin.windowId, rect.left, rect.top, rect.right, rect.bottom, presentation)
                                 }
                                 add(WindowHeaderAction(ctx.getString(io.github.lengsukq.opaldesk.R.string.taskbar_ctx_snap_left), icon = WindowMenuIcon.SNAP_LEFT) {
                                     snap(BridgeProtocol.Presentation.SNAP_LEFT)

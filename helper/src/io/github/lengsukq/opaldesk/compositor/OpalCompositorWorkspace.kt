@@ -260,7 +260,7 @@ private fun BoxWithConstraintsScope.WorkspaceCanvasContent(
     val extSession by ExternalTrackpadBridge.sessionFlow.collectAsState()
     val normalDockVisible by AppPrefs.dockVisibleFlow.collectAsState()
     val normalTopBarVisible by AppPrefs.topBarVisibleFlow.collectAsState()
-    val stagePrefs by remember(ctx) { io.github.lengsukq.opaldesk.prefs.StageModePrefs.observe(ctx) }.collectAsState()
+    val stagePrefs by remember(ctx) { io.github.lengsukq.opaldesk.prefs.StageModePrefs.observe(ctx) }.collectAsState(initial = io.github.lengsukq.opaldesk.prefs.StageModePrefs.current(ctx))
     val dockVisible = stagePrefs.dockVisible(ui.stageRequested, normalDockVisible)
     val topBarVisible = stagePrefs.topVisible(ui.stageRequested, normalTopBarVisible)
     val dockScale by AppPrefs.dockScaleFlow.collectAsState()
@@ -379,6 +379,8 @@ private fun BoxWithConstraintsScope.WorkspaceCanvasContent(
         }
     }
 
+    StageSlotCoordinator(ui, profileState, status.connected, scene, ctx)
+
     // Sync physical canvas dimensions, effective DPI & dynamic top/bottom insets with daemon compositor
     LaunchedEffect(status.connected, canvasW, canvasH, dpiInt, effectiveDockInsetDp, effectiveTopWorkInsetDp) {
         if (status.connected && canvasW >= 360 && canvasH >= 360) {
@@ -390,7 +392,7 @@ private fun BoxWithConstraintsScope.WorkspaceCanvasContent(
                 topBarInsetDp = effectiveTopWorkInsetDp.roundToInt(),
             )
             val activeSlot = io.github.lengsukq.opaldesk.prefs.ProfileConfigStore.stateFlow.value.activeSavedSlot
-            if (!ui.autoRestoredOnce && activeSlot.autoRestoreLayout && scene.windows.isEmpty() && activeSlot.savedLayout.isNotEmpty()) {
+            if (!ui.autoRestoredOnce && activeSlot.stageWorkspace?.enabled != true && !io.github.lengsukq.opaldesk.prefs.ProfileConfigStore.stateFlow.value.stageRestoreRequested && activeSlot.autoRestoreLayout && scene.windows.isEmpty() && activeSlot.savedLayout.isNotEmpty()) {
                 ui.autoRestoredOnce = true
                 BridgeClient.restoreSavedLayoutAsync(activeSlot, canvasW, canvasH)
             }
@@ -522,7 +524,7 @@ private fun WorkspaceSpotlightHost(
     val externalUiScale by AppPrefs.externalUiScaleFlow.collectAsState()
     val normalDockVisible by AppPrefs.dockVisibleFlow.collectAsState()
     val normalTopBarVisible by AppPrefs.topBarVisibleFlow.collectAsState()
-    val stagePrefs by remember(ctx) { io.github.lengsukq.opaldesk.prefs.StageModePrefs.observe(ctx) }.collectAsState()
+    val stagePrefs by remember(ctx) { io.github.lengsukq.opaldesk.prefs.StageModePrefs.observe(ctx) }.collectAsState(initial = io.github.lengsukq.opaldesk.prefs.StageModePrefs.current(ctx))
     val dockVisible = stagePrefs.dockVisible(ui.stageRequested, normalDockVisible)
     val topBarVisible = stagePrefs.topVisible(ui.stageRequested, normalTopBarVisible)
     val globalShortcutsEnabled by AppPrefs.globalShortcutsEnabledFlow.collectAsState()

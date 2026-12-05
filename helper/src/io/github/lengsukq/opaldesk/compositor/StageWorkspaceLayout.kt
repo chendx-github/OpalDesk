@@ -14,6 +14,10 @@ internal object StageWorkspaceLayout {
 
     fun usesTopRail(width: Int, height: Int): Boolean = width > 0 && height > width
 
+    fun railWidthDp(width: Int, density: Float, compact: Boolean, leftDockDp: Float, rightDockDp: Float): Float =
+        minOf(if (compact) 84f else 112f,
+            ((width - 260f) / density.coerceAtLeast(.01f) - leftDockDp - rightDockDp - 24f).coerceAtLeast(48f))
+
     fun usesOverlayRail(width: Int, height: Int, autoHide: Boolean, density: Float = 1f,
         topDp: Float = 0f, bottomDp: Float = 0f): Boolean =
         autoHide || (usesTopRail(width, height) &&
@@ -53,7 +57,15 @@ internal object StageWorkspaceLayout {
         // single full-area window needs to make room for its first companion.
         if (!previous.customized || previous.frames.size == 1 && previous.frames.values.single() == previous.area) return defaults
         val retained = ids.mapNotNull { id -> previous.frames[id]?.let { id to remap(it, previous.area, area) } }.toMap()
-        return defaults + retained
+        if (!StageVacancyPolicy.disjoint(retained.values)) return defaults
+        val result = retained.toMutableMap()
+        val candidates = StageVacancyPolicy.quarters(area, gap) + defaults.values +
+            listOf(snap(area, BridgeProtocol.Presentation.SNAP_LEFT, gap), snap(area, BridgeProtocol.Presentation.SNAP_RIGHT, gap))
+        for (id in ids.filterNot { it in result }) {
+            val frame = StageVacancyPolicy.freeSlots(candidates + StageVacancyPolicy.freeRectangles(area, result.values, gap), result.values).maxByOrNull { it.width.toLong() * it.height } ?: return defaults
+            result[id] = frame
+        }
+        return result
     }
 
     fun tiling(layout: WindowTilingLayout, ids: List<Int>, area: WindowRect, density: Float): Map<Int, WindowRect> {
@@ -208,8 +220,22 @@ internal object StageWorkspaceLayout {
 
 internal data class StageLayoutStamp(val area: WindowRect, val members: Set<Int>)
 internal data class StageSavedLayout(val area: WindowRect, val frames: Map<Int, WindowRect>, val focusId: Int?, val customized: Boolean)
-internal data class StageSplitAssist(val groupId: Int, val anchorId: Int, val anchor: WindowRect, val vacant: WindowRect)
-internal data class StageSplitSelection(val assist: StageSplitAssist, val appKey: String)
+internal data class StageSplitAssist(
+    val groupId: Int,
+    val anchorId: Int,
+    val occupied: Map<Int, WindowRect>,
+    val vacancies: List<WindowRect>,
+    val area: WindowRect,
+) {
+    val anchor: WindowRect get() = occupied.getValue(anchorId)
+    val vacant: WindowRect get() = vacancies.first()
+}
+
+internal data class StageSplitSelection(
+    val assist: StageSplitAssist,
+    val appKey: String,
+    val target: WindowRect = assist.vacant,
+)
 
 internal data class StageFrameAdjustment(val original: WindowRect, val applied: WindowRect) {
     fun restoreIfUnedited(current: WindowRect): WindowRect? = original.takeIf { current == applied }

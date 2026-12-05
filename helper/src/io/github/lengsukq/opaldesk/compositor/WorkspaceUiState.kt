@@ -50,7 +50,13 @@ class WorkspaceUiState(initialSpotlightPulse: Long) {
         get() = appDrawerVisible
         set(value) {
             appDrawerVisible = value
-            if (!value) { stage.addAppPicker = false; stage.pickerSplitAssist = null }
+            if (!value) {
+                val assist = stage.pickerSplitAssist
+                if (stageRequested && stage.splitAssist == null && assist?.groupId == stage.groups?.activeId)
+                    stage.splitAssist = assist
+                stage.addAppPicker = false
+                stage.pickerSplitAssist = null
+            }
         }
 
     internal fun toggleAppPicker() {
@@ -211,9 +217,9 @@ class WorkspaceUiState(initialSpotlightPulse: Long) {
             windowHeaderMenu != null ||
             hasPendingPairing
 
-    fun hasAnyOpenOverlay(): Boolean =
+    fun hasAnyOpenOverlay(ignoreAppDrawer: Boolean = false): Boolean =
         showSpotlight ||
-            showAppDrawer ||
+            (showAppDrawer && !ignoreAppDrawer) ||
             showExposeOverview ||
             showWorkstationMenu ||
             showTilingPopover ||
@@ -273,9 +279,9 @@ class WorkspaceUiState(initialSpotlightPulse: Long) {
 
     fun dismissAllPopovers() {
         stage.menuGroupId = null
-        stage.splitAssist = null
         showSpotlight = false
         showAppDrawer = false
+        stage.splitAssist = null
         showExposeOverview = false
         showExposeTools = false
         showWorkstationMenu = false

@@ -52,9 +52,9 @@ import java.text.Collator
 import java.util.Locale
 import kotlin.math.abs
 
-private val APP_TILE_SHAPE = RoundedCornerShape(16.dp)
+private val APP_TILE_SHAPE = OpalShapes.card
 private val APP_ICON_SHAPE = RoundedCornerShape(14.dp)
-private val LAUNCHER_PANEL_SHAPE = RoundedCornerShape(24.dp)
+private val LAUNCHER_PANEL_SHAPE = OpalShapes.panel
 
 /**
  * Unified app entry shared identically by both Local/External DeX App Drawer

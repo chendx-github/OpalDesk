@@ -84,17 +84,18 @@ internal class WindowExitMotionStore(private val geometry: WindowVisualGeometryR
 /** The bridge publishes an intent; only currently mounted desktop sessions receive it. Main thread only. */
 internal object WindowExitMotionRegistry {
     private val sessions = LinkedHashSet<WindowExitMotionStore>()
+    fun canAnimateClose(id: Int): Boolean = sessions.any { id in it.visibleIds }
     fun register(store: WindowExitMotionStore) { sessions.add(store) }
     fun unregister(store: WindowExitMotionStore) { sessions.remove(store); store.clear() }
 
     fun capture(window: CompositorWindow, action: Int) {
+        if (action != BridgeProtocol.WinAction.MINIMIZE) return
         val now = SystemClock.uptimeMillis()
-        val minimized = action == BridgeProtocol.WinAction.MINIMIZE
+        val minimized = true
         val targets = sessions.filter { it.accepts(window, minimized, now) }
         if (targets.isEmpty()) return
         // Preserve the normal thumbnail for minimized windows, without touching the resize frame.
-        val bitmap = if (minimized) LiveWindowPreviewRegistry.captureLivePreview(window.windowId)
-            else LiveWindowPreviewRegistry.captureAnimationPreview(window.windowId)
+        val bitmap = LiveWindowPreviewRegistry.captureLivePreview(window.windowId)
         if (bitmap == null || bitmap.isRecycled) return
         targets.forEach { it.capture(window, bitmap, minimized, now) }
     }

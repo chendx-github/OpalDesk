@@ -86,6 +86,8 @@ public class CompositorEngineTest {
         final List<String> events;
         int launchCount = 0;
         Integer forcedLaunchResult = null;
+        boolean independentSupported = false;
+        int independentLaunchCount = 0;
         int focusDisplayCount = 0;
         int allSurfacesDetachedCount = 0;
 
@@ -113,6 +115,25 @@ public class CompositorEngineTest {
             visibleTaskByDisplay.put(displayId, tid);
             events.add("launch:" + tid + "@d" + displayId);
             return tid;
+        }
+
+        @Override
+        public boolean supportsIndependentLaunch(String pkg, String cls, int userId) { return independentSupported; }
+
+        @Override
+        public boolean taskIdentityMatches(int taskId, String pkg, int userId) { return aliveTasks.contains(taskId); }
+
+        @Override
+        public int findOwnedVisibleTask(int displayId, String pkg, int userId, int ownedTaskId) {
+            int found = topTaskByDisplay.getOrDefault(displayId, -1);
+            return found > 0 && (ownedTaskId <= 0 || ownedTaskId == found) ? found : -1;
+        }
+
+
+        @Override
+        public int launchIndependentFullscreenApp(String pkg, String cls, int userId, int displayId, int ownedTaskId) {
+            independentLaunchCount++;
+            return launchOrMoveFullscreenApp(pkg, cls, displayId, ownedTaskId);
         }
 
         @Override
@@ -1017,5 +1038,65 @@ public class CompositorEngineTest {
         }
         resizer.join(3000L);
         assertTrue(resizeResult.get());
+    }
+    @Test
+    public void independentWindowsUseDistinctDisplaysAndClosingOneKeepsTheOther() throws Exception {
+        DaemonConfig cfg = new DaemonConfig(new File(tmpDir.getRoot(), "multi.conf"), new File(tmpDir.getRoot(), "multi-p.conf"));
+        cfg.updateRuntimeConfig(BridgeProtocol.INPUT_BACKEND_AUTO, 4, 1920, 1200, 240);
+        RecordingDriver driver = new RecordingDriver();
+        FakeRuntime runtime = new FakeRuntime();
+        runtime.independentSupported = true;
+        CompositorEngine engine = new CompositorEngine(cfg, new VirtualDisplayPool(driver, 4, false), runtime, null);
+        String pkg = "com.example.multi";
+        int first = engine.openOrFocusWindow(pkg, "", 0, BridgeProtocol.PROFILE_DESKTOP, 0,0,0,0);
+        int d1 = engine.attachWindowSurface(first, new Object(), 800,600,240,60);
+        int t1 = runtime.topTaskByDisplay.get(d1);
+        int second = engine.openOrFocusWindow(pkg, "", 0, BridgeProtocol.PROFILE_DESKTOP, 0,0,0,0,true);
+        int d2 = engine.attachWindowSurface(second, new Object(), 800,600,240,60);
+        int t2 = runtime.topTaskByDisplay.get(d2);
+        assertTrue(first != second);
+        assertTrue(d1 != d2);
+        assertTrue(t1 != t2);
+        assertTrue(runtime.independentLaunchCount > 0);
+        engine.performWindowAction(second, BridgeProtocol.WIN_ACTION_RELOAD_APP, null);
+        assertTrue(runtime.aliveTasks.contains(t1));
+        assertTrue(runtime.forceStoppedPackages.isEmpty());
+        engine.performWindowAction(second, BridgeProtocol.WIN_ACTION_CLOSE, null);
+        assertTrue(runtime.aliveTasks.contains(t1));
+        assertFalse(runtime.removedTasks.contains(t1));
+        assertTrue(runtime.forceStoppedPackages.isEmpty());
+    }
+
+    @Test
+    public void incompatibleIndependentLaunchDoesNotReuseOrCloseOriginal() throws Exception {
+        DaemonConfig cfg = new DaemonConfig(new File(tmpDir.getRoot(), "deny.conf"), new File(tmpDir.getRoot(), "deny-p.conf"));
+        cfg.updateRuntimeConfig(BridgeProtocol.INPUT_BACKEND_AUTO, 4, 1920, 1200, 240);
+        FakeRuntime runtime = new FakeRuntime();
+        CompositorEngine engine = new CompositorEngine(cfg, new VirtualDisplayPool(new RecordingDriver(), 4, false), runtime, null);
+        String pkg = "com.example.single";
+        int original = engine.openOrFocusWindow(pkg, "", 0, BridgeProtocol.PROFILE_DESKTOP, 0,0,0,0);
+        assertEquals(CompositorEngine.LAUNCH_REJECTED, engine.openOrFocusWindow(pkg, "", 0, BridgeProtocol.PROFILE_DESKTOP, 0,0,0,0,true));
+        assertEquals(original,engine.openOrFocusWindow(pkg, "", 0, BridgeProtocol.PROFILE_DESKTOP, 0,0,0,0));
+        assertTrue(runtime.removedTasks.isEmpty());
+    }
+
+    @Test
+    public void independentReloadFailureDoesNotReportSuccessOrStopSibling() throws Exception {
+        DaemonConfig cfg = new DaemonConfig(new File(tmpDir.getRoot(), "reload-fail.conf"), new File(tmpDir.getRoot(), "reload-fail-p.conf"));
+        cfg.updateRuntimeConfig(BridgeProtocol.INPUT_BACKEND_AUTO, 4, 1920, 1200, 240);
+        FakeRuntime runtime = new FakeRuntime();
+        runtime.independentSupported = true;
+        CompositorEngine engine = new CompositorEngine(cfg, new VirtualDisplayPool(new RecordingDriver(), 4, false), runtime, null);
+        String pkg = "com.example.multi";
+        int first = engine.openOrFocusWindow(pkg, "", 0, BridgeProtocol.PROFILE_DESKTOP, 0,0,0,0);
+        int d1 = engine.attachWindowSurface(first, new Object(), 800,600,240,60);
+        int t1 = runtime.topTaskByDisplay.get(d1);
+        int second = engine.openOrFocusWindow(pkg, "", 0, BridgeProtocol.PROFILE_DESKTOP, 0,0,0,0,true);
+        engine.attachWindowSurface(second, new Object(), 800,600,240,60);
+        runtime.forcedLaunchResult = CompositorEngine.LAUNCH_REJECTED;
+        assertFalse(engine.performWindowAction(second, BridgeProtocol.WIN_ACTION_RELOAD_APP, null));
+        assertTrue(runtime.aliveTasks.contains(t1));
+        assertFalse(runtime.removedTasks.contains(t1));
+        assertTrue(runtime.forceStoppedPackages.isEmpty());
     }
 }

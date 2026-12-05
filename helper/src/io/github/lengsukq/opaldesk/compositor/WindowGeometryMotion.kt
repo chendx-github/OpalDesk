@@ -1,5 +1,7 @@
 package io.github.lengsukq.opaldesk.compositor
 
+import io.github.lengsukq.opaldesk.ui.OpalShapes
+
 import android.view.View
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloat
@@ -81,6 +83,7 @@ private fun geometrySpec(from: GeometryTarget, to: GeometryTarget): androidx.com
 internal fun Modifier.windowGeometryMotion(
     frame: WindowRect, fullscreen: Boolean, immediate: Boolean, enter: Boolean,
     appKey: String, restoring: Boolean,
+    closeWindowId: Int, closeToken: Long?,
 ): Modifier = composed {
     val transition = updateTransition(GeometryTarget(frame, fullscreen, immediate), label = "windowGeometry")
     val left = transition.animateFloat(transitionSpec = { geometrySpec(initialState, targetState) }, label = "windowLeft") { it.frame.left.toFloat() }
@@ -93,6 +96,18 @@ internal fun Modifier.windowGeometryMotion(
     LaunchedEffect(immediate) {
         if (immediate) entrance.snapTo(1f)
         else if (entrance.value < 1f) entrance.animateTo(1f, tween(if (restoring) DesktopMotion.WINDOW_RESTORE else DesktopMotion.WINDOW_OPEN, easing = DesktopMotion.Ease))
+    }
+    val closing = remember { Animatable(0f) }
+    LaunchedEffect(closeToken) {
+        if (closeToken == null) {
+            closing.snapTo(0f)
+        } else {
+            closing.animateTo(1f, tween(DesktopMotion.WINDOW_CLOSE, easing = DesktopMotion.Ease))
+            // Let the transparent frame reach the render pipeline before Surface teardown.
+            withFrameNanos { }
+            withFrameNanos { }
+            WindowCloseMotion.ready(closeWindowId, closeToken)
+        }
     }
     graphicsLayer {
         transformOrigin = TransformOrigin(0f, 0f)
@@ -109,20 +124,20 @@ internal fun Modifier.windowGeometryMotion(
         val dy = anchor?.center?.y?.minus(frame.top + nominalHeight / 2f) ?: 0f
         translationX = (if (immediate) 0f else left.value - frame.left) + w * (1f - openScale) / 2f + dx * (1f - p)
         translationY = (if (immediate) 0f else top.value - frame.top) + h * (1f - openScale) / 2f + dy * (1f - p)
-        alpha = (p * 2.5f).coerceAtMost(1f)
+        alpha = (p * 2.5f).coerceAtMost(1f) * (1f - closing.value)
     }
 }
 
 @Composable
 internal fun WindowExitMotionLayer(store: WindowExitMotionStore, visibleIds: Set<Int>, enabled: Boolean, canvasW: Int, canvasH: Int,
-    dockPosition: DockPosition, dockAvailable: Boolean, knownIds: Set<Int>, minimizedIds: Set<Int>,
+    dockPosition: DockPosition, dockAvailable: Boolean, minimizedIds: Set<Int>,
 ) {
     var previous by remember { mutableStateOf(visibleIds) }
     val ghosts = remember { mutableStateListOf<WindowExitMotion>() }
     DisposableEffect(Unit) { onDispose { ghosts.clear() } }
     LaunchedEffect(visibleIds, enabled) {
         val exits = (previous - visibleIds).mapNotNull(store::take).filter {
-            if (it.minimized) it.id in minimizedIds else it.id !in knownIds
+            it.minimized && it.id in minimizedIds
         }
         previous = visibleIds
         ghosts.removeAll { it.id in visibleIds }
@@ -141,7 +156,7 @@ internal fun WindowExitMotionLayer(store: WindowExitMotionStore, visibleIds: Set
                 val target = remember { anchor?.center ?: if (ghost.minimized && dockAvailable) WindowMotionPolicy.dockFallback(dockPosition, canvasW.toFloat(), canvasH.toFloat(), with(density) { 32.dp.toPx() }) else null }
                 LaunchedEffect(Unit) {
                     try {
-                        progress.animateTo(1f, tween(if (ghost.minimized) DesktopMotion.WINDOW_MINIMIZE else DesktopMotion.WINDOW_CLOSE, easing = DesktopMotion.Ease))
+                        progress.animateTo(1f, tween(DesktopMotion.WINDOW_MINIMIZE, easing = DesktopMotion.Ease))
                     } finally {
                         ghosts.remove(ghost)
                     }
@@ -160,7 +175,7 @@ internal fun WindowExitMotionLayer(store: WindowExitMotionStore, visibleIds: Set
                                     translationY = (target.y - ghost.frame.top - ghost.frame.height / 2f) * t
                                 }
                                 alpha = if (target == null) 1f - t else ((1f - t) * 3f).coerceAtMost(1f)
-                            }.clip(RoundedCornerShape(12.dp)).background(OpalPalette.WindowCanvasBg),
+                            }.clip(OpalShapes.window).background(OpalPalette.WindowCanvasBg),
                         contentScale = ContentScale.FillBounds)
                 }
             }

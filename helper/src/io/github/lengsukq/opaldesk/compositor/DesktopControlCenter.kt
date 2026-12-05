@@ -1,5 +1,7 @@
 package io.github.lengsukq.opaldesk.compositor
 
+import io.github.lengsukq.opaldesk.ui.OpalShapes
+
 import android.content.Context
 import android.media.AudioManager
 import androidx.compose.foundation.background
@@ -185,8 +187,8 @@ fun MacControlCenterPopover(
         }
     }
 
-    val shape = RoundedCornerShape(16.dp)
-    val infoCardShape = RoundedCornerShape(10.dp)
+    val shape = OpalShapes.panel
+    val infoCardShape = OpalShapes.card
     Column(
         modifier = modifier
             .widthIn(max = 360.dp)
@@ -452,7 +454,7 @@ internal fun ControlBentoTile(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
-    val tileShape = RoundedCornerShape(14.dp)
+    val tileShape = OpalShapes.control
     Row(
         modifier = modifier
             .clip(tileShape)

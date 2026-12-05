@@ -21,6 +21,15 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import io.github.lengsukq.opaldesk.ui.LocalSpotlightDrag
+import io.github.lengsukq.opaldesk.ui.SpotlightDragController
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -92,7 +101,7 @@ internal fun BoxScope.WorkspaceOverlayHost(
     val desktopPkgs by AppPrefs.desktopShortcutsFlow.collectAsState()
     val dockPinnedPkgs by AppPrefs.dockPinnedFlow.collectAsState()
     val normalDockVisible by AppPrefs.dockVisibleFlow.collectAsState()
-    val stagePrefs by remember(ctx) { io.github.lengsukq.opaldesk.prefs.StageModePrefs.observe(ctx) }.collectAsState()
+    val stagePrefs by remember(ctx) { io.github.lengsukq.opaldesk.prefs.StageModePrefs.observe(ctx) }.collectAsState(initial = io.github.lengsukq.opaldesk.prefs.StageModePrefs.current(ctx))
     val dockVisible = stagePrefs.dockVisible(ui.stageRequested, normalDockVisible)
     val dockScale by AppPrefs.dockScaleFlow.collectAsState()
     val storedDockCustom by remember(ctx) { io.github.lengsukq.opaldesk.prefs.DockCustomizationStore.observe(ctx) }.collectAsState()
@@ -139,7 +148,9 @@ internal fun BoxScope.WorkspaceOverlayHost(
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         down.consume()
-                        ui.dismissAllPopovers()
+                        // A catalog cancellation must not discard the split transaction.
+                        if (ui.showAppDrawer && ui.stageRequested) ui.showAppDrawer = false
+                        else ui.dismissAllPopovers()
                     }
                 },
         )
@@ -165,11 +176,61 @@ internal fun BoxScope.WorkspaceOverlayHost(
         ).estimatedTotalHeightDp + 8f,
     )
 
+    val catalogDrag = remember { SpotlightDragController() }
+    val stageDragEnabled = StageOverlayPolicy.from(ui, status.connected, hasFullscreenWindow).catalogDrag
+    var catalogOrigin by remember { mutableStateOf(Offset.Zero) }
+    Box(Modifier.fillMaxSize().onGloballyPositioned { catalogOrigin = it.positionInRoot() })
+    fun targetAt(point: Offset): StageCatalogTarget? {
+        val group = ui.stage.groups ?: return null
+        if (!StageOverlayPolicy.from(ui, BridgeClient.statusFlow.value.connected, hasFullscreenWindow).catalogDrag) return null
+        fun rootRect(frame: io.github.lengsukq.opaldesk.protocol.WindowRect) =
+            androidx.compose.ui.geometry.Rect(frame.left + catalogOrigin.x, frame.top + catalogOrigin.y,
+                frame.right + catalogOrigin.x, frame.bottom + catalogOrigin.y)
+        val area = ui.stage.workArea?.let(::rootRect)
+        val assist = ui.stage.pickerSplitAssist ?: ui.stage.splitAssist
+        val frames = BridgeClient.sceneFlow.value.visibleWindows.filter { it.windowId in group.active.windows && !it.isFullscreen }.associate { it.windowId to it.frame }
+        val vacancies = assist?.takeIf { snapshot -> ui.stage.workArea?.let { StageVacancyPolicy.matches(snapshot, group.activeId, it, frames) } == true }
+            ?.vacancies.orEmpty().map { it to rootRect(it) }
+        return StageCatalogDropPolicy.resolve(point, area, ui.stage.dropTargets.toMap(), group, vacancies)
+    }
+    SideEffect {
+        catalogDrag.onDrop = { item ->
+            val target = targetAt(item.position)
+            if (target != null && (item.position - item.start).getDistance() >= 12f * densityVal &&
+                ui.allApps.any { it.appKey == item.appKey }) {
+                val assist = ui.stage.pickerSplitAssist ?: ui.stage.splitAssist
+                ui.showAppDrawer = false
+                if (target.vacancy != null && assist != null) ui.stage.splitAssist = assist
+                if (target.vacancy == null || !WorkspaceWindowActions.selectSplitCompanion(ui, item.appKey, scene, target.vacancy)) {
+                    ui.stage.catalogDrop = StageCatalogDrop(item.appKey, target.groupId, target.vacancy)
+                }
+            }
+        }
+    }
+    LaunchedEffect(stageDragEnabled) {
+        if (!stageDragEnabled) catalogDrag.cancel()
+    }
+    val catalogActive by remember(catalogDrag) { derivedStateOf { catalogDrag.item != null } }
+    LaunchedEffect(catalogActive) {
+        ui.stage.catalogDragging = catalogActive
+        if (catalogActive) ui.stage.menuGroupId = null
+        else ui.stage.hoverId = null
+    }
+    DisposableEffect(catalogDrag) {
+        onDispose { catalogDrag.cancel(); catalogDrag.onDrop = {}; ui.stage.catalogDragging = false; ui.stage.hoverId = null }
+    }
+    StageCatalogDragFeedback(catalogDrag, catalogOrigin, ui, ::targetAt)
+
     // Floating Rounded Glass App Launcher Popover above Dock or below Top Menu Bar
     if (ui.showAppDrawer) {
         val drawerBottomPadDp = if (dockVisible && dockEdgeInsets.bottom > 0f) dockEdgeInsets.bottom + 8f else 16f
-        val drawerTopPadDp = effectiveTopBarDp + (if (dockVisible && dockEdgeInsets.top > 0f) dockEdgeInsets.top + 8f else 10f)
-        val drawerStartPadDp = if (dockVisible && dockEdgeInsets.left > 0f) dockEdgeInsets.left + 10f else 12f
+        val stageRailOpen = StageOverlayPolicy.from(ui, status.connected, hasFullscreenWindow).visible
+        val topRail = StageWorkspaceLayout.usesTopRail(canvasW, canvasH)
+        val railWidthDp = StageWorkspaceLayout.railWidthDp(canvasW, densityVal, isCompactWidth, dockEdgeInsets.left, dockEdgeInsets.right)
+        val drawerTopPadDp = effectiveTopBarDp + (if (dockVisible && dockEdgeInsets.top > 0f) dockEdgeInsets.top + 8f else 10f) +
+            (if (stageRailOpen && topRail) StageWorkspaceLayout.TOP_RAIL_HEIGHT_DP else 0f)
+        val drawerStartPadDp = (if (dockVisible && dockEdgeInsets.left > 0f) dockEdgeInsets.left + 10f else 12f) +
+            (if (stageRailOpen && !topRail) railWidthDp else 0f)
         val drawerEndPadDp = if (dockVisible && dockEdgeInsets.right > 0f) dockEdgeInsets.right + 10f else 12f
         val drawerAlignment = when {
             topBarVisible && (!dockVisible || dockCustom.orbMode) -> Alignment.TopStart
@@ -180,33 +241,31 @@ internal fun BoxScope.WorkspaceOverlayHost(
             else -> Alignment.BottomCenter
         }
         val drawerMaxH = (maxHeight - (drawerTopPadDp + drawerBottomPadDp + 16f).dp)
-            .coerceIn(220.dp, 480.dp)
+            .coerceIn(1.dp, 480.dp)
+        CompositionLocalProvider(LocalSpotlightDrag provides catalogDrag.takeIf { stageDragEnabled }) {
         DexAppDrawerPopover(
             apps = ui.allApps,
             desktopPkgs = if (ui.stageRequested) emptyList() else desktopPkgs,
             dockPinnedPkgs = dockPinnedPkgs,
             maxHeight = drawerMaxH,
             stageAddMode = ui.stageRequested && ui.stage.addAppPicker,
+            stageDragEnabled = stageDragEnabled,
             onLaunch = { entry, profileCode ->
-                val addToStage = ui.stageRequested && ui.stage.addAppPicker
-                val assist = ui.stage.pickerSplitAssist
-                ui.showAppDrawer = false
-                if (assist != null && ui.stage.groups?.activeId == assist.groupId) {
-                    ui.stage.splitAssist = assist
-                    if (WorkspaceWindowActions.selectSplitCompanion(ui, entry.appKey, scene)) return@DexAppDrawerPopover
-                    return@DexAppDrawerPopover
-                }
-                AppPrefs.recordAppLaunch(ctx, entry.appKey)
-                scope.launch(Dispatchers.IO) {
-                    val opened = BridgeClient.openWindow(
-                        entry.pkg, entry.activityClass, profileCode, userId = entry.userId,
-                    )
-                    if (addToStage) {
-                        BridgeClient.refreshSceneSnapshot()
-                        if (opened <= 0) withContext(Dispatchers.Main) {
-                            android.widget.Toast.makeText(ctx, ctx.getString(R.string.stage_add_app_failed), android.widget.Toast.LENGTH_SHORT).show()
-                            if (ui.stageRequested && !ui.stage.busy && !ui.hasAnyOpenOverlay()) ui.openStageAppPicker()
-                        }
+                val stageGroup = ui.stage.groups?.activeId?.takeIf { ui.stageRequested }
+                val assist = ui.stage.pickerSplitAssist ?: ui.stage.splitAssist
+                if (ui.stageRequested) {
+                    if (stageGroup == null || !StageOverlayPolicy.from(ui, status.connected, hasFullscreenWindow).catalogDrag) return@DexAppDrawerPopover
+                    ui.showAppDrawer = false
+                    if (assist != null && assist.groupId == stageGroup) {
+                        ui.stage.splitAssist = assist
+                        if (WorkspaceWindowActions.selectSplitCompanion(ui, entry.appKey, scene)) return@DexAppDrawerPopover
+                    }
+                    ui.stage.catalogDrop = StageCatalogDrop(entry.appKey, stageGroup, profileCode = profileCode)
+                } else {
+                    ui.showAppDrawer = false
+                    AppPrefs.recordAppLaunch(ctx, entry.appKey)
+                    scope.launch(Dispatchers.IO) {
+                        BridgeClient.openWindow(entry.pkg, entry.activityClass, profileCode, userId = entry.userId)
                     }
                 }
             },
@@ -217,8 +276,10 @@ internal fun BoxScope.WorkspaceOverlayHost(
             modifier = Modifier
                 .align(drawerAlignment)
                 .padding(start = drawerStartPadDp.dp, end = drawerEndPadDp.dp, top = drawerTopPadDp.dp, bottom = drawerBottomPadDp.dp)
-                .zIndex(10_020f),
+                .zIndex(10_020f)
+                .graphicsLayer { alpha = if (catalogDrag.item != null) 0f else 1f },
         )
+        }
     }
 
     // Notification Center & Heads-Up Banner (anchors to Top Bar or active Dock edge)
@@ -723,8 +784,8 @@ private fun BoxScope.WorkspaceUtilityModalsHost(
             title = stringResource(R.string.workspace_exit_dex_title),
             subtitle = stringResource(R.string.workspace_exit_dex_sub),
             confirmLabel = stringResource(R.string.exit_app_save_and_exit),
-            openWindowCount = scene.windows.size,
-            busy = ui.savingOnExit,
+            openWindowCount = scene.windows.size + ui.stage.groups?.groups.orEmpty().sumOf { it.deferred.size },
+            busy = ui.savingOnExit || ui.stage.busy,
             onDismiss = { if (!ui.savingOnExit) ui.showExitSlotModal = false },
             onExitWithoutSaving = {
                 if (!ui.savingOnExit) {
@@ -735,6 +796,7 @@ private fun BoxScope.WorkspaceUtilityModalsHost(
             onSaveToSlotAndExit = { slotId, saveLayout ->
                 if (!ui.savingOnExit) {
                     ui.savingOnExit = true
+                    val stageSnapshot = captureStageSlot(ui, scene, ctx)
                     scope.launch(Dispatchers.IO) {
                         BridgeClient.pullDaemonWindowBoundsSync()
                         val saved = io.github.lengsukq.opaldesk.prefs.ProfileConfigStore.saveWorkingToSlot(
@@ -743,6 +805,7 @@ private fun BoxScope.WorkspaceUtilityModalsHost(
                             scene = scene,
                             saveCurrentLayout = saveLayout,
                             bindTargetKey = currentTargetKey,
+                            stageSnapshot = stageSnapshot,
                         )
                         withContext(Dispatchers.Main) {
                             ui.savingOnExit = false

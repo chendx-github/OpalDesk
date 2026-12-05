@@ -1,5 +1,7 @@
 package io.github.lengsukq.opaldesk.compositor
 
+import io.github.lengsukq.opaldesk.ui.OpalShapes
+
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateIntOffsetAsState
 import androidx.compose.animation.core.animateIntSizeAsState
@@ -33,7 +35,7 @@ internal fun AnimatedSnapPreview(rect: WindowRect?, modifier: Modifier = Modifie
     val position by animateIntOffsetAsState(IntOffset(target.left, target.top), tween(145, easing = DesktopMotion.Ease), label = "snapPosition")
     val size by animateIntSizeAsState(IntSize(target.width.coerceAtLeast(1), target.height.coerceAtLeast(1)), tween(145, easing = DesktopMotion.Ease), label = "snapSize")
     if (alpha <= .001f && rect == null) return
-    val shape = RoundedCornerShape(14.dp)
+    val shape = OpalShapes.window
     Box(modifier.offset { position }.size(with(density) { size.width.toDp() }, with(density) { size.height.toDp() })
         .graphicsLayer { this.alpha = alpha }.clip(shape)
         .background(OpalPalette.AccentBlue.copy(alpha = .18f))

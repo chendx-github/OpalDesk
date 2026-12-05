@@ -108,7 +108,7 @@ internal fun BoxScope.WorkspaceWindowLayer(
     val phoneTrackpadVisible by ExternalTrackpadBridge.phoneTrackpadVisibleFlow.collectAsState()
     val dockPinnedPkgs by AppPrefs.dockPinnedFlow.collectAsState()
     val normalDockVisible by AppPrefs.dockVisibleFlow.collectAsState()
-    val stagePrefs by remember(ctx) { io.github.lengsukq.opaldesk.prefs.StageModePrefs.observe(ctx) }.collectAsState()
+    val stagePrefs by remember(ctx) { io.github.lengsukq.opaldesk.prefs.StageModePrefs.observe(ctx) }.collectAsState(initial = io.github.lengsukq.opaldesk.prefs.StageModePrefs.current(ctx))
     val dockVisible = stagePrefs.dockVisible(ui.stageRequested, normalDockVisible)
     val dockOpacity by AppPrefs.dockOpacityFlow.collectAsState()
     val dockScale by AppPrefs.dockScaleFlow.collectAsState()
@@ -131,8 +131,8 @@ internal fun BoxScope.WorkspaceWindowLayer(
     )
     // Portrait uses a top rail; landscape retains the existing side rail.
     val stageTopRail = StageWorkspaceLayout.usesTopRail(canvasW, canvasH)
-    val stageRailWidthDp = minOf(if (isCompactWidth) 84f else 112f,
-        ((canvasW - 260f) / density.density - dockEdgeInsets.left - dockEdgeInsets.right - 24f).coerceAtLeast(48f))
+    val stageRailWidthDp = StageWorkspaceLayout.railWidthDp(canvasW, density.density, isCompactWidth,
+        dockEdgeInsets.left, dockEdgeInsets.right)
     val stageOverlayRail = StageWorkspaceLayout.usesOverlayRail(canvasW, canvasH, stagePrefs.autoHideRail,
         density.density, effectiveTopWorkInsetDp, dockEdgeInsets.bottom)
     val stageRailReservationDp = if (stageTopRail) StageWorkspaceLayout.TOP_RAIL_HEIGHT_DP else stageRailWidthDp
@@ -140,6 +140,7 @@ internal fun BoxScope.WorkspaceWindowLayer(
         StageWorkspaceLayout.workArea(canvasW, canvasH, density.density, if (stageOverlayRail) 0f else stageRailReservationDp, false,
             dockEdgeInsets.left, dockEdgeInsets.right, effectiveTopWorkInsetDp, dockEdgeInsets.bottom)
         else null
+    SideEffect { ui.stage.workArea = stageWorkArea }
     val notifications by io.github.lengsukq.opaldesk.notifications.OpalNotificationStore.notificationsFlow.collectAsState()
     val notifAccessGranted by io.github.lengsukq.opaldesk.notifications.OpalNotificationStore.accessGrantedFlow.collectAsState()
     val doNotDisturb by io.github.lengsukq.opaldesk.notifications.OpalNotificationStore.doNotDisturbFlow.collectAsState()
@@ -178,6 +179,7 @@ internal fun BoxScope.WorkspaceWindowLayer(
     val visibleIds = stableWindows.map { it.windowId }.toSet()
     var previousVisibleIds by remember { mutableStateOf(visibleIds) }
     val knownIds = scene.windows.map { it.windowId }.toSet()
+    LaunchedEffect(knownIds, status.connected) { WindowCloseMotion.reconcile(knownIds, status.connected) }
     var previousKnownIds by remember { mutableStateOf(knownIds) }
     val enteringIds = visibleIds - previousVisibleIds
     val restoringIds = enteringIds.intersect(previousKnownIds)
@@ -194,7 +196,7 @@ internal fun BoxScope.WorkspaceWindowLayer(
     }
     SideEffect { exitMotionStore.visibleIds = if (status.connected && !ui.stage.busy) visibleIds else emptySet() }
     WindowExitMotionLayer(exitMotionStore, visibleIds, status.connected && !ui.stage.busy, canvasW, canvasH,
-        effectiveDockPos, dockVisible && !dockCustom.orbMode, knownIds,
+        effectiveDockPos, dockVisible && !dockCustom.orbMode,
         scene.windows.filter { it.isMinimized }.map { it.windowId }.toSet())
     for (win in stableWindows) {
         key(win.windowId) {
@@ -222,15 +224,8 @@ internal fun BoxScope.WorkspaceWindowLayer(
                     onStageMinimize = if (ui.stageRequested && ui.stage.groups?.active?.windows?.contains(win.windowId) == true) ({
                         if (!ui.stage.busy) ui.stage.moveRequest = win.windowId to StageTaskGroups.NEW_GROUP_TARGET
                     }) else null,
-                    onStageSnap = { presentation, rect ->
-                        val group = ui.stage.groups?.active
-                        val area = stageWorkArea
-                        if (group != null && area != null && group.windows == setOf(win.windowId) &&
-                            presentation in setOf(BridgeProtocol.Presentation.SNAP_LEFT, BridgeProtocol.Presentation.SNAP_RIGHT) && rect != area) {
-                            val other = if (presentation == BridgeProtocol.Presentation.SNAP_LEFT) BridgeProtocol.Presentation.SNAP_RIGHT else BridgeProtocol.Presentation.SNAP_LEFT
-                            ui.stage.splitAssist = StageSplitAssist(group.id, win.windowId, rect,
-                                StageWorkspaceLayout.snap(area, other, with(density) { 8.dp.roundToPx() }))
-                        } else ui.stage.splitAssist = null
+                    onStageSnap = { presentation, _ ->
+                        WorkspaceWindowActions.requestSnap(ui, win.windowId, presentation)
                     },
                     onStageDrop = { root ->
                         val groups = ui.stage.groups

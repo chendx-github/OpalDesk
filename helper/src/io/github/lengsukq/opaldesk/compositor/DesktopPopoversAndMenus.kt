@@ -1,5 +1,7 @@
 package io.github.lengsukq.opaldesk.compositor
 
+import io.github.lengsukq.opaldesk.ui.OpalShapes
+
 import android.os.SystemClock
 import io.github.lengsukq.opaldesk.ui.desktopPanelEntrance
 import io.github.lengsukq.opaldesk.ui.desktopMotionClick
@@ -75,7 +77,7 @@ fun WindowTilingPopover(
     enabledLayout: (WindowTilingLayout) -> Boolean = { true },
     stageMode: Boolean = false,
 ) {
-    val shape = RoundedCornerShape(22.dp)
+    val shape = OpalShapes.panel
     val layouts = listOf(
         WindowTilingLayout.SPLIT_2_COLS,
         WindowTilingLayout.SPLIT_2_MAIN_SIDE,
@@ -149,7 +151,7 @@ internal fun TilingPresetTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val tileShape = RoundedCornerShape(14.dp)
+    val tileShape = OpalShapes.control
     Column(
         modifier = modifier
             .clip(tileShape)
@@ -202,7 +204,7 @@ fun TaskbarContextMenuPopover(
     val profileState by ProfileConfigStore.stateFlow.collectAsState()
     val cropDp = profileState.workingConfig.appTopCropDps[pkg] ?: 0
     val isCropTop = cropDp > 0
-    val shape = RoundedCornerShape(18.dp)
+    val shape = OpalShapes.panel
     val dockFull = !isPinnedToDock && dockPinnedCount >= AppPrefs.MAX_DOCK_PINNED
     Column(
         modifier = modifier
@@ -363,7 +365,7 @@ fun DesktopWallpaperContextMenu(
             Color(0xFFE9EEF6) to Color(0xFFCBD5E1),
         )
     }
-    val shape = RoundedCornerShape(18.dp)
+    val shape = OpalShapes.panel
     Column(
         modifier = modifier
             .width(248.dp)

@@ -347,7 +347,7 @@ fun OpalText(
 @Composable
 fun OpalGlassCard(
     modifier: Modifier = Modifier,
-    cornerRadius: Dp = 12.dp,
+    cornerRadius: Dp = OpalShapes.cardRadius,
     fillColor: Color = OpalPalette.GlassSurface,
     borderColor: Color = OpalPalette.BorderSubtle,
     contentPadding: PaddingValues = PaddingValues(16.dp),
@@ -374,7 +374,7 @@ fun OpalButton(
     enabled: Boolean = true,
     compact: Boolean = false,
 ) {
-    val shape = RoundedCornerShape(if (compact) 6.dp else 8.dp)
+    val shape = OpalShapes.capsule
     val bg = when {
         !enabled -> OpalPalette.ChipFill
         filled -> accent
@@ -424,7 +424,7 @@ fun OpalTextInput(
 ) {
     val colors = LocalOpalColors.current
     val hostView = LocalView.current
-    val shape = RoundedCornerShape(11.dp)
+    val shape = if (singleLine) OpalShapes.capsule else OpalShapes.control
     var fieldFocused by remember { mutableStateOf(false) }
     DisposableEffect(Unit) {
         onDispose {
@@ -499,7 +499,7 @@ fun OpalSwitchRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(OpalShapes.control)
             .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onCheckedChange)
             .padding(vertical = 8.dp, horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -544,7 +544,7 @@ fun OpalSegmentedRow(
 ) {
     if (options.isEmpty()) return
     val colors = LocalOpalColors.current
-    val shape = RoundedCornerShape(9.dp)
+    val shape = OpalShapes.capsule
     val validSelection = selectedIndex in options.indices && selectedIndex !in disabledIndices
     val animatedIndex = animateFloatAsState(selectedIndex.coerceIn(options.indices).toFloat(),
         tween(DesktopMotion.ENTER, easing = DesktopMotion.Ease), label = "segmentPosition")
@@ -565,7 +565,7 @@ fun OpalSegmentedRow(
                 val x = index * (itemWidth + gap)
                 val a = selectionAlpha.value
                 if (itemWidth > 0f && a > 0f) {
-                    val corner = CornerRadius(6.dp.toPx())
+                    val corner = CornerRadius(minOf(itemWidth, size.height) / 2f)
                     val bounds = Size(itemWidth, size.height)
                     drawRoundRect(colors.segmentedSelected.copy(alpha = colors.segmentedSelected.alpha * a), Offset(x, 0f), bounds, corner)
                     drawRoundRect(colors.segmentedSelectedBorder.copy(alpha = colors.segmentedSelectedBorder.alpha * a), Offset(x, 0f), bounds, corner,
@@ -577,7 +577,7 @@ fun OpalSegmentedRow(
         options.forEachIndexed { index, label ->
             val disabled = index in disabledIndices
             val selected = !disabled && index == selectedIndex
-            val pillShape = RoundedCornerShape(6.dp)
+            val pillShape = OpalShapes.capsule
             Box(
                 modifier = Modifier
                     .weight(1f)

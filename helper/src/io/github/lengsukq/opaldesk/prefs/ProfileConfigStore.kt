@@ -78,6 +78,7 @@ data class WorkspaceProfileConfig(
     val appTopCropDps: Map<String, Int> = emptyMap(),
     val appWindowBounds: Map<String, SavedAppWindowBounds> = emptyMap(),
     val savedLayout: List<SavedLayoutWindow> = emptyList(),
+    val stageWorkspace: SavedStageWorkspace? = null,
 ) {
     val isLocalOnlySlot: Boolean
         get() = id == 0
@@ -103,6 +104,8 @@ data class ProfileStoreState(
     val hasUnsavedChanges: Boolean = false,
     val autoMatchTargetSlot: Boolean = true,
     val migratedLegacyResolution: Boolean = false,
+    val loadRevision: Long = 0L, // in-memory load event; saving is not a load
+    val stageRestoreRequested: Boolean = false,
 ) {
     val activeSavedSlot: WorkspaceProfileConfig
         get() = slots.firstOrNull { it.id == activeSlotId } ?: slots.first()
@@ -238,7 +241,7 @@ object ProfileConfigStore {
         val cur = _stateFlow.value
         if (!cur.autoMatchTargetSlot) return cur.workingConfig to false
         val targetSlotId = resolveSlotIdForTarget(target, cur)
-        if (targetSlotId == cur.activeSlotId && !cur.hasUnsavedChanges) {
+        if (targetSlotId == cur.activeSlotId) {
             return cur.workingConfig to false
         }
         val loaded = loadSlot(ctx, targetSlotId)
@@ -273,6 +276,7 @@ object ProfileConfigStore {
                 )
                 persistSlotsLocked(ctx, migratedState)
             }
+            _stateFlow.value = _stateFlow.value.copy(loadRevision = _stateFlow.value.loadRevision + 1)
             hydrated = true
             DesktopWidgetStore.switchSlot(ctx, _stateFlow.value.activeSlotId)
         }
@@ -354,6 +358,8 @@ object ProfileConfigStore {
                 activeSlotId = clamped,
                 workingConfig = target,
                 hasUnsavedChanges = false,
+                loadRevision = cur.loadRevision + 1,
+                stageRestoreRequested = false,
             )
             persistSlotsLocked(ctx, next)
             if (ctx != null) DesktopWidgetStore.switchSlot(ctx, clamped)
@@ -374,6 +380,25 @@ object ProfileConfigStore {
             _stateFlow.value = next
             updated
         }
+    }
+
+    /** Publish a settled workspace without writing disk or replacing a different loaded slot. */
+    fun updateWorkingStageWorkspace(revision: Long, snapshot: SavedStageWorkspace) = synchronized(lock) {
+        val cur = _stateFlow.value
+        if (cur.loadRevision != revision || cur.stageRestoreRequested || cur.workingConfig.stageWorkspace == snapshot) return@synchronized
+        _stateFlow.value = cur.copy(workingConfig = cur.workingConfig.copy(stageWorkspace = snapshot), hasUnsavedChanges = true)
+    }
+
+    fun requestStageRestore(slotId: Int): Boolean = synchronized(lock) {
+        val cur = _stateFlow.value
+        if (cur.activeSlotId != slotId || cur.activeSavedSlot.stageWorkspace?.groups.isNullOrEmpty()) return@synchronized false
+        _stateFlow.value = cur.copy(loadRevision = cur.loadRevision + 1, stageRestoreRequested = true)
+        true
+    }
+
+    fun consumeStageRestore(revision: Long) = synchronized(lock) {
+        val cur = _stateFlow.value
+        if (cur.loadRevision == revision && cur.stageRestoreRequested) _stateFlow.value = cur.copy(stageRestoreRequested = false)
     }
 
     fun renameSlot(ctx: Context?, slotId: Int, newName: String): WorkspaceProfileConfig {
@@ -591,6 +616,7 @@ object ProfileConfigStore {
         saveCurrentLayout: Boolean = true,
         customSlotName: String? = null,
         bindTargetKey: String? = null,
+        stageSnapshot: SavedStageWorkspace? = null,
     ): WorkspaceProfileConfig {
         hydrate(ctx)
         val clamped = targetSlotId.coerceIn(0, SLOT_COUNT - 1)
@@ -600,8 +626,13 @@ object ProfileConfigStore {
             val existingTarget = cur.slots.firstOrNull { it.id == clamped } ?: defaultSlots()[clamped]
             val resolvedName = customSlotName?.trim()?.take(24)?.takeIf { it.isNotEmpty() } ?: existingTarget.name
 
+            val stage = stageSnapshot ?: cur.workingConfig.stageWorkspace
+            val nextStage = StageWorkspaceCodec.forSave(stage, existingTarget.stageWorkspace, saveCurrentLayout)
             val mergedBounds = LinkedHashMap(cur.workingConfig.appWindowBounds)
-            val nextLayout: List<SavedLayoutWindow> = if (saveCurrentLayout && scene != null && scene.windows.isNotEmpty()) {
+            val nextLayout: List<SavedLayoutWindow> = if (stage?.enabled == true) {
+                // Stage frames must not overwrite ordinary saved bounds.
+                existingTarget.savedLayout
+            } else if (saveCurrentLayout && scene != null && scene.windows.isNotEmpty()) {
                 ProfileConfigCodec.captureSceneLayoutWindows(scene).onEach { entry ->
                     mergedBounds[entry.pkg] = SavedAppWindowBounds(
                         leftRatio = entry.leftRatio,
@@ -631,6 +662,7 @@ object ProfileConfigStore {
                 boundTargets = nextTargetBindings.toList(),
                 appWindowBounds = mergedBounds,
                 savedLayout = nextLayout,
+                stageWorkspace = nextStage,
             )
             val nextSlots = cur.slots.map { p ->
                 when {

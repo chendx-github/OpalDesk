@@ -99,7 +99,7 @@ internal object ProfileConfigCodec {
     }
 
     fun toJson(state: ProfileStoreState): String = buildString(1024) {
-        append("{\"version\":2")
+        append("{\"version\":3")
         append(",\"activeProfileId\":").append(state.activeSlotId.coerceIn(0, ProfileConfigStore.SLOT_COUNT - 1))
         append(",\"autoMatchTargetSlot\":").append(state.autoMatchTargetSlot)
         append(",\"migratedLegacyResolution\":").append(state.migratedLegacyResolution)
@@ -172,6 +172,10 @@ internal object ProfileConfigCodec {
 
             append(",\"savedLayout\":")
             appendSavedLayoutJsonArray(this, p.savedLayout)
+            p.stageWorkspace?.let {
+                append(",\"stageWorkspace\":")
+                StageWorkspaceCodec.append(this, it)
+            }
             append('}')
         }
         append("]}")
@@ -274,6 +278,7 @@ internal object ProfileConfigCodec {
                         appTopCropDps = topCropMap,
                         appWindowBounds = boundsMap,
                         savedLayout = layoutList,
+                        stageWorkspace = StageWorkspaceCodec.parse(po.obj("stageWorkspace")),
                     )
                 }
             }

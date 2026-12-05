@@ -37,6 +37,7 @@ internal fun BridgeClient.openWindowImpl(
     right: Int,
     bottom: Int,
     userId: Int,
+    independent: Boolean = false,
 ): Int {
     val safeUserId = userId.coerceAtLeast(0)
     val svc = getService() ?: run {
@@ -45,7 +46,7 @@ internal fun BridgeClient.openWindowImpl(
     }
     val winId = transact(
         svc,
-        BridgeProtocol.Tx.OPEN_WINDOW,
+        if (independent) BridgeProtocol.Tx.OPEN_INDEPENDENT_WINDOW else BridgeProtocol.Tx.OPEN_WINDOW,
         oneway = false,
         writeArgs = { d ->
             d.writeString(pkg)
@@ -167,8 +168,17 @@ internal fun BridgeClient.resizeWindowDisplayOnewayImpl(windowId: Int, contentW:
 }
 
 internal fun BridgeClient.sendWindowActionAsyncImpl(windowId: Int, action: Int) {
-    if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper() &&
-        (action == BridgeProtocol.WinAction.MINIMIZE || action == BridgeProtocol.WinAction.CLOSE)) {
+    val onMain = android.os.Looper.myLooper() == android.os.Looper.getMainLooper()
+    if (onMain && action == BridgeProtocol.WinAction.CLOSE) {
+        if (io.github.lengsukq.opaldesk.compositor.WindowCloseMotion.begin(setOf(windowId)) { onFailure ->
+                ioExec.execute {
+                    val success = performWindowActionSync(windowId, action)
+                    if (!success) onFailure()
+                    refreshSceneSnapshot()
+                }
+            }) return
+    }
+    if (onMain && action == BridgeProtocol.WinAction.MINIMIZE) {
         sceneFlow.value.visibleWindows.firstOrNull { it.windowId == windowId }?.let {
             io.github.lengsukq.opaldesk.compositor.WindowExitMotionRegistry.capture(it, action)
         }
@@ -330,21 +340,25 @@ internal fun BridgeClient.updateCompositorConfigAsyncImpl(
 }
 
 internal fun BridgeClient.closeAllWindowsAsyncImpl(removeTasks: Boolean) {
-    if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
-        sceneFlow.value.visibleWindows.take(6).forEach {
-            io.github.lengsukq.opaldesk.compositor.WindowExitMotionRegistry.capture(it, BridgeProtocol.WinAction.CLOSE)
+    fun submit(onFailure: () -> Unit) {
+        ioExec.execute {
+            val svc = getService()
+            if (svc == null) {
+                onFailure()
+                return@execute
+            }
+            val result = transact(
+                svc,
+                BridgeProtocol.Tx.CLOSE_ALL_WINDOWS,
+                oneway = false,
+                writeArgs = { d -> d.writeInt(if (removeTasks) 1 else 0) },
+            ) { it.readInt() }
+            if (result == null) onFailure()
+            refreshSceneSnapshot()
         }
     }
-    ioExec.execute {
-        val svc = getService() ?: return@execute
-        transact(
-            svc,
-            BridgeProtocol.Tx.CLOSE_ALL_WINDOWS,
-            oneway = false,
-            writeArgs = { d -> d.writeInt(if (removeTasks) 1 else 0) },
-        ) { it.readInt() }
-        refreshSceneSnapshot()
-    }
+    val ids = sceneFlow.value.visibleWindows.map { it.windowId }.toSet()
+    if (!io.github.lengsukq.opaldesk.compositor.WindowCloseMotion.begin(ids, closeAll = true, submit = ::submit)) submit {}
 }
 
 internal fun BridgeClient.restoreSavedLayoutAsyncImpl(

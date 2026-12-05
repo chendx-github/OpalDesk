@@ -1,8 +1,8 @@
 package io.github.lengsukq.opaldesk.prefs
 
 import android.content.Context
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 enum class StageBarVisibility { FOLLOW, SHOW, HIDE, AUTO_HIDE }
 
@@ -16,24 +16,28 @@ data class StageModeConfig(val top: StageBarVisibility = StageBarVisibility.FOLL
     fun dockOrbMode(active: Boolean, normal: Boolean) = !active && normal
 }
 
+/** Legacy global preferences remain a fallback for older slots. */
 object StageModePrefs {
-    private val state = MutableStateFlow(StageModeConfig())
-    private var loaded = false
-    private fun prefs(ctx: Context) = ctx.applicationContext.getSharedPreferences("stage_mode_v1", Context.MODE_PRIVATE)
-    @Synchronized fun observe(ctx: Context): kotlinx.coroutines.flow.StateFlow<StageModeConfig> {
-        if (!loaded) {
-            val p = prefs(ctx)
-            fun get(key: String) = StageBarVisibility.entries.firstOrNull { it.name == p.getString(key, "") } ?: StageBarVisibility.FOLLOW
-            state.value = StageModeConfig(get("top"), get("dock"), p.getBoolean("autoHideRail", false))
-            loaded = true
-        }
-        return state.asStateFlow()
+    private fun legacy(ctx: Context): StageModeConfig {
+        val p = ctx.applicationContext.getSharedPreferences("stage_mode_v1", Context.MODE_PRIVATE)
+        fun get(key: String, fallback: StageBarVisibility) =
+            StageBarVisibility.entries.firstOrNull { it.name == p.getString(key, "") } ?: fallback
+        return StageModeConfig(get("top", StageBarVisibility.FOLLOW), get("dock", StageBarVisibility.AUTO_HIDE), p.getBoolean("autoHideRail", false))
     }
-    @Synchronized fun update(ctx: Context, transform: (StageModeConfig) -> StageModeConfig) {
-        observe(ctx)
-        val next = transform(state.value)
-        prefs(ctx).edit().putString("top", next.top.name).putString("dock", next.dock.name)
-            .putBoolean("autoHideRail", next.autoHideRail).apply()
-        state.value = next
+
+    fun current(ctx: Context): StageModeConfig = ProfileConfigStore.workingConfig.stageWorkspace?.config ?: legacy(ctx)
+
+    fun observe(ctx: Context): kotlinx.coroutines.flow.Flow<StageModeConfig> {
+        val fallback = legacy(ctx)
+        return ProfileConfigStore.stateFlow.map { it.workingConfig.stageWorkspace?.config ?: fallback }.distinctUntilChanged()
+    }
+
+    fun update(ctx: Context, transform: (StageModeConfig) -> StageModeConfig) {
+        ProfileConfigStore.hydrate(ctx)
+        val fallback = legacy(ctx)
+        ProfileConfigStore.updateWorkingConfig {
+            val stage = it.stageWorkspace ?: SavedStageWorkspace(config = fallback)
+            it.copy(stageWorkspace = stage.copy(config = transform(stage.config)))
+        }
     }
 }

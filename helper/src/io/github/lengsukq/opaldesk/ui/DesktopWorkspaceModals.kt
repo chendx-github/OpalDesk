@@ -183,7 +183,7 @@ private fun ExitSlotSummaryBanner(
     busy: Boolean,
     onTogglePicker: () -> Unit,
 ) {
-    val summaryShape = RoundedCornerShape(13.dp)
+    val summaryShape = OpalShapes.control
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -231,7 +231,7 @@ private fun ExitSlotPickerList(
     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
         slots.forEach { slot ->
             val selected = slot.id == selectedSlotId
-            val rowShape = RoundedCornerShape(11.dp)
+            val rowShape = OpalShapes.control
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -449,8 +449,8 @@ fun DexDpiSettingsPopover(
     val openByPkg = remember(openWindows) { openWindows.associateBy { it.pkg } }
     val distinctOpenWindows = remember(openWindows) { openWindows.distinctBy { it.pkg } }
 
-    val shape = RoundedCornerShape(20.dp)
-    val cardShape = RoundedCornerShape(12.dp)
+    val shape = OpalShapes.panel
+    val cardShape = OpalShapes.card
 
     Column(
         modifier = modifier

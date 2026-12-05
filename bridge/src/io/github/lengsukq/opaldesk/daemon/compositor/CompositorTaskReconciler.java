@@ -64,6 +64,7 @@ final class CompositorTaskReconciler {
             VirtualDisplayPool.RebindResult rebind;
             String pkg, cls;
             int userId, prevTaskId, newDisplayId;
+            boolean independent;
             synchronized (lock) {
                 WindowSession ws = sessionsById.get(winId);
                 Object surf = attachedSurfaces.get(winId);
@@ -79,15 +80,17 @@ final class CompositorTaskReconciler {
                 cls = ws.activityClass;
                 userId = ws.userId;
                 prevTaskId = ws.taskId;
+                independent = ws.independentTask;
                 newDisplayId = rebind.newLease.displayId;
                 dispatcher.markDirtyAndNotifyLocked();
             }
             try {
-                int movedTid = runtimeBridge.launchOrMoveFullscreenApp(pkg, cls, userId, newDisplayId, prevTaskId);
+                int movedTid = independent ? runtimeBridge.launchIndependentFullscreenApp(pkg, cls, userId, newDisplayId, prevTaskId)
+                        : runtimeBridge.launchOrMoveFullscreenApp(pkg, cls, userId, newDisplayId, prevTaskId);
                 if (movedTid > 0) {
                     synchronized (lock) {
                         WindowSession ws = sessionsById.get(winId);
-                        if (ws != null && ws.displayId == newDisplayId) {
+                        if (ws != null && ws.displayId == newDisplayId && !claimedBySiblingLocked(winId, movedTid)) {
                             ws.taskId = movedTid;
                             dispatcher.markDirtyAndNotifyLocked();
                         }
@@ -103,8 +106,13 @@ final class CompositorTaskReconciler {
         return migrated;
     }
 
+    private boolean claimedBySiblingLocked(int windowId, int taskId) {
+        return taskId > 0 && sessionsById.values().stream().anyMatch(w -> w.windowId != windowId && w.taskId == taskId);
+    }
+
     void reconcileWindowAfterBack(int windowId) {
         int displayId, taskId, userId;
+        boolean independent;
         String pkg;
         synchronized (lock) {
             WindowSession ws = sessionsById.get(windowId);
@@ -113,12 +121,14 @@ final class CompositorTaskReconciler {
             taskId = ws.taskId;
             pkg = ws.pkg;
             userId = ws.userId;
+            independent = ws.independentTask;
         }
-        int visibleTid = runtimeBridge.findTopVisibleTaskIdOnDisplay(displayId, pkg, userId);
+        int visibleTid = independent ? runtimeBridge.findOwnedVisibleTask(displayId, pkg, userId, taskId)
+                : runtimeBridge.findTopVisibleTaskIdOnDisplay(displayId, pkg, userId);
         if (visibleTid > 0) {
             synchronized (lock) {
                 WindowSession ws = sessionsById.get(windowId);
-                if (ws != null) {
+                if (ws != null && ws.displayId == displayId && !claimedBySiblingLocked(windowId, visibleTid)) {
                     ws.emptyDisplayTicks = 0;
                     ws.emptySinceMs = 0L;
                     if (ws.taskId != visibleTid) {
@@ -145,6 +155,7 @@ final class CompositorTaskReconciler {
         List<Integer> checkTaskIds = new ArrayList<>();
         List<String> checkPkgs = new ArrayList<>();
         List<Integer> checkUserIds = new ArrayList<>();
+        List<Boolean> independentChecks = new ArrayList<>();
 
         synchronized (lock) {
             if (sessionsById.isEmpty()) return;
@@ -155,6 +166,7 @@ final class CompositorTaskReconciler {
                     checkTaskIds.add(ws.taskId);
                     checkPkgs.add(ws.pkg);
                     checkUserIds.add(ws.userId);
+                    independentChecks.add(ws.independentTask);
                 }
             }
         }
@@ -162,11 +174,14 @@ final class CompositorTaskReconciler {
         Set<Integer> aliveTids = runtimeBridge.collectAliveTaskIds();
         Map<Integer, Integer> discoveredVisibleTasks = new LinkedHashMap<>();
         Map<Integer, Boolean> stillRunningBg = new LinkedHashMap<>();
+        Map<Integer, Integer> checkedDisplays = new LinkedHashMap<>();
         for (int i = 0; i < checkWindowIds.size(); i++) {
             int wid = checkWindowIds.get(i);
             int dId = checkDisplayIds.get(i);
-            int topVisibleTid = runtimeBridge.findTopVisibleTaskIdOnDisplay(
-                    dId, checkPkgs.get(i), checkUserIds.get(i));
+            checkedDisplays.put(wid, dId);
+            int topVisibleTid = independentChecks.get(i)
+                    ? runtimeBridge.findOwnedVisibleTask(dId, checkPkgs.get(i), checkUserIds.get(i), checkTaskIds.get(i))
+                    : runtimeBridge.findTopVisibleTaskIdOnDisplay(dId, checkPkgs.get(i), checkUserIds.get(i));
             if (topVisibleTid > 0) {
                 discoveredVisibleTasks.put(wid, topVisibleTid);
             } else {
@@ -180,7 +195,8 @@ final class CompositorTaskReconciler {
             boolean dirty = false;
             for (WindowSession ws : sessionsById.values()) {
                 Integer liveTid = discoveredVisibleTasks.get(ws.windowId);
-                if (liveTid != null && liveTid > 0) {
+                if (liveTid != null && liveTid > 0 && checkedDisplays.get(ws.windowId) == ws.displayId
+                        && !claimedBySiblingLocked(ws.windowId, liveTid)) {
                     ws.emptyDisplayTicks = 0;
                     ws.emptySinceMs = 0L;
                     if (ws.taskId != liveTid) {

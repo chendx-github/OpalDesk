@@ -367,6 +367,52 @@ public final class AndroidDisplayDriver
     }
 
     @Override
+    public boolean supportsIndependentLaunch(String pkg, String cls, int userId) {
+        // If metadata cannot be verified for the target user, fail closed.
+        try {
+            Intent intent = resolveSafeLaunchIntent(pkg, cls, userId);
+            if (intent == null || intent.getComponent() == null || userId != 0) return false;
+            android.content.pm.ActivityInfo info = services.context.getPackageManager().getActivityInfo(intent.getComponent(), 0);
+            return (info.launchMode == android.content.pm.ActivityInfo.LAUNCH_MULTIPLE ||
+                    info.launchMode == android.content.pm.ActivityInfo.LAUNCH_SINGLE_TOP)
+                    && info.documentLaunchMode != android.content.pm.ActivityInfo.DOCUMENT_LAUNCH_NEVER
+                    && info.documentLaunchMode != android.content.pm.ActivityInfo.DOCUMENT_LAUNCH_INTO_EXISTING;
+        } catch (Exception e) { return false; }
+    }
+
+    @Override
+    public int launchIndependentFullscreenApp(String pkg, String cls, int userId, int displayId, int ownedTaskId) {
+        if (displayId <= 0 || PackagePolicy.isBlockedWindowPkg(pkg)) return CompositorEngine.LAUNCH_REJECTED;
+        int existing = taskApi.findExactTaskOnDisplay(displayId, pkg, userId);
+        if (existing > 0 && (ownedTaskId <= 0 || existing == ownedTaskId)) {
+            services.focusDisplay(displayId);
+            return existing;
+        }
+        if (ownedTaskId > 0) {
+            TaskApiAdapter.TaskCandidate owned = taskApi.inspectTaskById(ownedTaskId);
+            if (owned != null && owned.displayId != displayId) {
+                if (!taskApi.matchesTaskIdentity(ownedTaskId, pkg, userId)) return CompositorEngine.LAUNCH_REJECTED;
+                taskApi.moveRootTaskToDisplay(ownedTaskId, displayId);
+                if (taskApi.findExactTaskOnDisplay(displayId, pkg, userId) == ownedTaskId) return ownedTaskId;
+                return CompositorEngine.LAUNCH_REJECTED;
+            }
+        }
+        if (!supportsIndependentLaunch(pkg, cls, userId)) return CompositorEngine.LAUNCH_REJECTED;
+        Intent intent = resolveSafeLaunchIntent(pkg, cls, userId);
+        if (intent == null) return CompositorEngine.LAUNCH_REJECTED;
+        // Never recycle another package task, use CLEAR_TASK, or fall back to global task lookup.
+        intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_MULTIPLE_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION);
+        Bundle opts = TaskApiAdapter.makeFullscreenLaunchOptions(displayId).toBundle();
+        if (!startActivityWithAmFallback(intent, opts, displayId, false, userId)) return CompositorEngine.LAUNCH_REJECTED;
+        for (int i = 0; i < 10; i++) {
+            int task = taskApi.findExactTaskOnDisplay(displayId, pkg, userId);
+            if (task > 0) { services.focusDisplay(displayId); return task; }
+            SystemClock.sleep(50L);
+        }
+        return CompositorEngine.LAUNCH_REJECTED;
+    }
+
+    @Override
     public int launchOrMoveFullscreenApp(String pkg, String cls, int displayId, int existingTaskId) {
         return launchOrMoveFullscreenApp(pkg, cls, UserProfileAppPolicy.PRIMARY_USER_ID, displayId, existingTaskId);
     }
@@ -584,6 +630,16 @@ public final class AndroidDisplayDriver
     @Override
     public int findTopVisibleTaskIdOnDisplay(int displayId, String expectedPkg) {
         return taskApi.findTopVisibleTaskIdOnDisplay(displayId, expectedPkg);
+    }
+
+    @Override
+    public int findOwnedVisibleTask(int displayId, String pkg, int userId, int ownedTaskId) {
+        return taskApi.findExactVisibleTaskOnDisplay(displayId, pkg, userId, ownedTaskId);
+    }
+
+    @Override
+    public boolean taskIdentityMatches(int taskId, String pkg, int userId) {
+        return taskApi.matchesTaskIdentity(taskId, pkg, userId);
     }
 
     @Override

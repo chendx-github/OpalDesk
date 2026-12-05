@@ -28,17 +28,18 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 @Composable
-internal fun StageWorkspaceOverlays(ui: WorkspaceUiState, scene: CompositorScene, area: WindowRect, modifier: Modifier = Modifier) {
+internal fun StageWorkspaceOverlays(ui: WorkspaceUiState, scene: CompositorScene, area: WindowRect, modifier: Modifier = Modifier, interactive: Boolean = true) {
     val density = LocalDensity.current
     val group = ui.stage.groups?.active ?: return
     val windows = scene.visibleWindows.filter { it.windowId in group.windows && !it.isFullscreen }
-    val assist = ui.stage.splitAssist?.takeIf { it.groupId == group.id && windows.singleOrNull()?.windowId == it.anchorId }
-    LaunchedEffect(group.id, windows.map { it.windowId }, area) {
-        if (ui.stage.splitAssist != null && (assist == null || StageWorkspaceLayout.clamp(assist.vacant, area) != assist.vacant)) ui.stage.splitAssist = null
+    val frames = windows.associate { it.windowId to it.frame }
+    val assist = (ui.stage.splitAssist ?: ui.stage.pickerSplitAssist)?.takeIf { StageVacancyPolicy.matches(it, group.id, area, frames) }
+    LaunchedEffect(group.id, frames, area, ui.stage.busy) {
+        if (!ui.stage.busy && ui.stage.splitAssist != null && assist == null) ui.stage.splitAssist = null
     }
     Box(modifier.fillMaxSize()) {
-        if (assist != null) StageSplitAssistant(ui, scene, assist)
-        if (assist == null && windows.size == 2 && !ui.stage.busy) {
+        if (assist != null && !ui.stage.busy && ui.stage.pendingSplit == null) StageSplitAssistant(ui, scene, assist, interactive)
+        if (interactive && assist == null && windows.size == 2 && !ui.stage.busy) {
             val (left, right) = windows.sortedBy { it.frame.left }
             val l = left.frame
             val r = right.frame
@@ -55,48 +56,70 @@ internal fun StageWorkspaceOverlays(ui: WorkspaceUiState, scene: CompositorScene
 }
 
 @Composable
-private fun StageSplitAssistant(ui: WorkspaceUiState, scene: CompositorScene, assist: StageSplitAssist) {
+private fun StageSplitAssistant(ui: WorkspaceUiState, scene: CompositorScene, assist: StageSplitAssist, interactive: Boolean) {
+    val occupiedKeys = remember(scene.windows, assist.occupied) {
+        scene.windows.filter { it.windowId in assist.occupied }.map { it.appKey }.toSet()
+    }
+    val recent = remember(scene.windows) { scene.windows.sortedByDescending { it.zOrder }.map { it.appKey }.distinct() }
+    var search by remember(assist.groupId, assist.anchorId) { mutableStateOf("") }
+    val apps = remember(ui.allApps, occupiedKeys, recent, search) {
+        ui.allApps.filter { it.appKey !in occupiedKeys && (search.isBlank() || it.label.contains(search, true) || it.pkg.contains(search, true)) }
+            .sortedWith(compareBy<InstalledAppEntry> { recent.indexOf(it.appKey).let { i -> if (i < 0) Int.MAX_VALUE else i } }.thenBy { it.label.lowercase() })
+    }
+    assist.vacancies.forEach { slot ->
+        key(slot) {
+            StageVacancyPicker(slot, apps, search, { search = it },
+                onDismiss = {
+                    if (!interactive) return@StageVacancyPicker
+                    val remaining = assist.vacancies - slot
+                    ui.stage.splitAssist = if (remaining.isEmpty()) null else assist.copy(vacancies = remaining)
+                },
+                onSelect = { app -> if (interactive) WorkspaceWindowActions.selectSplitCompanion(ui, app.appKey, scene, slot) })
+        }
+    }
+}
+
+@Composable
+private fun StageVacancyPicker(slot: WindowRect, apps: List<InstalledAppEntry>, search: String,
+    onSearch: (String) -> Unit, onDismiss: () -> Unit, onSelect: (InstalledAppEntry) -> Unit) {
     val density = LocalDensity.current
     val ctx = LocalContext.current
     val zh = ctx.resources.configuration.locales[0].language == "zh"
-    val anchorKey = scene.windows.firstOrNull { it.windowId == assist.anchorId }?.appKey
-    val recent = remember(scene.windows) { scene.windows.sortedByDescending { it.zOrder }.map { it.appKey }.distinct() }
-    var search by remember(assist) { mutableStateOf("") }
-    val apps = remember(ui.allApps, anchorKey, recent, search) {
-        ui.allApps.filter { it.appKey != anchorKey && (search.isBlank() || it.label.contains(search, true) || it.pkg.contains(search, true)) }
-            .sortedWith(compareBy<InstalledAppEntry> { recent.indexOf(it.appKey).let { i -> if (i < 0) Int.MAX_VALUE else i } }.thenBy { it.label.lowercase() })
-    }
-    val shape = RoundedCornerShape(16.dp)
-    Column(Modifier.offset { IntOffset(assist.vacant.left, assist.vacant.top) }
-        .size(with(density) { assist.vacant.width.toDp() }, with(density) { assist.vacant.height.toDp() })
+    val width = with(density) { slot.width.toDp() }
+    val height = with(density) { slot.height.toDp() }
+    val compact = width < 240.dp || height < 220.dp
+    val shape = OpalShapes.card
+    Column(Modifier.offset { IntOffset(slot.left, slot.top) }
+        .size(width, height)
         .desktopPanelEntrance(travelDp = 5f)
         .liquidGlassSurface(shape, fill = OpalPalette.LiquidPopoverFill, rim = OpalPalette.LiquidGlassRim, elevation = 8.dp)
-        .clip(shape).padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        .clip(shape).padding(if (compact) 6.dp else 12.dp),
+        verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 10.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                OpalText(if (zh) "选择另一侧应用" else "Choose another app", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-                OpalText(if (zh) "加入当前任务组" else "Add to this stage", color = OpalPalette.TextSecondary, fontSize = 11.sp)
+                OpalText(if (zh) "选择应用" else "Choose app", fontWeight = FontWeight.SemiBold, fontSize = if (compact) 12.sp else 15.sp, maxLines = 1)
+                if (!compact) OpalText(if (zh) "加入当前任务组" else "Add to this stage", color = OpalPalette.TextSecondary, fontSize = 11.sp)
             }
-            OpalGlyphButton(ChromeGlyph.CLOSE, size = 26.dp, onClick = { ui.stage.splitAssist = null })
+            OpalGlyphButton(ChromeGlyph.CLOSE, size = if (compact) 22.dp else 26.dp, onClick = onDismiss)
         }
-        OpalTextInput(value = search, onValueChange = { search = it }, placeholder = if (zh) "搜索应用" else "Search apps", modifier = Modifier.fillMaxWidth())
-        LazyVerticalGrid(columns = GridCells.Adaptive(82.dp), modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (height >= 160.dp) OpalTextInput(value = search, onValueChange = onSearch, placeholder = if (zh) "搜索应用" else "Search apps", modifier = Modifier.fillMaxWidth())
+        LazyVerticalGrid(columns = GridCells.Adaptive(if (compact) 52.dp else 82.dp), modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 8.dp)) {
             items(apps, key = { it.appKey }) { app ->
                 val icon by produceState<androidx.compose.ui.graphics.ImageBitmap?>(AppCatalogRepository.getCachedIcon(app.pkg, app.userId), app.appKey) {
                     value = AppCatalogRepository.loadAppIconAsync(ctx, app.pkg, app.userId, app.profileType)
                 }
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(OpalPalette.GlassSurface)
-                    .desktopMotionClick(onClick = {
-                        ui.stage.splitSelection = StageSplitSelection(assist, app.appKey)
-                        ui.stage.splitAssist = null
-                    }).padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    if (icon != null) DesktopStyledAppIcon(icon!!, app.label, Modifier.size(32.dp))
-                    else OpalGlyphIcon(ChromeGlyph.STAGE_MANAGER, size = 30.dp)
-                    OpalText(app.label, fontSize = 11.sp, maxLines = 1)
+                Column(Modifier.fillMaxWidth().clip(OpalShapes.compact).background(OpalPalette.GlassSurface)
+                    .desktopMotionClick(onClick = { onSelect(app) }).padding(if (compact) 4.dp else 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (icon != null) DesktopStyledAppIcon(icon!!, app.label, Modifier.size(if (compact) 24.dp else 32.dp))
+                    else OpalGlyphIcon(ChromeGlyph.STAGE_MANAGER, size = if (compact) 24.dp else 30.dp)
+                    OpalText(app.label, fontSize = if (compact) 10.sp else 11.sp, maxLines = 1)
                 }
             }
         }
-        if (apps.isEmpty()) OpalText(if (zh) "没有匹配的应用" else "No matching apps", color = OpalPalette.TextSecondary, fontSize = 11.sp)
+        if (apps.isEmpty() && !compact) OpalText(if (zh) "没有匹配的应用" else "No matching apps", color = OpalPalette.TextSecondary, fontSize = 11.sp)
     }
 }
 

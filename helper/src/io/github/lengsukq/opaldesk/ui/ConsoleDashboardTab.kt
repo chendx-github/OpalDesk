@@ -150,7 +150,7 @@ fun ConsoleDashboardTab(
             remote.connected -> OpalPalette.AccentEmerald
             else -> OpalPalette.AccentBlue
         }
-        val heroShape = RoundedCornerShape(12.dp)
+        val heroShape = OpalShapes.panel
         val heroBgBrush = OpalPalette.SolidPopoverFill
         Column(
             modifier = Modifier

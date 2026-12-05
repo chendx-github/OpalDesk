@@ -136,7 +136,9 @@ internal fun launchOrToggleDockAppAction(
     if (WorkspaceWindowActions.selectSplitCompanion(ui, appKey, scene)) return
     ui.dismissAllPopovers()
     val candidates = scene.windows.filter { it.pkg == pkg && it.userId == userId }
-    val existing = candidates.firstOrNull { it.focused && !it.isMinimized } ?: candidates.firstOrNull { !it.isMinimized } ?: candidates.firstOrNull()
+    val currentMembers = ui.stage.groups?.active?.windows.orEmpty()
+    val preferred = if (ui.stageRequested) candidates.filter { it.windowId in currentMembers }.ifEmpty { candidates } else candidates
+    val existing = preferred.firstOrNull { it.focused && !it.isMinimized } ?: preferred.firstOrNull { !it.isMinimized } ?: preferred.firstOrNull()
     if (existing != null && existing.focused && !existing.isMinimized) {
         if (ui.stageRequested && existing.windowId in ui.stage.groups?.active?.windows.orEmpty()) {
             ui.stage.moveRequest = existing.windowId to StageTaskGroups.NEW_GROUP_TARGET

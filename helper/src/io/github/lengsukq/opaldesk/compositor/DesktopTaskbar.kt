@@ -925,6 +925,7 @@ fun DexAppDrawerPopover(
     maxHeight: Dp = 460.dp,
     modifier: Modifier = Modifier,
     stageAddMode: Boolean = false,
+    stageDragEnabled: Boolean = false,
 ) {
     val launchCounts by AppPrefs.appLaunchCountsFlow.collectAsState()
 
@@ -956,9 +957,10 @@ fun DexAppDrawerPopover(
                 ?: InstalledAppEntry(item.pkg, item.activityClass, item.label, item.userId, item.profileType)
             onLaunch(entry, BridgeProtocol.Profile.AUTO)
         },
-        headerContent = if (stageAddMode) ({
-            OpalText(stringResource(R.string.stage_add_app_title), fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-            OpalText(stringResource(R.string.stage_add_app_hint), fontSize = 12.sp, color = OpalPalette.TextSecondary)
+        headerContent = if (stageAddMode || stageDragEnabled) ({
+            if (stageAddMode) OpalText(stringResource(R.string.stage_add_app_title), fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            OpalText(stringResource(if (stageDragEnabled) R.string.stage_catalog_drag_hint else R.string.stage_add_app_hint),
+                fontSize = 12.sp, color = OpalPalette.TextSecondary)
         }) else null,
         onContextApp = if (stageAddMode) null else ({ item, rootPos ->
             val entry = byKey[item.appKey]

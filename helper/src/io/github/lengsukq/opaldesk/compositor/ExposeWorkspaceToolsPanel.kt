@@ -1,5 +1,7 @@
 package io.github.lengsukq.opaldesk.compositor
 
+import io.github.lengsukq.opaldesk.ui.OpalShapes
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -54,8 +56,8 @@ internal fun ExposeWorkspaceToolsPanel(
     onExitDesktop: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val panelShape = RoundedCornerShape(22.dp)
-    val cardShape = RoundedCornerShape(15.dp)
+    val panelShape = OpalShapes.panel
+    val cardShape = OpalShapes.card
 
     Column(
         modifier = modifier

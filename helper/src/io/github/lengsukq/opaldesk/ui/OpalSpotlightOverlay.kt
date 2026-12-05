@@ -292,7 +292,7 @@ fun OpalSpotlightOverlay(
             safeTopInsetDp = safeTopInsetDp.value,
         ).dp
         val panelMaxH = (maxHeight - topOffset - 20.dp).coerceIn(240.dp, 600.dp)
-        val panelShape = RoundedCornerShape(16.dp)
+        val panelShape = OpalShapes.panel
 
         Column(
             modifier = Modifier
@@ -383,7 +383,7 @@ private fun SpotlightSearchHeader(
     onDismiss: () -> Unit,
 ) {
     val query = searchState.text.toString()
-    val capsuleShape = RoundedCornerShape(16.dp)
+    val capsuleShape = OpalShapes.capsule
     Row(
         modifier = Modifier
             .fillMaxWidth()

@@ -54,6 +54,12 @@ public final class CompositorEngine {
         default int launchOrMoveFullscreenApp(String pkg, String cls, int userId, int displayId, int existingTaskId) {
             return launchOrMoveFullscreenApp(pkg, cls, displayId, existingTaskId);
         }
+        default int launchIndependentFullscreenApp(String pkg, String cls, int userId, int displayId, int ownedTaskId) {
+            return LAUNCH_REJECTED;
+        }
+        default boolean supportsIndependentLaunch(String pkg, String cls, int userId) { return false; }
+        default int findOwnedVisibleTask(int displayId, String pkg, int userId, int ownedTaskId) { return -1; }
+        default boolean taskIdentityMatches(int taskId, String pkg, int userId) { return false; }
         default int relaunchFreshFullscreenApp(String pkg, String cls, int displayId) {
             return launchOrMoveFullscreenApp(pkg, cls, displayId, -1);
         }
@@ -196,16 +202,23 @@ public final class CompositorEngine {
     public int openOrFocusWindow(
             String pkg, String activityClass, int userId, int requestedProfileCode,
             int reqLeft, int reqTop, int reqRight, int reqBottom) {
+        return openOrFocusWindow(pkg, activityClass, userId, requestedProfileCode, reqLeft, reqTop, reqRight, reqBottom, false);
+    }
+
+    public int openOrFocusWindow(
+            String pkg, String activityClass, int userId, int requestedProfileCode,
+            int reqLeft, int reqTop, int reqRight, int reqBottom, boolean independent) {
         if (PackagePolicy.isBlockedWindowPkg(pkg)) return -1;
         int safeUserId = Math.max(0, userId);
         String safeCls = PackagePolicy.isValidClassName(activityClass) ? activityClass : "";
+        if (independent && !runtimeBridge.supportsIndependentLaunch(pkg, safeCls, safeUserId)) return LAUNCH_REJECTED;
         long now = System.currentTimeMillis();
 
         int existingWinId = -1;
         int liveSwitchDisplayId = -1;
         List<CompositorLayoutManager.PendingDisplayResize> pendingResizes = new ArrayList<>(1);
         synchronized (lock) {
-            WindowSession existing = findByPackageAndUserLocked(pkg, safeUserId);
+            WindowSession existing = independent ? null : findByPackageAndUserLocked(pkg, safeUserId);
             if (existing != null) {
                 boolean wasHidden = existing.isMinimized() || existing.isHibernated();
                 boolean clsChanged = !safeCls.isEmpty() && !safeCls.equals(existing.activityClass);
@@ -295,6 +308,12 @@ public final class CompositorEngine {
                     winId, pkg, safeUserId, profileType, safeCls, label, profile, initialFrame,
                     spec[0], spec[1], spec[2], now);
             created.presentation = initialPres;
+            created.independentTask = independent;
+            if (independent) {
+                for (WindowSession sibling : sessionsById.values()) {
+                    if (sibling.matchesApp(pkg, safeUserId)) sibling.independentTask = true;
+                }
+            }
             if (!BridgeProtocol.PRES_FLOATING.equals(initialPres)) {
                 DaemonConfig.SavedWindowBounds remembered = config.getSavedWindowBounds(pkg);
                 if (remembered != null) created.restoreFrame = remembered.toCanvasRect(canvasW, canvasH, canvasDpi, topBarInsetDp);
@@ -313,7 +332,7 @@ public final class CompositorEngine {
         if (surface == null) return -1;
         String pkgToLaunch, clsToLaunch;
         int userIdToLaunch, prevTaskId, assignedDisplayId;
-        boolean reusedExistingLease, forceExplicitLaunch;
+        boolean reusedExistingLease, forceExplicitLaunch, independentTask;
 
         synchronized (lock) {
             WindowSession ws = sessionsById.get(windowId);
@@ -363,6 +382,7 @@ public final class CompositorEngine {
             userIdToLaunch = ws.userId;
             prevTaskId = ws.taskId;
             assignedDisplayId = lease.displayId;
+            independentTask = ws.independentTask;
             forceExplicitLaunch = ws.pendingActivitySwitch;
             ws.pendingActivitySwitch = false;
             markDirtyAndNotifyLocked();
@@ -371,7 +391,19 @@ public final class CompositorEngine {
         int existingTopTid = (reusedExistingLease && !forceExplicitLaunch)
                 ? runtimeBridge.findTopVisibleTaskIdOnDisplay(assignedDisplayId, pkgToLaunch, userIdToLaunch) : -1;
         int launchedTid;
-        if (forceExplicitLaunch && !clsToLaunch.isEmpty()) {
+        if (independentTask) {
+            launchedTid = runtimeBridge.launchIndependentFullscreenApp(pkgToLaunch, clsToLaunch, userIdToLaunch, assignedDisplayId, prevTaskId);
+            synchronized (lock) {
+                if (launchedTid > 0) {
+                    for (WindowSession sibling : sessionsById.values()) {
+                        if (sibling.windowId != windowId && sibling.taskId == launchedTid) {
+                            launchedTid = LAUNCH_REJECTED;
+                            break;
+                        }
+                    }
+                }
+            }
+        } else if (forceExplicitLaunch && !clsToLaunch.isEmpty()) {
             launchedTid = runtimeBridge.launchExplicitActivityOnDisplay(pkgToLaunch, clsToLaunch, userIdToLaunch, assignedDisplayId);
         } else if (existingTopTid > 0) {
             runtimeBridge.focusDisplay(assignedDisplayId);
@@ -498,7 +530,7 @@ public final class CompositorEngine {
         int taskToRemove = -1, displayToRelease = -1, closeUserId = 0;
         String pkgToClose = null, pkgToReload = null, reloadCls = "";
         int reloadUserId = 0, reloadOldTaskId = -1, reloadDisplayId = -1;
-        boolean shouldForceStopPkg = false, allSurfacesNowDetached = false;
+        boolean shouldForceStopPkg = false, allSurfacesNowDetached = false, independentReload = false;
         boolean notifyDirtyAfterResize = false;
         List<CompositorLayoutManager.PendingDisplayResize> pendingResizes = new ArrayList<>(1);
 
@@ -555,7 +587,7 @@ public final class CompositorEngine {
                         pkgToClose = ws.pkg;
                         closeUserId = ws.userId;
                     }
-                    if (forceStopOnClose && ws.pkg != null && !ws.pkg.isEmpty()
+                    if (forceStopOnClose && !ws.independentTask && ws.pkg != null && !ws.pkg.isEmpty()
                             && !PackagePolicy.shouldSkipForceStopOnClose(ws.pkg)) {
                         boolean hasOther = false;
                         for (WindowSession other : sessionsById.values()) {
@@ -587,6 +619,15 @@ public final class CompositorEngine {
                     notifyDirtyAfterResize = true;
                     break;
                 case BridgeProtocol.WIN_ACTION_RELOAD_APP:
+                    independentReload = ws.independentTask || hasOtherWindowForSameAppLocked(ws);
+                    if (independentReload && (ws.displayId <= 0 ||
+                            !runtimeBridge.supportsIndependentLaunch(ws.pkg, ws.activityClass, ws.userId))) return false;
+                    if (ws.taskId > 0) {
+                        for (WindowSession sibling : sessionsById.values()) {
+                            if (sibling.windowId != windowId && sibling.taskId == ws.taskId) return false;
+                        }
+                        if (independentReload && !runtimeBridge.taskIdentityMatches(ws.taskId, ws.pkg, ws.userId)) return false;
+                    }
                     pkgToReload = ws.pkg; reloadUserId = ws.userId; reloadCls = ws.activityClass;
                     reloadDisplayId = ws.displayId; reloadOldTaskId = ws.taskId;
                     ws.taskId = -1; ws.lastLaunchAtMs = now; ws.lastActiveAtMs = now;
@@ -619,6 +660,9 @@ public final class CompositorEngine {
                 if (fallbackTid > 0) tasksToRemoveOnClose.add(fallbackTid);
             }
         }
+        synchronized (lock) {
+            for (WindowSession sibling : sessionsById.values()) tasksToRemoveOnClose.remove(sibling.taskId);
+        }
         for (int tid : tasksToRemoveOnClose) runtimeBridge.removeTask(tid);
         if (displayToRelease > 0) {
             vdPool.releaseLease(windowId);
@@ -630,19 +674,28 @@ public final class CompositorEngine {
         if (allSurfacesNowDetached) runtimeBridge.onAllClientSurfacesDetached();
         if (pkgToReload != null && !pkgToReload.isEmpty()) {
             if (reloadOldTaskId > 0) runtimeBridge.removeTask(reloadOldTaskId);
-            runtimeBridge.forceStopPackage(pkgToReload, reloadUserId);
+            if (!independentReload) runtimeBridge.forceStopPackage(pkgToReload, reloadUserId);
             if (reloadDisplayId > 0) {
-                int newTid = runtimeBridge.relaunchFreshFullscreenApp(pkgToReload, reloadCls, reloadUserId, reloadDisplayId);
+                int newTid = independentReload
+                        ? runtimeBridge.launchIndependentFullscreenApp(pkgToReload, reloadCls, reloadUserId, reloadDisplayId, -1)
+                        : runtimeBridge.relaunchFreshFullscreenApp(pkgToReload, reloadCls, reloadUserId, reloadDisplayId);
                 long relaunchedAt = System.currentTimeMillis();
                 synchronized (lock) {
                     WindowSession ws = sessionsById.get(windowId);
                     if (ws != null) {
                         ws.lastLaunchAtMs = relaunchedAt; ws.lastActiveAtMs = relaunchedAt;
                         ws.emptyDisplayTicks = 0; ws.emptySinceMs = 0L;
-                        if (newTid > 0) ws.taskId = newTid;
+                        if (newTid > 0) {
+                            for (WindowSession sibling : sessionsById.values()) {
+                                if (sibling.windowId != windowId && sibling.taskId == newTid) { newTid = LAUNCH_REJECTED; break; }
+                            }
+                        }
+                        if (newTid > 0 && ws.displayId == reloadDisplayId) ws.taskId = newTid;
+                        else newTid = LAUNCH_REJECTED;
                         markDirtyAndNotifyLocked();
-                    }
+                    } else newTid = LAUNCH_REJECTED;
                 }
+                if (independentReload && newTid <= 0) return false;
             }
         }
         return true;

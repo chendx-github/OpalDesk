@@ -1,5 +1,7 @@
 package io.github.lengsukq.opaldesk.compositor
 
+import io.github.lengsukq.opaldesk.ui.OpalShapes
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -53,7 +55,7 @@ fun WorkstationBrandMenuPopover(
     stageAvailable: Boolean = true,
     onToggleStage: () -> Unit = {},
 ) {
-    val shape = RoundedCornerShape(16.dp)
+    val shape = OpalShapes.card
     Column(
         modifier = modifier
             .width(224.dp)

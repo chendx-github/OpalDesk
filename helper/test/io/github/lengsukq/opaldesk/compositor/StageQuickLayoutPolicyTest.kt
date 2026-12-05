@@ -12,7 +12,7 @@ class StageQuickLayoutPolicyTest {
     @Test fun singleAppCanStartTwoWaySplit() {
         assertTrue(StageQuickLayoutPolicy.canApplyPreset(WindowTilingLayout.SPLIT_2_COLS, 1))
         assertTrue(StageQuickLayoutPolicy.canApplyPreset(WindowTilingLayout.SPLIT_2_MAIN_SIDE, 1))
-        assertFalse(StageQuickLayoutPolicy.canApplyPreset(WindowTilingLayout.SPLIT_4_GRID, 1))
+        assertTrue(StageQuickLayoutPolicy.canApplyPreset(WindowTilingLayout.SPLIT_4_GRID, 1))
         assertFalse(StageQuickLayoutPolicy.canApplyPreset(WindowTilingLayout.SPLIT_2_COLS, 0))
     }
 
