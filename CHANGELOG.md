@@ -6,6 +6,17 @@ All notable changes to **OpalDesk** will be documented in this file.
 
 ---
 
+## [1.0.33] - 2026-12-05
+
+- **Stage workspace:** independent task groups, responsive rail, layout memory, split-vacancy assistance, app catalog drag and drop, and profile-slot restoration.
+- **Desktop experience:** theme schemes, settings search, large rounded controls, refined window/Dock/overview motion and precision pointer controls.
+- **Stability:** instance ownership checks, launch confirmation, layout and overlay policies, deferred restore, daemon storage migration, and display/input synchronization.
+- **Companion clients:** Windows/macOS bootstrap compatibility, OpalCast geometry mapping, and Web input improvements.
+
+See the [bilingual release notes](scripts/v1.0.33-notes.md) for full details and compatibility limitations.
+
+---
+
 ## [1.0.32] - 2026-12-05
 
 ### Update reminders & stability

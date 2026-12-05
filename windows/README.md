@@ -2,7 +2,7 @@
 
 Windows 客户端面向 Windows 10/11 x64，基于 Tauri v2 与 WebView2。它复用 `site/cast/` 的 Web 接收界面，并通过 Rust 原生层增加局域网发现、证书信任、USB ADB 转发、文件与剪贴板等桌面集成。
 
-当前源码版本为 **1.0.31**。已发布安装包请查看 [GitHub Releases](https://github.com/lengsukq/OpalDesk/releases/latest)；发布构建版本可能暂时落后于仓库源码。
+当前源码版本为 **1.0.33**。已发布安装包请查看 [GitHub Releases](https://github.com/lengsukq/OpalDesk/releases/latest)；发布构建版本可能暂时落后于仓库源码。
 
 ## 功能
 
