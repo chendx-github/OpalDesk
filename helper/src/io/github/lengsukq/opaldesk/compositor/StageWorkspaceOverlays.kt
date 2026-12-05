@@ -24,7 +24,6 @@ import androidx.compose.ui.unit.sp
 import io.github.lengsukq.opaldesk.protocol.CompositorScene
 import io.github.lengsukq.opaldesk.protocol.WindowRect
 import io.github.lengsukq.opaldesk.ui.*
-import kotlin.math.abs
 import kotlin.math.roundToInt
 
 @Composable
@@ -39,17 +38,16 @@ internal fun StageWorkspaceOverlays(ui: WorkspaceUiState, scene: CompositorScene
     }
     Box(modifier.fillMaxSize()) {
         if (assist != null && !ui.stage.busy && ui.stage.pendingSplit == null) StageSplitAssistant(ui, scene, assist, interactive)
-        if (interactive && assist == null && windows.size == 2 && !ui.stage.busy) {
-            val (left, right) = windows.sortedBy { it.frame.left }
-            val l = left.frame
-            val r = right.frame
-            val gap = r.left - l.right
-            val tolerance = with(density) { 4.dp.roundToPx() }
-            if (gap >= 0 && gap <= with(density) { 24.dp.roundToPx() } &&
-                abs(l.left - area.left) <= tolerance && abs(r.right - area.right) <= tolerance &&
-                abs(l.top - area.top) <= tolerance && abs(r.top - area.top) <= tolerance &&
-                abs(l.bottom - area.bottom) <= tolerance && abs(r.bottom - area.bottom) <= tolerance) {
-                StageSplitDivider(area, l, r, gap, left.windowId, right.windowId) { ui.stage.frameRequest = it }
+        if (interactive && assist == null && !ui.stage.busy) {
+            val maxGap = with(density) { 24.dp.roundToPx() }
+            val boundaries = remember(area, frames, maxGap) { StageLinkedLayout.boundaries(area, frames, maxGap) }
+            boundaries.forEach { boundary ->
+                key(group.id, boundary.axis, boundary.negative.keys, boundary.positive.keys) {
+                    StageLinkedDivider(boundary) { desired ->
+                        if (ui.stage.groups?.active?.id == group.id && !ui.stage.busy)
+                            ui.stage.frameRequest = desired
+                    }
+                }
             }
         }
     }
@@ -124,36 +122,45 @@ private fun StageVacancyPicker(slot: WindowRect, apps: List<InstalledAppEntry>, 
 }
 
 @Composable
-private fun StageSplitDivider(area: WindowRect, left: WindowRect, right: WindowRect, gap: Int, leftId: Int, rightId: Int, onCommit: (Map<Int, WindowRect>) -> Unit) {
+private fun StageLinkedDivider(boundary: StageLinkedLayout.Boundary, onCommit: (Map<Int, WindowRect>) -> Unit) {
     val density = LocalDensity.current
-    val center = (left.right + right.left) / 2
-    var delta by remember(left, right) { mutableFloatStateOf(0f) }
-    var dragging by remember(left, right) { mutableStateOf(false) }
-    val pair = StageWorkspaceLayout.splitPair(area, center + delta.roundToInt(), gap) ?: return
+    val vertical = boundary.axis == StageLinkedLayout.Axis.X
+    var delta by remember(boundary) { mutableFloatStateOf(0f) }
+    var dragging by remember(boundary) { mutableStateOf(false) }
+    val preview = boundary.preview(delta.roundToInt())
     val latestCommit by rememberUpdatedState(onCommit)
     if (dragging) {
-        listOf(pair.first, pair.second).forEach { frame ->
+        preview.values.forEach { frame ->
             Box(Modifier.offset { IntOffset(frame.left, frame.top) }
                 .size(with(density) { frame.width.toDp() }, with(density) { frame.height.toDp() })
                 .clip(RoundedCornerShape(12.dp)).background(OpalPalette.AccentBlue.copy(alpha = .10f))
                 .border(1.5.dp, OpalPalette.AccentBlue.copy(alpha = .85f), RoundedCornerShape(12.dp)))
         }
     }
-    val width = 16.dp
-    val handleCenter = if (dragging) (pair.first.right + pair.second.left) / 2 else center
-    Box(Modifier.offset { IntOffset(center - with(density) { width.roundToPx() } / 2, area.top) }
-        .width(width).height(with(density) { area.height.toDp() })
-        .pointerHoverIcon(PointerIcon(android.view.PointerIcon.getSystemIcon(LocalContext.current, android.view.PointerIcon.TYPE_HORIZONTAL_DOUBLE_ARROW)))
-        .pointerInput(area, left, right, leftId, rightId) {
+    val thickness = 16.dp
+    val half = with(density) { thickness.roundToPx() } / 2
+    val span = with(density) { (boundary.spanEnd - boundary.spanStart).toDp() }
+    val cursor = if (vertical) android.view.PointerIcon.TYPE_HORIZONTAL_DOUBLE_ARROW
+        else android.view.PointerIcon.TYPE_VERTICAL_DOUBLE_ARROW
+    val offset = boundary.offset(delta.roundToInt())
+    Box(Modifier.offset {
+        if (vertical) IntOffset(boundary.center - half, boundary.spanStart)
+        else IntOffset(boundary.spanStart, boundary.center - half)
+    }.size(if (vertical) thickness else span, if (vertical) span else thickness)
+        .pointerHoverIcon(PointerIcon(android.view.PointerIcon.getSystemIcon(LocalContext.current, cursor)))
+        .pointerInput(boundary) {
             detectDragGestures(onDragStart = { dragging = true; delta = 0f },
-                onDrag = { change, amount -> change.consume(); delta += amount.x },
+                onDrag = { change, amount -> change.consume(); delta += if (vertical) amount.x else amount.y },
                 onDragCancel = { dragging = false; delta = 0f },
                 onDragEnd = {
-                    StageWorkspaceLayout.splitPair(area, center + delta.roundToInt(), gap)?.let { latestCommit(mapOf(leftId to it.first, rightId to it.second)) }
+                    if (boundary.offset(delta.roundToInt()) != 0) latestCommit(boundary.preview(delta.roundToInt()))
                     dragging = false; delta = 0f
                 })
         }, contentAlignment = Alignment.Center) {
-        Box(Modifier.offset { IntOffset(handleCenter - center, 0) }.width(4.dp).height(if (dragging) 50.dp else 36.dp).clip(RoundedCornerShape(4.dp))
+        val length = if (dragging) 50.dp else 36.dp
+        Box(Modifier.offset { if (vertical) IntOffset(offset, 0) else IntOffset(0, offset) }
+            .size(if (vertical) 4.dp else length, if (vertical) length else 4.dp)
+            .clip(RoundedCornerShape(4.dp))
             .background(if (dragging) OpalPalette.AccentBlue else OpalPalette.TextSecondary.copy(alpha = .65f)))
     }
 }
