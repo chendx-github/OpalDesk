@@ -356,7 +356,7 @@ public final class DisplayGeometryUtil {
     }
 
     public static int normalizeRotation(int rot) {
-        return ((rot % 4) + 4) % 4;
+        return io.github.lengsukq.opaldesk.input.DisplayGeometryCore.normalizeQuarterTurns(rot);
     }
 
     public static final int DISPLAY_MODE_DEX = 0;

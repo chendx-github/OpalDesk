@@ -126,6 +126,7 @@ android {
             manifest.srcFile("AndroidManifest.xml")
             java.directories.clear()
             java.directories.add("src")
+            java.directories.add("../shared/input/src")
             kotlin.directories.clear()
             kotlin.directories.add("src")
             res.directories.clear()

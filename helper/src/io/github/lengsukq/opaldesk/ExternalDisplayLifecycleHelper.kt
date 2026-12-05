@@ -219,12 +219,17 @@ internal fun createDirectTrackpadSink(
     override fun currentSurfaceHeightPx(): Int = dispatcher.currentSurfaceHeightPx()
     override fun currentCursorX(): Float = dispatcher.cursorPosState.value.x
     override fun currentCursorY(): Float = dispatcher.cursorPosState.value.y
-    override fun moveCursorBy(dxPx: Float, dyPx: Float) = activity.runOnUiThread { dispatcher.moveCursorBy(dxPx, dyPx) }
-    override fun setPrimaryButton(pressed: Boolean) = activity.runOnUiThread { dispatcher.setPrimaryButton(pressed) }
-    override fun tapPrimary() = activity.runOnUiThread { dispatcher.tapPrimary() }
-    override fun scrollAtCursor(hScroll: Float, vScroll: Float) = activity.runOnUiThread { dispatcher.scrollAtCursor(hScroll, vScroll) }
-    override fun hideCursor() = activity.runOnUiThread { dispatcher.hideCursor() }
-    override fun closeExternalDesktop() = activity.runOnUiThread {
+    private fun dispatchIfCurrent(action: () -> Unit) = activity.runOnUiThread {
+        if (!activity.isFinishing && !activity.isDestroyed && ExternalTrackpadBridge.isCurrentDirectSink(activity, this)) {
+            action()
+        }
+    }
+    override fun moveCursorBy(dxPx: Float, dyPx: Float) = dispatchIfCurrent { dispatcher.moveCursorBy(dxPx, dyPx) }
+    override fun setPrimaryButton(pressed: Boolean) = dispatchIfCurrent { dispatcher.setPrimaryButton(pressed) }
+    override fun tapPrimary() = dispatchIfCurrent { dispatcher.tapPrimary() }
+    override fun scrollAtCursor(hScroll: Float, vScroll: Float) = dispatchIfCurrent { dispatcher.scrollAtCursor(hScroll, vScroll) }
+    override fun hideCursor() = dispatchIfCurrent { dispatcher.hideCursor() }
+    override fun closeExternalDesktop() = dispatchIfCurrent {
         exitExternalDesktopByUser(activity, extDisplayId)
     }
 }

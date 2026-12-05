@@ -679,7 +679,10 @@ class ExternalDesktopActivity : ComponentActivity() {
         if (!session.isPhysicalDirectExtended) {
             directTrackpadSink?.let { ExternalTrackpadBridge.unregisterDirectSink(it) }
             directTrackpadSink = null
-        } else if (directTrackpadSink == null && directPointerDispatcher != null) {
+        } else if ((directTrackpadSink?.displayId != currentDisplayId ||
+                ExternalTrackpadBridge.getDirectSink() !== directTrackpadSink) && directPointerDispatcher != null) {
+            directPointerDispatcher?.hideCursor()
+            directTrackpadSink?.let { ExternalTrackpadBridge.unregisterDirectSink(it) }
             val sink = createDirectTrackpadSink(this, currentDisplayId, directPointerDispatcher!!)
             directTrackpadSink = sink
             ExternalTrackpadBridge.registerDirectSink(sink)

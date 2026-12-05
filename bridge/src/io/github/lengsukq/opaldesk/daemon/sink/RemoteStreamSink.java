@@ -19,7 +19,7 @@ import java.util.function.Consumer;
  * Prefers HEVC (video/hevc) with graceful fallback to H.264 (video/avc), enforces encoder alignment
  * queried from the selected codec, ultra-low-latency flags, dynamic ABR bitrate, and on-demand IDR.
  */
-public final class RemoteStreamSink implements DisplaySink {
+public final class RemoteStreamSink implements EncodedDisplaySink {
     public static final int CODEC_PREF_AUTO_HEVC = 0;
     public static final int CODEC_PREF_H264 = 1;
 
@@ -55,6 +55,7 @@ public final class RemoteStreamSink implements DisplaySink {
         }
         void onEncoderError(String reason);
         default void onEncoderRuntimeError(String reason) { onEncoderError(reason); }
+        default void onFirstVideoFrame() {}
     }
 
     /**
@@ -239,7 +240,9 @@ public final class RemoteStreamSink implements DisplaySink {
                 System.err.println(failLogTag + ": " + secondErr);
                 secondErr.printStackTrace();
                 if (listener != null) {
-                    listener.onEncoderError(failReasonPrefix + secondErr.getMessage());
+                    String reason = failReasonPrefix + secondErr.getMessage();
+                    if (swapper != null) listener.onEncoderRuntimeError(reason);
+                    else listener.onEncoderError(reason);
                 }
                 return null;
             }
@@ -253,9 +256,20 @@ public final class RemoteStreamSink implements DisplaySink {
         this.targetBitrateKbps = clampedTarget;
         this.currentBitrateKbps = clampedTarget;
         this.session = nextSession;
-        if (swapper != null) {
-            swapper.onNewSurfaceReady(
-                    nextSession.inputSurface, nextSession.width, nextSession.height, nextSession.dpi);
+        try {
+            if (swapper != null) {
+                swapper.onNewSurfaceReady(
+                        nextSession.inputSurface, nextSession.width, nextSession.height, nextSession.dpi);
+            }
+        } catch (RuntimeException e) {
+            // The callback owns attaching the Surface. A failed attachment is not a
+            // successful resize; retire both encoders and let the existing recovery path run.
+            this.session = null;
+            stopSessionQuietly(nextSession);
+            if (oldSession != null) stopSessionQuietly(oldSession);
+            System.err.println("OPALDESK_ENCODER_SURFACE_SWAP_FAILED: " + e);
+            if (listener != null) listener.onEncoderRuntimeError("Surface swap failed: " + e.getMessage());
+            return null;
         }
         startDrainThread(nextSession);
         if (oldSession != null) {
@@ -618,7 +632,10 @@ public final class RemoteStreamSink implements DisplaySink {
                             }
                             if (listener != null && s.running && this.session == s) {
                                 listener.onVideoFrame(data, frameLen, frameFlags, ptsUs, framePool::release);
-                                emittedFrame = true;
+                                if (!emittedFrame) {
+                                    emittedFrame = true;
+                                    listener.onFirstVideoFrame();
+                                }
                             } else {
                                 framePool.release(data);
                             }

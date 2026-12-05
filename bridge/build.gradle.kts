@@ -347,6 +347,7 @@ sourceSets {
     }
     named("test") {
         java.setSrcDirs(listOf("test"))
+        resources.srcDir(rootProject.file("shared/input/test-vectors"))
     }
 }
 

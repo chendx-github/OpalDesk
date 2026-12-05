@@ -8,6 +8,12 @@ package io.github.lengsukq.opaldesk.input;
 public final class RectInputMatrix {
     private RectInputMatrix() {}
 
+    /** Clamp to an existing cursor bound, retaining the legacy one-pixel minimum. */
+    public static float clampCursorAxis(float value, int size) {
+        if (!Float.isFinite(value)) return 0f;
+        return Math.min(Math.max(1f, size - 1f), Math.max(0f, value));
+    }
+
     /** A half-open source rectangle avoids two adjacent targets owning one edge. */
     public static boolean contains(float x, float y, float left, float top, float right, float bottom) {
         return x >= left && x < right && y >= top && y < bottom;

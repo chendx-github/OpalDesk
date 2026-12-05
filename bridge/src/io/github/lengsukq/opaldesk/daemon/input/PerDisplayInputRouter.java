@@ -555,11 +555,26 @@ public final class PerDisplayInputRouter {
             int metaState,
             int repeatCount,
             boolean preferPhysicalUhid) {
+        return injectRawKeyToDisplay(displayId, vdUniqueId, dispW, dispH, action, keyCode, metaState, repeatCount, preferPhysicalUhid, true);
+    }
+
+    /** Held-key releases/repeats target the original display without changing focus or keyboard ownership. */
+    public boolean injectHeldKeyToDisplay(int displayId, String vdUniqueId, int dispW, int dispH,
+            int action, int keyCode, int metaState, int repeatCount) {
         if (displayId < 0) return false;
-        if (displayId > 0 && action == KeyEvent.ACTION_DOWN) {
+        String current = services.getDisplayUniqueId(displayId);
+        if (vdUniqueId != null && !vdUniqueId.isEmpty() && current != null && !current.isEmpty()
+                && !vdUniqueId.equals(current)) return false;
+        return injectRawKeyToDisplay(displayId, vdUniqueId, dispW, dispH, action, keyCode, metaState, repeatCount, false, false);
+    }
+
+    private boolean injectRawKeyToDisplay(int displayId, String vdUniqueId, int dispW, int dispH,
+            int action, int keyCode, int metaState, int repeatCount, boolean preferPhysicalUhid, boolean focus) {
+        if (displayId < 0) return false;
+        if (focus && displayId > 0 && action == KeyEvent.ACTION_DOWN) {
             notifyDexInteraction(displayId, false);
         }
-        if (displayId == 0 || MouseRoutingPolicy.shouldFocusWindowDisplayOnKeyInjection(localImeActive)) {
+        if (focus && (displayId == 0 || MouseRoutingPolicy.shouldFocusWindowDisplayOnKeyInjection(localImeActive))) {
             services.focusDisplay(displayId);
         }
         long now = SystemClock.uptimeMillis();

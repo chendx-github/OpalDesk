@@ -133,6 +133,7 @@ class RemoteTrackpadActivity : ComponentActivity() {
                 }
 
                 LaunchedEffect(targetMode) {
+                    if (targetMode != TrackpadTargetMode.REMOTE_CAST) cancelRemotePrimary()
                     if (targetMode == TrackpadTargetMode.NONE) {
                         finish()
                     } else if (targetMode == TrackpadTargetMode.PHYSICAL_PRESENTATION) {
@@ -229,6 +230,7 @@ class RemoteTrackpadActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        cancelRemotePrimary()
         ExternalTrackpadBridge.setPhoneTrackpadVisible(false, trackpadCloser)
         BridgeClient.updateRemoteTrackpadCursor(null)
         ExternalTrackpadBridge.getDirectSink()?.hideCursor()
@@ -237,6 +239,7 @@ class RemoteTrackpadActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        cancelRemotePrimary()
         ExternalTrackpadBridge.setPhoneTrackpadVisible(false, trackpadCloser)
         BridgeClient.updateRemoteTrackpadCursor(null)
         ExternalTrackpadBridge.getDirectSink()?.hideCursor()
@@ -315,22 +318,27 @@ class RemoteTrackpadActivity : ComponentActivity() {
     }
 
     private fun tapRemotePrimary() {
+        cancelRemotePrimary()
         val pos = remoteCursorPosState.value
-        isRemotePrimaryPressed = false
+        isRemotePrimaryPressed = true
         BridgeClient.injectRemoteTrackpadOneway(
             action = MotionEvent.ACTION_DOWN,
             x = pos.x,
             y = pos.y,
             buttonState = MotionEvent.BUTTON_PRIMARY,
         )
-        mainHandler.postDelayed({
-            BridgeClient.injectRemoteTrackpadOneway(
-                action = MotionEvent.ACTION_UP,
-                x = pos.x,
-                y = pos.y,
-                buttonState = 0,
-            )
-        }, 20L)
+        mainHandler.postDelayed(remoteTapRelease, 20L)
+    }
+
+    private val remoteTapRelease = Runnable { setRemotePrimaryButton(false) }
+
+    private fun cancelRemotePrimary() {
+        mainHandler.removeCallbacks(remoteTapRelease)
+        if (!isRemotePrimaryPressed) return
+        isRemotePrimaryPressed = false
+        val pos = remoteCursorPosState.value
+        BridgeClient.injectRemoteTrackpadOneway(
+            action = MotionEvent.ACTION_CANCEL, x = pos.x, y = pos.y, buttonState = 0)
     }
 
     private fun scrollRemoteAtCursor(hScroll: Float, vScroll: Float) {

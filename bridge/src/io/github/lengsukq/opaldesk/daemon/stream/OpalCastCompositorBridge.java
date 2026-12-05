@@ -162,6 +162,9 @@ public final class OpalCastCompositorBridge implements RemoteStreamServer.Sessio
         final Object lock = new Object();
         final Object mediaTransitionLock = new Object();
         final Object inputStateLock = new Object();
+        final SessionMediaQueue mediaQueue = new SessionMediaQueue();
+        final io.github.lengsukq.opaldesk.daemon.input.InputBindingEngine.HeldState bindingHeldState =
+                new io.github.lengsukq.opaldesk.daemon.input.InputBindingEngine.HeldState();
 
         volatile int width = 1920;
         volatile int height = 1080;
@@ -193,6 +196,8 @@ public final class OpalCastCompositorBridge implements RemoteStreamServer.Sessio
         volatile long mouseDownTimeMs = 0L;
         volatile long touchDownTimeMs = 0L;
         volatile int mouseButtons = 0;
+        // One synthesized mouse stream per display. An active drag owns it until release.
+        int mouseOwner = 0;
         volatile float lastMouseX = 0f;
         volatile float lastMouseY = 0f;
         volatile int mouseTargetDisplayId = -1;
@@ -211,6 +216,11 @@ public final class OpalCastCompositorBridge implements RemoteStreamServer.Sessio
         volatile String lastPushedFullscreenTitle = "";
         volatile boolean audioRequested = false;
         volatile boolean closed = false;
+        // Closing the transport and releasing its resources are separate transitions.
+        private boolean resourceCleanupClaimed = false;
+        private long geometryGeneration = 0;
+        private int geometryTransitionDepth = 0;
+        private io.github.lengsukq.opaldesk.input.DisplayGeometrySnapshot inputGeometry;
         volatile boolean setupComplete = false;
         int encoderRecoveryAttempts = 0;
 
@@ -228,6 +238,66 @@ public final class OpalCastCompositorBridge implements RemoteStreamServer.Sessio
         }
 
         boolean isMirror() { return !standalone && !companion && displayMode == OpalCastProtocol.DISPLAY_MODE_MIRROR; }
+        void beginGeometryTransition() {
+            synchronized (inputStateLock) {
+                synchronized (lock) {
+                    geometryTransitionDepth++;
+                    inputGeometry = null;
+                }
+            }
+        }
+
+        void endGeometryTransition() {
+            synchronized (lock) {
+                if (geometryTransitionDepth > 0) geometryTransitionDepth--;
+            }
+        }
+
+        io.github.lengsukq.opaldesk.input.DisplayGeometrySnapshot readInputGeometry() {
+            synchronized (lock) {
+                if (closed || companion || geometryTransitionDepth != 0 || (sink != null && !sink.isActive())) return null;
+                int id = inputTargetDisplayId();
+                if (id < 0) return null;
+                String uid = inputTargetUniqueId();
+                int tw = inputTargetWidth(), th = inputTargetHeight();
+                int rot = isMirror() ? mirrorRotation : 0;
+                if (inputGeometry == null || !inputGeometry.matches(id, uid, width, height, tw, th, dpi, rot, fps)) {
+                    inputGeometry = new io.github.lengsukq.opaldesk.input.DisplayGeometrySnapshot(
+                            ++geometryGeneration, id, uid, width, height, tw, th, dpi, rot, fps);
+                }
+                return inputGeometry;
+            }
+        }
+
+        boolean isInputGeometryCurrent(io.github.lengsukq.opaldesk.input.DisplayGeometrySnapshot snapshot) {
+            return snapshot != null && snapshot == readInputGeometry();
+        }
+        boolean claimResourceCleanup() {
+            synchronized (lock) {
+                closed = true;
+                if (resourceCleanupClaimed) return false;
+                resourceCleanupClaimed = true;
+                return true;
+            }
+        }
+
+        HeldKeyTarget getHeldKeyTarget(int keyCode) {
+            synchronized (inputStateLock) {
+                return heldKeys.get(keyCode);
+            }
+        }
+
+        void rememberHeldKeyTarget(HeldKeyTarget target) {
+            synchronized (inputStateLock) {
+                if (!closed) heldKeys.putIfAbsent(target.keyCode, target);
+            }
+        }
+
+        void forgetHeldKeyTarget(int keyCode) {
+            synchronized (inputStateLock) {
+                heldKeys.remove(keyCode);
+            }
+        }
         int inputTargetDisplayId() { return isMirror() ? Display.DEFAULT_DISPLAY : displayId; }
         String inputTargetUniqueId() { return isMirror() ? mirrorTargetUniqueId : vdUniqueId; }
         int inputTargetWidth() { return isMirror() ? Math.max(2, mirrorSourceWidth) : Math.max(2, width); }
@@ -379,7 +449,7 @@ public final class OpalCastCompositorBridge implements RemoteStreamServer.Sessio
                     }
                     @Override public void onRemoteStateChanged() { notifyRemoteStateChanged(); }
                     @Override public void onEncoderFailed(ActiveRemoteSession s) {
-                        worker.execute(() -> displayModeCoordinator.recoverFailedEncoder(s));
+                        s.mediaQueue.submit(worker, () -> displayModeCoordinator.recoverFailedEncoder(s));
                     }
                 });
         this.displayModeCoordinator = new OpalCastDisplayModeCoordinator(
@@ -536,12 +606,11 @@ public final class OpalCastCompositorBridge implements RemoteStreamServer.Sessio
             sessions.clear();
             desktopSessionId = -1;
             localHostTextFieldFocused = false;
-            for (ActiveRemoteSession s : openSessions) {
-                if (s != null) s.closed = true;
-            }
         }
         for (ActiveRemoteSession s : openSessions) {
             if (s != null) {
+                synchronized (s.inputStateLock) { s.closed = true; }
+                s.mediaQueue.close();
                 inputAdapter.releaseSessionHeldInput(s, true);
                 sessionHandler.closeSessionResources(s);
             }
@@ -741,15 +810,14 @@ public final class OpalCastCompositorBridge implements RemoteStreamServer.Sessio
                 desktopSessionId = -1;
                 localHostTextFieldFocused = false;
             }
-            if (s != null) {
-                s.closed = true;
-            }
             noSessionsRemain = sessions.isEmpty();
         }
         boolean wasCompanion = (s != null && s.companion)
                 || OpalCastProtocol.SESSION_ROLE_COMPANION.equalsIgnoreCase(sessionRole);
         if (s != null) {
-            inputAdapter.releaseSessionHeldInput(s, noSessionsRemain || wasDesktop);
+            synchronized (s.inputStateLock) { s.closed = true; }
+            s.mediaQueue.close();
+            inputAdapter.releaseSessionHeldInput(s, noSessionsRemain);
         }
         mediaDevices.onSessionDisconnected(sessionId);
         if (wasDesktop) {
@@ -785,7 +853,7 @@ public final class OpalCastCompositorBridge implements RemoteStreamServer.Sessio
     public void onResizeConfig(int sessionId, OpalCastProtocol.ResizeConfig cfg) {
         ActiveRemoteSession s = sessions.get(sessionId);
         if (s == null || s.companion || cfg == null) return;
-        worker.execute(() -> displayModeCoordinator.reconfigureSession(s, cfg));
+        s.mediaQueue.submit(worker, () -> displayModeCoordinator.reconfigureSession(s, cfg));
     }
 
     @Override

@@ -141,9 +141,8 @@ object ExternalTrackpadPolicy {
         widthPx: Int,
         heightPx: Int,
     ): Pair<Float, Float> {
-        val maxX = max(1f, (widthPx - 1).toFloat())
-        val maxY = max(1f, (heightPx - 1).toFloat())
-        return min(maxX, max(0f, x)) to min(maxY, max(0f, y))
+        return io.github.lengsukq.opaldesk.input.RectInputMatrix.clampCursorAxis(x, widthPx) to
+            io.github.lengsukq.opaldesk.input.RectInputMatrix.clampCursorAxis(y, heightPx)
     }
 }
 
@@ -180,39 +179,64 @@ object ExternalTrackpadBridge {
     private val _directCursorFlow = MutableStateFlow(0f to 0f)
     val directCursorFlow: StateFlow<Pair<Float, Float>> = _directCursorFlow.asStateFlow()
 
-    @Volatile
-    private var ownerToken: Any? = null
-
-    @Volatile
-    private var directSink: DirectExternalTrackpadSink? = null
+    internal data class OwnershipSnapshot(
+        internal val owner: Any? = null,
+        val session: ExternalDesktopSession = ExternalDesktopSession(),
+        val epoch: Long = 0L,
+        internal val sink: DirectExternalTrackpadSink? = null,
+    )
+    private val _ownershipFlow = MutableStateFlow(OwnershipSnapshot())
+    internal val ownershipFlow: StateFlow<OwnershipSnapshot> = _ownershipFlow.asStateFlow()
 
     @Volatile
     private var closeTrackpadAction: (() -> Unit)? = null
 
+    @Synchronized
     fun publishSession(owner: Any, session: ExternalDesktopSession) {
-        ownerToken = owner
+        val previous = _ownershipFlow.value
+        val changed = previous.owner !== owner || previous.session.displayId != session.displayId ||
+            previous.session.mode != session.mode || previous.session.isRemoteCastDisplay != session.isRemoteCastDisplay ||
+            previous.session.isWirelessDisplay != session.isWirelessDisplay
+        val sink = previous.sink.takeIf {
+            session.isPhysicalDirectExtended && it?.displayId == session.displayId &&
+                (previous.owner == null || previous.owner === owner)
+        }
+        _ownershipFlow.value = OwnershipSnapshot(owner, session, previous.epoch + if (changed) 1L else 0L, sink)
         _sessionFlow.value = session
     }
 
+    @Synchronized
     fun clearSessionIfOwner(owner: Any) {
-        if (ownerToken === owner) {
-            ownerToken = null
+        val previous = _ownershipFlow.value
+        if (previous.owner === owner) {
+            _ownershipFlow.value = OwnershipSnapshot(epoch = previous.epoch + 1)
             _sessionFlow.value = ExternalDesktopSession()
         }
     }
 
+    @Synchronized
     fun registerDirectSink(sink: DirectExternalTrackpadSink) {
-        directSink = sink
+        _ownershipFlow.value = _ownershipFlow.value.copy(sink = sink)
         _directCursorFlow.value = sink.currentCursorX() to sink.currentCursorY()
     }
 
+    @Synchronized
     fun unregisterDirectSink(sink: DirectExternalTrackpadSink) {
-        if (directSink === sink) {
-            directSink = null
+        if (_ownershipFlow.value.sink === sink) {
+            _ownershipFlow.value = _ownershipFlow.value.copy(sink = null)
         }
     }
 
-    fun getDirectSink(): DirectExternalTrackpadSink? = directSink
+    fun getDirectSink(): DirectExternalTrackpadSink? = _ownershipFlow.value.sink
+
+    fun currentSessionEpoch(): Long = _ownershipFlow.value.epoch
+
+    @Synchronized
+    fun isCurrentDirectSink(owner: Any, sink: DirectExternalTrackpadSink): Boolean {
+        val state = _ownershipFlow.value
+        return state.owner === owner && state.sink === sink &&
+            state.session.isPhysicalDirectExtended && state.session.displayId == sink.displayId
+    }
 
     fun updateDirectCursor(x: Float, y: Float) {
         _directCursorFlow.value = x to y
@@ -238,8 +262,7 @@ object ExternalTrackpadBridge {
 
     /** Test-only reset helper. */
     internal fun resetForTest() {
-        ownerToken = null
-        directSink = null
+        _ownershipFlow.value = OwnershipSnapshot()
         closeTrackpadAction = null
         _sessionFlow.value = ExternalDesktopSession()
         _phoneTrackpadVisibleFlow.value = false

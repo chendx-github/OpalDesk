@@ -97,7 +97,7 @@ final class OpalCastDisplayModeCoordinator {
         OpalCastProtocol.ResizeConfig cfg = new OpalCastProtocol.ResizeConfig(
                 targetW, targetH, targetDpi, fpsX100, 0,
                 OpalCastProtocol.DISPLAY_MODE_UNCHANGED, 0xFF);
-        worker.execute(() -> reconfigureSession(s, cfg));
+        s.mediaQueue.submit(worker, () -> reconfigureSession(s, cfg));
         return true;
     }
 
@@ -116,32 +116,36 @@ final class OpalCastDisplayModeCoordinator {
                 pushDeviceState.accept(s);
                 return;
             }
-            releaseHeldInput.accept(s);
-            if (normalized == OpalCastProtocol.DISPLAY_MODE_MIRROR) {
-                switchToMirrorMode(s);
-            } else {
-                switchToDexMode(s);
-            }
+            switchModeWithInputReset(s, normalized, s.fps);
         }
     }
 
-    private void switchToMirrorMode(OpalCastCompositorBridge.ActiveRemoteSession s) {
+    private void switchModeWithInputReset(OpalCastCompositorBridge.ActiveRemoteSession s, int mode, float fps) {
+        s.beginGeometryTransition();
+        try {
+            releaseHeldInput.accept(s);
+            if (mode == OpalCastProtocol.DISPLAY_MODE_MIRROR) switchToMirrorMode(s, fps);
+            else switchToDexMode(s, fps);
+        } finally {
+            s.endGeometryTransition();
+        }
+    }
+
+    private void switchToMirrorMode(OpalCastCompositorBridge.ActiveRemoteSession s, float fps) {
         RemoteStreamSink sink;
         int dexW, dexH, codecPref, sinkType;
-        float fps;
         synchronized (s.lock) {
             if (s.closed || s.sink == null) return;
             sink = s.sink;
             dexW = s.dexWidth;
             dexH = s.dexHeight;
-            fps = s.fps;
             codecPref = s.codecPref;
             sinkType = s.sinkType;
         }
         int[] d0 = services.getPrimaryDisplayState();
-        sessionHandler.populatePrimaryMirrorState(s, d0);
+        OpalCastStandaloneSessionHandler.MirrorSource source = sessionHandler.readPrimaryMirrorSource(d0);
         int[] mSpec = DisplayGeometryUtil.computeMirrorStreamSpec(
-                s.mirrorSourceWidth, s.mirrorSourceHeight, s.mirrorSourceDpi,
+                source.width, source.height, source.dpi,
                 Math.max(dexW, dexH), 8);
         int mirrorBitrate = OpalCastCompositorBridge.resolveSessionBitrateKbps(
                 0, mSpec[0], mSpec[1], fps, codecPref, sinkType);
@@ -149,10 +153,10 @@ final class OpalCastDisplayModeCoordinator {
 
         boolean ok = sink.reconfigureAndSwap(
                 mSpec[0], mSpec[1], mSpec[2], fps, mirrorBitrate,
-                codecPref, OpalCastProtocol.DISPLAY_MODE_MIRROR, s.mirrorRotation,
+                codecPref, OpalCastProtocol.DISPLAY_MODE_MIRROR, source.rotation,
                 (newSurface, alignedW, alignedH, alignedDpi) -> {
                     sessionHandler.detachAndReleaseSessionVirtualDisplay(s, true);
-                    if (s.closed) return;
+                    if (s.closed) throw new IllegalStateException("session closed during mirror switch");
                     VirtualDisplay mirrorVd = VirtualDisplayFactory.createMirrorDisplay(
                             services.displayManager, "OpalDesk-Mirror",
                             alignedW, alignedH, alignedDpi, Display.DEFAULT_DISPLAY, newSurface);
@@ -166,24 +170,28 @@ final class OpalCastDisplayModeCoordinator {
                                 s.width = alignedW;
                                 s.height = alignedH;
                                 s.dpi = alignedDpi;
+                                s.fps = sink.getFps();
                                 s.bitrateKbps = mirrorBitrate;
                             }
                         }
-                        if (aborted) {
+                        if (aborted || !sessionHandler.bindVirtualDisplayMetadata(s, mirrorVd)) {
                             sessionHandler.releaseVirtualDisplayResources(
                                     mirrorVd, mirrorVd.getDisplay().getDisplayId(), s.standalone, s.appPackage, false);
                         } else {
-                            sessionHandler.bindVirtualDisplayMetadata(s, mirrorVd);
+                            source.apply(s);
                             vdSwapped[0] = true;
                         }
+                    } else if (mirrorVd != null) {
+                        try { mirrorVd.release(); } catch (RuntimeException ignored) {}
                     }
+                    if (!vdSwapped[0]) throw new IllegalStateException("mirror display attachment failed");
                 });
 
         if (s.closed) return;
         if (!ok || !vdSwapped[0]) {
             System.err.println("OPALDESK_REMOTE_MODE_SWITCH_FAILED sid=" + s.sessionId + " target=MIRROR");
             if (s.vd == null) {
-                restoreDexDisplay(s);
+                restoreDexDisplay(s, s.fps);
             }
             if (!s.closed) {
                 pushDeviceState.accept(s);
@@ -197,6 +205,8 @@ final class OpalCastDisplayModeCoordinator {
         }
         services.focusDisplay(Display.DEFAULT_DISPLAY);
         mediaDevices.syncAudioRoutingForMode(true);
+        server.updateSessionTargetFps(s.sessionId, s.fps);
+        server.updateSessionTargetBitrateKbps(s.sessionId, s.bitrateKbps);
         registerMirrorDisplayListener();
         if (!s.closed) {
             pushDeviceState.accept(s);
@@ -208,19 +218,18 @@ final class OpalCastDisplayModeCoordinator {
                 + " vdDisplayId=" + s.displayId);
     }
 
-    private void switchToDexMode(OpalCastCompositorBridge.ActiveRemoteSession s) {
+    private void switchToDexMode(OpalCastCompositorBridge.ActiveRemoteSession s, float fps) {
         unregisterMirrorDisplayListener();
-        restoreDexDisplay(s);
+        restoreDexDisplay(s, fps);
         if (!s.closed) {
             pushDeviceState.accept(s);
             notifyRemoteStateChanged.run();
         }
     }
 
-    private void restoreDexDisplay(OpalCastCompositorBridge.ActiveRemoteSession s) {
+    private void restoreDexDisplay(OpalCastCompositorBridge.ActiveRemoteSession s, float fps) {
         RemoteStreamSink sink;
         int targetW, targetH, targetDpi, dexReqBitrate, codecPref, sinkType;
-        float fps;
         synchronized (s.lock) {
             if (s.closed || s.sink == null) return;
             sink = s.sink;
@@ -228,7 +237,6 @@ final class OpalCastDisplayModeCoordinator {
             targetH = s.dexHeight > 0 ? s.dexHeight : s.initialHeight;
             targetDpi = s.dexDpi > 0 ? s.dexDpi : s.initialDpi;
             dexReqBitrate = s.dexRequestedBitrateKbps;
-            fps = s.fps;
             codecPref = s.codecPref;
             sinkType = s.sinkType;
         }
@@ -242,7 +250,7 @@ final class OpalCastDisplayModeCoordinator {
                 (newSurface, alignedW, alignedH, alignedDpi) -> {
                     boolean wasDex = !s.isMirror();
                     sessionHandler.detachAndReleaseSessionVirtualDisplay(s, wasDex);
-                    if (s.closed) return;
+                    if (s.closed) throw new IllegalStateException("session closed during desktop switch");
                     int[] chosenFlags = new int[1];
                     VirtualDisplay dexVd = VirtualDisplayFactory.createWithFlagFallback(
                             services.displayManager, "OpalDesk-Remote",
@@ -264,14 +272,14 @@ final class OpalCastDisplayModeCoordinator {
                                 s.dexWidth = alignedW;
                                 s.dexHeight = alignedH;
                                 s.dexDpi = alignedDpi;
+                                s.fps = sink.getFps();
                                 s.bitrateKbps = dexBitrate;
                             }
                         }
-                        if (aborted) {
+                        if (aborted || !sessionHandler.bindVirtualDisplayMetadata(s, dexVd)) {
                             sessionHandler.releaseVirtualDisplayResources(
                                     dexVd, dexVd.getDisplay().getDisplayId(), s.standalone, s.appPackage, true);
                         } else {
-                            sessionHandler.bindVirtualDisplayMetadata(s, dexVd);
                             int remoteImePolicy = ImeDisplayPolicyResolver.resolveRemoteOuterDisplayImePolicy(
                                     config.getDexImeDisplayMode(), config.isMuteHostImeOnCast(),
                                     trusted, bridgeImeActiveSupplier.getAsBoolean(),
@@ -279,12 +287,20 @@ final class OpalCastDisplayModeCoordinator {
                             services.configureVirtualDisplayWindowing(s.displayId, remoteImePolicy);
                             vdSwapped[0] = true;
                         }
+                    } else if (dexVd != null) {
+                        try { dexVd.release(); } catch (RuntimeException ignored) {}
                     }
+                    if (!vdSwapped[0]) throw new IllegalStateException("desktop display attachment failed");
                 });
 
         if (s.closed) return;
         if (!ok || !vdSwapped[0]) {
             System.err.println("OPALDESK_REMOTE_MODE_SWITCH_FAILED sid=" + s.sessionId + " target=DEX");
+            if (s.vd == null) {
+                server.disconnectSession(s.sessionId, "virtual_display_switch_failed");
+            } else if (s.isMirror()) {
+                registerMirrorDisplayListener();
+            }
             return;
         }
         if (!sessionHandler.launchRemoteDesktopHost(s.displayId)) {
@@ -296,6 +312,8 @@ final class OpalCastDisplayModeCoordinator {
         }
         if (!s.closed) {
             mediaDevices.syncAudioRoutingForMode(false);
+            server.updateSessionTargetFps(s.sessionId, s.fps);
+            server.updateSessionTargetBitrateKbps(s.sessionId, s.bitrateKbps);
         }
         System.out.println("OPALDESK_REMOTE_MODE_SWITCH sid=" + s.sessionId
                 + " mode=DEX size=" + s.width + "x" + s.height + "@" + s.dpi
@@ -314,7 +332,7 @@ final class OpalCastDisplayModeCoordinator {
                     int sid = desktopSessionIdSupplier.getAsInt();
                     OpalCastCompositorBridge.ActiveRemoteSession s = (sid > 0) ? sessions.get(sid) : null;
                     if (s != null && !s.closed && s.isMirror()) {
-                        worker.execute(() -> syncMirrorOrientationIfChanged(s));
+                        s.mediaQueue.submit(worker, () -> syncMirrorOrientationIfChanged(s));
                     }
                 }
             };
@@ -345,80 +363,22 @@ final class OpalCastDisplayModeCoordinator {
 
     private void syncMirrorOrientationIfChanged(OpalCastCompositorBridge.ActiveRemoteSession s) {
         synchronized (s.mediaTransitionLock) {
-            RemoteStreamSink sink;
-            VirtualDisplay vd;
-            int prevW, prevH, prevDpi, prevRot, curW, curH, dexW, dexH, codecPref, sinkType;
-            float fps;
-            synchronized (s.lock) {
-                if (s.closed || !s.isMirror() || s.sink == null || s.vd == null) return;
-                sink = s.sink;
-                vd = s.vd;
-                prevW = s.mirrorSourceWidth;
-                prevH = s.mirrorSourceHeight;
-                prevDpi = s.mirrorSourceDpi;
-                prevRot = s.mirrorRotation;
-                curW = s.width;
-                curH = s.height;
-                dexW = s.dexWidth;
-                dexH = s.dexHeight;
-                fps = s.fps;
-                codecPref = s.codecPref;
-                sinkType = s.sinkType;
-            }
-            int[] d0 = services.getPrimaryDisplayState();
-            int d0W = (d0.length >= 4 && d0[0] > 0) ? d0[0] : prevW;
-            int d0H = (d0.length >= 4 && d0[1] > 0) ? d0[1] : prevH;
-            int d0Dpi = (d0.length >= 4 && d0[2] > 0) ? d0[2] : prevDpi;
-            int d0Rot = (d0.length >= 4) ? DisplayGeometryUtil.normalizeRotation(d0[3]) : prevRot;
-            if (d0W == prevW && d0H == prevH && d0Rot == prevRot) {
-                return;
-            }
-            synchronized (s.lock) {
-                if (s.closed) return;
-                s.mirrorSourceWidth = d0W;
-                s.mirrorSourceHeight = d0H;
-                s.mirrorSourceDpi = d0Dpi;
-                s.mirrorRotation = d0Rot;
-            }
-            int[] mSpec = DisplayGeometryUtil.computeMirrorStreamSpec(
-                    d0W, d0H, d0Dpi, Math.max(dexW, dexH), 8);
-            if (mSpec[0] == curW && mSpec[1] == curH) {
-                pushDeviceState.accept(s);
-                return;
-            }
-            int mirrorBitrate = OpalCastCompositorBridge.resolveSessionBitrateKbps(
-                    0, mSpec[0], mSpec[1], fps, codecPref, sinkType);
-            boolean ok = sink.reconfigureAndSwap(
-                    mSpec[0], mSpec[1], mSpec[2], fps, mirrorBitrate,
-                    codecPref, OpalCastProtocol.DISPLAY_MODE_MIRROR, d0Rot,
-                    (newSurface, alignedW, alignedH, alignedDpi) -> {
-                        synchronized (s.lock) {
-                            if (s.closed || s.vd != vd) return;
-                            s.width = alignedW;
-                            s.height = alignedH;
-                            s.dpi = alignedDpi;
-                            s.bitrateKbps = mirrorBitrate;
-                        }
-                        try {
-                            vd.resize(alignedW, alignedH, alignedDpi);
-                            vd.setSurface(newSurface);
-                        } catch (RuntimeException e) {
-                            System.err.println("OPALDESK_MIRROR_ROTATE_WARN: " + e.getMessage());
-                        }
-                    });
-            if (!ok || s.closed) return;
-            server.updateSessionTargetFps(s.sessionId, s.fps);
-            pushDeviceState.accept(s);
-            notifyRemoteStateChanged.run();
-            System.out.println("OPALDESK_REMOTE_MIRROR_ROTATED sid=" + s.sessionId
-                    + " d0=" + d0W + "x" + d0H + " rot=" + d0Rot
-                    + " stream=" + s.width + "x" + s.height + "@" + s.dpi);
+            if (s.closed || !s.isMirror() || s.sink == null || s.vd == null) return;
+            var source = sessionHandler.readPrimaryMirrorSource(services.getPrimaryDisplayState());
+            if (source.matches(s) && s.sink.isActive()) return;
+            // Use the same transaction as an explicit resize; never publish mirror metadata early.
+            reconfigureSession(s, new OpalCastProtocol.ResizeConfig(
+                    0, 0, 0, 0, 0, OpalCastProtocol.DISPLAY_MODE_UNCHANGED, 0xFF));
         }
     }
 
     void recoverFailedEncoder(OpalCastCompositorBridge.ActiveRemoteSession s) {
         synchronized (s.mediaTransitionLock) {
             while (!s.closed && s.sink != null && !s.sink.isActive()) {
+                if (s.vd == null) {
+                    server.disconnectSession(s.sessionId, "video_display_missing");
+                    return;
+                }
                 if (++s.encoderRecoveryAttempts > 2) {
                     server.disconnectSession(s.sessionId, "video_encoder_failed");
                     return;
@@ -469,7 +429,6 @@ final class OpalCastDisplayModeCoordinator {
                     if (cfg.bitrateKbps > 0) {
                         s.dexRequestedBitrateKbps = cfg.bitrateKbps;
                     }
-                    s.fps = nextFps;
                 }
             }
 
@@ -477,18 +436,15 @@ final class OpalCastDisplayModeCoordinator {
                     && (cfg.displayMode == OpalCastProtocol.DISPLAY_MODE_DEX
                             || cfg.displayMode == OpalCastProtocol.DISPLAY_MODE_MIRROR)
                     && cfg.displayMode != curMode) {
-                releaseHeldInput.accept(s);
-                if (cfg.displayMode == OpalCastProtocol.DISPLAY_MODE_MIRROR) {
-                    switchToMirrorMode(s);
-                } else {
-                    switchToDexMode(s);
-                }
+                switchModeWithInputReset(s, cfg.displayMode, nextFps);
                 return;
             }
 
             int nextW, nextH, nextDpi, nextBitrate;
             int nextMode = s.displayMode;
             int nextRot = 0;
+            final OpalCastStandaloneSessionHandler.MirrorSource mirrorSource = s.isMirror()
+                    ? sessionHandler.readPrimaryMirrorSource(services.getPrimaryDisplayState()) : null;
 
             if (s.standalone) {
                 int reqW = cfg.width > 0 ? cfg.width : s.width;
@@ -501,10 +457,8 @@ final class OpalCastDisplayModeCoordinator {
                         cfg.bitrateKbps, nextW, nextH, nextFps, s.codecPref, s.sinkType);
                 nextMode = OpalCastProtocol.DISPLAY_MODE_DEX;
             } else if (s.isMirror()) {
-                int[] d0 = services.getPrimaryDisplayState();
-                sessionHandler.populatePrimaryMirrorState(s, d0);
                 int[] mSpec = DisplayGeometryUtil.computeMirrorStreamSpec(
-                        s.mirrorSourceWidth, s.mirrorSourceHeight, s.mirrorSourceDpi,
+                        mirrorSource.width, mirrorSource.height, mirrorSource.dpi,
                         Math.max(s.dexWidth, s.dexHeight), 8);
                 nextW = mSpec[0];
                 nextH = mSpec[1];
@@ -512,7 +466,7 @@ final class OpalCastDisplayModeCoordinator {
                 nextBitrate = OpalCastCompositorBridge.resolveSessionBitrateKbps(
                         cfg.bitrateKbps, nextW, nextH, nextFps, s.codecPref, s.sinkType);
                 nextMode = OpalCastProtocol.DISPLAY_MODE_MIRROR;
-                nextRot = s.mirrorRotation;
+                nextRot = mirrorSource.rotation;
             } else {
                 nextW = s.dexWidth;
                 nextH = s.dexHeight;
@@ -527,6 +481,22 @@ final class OpalCastDisplayModeCoordinator {
                     sink.getFps(), s.bitrateKbps, sink.getDisplayMode(), sink.getRotation(),
                     nextW, nextH, nextDpi, nextFps, nextBitrate, nextMode, nextRot);
             if (!sink.isActive()) action = DisplayGeometryUtil.ReconfigureAction.FULL_RECONFIGURE;
+            boolean mirrorChanged = mirrorSource != null && !mirrorSource.matches(s);
+            if (mirrorChanged && (action == DisplayGeometryUtil.ReconfigureAction.NO_OP
+                    || action == DisplayGeometryUtil.ReconfigureAction.BITRATE_ONLY)) {
+                s.beginGeometryTransition();
+                try {
+                    releaseHeldInput.accept(s);
+                    mirrorSource.apply(s);
+                    if (action == DisplayGeometryUtil.ReconfigureAction.NO_OP) {
+                        pushDeviceState.accept(s);
+                        notifyRemoteStateChanged.run();
+                        return;
+                    }
+                } finally {
+                    s.endGeometryTransition();
+                }
+            }
             if (action == DisplayGeometryUtil.ReconfigureAction.NO_OP) return;
             if (action == DisplayGeometryUtil.ReconfigureAction.BITRATE_ONLY) {
                 sink.updateBitrateKbps(nextBitrate);
@@ -540,11 +510,14 @@ final class OpalCastDisplayModeCoordinator {
                 return;
             }
             if (action == DisplayGeometryUtil.ReconfigureAction.DPI_ONLY) {
+                s.beginGeometryTransition();
                 try {
+                    releaseHeldInput.accept(s);
                     vd.resize(s.width, s.height, nextDpi);
                     synchronized (s.lock) {
                         if (s.closed) return;
                         s.dpi = nextDpi;
+                        if (mirrorSource != null) mirrorSource.apply(s);
                         if (!s.standalone && !s.isMirror()) {
                             s.dexDpi = nextDpi;
                         }
@@ -563,44 +536,56 @@ final class OpalCastDisplayModeCoordinator {
                     return;
                 } catch (RuntimeException e) {
                     System.err.println("OPALDESK_REMOTE_DPI_FASTPATH_WARN: " + e.getMessage());
+                } finally {
+                    s.endGeometryTransition();
                 }
             }
 
             sink.setRepeatPreviousFrameAfterUs(
                     RemoteStreamSink.resolveRepeatPreviousFrameAfterUs(s.clientPlatform, nextFps));
             final int finalNextBitrate = nextBitrate;
-            if (nextW != sink.getWidth() || nextH != sink.getHeight() || nextRot != sink.getRotation()) {
-                releaseHeldInput.accept(s);
-            }
+            s.beginGeometryTransition();
+            try {
+            releaseHeldInput.accept(s);
             boolean ok = sink.reconfigureAndSwap(
                     nextW, nextH, nextDpi, nextFps, nextBitrate,
                     s.codecPref, nextMode, nextRot,
                     (newSurface, alignedW, alignedH, alignedDpi) -> {
-                        synchronized (s.lock) {
-                            if (s.closed || s.vd != vd) return;
-                            s.width = alignedW;
-                            s.height = alignedH;
-                            s.dpi = alignedDpi;
-                            s.fps = sink.getFps();
-                            s.bitrateKbps = finalNextBitrate;
-                            if (!s.standalone && !s.isMirror()) {
-                                s.dexWidth = alignedW;
-                                s.dexHeight = alignedH;
-                                s.dexDpi = alignedDpi;
-                            }
-                        }
-                        try {
-                            vd.resize(alignedW, alignedH, alignedDpi);
-                            vd.setSurface(newSurface);
-                        } catch (RuntimeException e) {
-                            System.err.println("OPALDESK_REMOTE_RESIZE_WARN: " + e.getMessage());
-                        }
+                        applyEncodedGeometry(s, vd, sink, newSurface, alignedW, alignedH, alignedDpi, finalNextBitrate);
+                        if (mirrorSource != null) mirrorSource.apply(s);
                     });
             if (!ok || s.closed) return;
             server.updateSessionTargetFps(s.sessionId, s.fps);
             server.updateSessionTargetBitrateKbps(s.sessionId, s.bitrateKbps);
             pushDeviceState.accept(s);
             notifyRemoteStateChanged.run();
+            } finally {
+                s.endGeometryTransition();
+            }
+        }
+    }
+
+    /** Commit geometry only after the platform accepts the resized display and Surface. */
+    private void applyEncodedGeometry(OpalCastCompositorBridge.ActiveRemoteSession s,
+            VirtualDisplay vd, RemoteStreamSink sink, android.view.Surface surface,
+            int width, int height, int dpi, int bitrate) {
+        synchronized (s.lock) {
+            if (s.closed || s.vd != vd) throw new IllegalStateException("stale virtual display");
+        }
+        vd.resize(width, height, dpi);
+        vd.setSurface(surface);
+        synchronized (s.lock) {
+            if (s.closed || s.vd != vd) throw new IllegalStateException("display closed during Surface swap");
+            s.width = width;
+            s.height = height;
+            s.dpi = dpi;
+            s.fps = sink.getFps();
+            s.bitrateKbps = bitrate;
+            if (!s.standalone && !s.isMirror()) {
+                s.dexWidth = width;
+                s.dexHeight = height;
+                s.dexDpi = dpi;
+            }
         }
     }
 }

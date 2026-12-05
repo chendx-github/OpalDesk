@@ -374,11 +374,10 @@ class OpalCastClient(
         bb.put((ev.actionMasked and 0xFF).toByte())
         bb.put((ev.actionIndex and 0xFF).toByte())
         bb.put((count and 0xFF).toByte())
-        val rw = remoteWidth.coerceAtLeast(2).toFloat()
-        val rh = remoteHeight.coerceAtLeast(2).toFloat()
+        val frameSize = mediaDecoder.remoteFrameSize
         for (i in 0 until count) {
-            val rx = (ev.getX(i) * (rw / viewW)).coerceIn(0f, rw - 1f)
-            val ry = (ev.getY(i) * (rh / viewH)).coerceIn(0f, rh - 1f)
+            val rx = frameSize.mapX(ev.getX(i), viewW)
+            val ry = frameSize.mapY(ev.getY(i), viewH)
             bb.putInt(ev.getPointerId(i))
             bb.putFloat(rx)
             bb.putFloat(ry)
@@ -447,10 +446,9 @@ class OpalCastClient(
                 }
             }
         }
-        val rw = remoteWidth.coerceAtLeast(2).toFloat()
-        val rh = remoteHeight.coerceAtLeast(2).toFloat()
-        val rx = (ev.x * (rw / viewW)).coerceIn(0f, rw - 1f)
-        val ry = (ev.y * (rh / viewH)).coerceIn(0f, rh - 1f)
+        val frameSize = mediaDecoder.remoteFrameSize
+        val rx = frameSize.mapX(ev.x, viewW)
+        val ry = frameSize.mapY(ev.y, viewH)
         val mouseAction = when {
             masked == MotionEvent.ACTION_DOWN || isBtnPress -> 1
             masked == MotionEvent.ACTION_UP || isBtnRelease -> 2

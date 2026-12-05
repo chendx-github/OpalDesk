@@ -322,17 +322,10 @@ class CastViewerActivity : Activity() {
         val parentW = rootFrame.width
         val parentH = rootFrame.height
         if (parentW <= 0 || parentH <= 0 || videoW <= 0 || videoH <= 0) return
-        val videoAspect = (videoW.toFloat() / videoH.toFloat()).coerceIn(0.35f, 3.0f)
-        val parentAspect = parentW.toFloat() / parentH.toFloat()
-        val targetW: Int
-        val targetH: Int
-        if (videoAspect > parentAspect) {
-            targetW = parentW
-            targetH = (parentW / videoAspect).roundToInt().coerceIn(2, parentH)
-        } else {
-            targetH = parentH
-            targetW = (parentH * videoAspect).roundToInt().coerceIn(2, parentW)
-        }
+        val size = io.github.lengsukq.opaldesk.input.DisplayGeometryCore.fitContainedSize(
+            parentW, parentH, videoW, videoH, 0.35f, 3.0f)
+        val targetW = size[0]
+        val targetH = size[1]
         val lp = surfaceView.layoutParams as? FrameLayout.LayoutParams ?: return
         if (lp.width != targetW || lp.height != targetH) {
             lp.width = targetW

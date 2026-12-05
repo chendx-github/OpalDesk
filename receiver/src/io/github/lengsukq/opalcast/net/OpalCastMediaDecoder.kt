@@ -98,11 +98,10 @@ internal class OpalCastMediaDecoder(
     }
 
     @Volatile
-    var remoteWidth: Int = initialWidth
+    var remoteFrameSize = io.github.lengsukq.opaldesk.input.DisplayGeometryCore.FrameSize(initialWidth, initialHeight)
         private set
-    @Volatile
-    var remoteHeight: Int = initialHeight
-        private set
+    val remoteWidth: Int get() = remoteFrameSize.width
+    val remoteHeight: Int get() = remoteFrameSize.height
     @Volatile
     var remoteFps: Int = initialFps
         private set
@@ -190,8 +189,7 @@ internal class OpalCastMediaDecoder(
         val mime = if (codecId == CODEC_HEVC) MediaFormat.MIMETYPE_VIDEO_HEVC else MediaFormat.MIMETYPE_VIDEO_AVC
 
         val fps = (fpsX100 / 100).coerceIn(30, 165)
-        remoteWidth = w.coerceAtLeast(2)
-        remoteHeight = h.coerceAtLeast(2)
+        remoteFrameSize = io.github.lengsukq.opaldesk.input.DisplayGeometryCore.FrameSize(w, h)
         remoteFps = fps
         if (displayMode == OpalCastClient.DISPLAY_MODE_DEX || displayMode == OpalCastClient.DISPLAY_MODE_MIRROR) {
             onDisplayModeChanged(displayMode)

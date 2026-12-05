@@ -3,15 +3,14 @@ package io.github.lengsukq.opaldesk.daemon;
 import io.github.lengsukq.opaldesk.daemon.DisplayGeometryUtil.IntRect;
 import io.github.lengsukq.opaldesk.daemon.compositor.WindowProfile;
 import io.github.lengsukq.opaldesk.daemon.ipc.BridgeProtocol;
+import io.github.lengsukq.opaldesk.input.DisplayGeometryCore;
 
 /**
  * Pure Java 11 window snap-zone, work-area, cascade placement, and external display EDID /
  * anisotropy geometry helper delegated by {@link DisplayGeometryUtil}.
  */
 public final class WindowSnapGeometry {
-    public static final float ANISOTROPY_DPI_RATIO_THRESHOLD = 1.05f;
-    private static final float MIRROR_COLLAPSE_ASPECT_DIFF_THRESHOLD = 0.20f;
-    private static final int MIRROR_COLLAPSE_SIZE_TOLERANCE_PX = 4;
+    public static final float ANISOTROPY_DPI_RATIO_THRESHOLD = DisplayGeometryCore.ANISOTROPY_DPI_RATIO_THRESHOLD;
 
     private WindowSnapGeometry() {}
 
@@ -36,14 +35,11 @@ public final class WindowSnapGeometry {
     }
 
     public static boolean matchesDimensionsIgnoringRotation(int w1, int h1, int w2, int h2) {
-        if (w1 <= 0 || h1 <= 0 || w2 <= 0 || h2 <= 0) return false;
-        return (w1 == w2 && h1 == h2) || (w1 == h2 && h1 == w2);
+        return DisplayGeometryCore.matchesDimensionsIgnoringRotation(w1, h1, w2, h2);
     }
 
     public static boolean isAnisotropicPixelDensity(float xDpi, float yDpi) {
-        if (!Float.isFinite(xDpi) || !Float.isFinite(yDpi) || xDpi < 20f || yDpi < 20f) return false;
-        float ratio = (xDpi >= yDpi) ? (xDpi / yDpi) : (yDpi / xDpi);
-        return ratio > ANISOTROPY_DPI_RATIO_THRESHOLD;
+        return DisplayGeometryCore.isAnisotropicPixelDensity(xDpi, yDpi);
     }
 
     public static boolean hasExternalPixelAnisotropy(
@@ -72,25 +68,7 @@ public final class WindowSnapGeometry {
 
     public static boolean isMirroredPrimaryDisplayCollapse(
             int nativeW, int nativeH, int logicalW, int logicalH, int primaryW, int primaryH) {
-        if (nativeW < 320 || nativeH < 320 || logicalW < 320 || logicalH < 320
-                || primaryW < 320 || primaryH < 320) {
-            return false;
-        }
-        boolean logicalMatchesPrimary =
-                Math.abs(logicalW - primaryW) <= MIRROR_COLLAPSE_SIZE_TOLERANCE_PX
-                        && Math.abs(logicalH - primaryH) <= MIRROR_COLLAPSE_SIZE_TOLERANCE_PX;
-        if (!logicalMatchesPrimary) return false;
-        boolean nativeMatchesPrimarySameOrientation =
-                Math.abs(nativeW - primaryW) <= MIRROR_COLLAPSE_SIZE_TOLERANCE_PX
-                        && Math.abs(nativeH - primaryH) <= MIRROR_COLLAPSE_SIZE_TOLERANCE_PX;
-        if (nativeMatchesPrimarySameOrientation) return false;
-        boolean nativeLandscape = nativeW >= nativeH;
-        boolean logicalLandscape = logicalW >= logicalH;
-        if (nativeLandscape != logicalLandscape) return true;
-        float nativeAspect = (float) nativeW / (float) nativeH;
-        float logicalAspect = (float) logicalW / (float) logicalH;
-        return Math.abs(nativeAspect - logicalAspect) / Math.max(nativeAspect, logicalAspect)
-                >= MIRROR_COLLAPSE_ASPECT_DIFF_THRESHOLD;
+        return DisplayGeometryCore.isMirroredPrimaryDisplayCollapse(nativeW, nativeH, logicalW, logicalH, primaryW, primaryH);
     }
 
     public static boolean shouldDisableScalingForNativeAnisotropy(

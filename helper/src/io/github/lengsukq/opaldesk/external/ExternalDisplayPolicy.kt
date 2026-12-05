@@ -1,6 +1,7 @@
 package io.github.lengsukq.opaldesk.external
 
 import io.github.lengsukq.opaldesk.protocol.RemoteStreamStatus
+import io.github.lengsukq.opaldesk.input.DisplayGeometryCore
 import java.util.Locale
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -133,9 +134,7 @@ object ExternalDisplayPolicy {
     const val MIN_EXTERNAL_MODE_FPS = 23.5f
     const val MIN_OVERSCAN_PCT = 0f
     const val MAX_OVERSCAN_PCT = 6f
-    const val ANISOTROPY_DPI_RATIO_THRESHOLD = 1.05f
-    private const val MIRROR_COLLAPSE_SIZE_TOLERANCE_PX = 4
-    private const val MIRROR_COLLAPSE_ASPECT_DIFF_THRESHOLD = 0.20f
+    const val ANISOTROPY_DPI_RATIO_THRESHOLD = DisplayGeometryCore.ANISOTROPY_DPI_RATIO_THRESHOLD
 
     private val WIRELESS_DISPLAY_KEYWORDS = listOf(
         "wifi", "wi-fi", "wfd", "miracast", "wireless", "smartview", "smart view",
@@ -424,9 +423,7 @@ object ExternalDisplayPolicy {
     }
 
     fun isAnisotropicPixelDensity(xDpi: Float, yDpi: Float): Boolean {
-        if (!xDpi.isFinite() || !yDpi.isFinite() || xDpi < 20f || yDpi < 20f) return false
-        val ratio = if (xDpi >= yDpi) xDpi / yDpi else yDpi / xDpi
-        return ratio > ANISOTROPY_DPI_RATIO_THRESHOLD
+        return DisplayGeometryCore.isAnisotropicPixelDensity(xDpi, yDpi)
     }
 
     fun detectAnisotropyScaleFactor(
@@ -627,24 +624,7 @@ object ExternalDisplayPolicy {
         primaryW: Int,
         primaryH: Int,
     ): Boolean {
-        if (nativeW < 320 || nativeH < 320 || logicalW < 320 || logicalH < 320 || primaryW < 320 || primaryH < 320) {
-            return false
-        }
-        val logicalMatchesPrimary =
-            kotlin.math.abs(logicalW - primaryW) <= MIRROR_COLLAPSE_SIZE_TOLERANCE_PX &&
-                kotlin.math.abs(logicalH - primaryH) <= MIRROR_COLLAPSE_SIZE_TOLERANCE_PX
-        if (!logicalMatchesPrimary) return false
-        val nativeMatchesPrimarySameOrientation =
-            kotlin.math.abs(nativeW - primaryW) <= MIRROR_COLLAPSE_SIZE_TOLERANCE_PX &&
-                kotlin.math.abs(nativeH - primaryH) <= MIRROR_COLLAPSE_SIZE_TOLERANCE_PX
-        if (nativeMatchesPrimarySameOrientation) return false
-        val nativeLandscape = nativeW >= nativeH
-        val logicalLandscape = logicalW >= logicalH
-        if (nativeLandscape != logicalLandscape) return true
-        val nativeAspect = nativeW.toFloat() / nativeH.toFloat()
-        val logicalAspect = logicalW.toFloat() / logicalH.toFloat()
-        return kotlin.math.abs(nativeAspect - logicalAspect) / max(nativeAspect, logicalAspect) >=
-            MIRROR_COLLAPSE_ASPECT_DIFF_THRESHOLD
+        return DisplayGeometryCore.isMirroredPrimaryDisplayCollapse(nativeW, nativeH, logicalW, logicalH, primaryW, primaryH)
     }
 
     /**
@@ -661,14 +641,8 @@ object ExternalDisplayPolicy {
         primaryW: Int = 0,
         primaryH: Int = 0,
     ): Pair<Int, Int> {
-        if (primaryW >= 320 && primaryH >= 320 &&
-            isMirroredPrimaryDisplayCollapse(modeW, modeH, realW, realH, primaryW, primaryH)
-        ) {
-            if (modeW >= 320 && modeH >= 320) return modeW to modeH
-        }
-        if (realW >= 320 && realH >= 320) return realW to realH
-        if (modeW >= 320 && modeH >= 320) return modeW to modeH
-        return 1920 to 1080
+        val size = DisplayGeometryCore.resolveEffectiveDisplaySize(modeW, modeH, realW, realH, primaryW, primaryH)
+        return size[0] to size[1]
     }
 
     fun isCustomForcedOverride(

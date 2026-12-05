@@ -62,6 +62,17 @@ public final class InputBindingEngineTest {
         assertFalse(engine.onMouseButtonEvent(false, 0x02, 0).consumed);
     }
 
+    @Test public void sessionBindingCleanupDoesNotClearOtherSession() {
+        var engine = new InputBindingEngine();
+        var a = new InputBindingEngine.HeldState();
+        var b = new InputBindingEngine.HeldState();
+        assertTrue(engine.onMouseButtonEvent(a, true, 0x08, 0).consumed);
+        assertTrue(engine.onMouseButtonEvent(b, true, 0x08, 0).consumed);
+        a.clear();
+        assertFalse(engine.onMouseButtonEvent(a, false, 0x08, 0).consumed);
+        assertTrue(engine.onMouseButtonEvent(b, false, 0x08, 0).consumed);
+    }
+
     @Test
     public void testKeyboardMatchMetaNormalizationAndAntiStuckKey() {
         assertEquals(

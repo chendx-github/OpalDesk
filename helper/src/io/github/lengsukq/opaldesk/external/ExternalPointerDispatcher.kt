@@ -37,6 +37,7 @@ class ExternalPointerDispatcher(
 
     fun updateDefaultBounds(widthPx: Int, heightPx: Int) {
         if (widthPx >= 320 && heightPx >= 320) {
+            if (widthPx != fallbackWidthPx || heightPx != fallbackHeightPx) cancelPrimaryGesture()
             fallbackWidthPx = widthPx
             fallbackHeightPx = heightPx
             val cur = cursorPosState.value
@@ -57,9 +58,7 @@ class ExternalPointerDispatcher(
         targetViewProvider()?.height?.takeIf { it > 1 } ?: fallbackHeightPx
 
     fun hideCursor() {
-        if (isPrimaryPressed) {
-            setPrimaryButton(false)
-        }
+        cancelPrimaryGesture()
         if (showVirtualCursorState.value) {
             showVirtualCursorState.value = false
         }
@@ -99,12 +98,23 @@ class ExternalPointerDispatcher(
 
     fun tapPrimary() {
         if (!showVirtualCursorState.value) showVirtualCursorState.value = true
+        cancelPrimaryGesture()
         val pos = cursorPosState.value
         val now = SystemClock.uptimeMillis()
         isPrimaryPressed = false
         primaryDownTimeMs = now
         dispatchPointerTouch(MotionEvent.ACTION_DOWN, pos.x, pos.y, now)
         dispatchPointerTouch(MotionEvent.ACTION_UP, pos.x, pos.y, now + 18L)
+        primaryDownTimeMs = 0L
+    }
+
+    private fun cancelPrimaryGesture() {
+        if (isPrimaryPressed) {
+            isPrimaryPressed = false
+            val pos = cursorPosState.value
+            dispatchPointerTouch(MotionEvent.ACTION_CANCEL, pos.x, pos.y)
+        }
+        primaryDownTimeMs = 0L
     }
 
     fun scrollAtCursor(hScroll: Float, vScroll: Float) {

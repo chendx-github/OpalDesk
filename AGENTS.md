@@ -77,6 +77,8 @@ OpalDesk (`io.github.lengsukq.opaldesk`) is a **100% OEM-agnostic, Rootless-Firs
 
 ## 4. Build, Test & Live Device Deployment Commands
 
+**Preview release gate:** Revision builds (`r<N>`) are local-only by default. Building a Release APK does not authorize publishing it. Do not create/push release tags, GitHub releases (including prereleases), trigger release CI, or upload to Google Drive without explicit authorization for that channel. Do not automatically commit/push source code on a local-build-only request. Build only the requested product and report its verified local artifact path. See `.agents/skills/opaldesk-release-upload/SKILL.md`.
+
 ```bash
 # 1. Initialize local PKCS12 signing key once (creates gitignored opaldesk.p12)
 ./scripts/init-signing.sh

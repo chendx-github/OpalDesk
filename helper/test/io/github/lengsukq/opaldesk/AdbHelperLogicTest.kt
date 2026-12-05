@@ -40,6 +40,16 @@ class AdbHelperLogicTest {
     }
 
     @Test
+    fun wirelessLaunchNeedsFreshBinderEvenIfShellMarkerIsMissing() {
+        assertTrue(DaemonBootstrapScripts.shouldVerifyWirelessLaunch(0, "LAUNCH_DONE"))
+        assertTrue(DaemonBootstrapScripts.shouldVerifyWirelessLaunch(0, ""))
+        assertTrue(DaemonBootstrapScripts.shouldVerifyWirelessLaunch(0, "warning: appops unsupported"))
+        assertFalse(DaemonBootstrapScripts.shouldVerifyWirelessLaunch(24, "LAUNCH_DONE"))
+        assertFalse(DaemonBootstrapScripts.shouldVerifyWirelessLaunch(0, "warning\nERR_DAEMON_DIED"))
+        assertFalse(DaemonBootstrapScripts.shouldVerifyWirelessLaunch(0, "ERR_JAR_SHA256 mismatch"))
+    }
+
+    @Test
     fun isAllowedLocalHostAcceptsLoopbackIpv6AndOwnIpv4AndRejectsForeignOrMalformedHosts() {
         val localIpv4 = AdbProcessRunner.getLocalIpv4()
 

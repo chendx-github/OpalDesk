@@ -377,19 +377,21 @@ object AdbBootstrap {
         val previousBinder = BridgeClient.getService()
         try {
             val shRes = AdbProcessRunner.runAdb(appCtx, 24000, "-s", target, "shell", script)
-            if (shRes.code == 0 && shRes.output.isBlank() && pushedOk) {
-                // A surviving old Binder is not proof that this silent bootstrap succeeded.
-                OpalLogStore.w("ADB", "Wireless bootstrap returned empty output; verifying daemon Binder")
-                awaitDaemonBinderReady(appCtx, DIAG_WIRELESS, listener, "无线调试激活成功，OpalDesk 服务已就绪！",
-                    wirelessTarget = target, rejectedPreviousBinder = previousBinder)
+            if (!DaemonBootstrapScripts.shouldVerifyWirelessLaunch(shRes.code, shRes.output)) {
+                OpalLogStore.e("ADB", "Wireless shell launch failed rc=${shRes.code}: ${shRes.output.take(400)}")
+                val tail = AdbProcessRunner.runAdb(appCtx, 3000, "-s", target, "shell",
+                    "tail -n 12 /data/local/tmp/opaldesk.log 2>/dev/null").output.trim()
+                postResult(listener, false, "远程 Shell 启动失败:\n${shRes.output}" +
+                    tail.takeIf { it.isNotEmpty() }?.let { "\n守护进程日志:\n$it" }.orEmpty())
                 return
             }
-            if (shRes.code != 0 || !shRes.output.contains("LAUNCH_DONE")) {
-                OpalLogStore.e("ADB", "Wireless shell launch failed rc=${shRes.code}: ${shRes.output.take(400)}")
-                postResult(listener, false, "远程 Shell 启动失败:\n${shRes.output}"); return
+            if (shRes.output.lineSequence().any { it.trim() == "LAUNCH_DONE" }) {
+                OpalLogStore.i("ADB", "Wireless shell returned LAUNCH_DONE")
+            } else {
+                OpalLogStore.w("ADB", "Wireless shell rc=0 without LAUNCH_DONE; verifying fresh Binder")
             }
-            OpalLogStore.i("ADB", "Wireless shell returned LAUNCH_DONE")
-            awaitDaemonBinderReady(appCtx, DIAG_WIRELESS, listener, "无线调试激活成功，OpalDesk 服务已就绪！", wirelessTarget = target)
+            awaitDaemonBinderReady(appCtx, DIAG_WIRELESS, listener, "无线调试激活成功，OpalDesk 服务已就绪！",
+                wirelessTarget = target, rejectedPreviousBinder = previousBinder)
         } finally {
             // Wait until verification completes before deleting the unique staging path.
             try { AdbProcessRunner.runAdb(appCtx, 2000, "-s", target, "shell", "rm -f '$remoteTmp' 2>/dev/null") }

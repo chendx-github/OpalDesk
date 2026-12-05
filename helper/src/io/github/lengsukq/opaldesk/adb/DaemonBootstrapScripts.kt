@@ -176,6 +176,10 @@ object DaemonBootstrapScripts {
         return ensureStaged + buildShellSwapAndLaunchScript("'$qTmp'", expectedSha256)
     }
 
+    /** ADB may return rc=0 with missing/truncated stdout; only a new Binder proves success. */
+    internal fun shouldVerifyWirelessLaunch(code: Int, output: String): Boolean =
+        code == 0 && output.lineSequence().none { it.trimStart().matches(Regex("ERR_[A-Z0-9_]+(?:\\b.*)?")) }
+
     /**
      * Standalone Wireless ADB shell bootstrap script (Tier 3 pure-shell fallback) that extracts
      * `opaldesk.jar` from installed split APKs into an exclusive nonce temp file before swapping.
