@@ -339,5 +339,9 @@ internal fun handleWorkspaceSpotlightSelection(
             openConsoleSectionAction(ctx, isExternalMonitor, onOpenConsoleSection, tab, section)
         }
         SpotlightCategory.CONSOLE_ACTION -> onOpenConsole()
+        SpotlightCategory.SHELF_FILE -> {
+            ui.shelfSelection = chosen.payload
+            ui.showFileShelf = true
+        }
     }
 }

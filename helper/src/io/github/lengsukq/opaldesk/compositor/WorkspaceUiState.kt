@@ -97,9 +97,11 @@ class WorkspaceUiState(initialSpotlightPulse: Long) {
     }
     var showControlCenter by mutableStateOf(false)
     var showFileShelf by mutableStateOf(false)
+    var shelfSelection by mutableStateOf<String?>(null)
     fun toggleFileShelf() {
         val next = !showFileShelf
         dismissAllPopovers()
+        shelfSelection = null
         showFileShelf = next
     }
     var controlCenterInitialTab by mutableIntStateOf(0)

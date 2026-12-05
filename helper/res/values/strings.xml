@@ -1217,6 +1217,11 @@
     <string name="stage_template_exported">Workspace layout exported</string>
     <string name="stage_template_failed">Unable to open or restore this workspace layout</string>
     <string name="stage_template_confirm">Restore %1$d task groups and %2$d windows? Existing saved configuration slots will not be overwritten.\n\n%3$s</string>
+    <string name="file_shelf_dock_side">Move</string>
+    <string name="file_shelf_search">Search shelf files</string>
+    <string name="file_shelf_unverified">Share requested, but the target window changed. Files retained.</string>
+    <string name="file_shelf_unknown_file">Unknown file</string>
+    <string name="file_shelf_import_progress">Importing %1$d / %2$d · %3$d MB</string>
     <string name="stage_layout_undo">Undo linked resize</string>
     <string name="stage_template_missing">%1$d app identities are unavailable on this device. They will remain pending; no automatic profile switching.</string>
     <string name="stage_template_choose_profile">Choose app profile</string>

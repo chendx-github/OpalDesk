@@ -238,6 +238,7 @@ private fun SpotlightResultRow(
         SpotlightCategory.DEX_ACTION -> OpalPalette.AccentCyan
         SpotlightCategory.CONSOLE_ACTION -> OpalPalette.AccentBlue
         SpotlightCategory.CONSOLE_SECTION -> OpalPalette.TextSecondary
+        SpotlightCategory.SHELF_FILE -> OpalPalette.AccentCyan
     }
 
     Row(
@@ -382,6 +383,11 @@ private fun SpotlightCategoryGlyph(
                 drawCircle(tint, w * 0.12f, Offset(w * 0.36f, h * 0.30f))
                 drawCircle(tint, w * 0.12f, Offset(w * 0.64f, h * 0.70f))
             }
+            SpotlightCategory.SHELF_FILE -> {
+                drawRoundRect(tint, Offset(w * .20f, h * .08f), Size(w * .60f, h * .84f), CornerRadius(w * .08f), style = stroke)
+                drawLine(tint, Offset(w * .32f, h * .45f), Offset(w * .68f, h * .45f), sw)
+                drawLine(tint, Offset(w * .32f, h * .65f), Offset(w * .68f, h * .65f), sw)
+            }
         }
     }
 }
@@ -444,6 +450,7 @@ internal fun buildDisplayEntries(
                 SpotlightCategory.DEX_ACTION,
                 SpotlightCategory.CONSOLE_ACTION,
                 SpotlightCategory.CONSOLE_SECTION,
+                SpotlightCategory.SHELF_FILE,
                 SpotlightCategory.APP,
             )
             orderedCategories.forEach { cat ->

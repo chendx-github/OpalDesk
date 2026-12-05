@@ -6,12 +6,16 @@ import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.os.Process
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import io.github.lengsukq.opaldesk.BridgeClient
 import io.github.lengsukq.opaldesk.protocol.CompositorWindow
 
 internal object FileShelfDelivery {
+    enum class Result { REQUESTED, TARGET_CHANGED, NOT_ALLOWED, UNAVAILABLE, UNVERIFIED }
+
     fun isEligible(window: CompositorWindow): Boolean =
-        window.isLive && !window.isMinimized && window.displayId > 0 &&
+        window.isLive && !window.isMinimized && window.displayId > 0 && window.taskId > 0 &&
             window.userId == Process.myUid() / 100000
 
     private fun intent(items: List<ShelfFile>): Intent? {
@@ -37,17 +41,33 @@ internal object FileShelfDelivery {
     }
 
     /** Verify the live identity again; never silently redirect a targeted drop to another display. */
-    fun shareTo(ctx: Context, target: CompositorWindow, items: List<ShelfFile>): Boolean {
-        val live = BridgeClient.sceneFlow.value.windows.firstOrNull { it.windowId == target.windowId } ?: return false
-        if (!BridgeClient.statusFlow.value.connected || !isEligible(live) ||
-            live.displayId != target.displayId || live.pkg != target.pkg || live.userId != target.userId ||
-            live.taskId != target.taskId) return false
-        val request = intent(items)?.setPackage(live.pkg) ?: return false
-        return runCatching {
-            val manager = ctx.getSystemService(ActivityManager::class.java) ?: return false
-            if (!manager.isActivityStartAllowedOnDisplay(ctx, live.displayId, request)) return false
+    private fun sameTarget(live: CompositorWindow, target: CompositorWindow) =
+        isEligible(live) && live.displayId == target.displayId && live.pkg == target.pkg &&
+            live.userId == target.userId && live.taskId == target.taskId && live.windowId == target.windowId
+
+    suspend fun readable(ctx: Context, items: List<ShelfFile>): Boolean = withContext(Dispatchers.IO) {
+        items.isNotEmpty() && items.all { item ->
+            runCatching { ctx.contentResolver.openFileDescriptor(item.uri, "r")?.use { true } ?: false }
+                .getOrDefault(false)
+        }
+    }
+
+    suspend fun shareTo(ctx: Context, target: CompositorWindow, items: List<ShelfFile>): Result {
+        if (!readable(ctx, items)) return Result.UNAVAILABLE
+        val snapshot = withContext(Dispatchers.IO) { BridgeClient.refreshSceneSnapshot() }
+        val live = snapshot.windows.firstOrNull { it.windowId == target.windowId }
+            ?: return Result.TARGET_CHANGED
+        if (!BridgeClient.statusFlow.value.connected || !sameTarget(live, target)) return Result.TARGET_CHANGED
+        val request = intent(items)?.setPackage(live.pkg) ?: return Result.UNAVAILABLE
+        val dispatched = runCatching {
+            val manager = ctx.getSystemService(ActivityManager::class.java) ?: return Result.NOT_ALLOWED
+            if (!manager.isActivityStartAllowedOnDisplay(ctx, live.displayId, request)) return Result.NOT_ALLOWED
             ctx.startActivity(request, ActivityOptions.makeBasic().setLaunchDisplayId(live.displayId).toBundle())
             true
         }.getOrDefault(false)
+        if (!dispatched) return Result.NOT_ALLOWED
+        val after = withContext(Dispatchers.IO) { BridgeClient.refreshSceneSnapshot() }
+        return if (BridgeClient.statusFlow.value.connected && after.windows.any { sameTarget(it, target) })
+            Result.REQUESTED else Result.UNVERIFIED
     }
 }

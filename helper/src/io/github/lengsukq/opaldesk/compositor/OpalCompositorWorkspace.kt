@@ -578,12 +578,17 @@ private fun WorkspaceSpotlightHost(
         resolutionEditable = isExternalMonitor || curExtDisplay != null || remote.connected,
         unreadNotificationCount = notifications.size,
     )
+    val shelfFiles by io.github.lengsukq.opaldesk.fileshelf.FileShelfStore.files.collectAsState()
+    LaunchedEffect(ctx) { io.github.lengsukq.opaldesk.fileshelf.FileShelfStore.load(ctx) }
+    val shelfTitle = stringResource(R.string.file_shelf_title)
     val aggregatedSpotlightItems = remember(
         scene.windows,
         ui.allApps,
         launchCounts,
         dexSpotlightState,
         consoleSpotlightState,
+        shelfFiles,
+        shelfTitle,
     ) {
         buildWorkspaceSpotlightItems(
             ctx = ctx,
@@ -592,7 +597,12 @@ private fun WorkspaceSpotlightHost(
             launchCounts = launchCounts,
             dexSpotlightState = dexSpotlightState,
             consoleSpotlightState = consoleSpotlightState,
-        )
+        ) + shelfFiles.map { file ->
+            io.github.lengsukq.opaldesk.search.SpotlightItem(
+                id = "shelf:${file.id}", category = SpotlightCategory.SHELF_FILE,
+                title = file.name, subtitle = "$shelfTitle · ${file.mime}", payload = file.id,
+            )
+        }
     }
     val appsByKey = remember(ui.allApps) { ui.allApps.associateBy { it.appKey } }
     val unifiedDrawerItems = remember(ui.allApps, desktopPkgs, dockPinnedPkgs, launchCounts) {
