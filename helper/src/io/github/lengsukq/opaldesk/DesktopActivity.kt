@@ -11,7 +11,11 @@ import android.widget.Toast
 import io.github.lengsukq.opaldesk.service.DisplayLaunchHelper
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
-import androidx.activity.compose.setContent
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.ViewCompositionStrategy
+import io.github.lengsukq.opaldesk.external.ExternalPointerDispatcher
+import io.github.lengsukq.opaldesk.external.HardwareMouseDetectingFrameLayout
+import io.github.lengsukq.opaldesk.prefs.MousePointerPrefs
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -65,6 +69,7 @@ class DesktopActivity : ComponentActivity() {
         const val EXTRA_FORCE_LANDSCAPE = "force_landscape"
     }
 
+    private var mouseRoot: HardwareMouseDetectingFrameLayout? = null
     private var imeVisible by mutableStateOf(false)
     private var localOverlayNeedsFocus by mutableStateOf(false)
     private var activeImeController: io.github.lengsukq.opaldesk.ui.NativeImeHostController? = null
@@ -124,7 +129,23 @@ class DesktopActivity : ComponentActivity() {
             },
         )
 
-        setContent {
+        val composeView = ComposeView(this)
+        val pointer = ExternalPointerDispatcher(
+            resources.displayMetrics.widthPixels, resources.displayMetrics.heightPixels,
+            targetViewProvider = { composeView },
+        )
+        val root = HardwareMouseDetectingFrameLayout(this,
+            shouldSuppressSystemPointerIcon = { pointer.showVirtualCursorState.value },
+            onHardwareMouseSeen = { pointer.hideCursor() },
+        ).apply {
+            addView(composeView, android.widget.FrameLayout.LayoutParams(-1, -1))
+            bindPrecisionPointer(pointer, { composeView }) {
+                !BridgeClient.remoteStatusFlow.value.connected && ExternalTrackpadBridge.sessionFlow.value.mode == ExternalDesktopMode.NONE
+            }
+        }
+        mouseRoot = root
+        composeView.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
+        composeView.setContent {
             OpalTheme {
                 val imeController = rememberNativeImeHostController()
                 activeImeController = imeController
@@ -134,6 +155,14 @@ class DesktopActivity : ComponentActivity() {
                 val imeRequest by BridgeClient.imeBridgeRequestFlow.collectAsState()
                 val scene by BridgeClient.sceneFlow.collectAsState()
                 val remote by BridgeClient.remoteStatusFlow.collectAsState()
+                val pointerConfig by MousePointerPrefs.config.collectAsState()
+                val externalSession by ExternalTrackpadBridge.sessionFlow.collectAsState()
+                LaunchedEffect(pointerConfig.precision, remote.connected, externalSession.mode) {
+                    root.refreshPrecisionPointer()
+                }
+                LaunchedEffect(status.connected, pointerConfig.nativeSpeed) {
+                    if (status.connected) BridgeClient.setPointerSpeedAsync(pointerConfig.nativeSpeed)
+                }
                 val localTextFieldFocused by OpalImeFocusTracker.localComposeTextFieldFocusedFlow.collectAsState()
                 val focusedLiveDisplayId = scene.focusedWindow
                     ?.takeIf { !it.isMinimized && it.isLive }
@@ -218,6 +247,7 @@ class DesktopActivity : ComponentActivity() {
                     )
                     OpalCompositorWorkspace(
                         isExternalMonitor = false,
+                        virtualCursorPx = pointer.cursorPosState.value.takeIf { pointer.showVirtualCursorState.value },
                         imeActive = imeVisible,
                         onToggleSoftKeyboard = { imeController.toggleKeyboard(imeVisible) },
                         onLocalOverlayNeedsFocusChanged = { localOverlayNeedsFocus = it },
@@ -252,6 +282,7 @@ class DesktopActivity : ComponentActivity() {
                 }
             }
         }
+        setContentView(root)
         applyImmersiveFullscreen()
     }
 
@@ -310,6 +341,7 @@ class DesktopActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        mouseRoot?.releasePrecisionPointer()
         // Release Display 0 mouse/keyboard pinning as soon as another system window (e.g. OEM
         // sidebar floating window) takes focus over DesktopActivity, so Display 0 retains its hardware keyboard.
         BridgeClient.setLocalDesktopMousePinAsync(false)
@@ -323,6 +355,8 @@ class DesktopActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        mouseRoot?.releasePrecisionPointer()
+        mouseRoot = null
         BridgeClient.setLocalDesktopMousePinAsync(false)
         BridgeClient.setDexImeSessionActive("local_desktop", false)
         if (BridgeClient.statusFlow.value.hostScreenOff) {

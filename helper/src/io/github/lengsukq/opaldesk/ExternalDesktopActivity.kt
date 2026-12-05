@@ -531,6 +531,12 @@ class ExternalDesktopActivity : ComponentActivity() {
                     val uiScale by AppPrefs.externalUiScaleFlow.collectAsState()
                     val overscanPct by AppPrefs.externalOverscanPctFlow.collectAsState()
                     val curExtSession by ExternalTrackpadBridge.sessionFlow.collectAsState()
+                    val mouseConfig by io.github.lengsukq.opaldesk.prefs.MousePointerPrefs.config.collectAsState()
+                    val mouseTarget by AppPrefs.mouseTargetFlow.collectAsState()
+                    LaunchedEffect(mouseConfig.precision, curExtSession.mode, mouseTarget) {
+                        directRootContainer?.refreshPrecisionPointer()
+                    }
+                    LaunchedEffect(mouseConfig.nativeSpeed) { BridgeClient.setPointerSpeedAsync(mouseConfig.nativeSpeed) }
                     val remoteCursor by BridgeClient.remoteTrackpadCursorFlow.collectAsState()
                     val status by BridgeClient.statusFlow.collectAsState()
                     val imeState by BridgeClient.imeStateFlow.collectAsState()
@@ -652,6 +658,10 @@ class ExternalDesktopActivity : ComponentActivity() {
                 ViewGroup.LayoutParams.MATCH_PARENT,
             )
             addView(view)
+            bindPrecisionPointer(dispatcher, { directComposeView }) {
+                ExternalTrackpadBridge.sessionFlow.value.isPhysicalDirectExtended &&
+                    AppPrefs.mouseTargetFlow.value == AppPrefs.MOUSE_TARGET_EXTERNAL
+            }
             syncSystemPointerIcon()
         }
         directRootContainer = rootContainer
@@ -746,6 +756,7 @@ class ExternalDesktopActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        directRootContainer?.releasePrecisionPointer()
         if (runningInPresentationMode) {
             ExternalTrackpadBridge.setPhoneTrackpadVisible(false, presentationTrackpadCloser)
             presentation?.hideCursor()
@@ -766,6 +777,7 @@ class ExternalDesktopActivity : ComponentActivity() {
         }
         directTrackpadSink?.let { ExternalTrackpadBridge.unregisterDirectSink(it) }
         directTrackpadSink = null
+        directRootContainer?.releasePrecisionPointer()
         directPointerDispatcher?.hideCursor()
         directPointerDispatcher = null
         directRootContainer = null

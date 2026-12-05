@@ -8,10 +8,10 @@ package io.github.lengsukq.opaldesk.input;
 public final class RectInputMatrix {
     private RectInputMatrix() {}
 
-    /** Clamp to an existing cursor bound, retaining the legacy one-pixel minimum. */
+    /** Clamp the pointer hotspot to the actual half-open pixel bounds. */
     public static float clampCursorAxis(float value, int size) {
         if (!Float.isFinite(value)) return 0f;
-        return Math.min(Math.max(1f, size - 1f), Math.max(0f, value));
+        return Math.min(Math.max(0f, size - 1f), Math.max(0f, value));
     }
 
     /** A half-open source rectangle avoids two adjacent targets owning one edge. */

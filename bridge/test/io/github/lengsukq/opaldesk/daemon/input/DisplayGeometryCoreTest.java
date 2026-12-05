@@ -56,5 +56,7 @@ public class DisplayGeometryCoreTest {
         assertTrue(DisplayGeometryCore.isAnisotropicPixelDensity(300, 330));
         assertEquals(3839f, RectInputMatrix.clampCursorAxis(5000f, 3840), 0f);
         assertEquals(0f, RectInputMatrix.clampCursorAxis(Float.NaN, 3840), 0f);
+        assertEquals(0f, RectInputMatrix.clampCursorAxis(5f, 1), 0f);
+        assertEquals(0f, RectInputMatrix.clampCursorAxis(5f, 0), 0f);
     }
 }

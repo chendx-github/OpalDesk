@@ -52,15 +52,25 @@ class ExternalPointerDispatcher(
     }
 
     fun currentSurfaceWidthPx(): Int =
-        targetViewProvider()?.width?.takeIf { it > 1 } ?: fallbackWidthPx
+        targetViewProvider()?.width?.takeIf { it > 0 } ?: fallbackWidthPx
 
     fun currentSurfaceHeightPx(): Int =
-        targetViewProvider()?.height?.takeIf { it > 1 } ?: fallbackHeightPx
+        targetViewProvider()?.height?.takeIf { it > 0 } ?: fallbackHeightPx
 
     fun hideCursor() {
         cancelPrimaryGesture()
         if (showVirtualCursorState.value) {
             showVirtualCursorState.value = false
+        }
+    }
+
+    /** Update the software hotspot without emitting an additional synthetic event. */
+    internal fun seedCursor(x: Float, y: Float) {
+        val (nx, ny) = ExternalTrackpadPolicy.clampCursorPosition(x, y, currentSurfaceWidthPx(), currentSurfaceHeightPx())
+        val next = Offset(nx, ny)
+        if (next != cursorPosState.value) {
+            cursorPosState.value = next
+            onCursorChanged?.invoke(nx, ny)
         }
     }
 
@@ -188,6 +198,50 @@ class HardwareMouseDetectingFrameLayout(
     private val shouldSuppressSystemPointerIcon: () -> Boolean = { false },
     private val onHardwareMouseSeen: () -> Unit,
 ) : FrameLayout(ctx) {
+    private var precisionCapture: PrecisionMouseCapture? = null
+    private var precisionTarget: View? = null
+    private var pointerLayoutListener: View.OnLayoutChangeListener? = null
+
+    internal fun bindPrecisionPointer(pointer: ExternalPointerDispatcher, target: () -> View?, allowed: () -> Boolean) {
+        precisionCapture?.release()
+        pointerLayoutListener?.let { precisionTarget?.removeOnLayoutChangeListener(it) }
+        precisionCapture = PrecisionMouseCapture(this, pointer, target, allowed)
+        precisionTarget = target()
+        pointerLayoutListener = View.OnLayoutChangeListener { _, l, t, r, b, oldL, oldT, oldR, oldB ->
+            if (r - l != oldR - oldL || b - t != oldB - oldT) {
+                precisionCapture?.release()
+                val pos = pointer.cursorPosState.value
+                pointer.seedCursor(pos.x, pos.y)
+            }
+        }.also { precisionTarget?.addOnLayoutChangeListener(it) }
+    }
+
+    internal fun refreshPrecisionPointer() = precisionCapture?.refresh()
+    internal fun releasePrecisionPointer() = precisionCapture?.release()
+
+    override fun dispatchCapturedPointerEvent(event: MotionEvent): Boolean =
+        precisionCapture?.dispatch(event) == true || super.dispatchCapturedPointerEvent(event)
+
+    override fun onPointerCaptureChange(hasCapture: Boolean) {
+        super.onPointerCaptureChange(hasCapture)
+        precisionCapture?.onCaptureChanged(hasCapture)
+        syncSystemPointerIcon()
+    }
+
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+        super.onWindowFocusChanged(hasWindowFocus)
+        if (!hasWindowFocus) releasePrecisionPointer()
+    }
+
+    override fun onDetachedFromWindow() {
+        releasePrecisionPointer()
+        precisionCapture = null
+        pointerLayoutListener?.let { precisionTarget?.removeOnLayoutChangeListener(it) }
+        pointerLayoutListener = null
+        precisionTarget = null
+        super.onDetachedFromWindow()
+    }
+
     private val nullPointerIcon: PointerIcon by lazy {
         PointerIcon.getSystemIcon(context, PointerIcon.TYPE_NULL)
     }
@@ -209,6 +263,7 @@ class HardwareMouseDetectingFrameLayout(
     override fun dispatchGenericMotionEvent(ev: MotionEvent): Boolean {
         if (isHardwareMouseEvent(ev)) {
             onHardwareMouseSeen()
+            precisionCapture?.observeNative(ev)
             syncSystemPointerIcon()
         }
         if (super.dispatchGenericMotionEvent(ev)) return true
@@ -216,6 +271,7 @@ class HardwareMouseDetectingFrameLayout(
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (!isHardwareMouseEvent(ev) && ev.actionMasked == MotionEvent.ACTION_DOWN) releasePrecisionPointer()
         if (isHardwareMouseEvent(ev)) {
             onHardwareMouseSeen()
             syncSystemPointerIcon()

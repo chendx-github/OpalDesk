@@ -195,6 +195,12 @@ class ExternalMonitorPresentation(
                         isForegroundActivityWindow = false,
                         comboKeyboardBoundToOuter = scene.comboKeyboardOnOuterDisplay,
                     )
+                    val mouseConfig by io.github.lengsukq.opaldesk.prefs.MousePointerPrefs.config.collectAsState()
+                    val mouseTarget by AppPrefs.mouseTargetFlow.collectAsState()
+                    LaunchedEffect(mouseConfig.precision, mouseTarget) { rootContainer?.refreshPrecisionPointer() }
+                    LaunchedEffect(status.connected, mouseConfig.nativeSpeed) {
+                        if (status.connected) BridgeClient.setPointerSpeedAsync(mouseConfig.nativeSpeed)
+                    }
                     val showVirtualCursor = pointerDispatcher.showVirtualCursorState.value
                     LaunchedEffect(showVirtualCursor) {
                         rootContainer?.syncSystemPointerIcon()
@@ -318,6 +324,9 @@ class ExternalMonitorPresentation(
                 ViewGroup.LayoutParams.MATCH_PARENT,
             )
             addView(view)
+            bindPrecisionPointer(pointerDispatcher, { composeView }) {
+                AppPrefs.mouseTargetFlow.value == AppPrefs.MOUSE_TARGET_EXTERNAL
+            }
             syncSystemPointerIcon()
         }
         rootContainer = container
@@ -337,11 +346,13 @@ class ExternalMonitorPresentation(
     }
 
     override fun onStop() {
+        rootContainer?.releasePrecisionPointer()
         ownLifecycle.onStop()
         super.onStop()
     }
 
     override fun dismiss() {
+        rootContainer?.releasePrecisionPointer()
         rootContainer = null
         composeView = null
         ownLifecycle.onDestroy()
