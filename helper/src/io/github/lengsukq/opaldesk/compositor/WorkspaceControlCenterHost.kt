@@ -336,6 +336,12 @@ internal fun BoxScope.WorkspaceTopBarPopoversHost(
                 ui.openExposeOverview(openTools = false)
             },
             onOpenFileShelf = ui::toggleFileShelf,
+            canUndoStageLayout = ui.stage.linkedUndo != null && !ui.stage.busy,
+            onUndoStageLayout = {
+                ui.dismissAllPopovers()
+                ui.stage.frameRequest = ui.stage.linkedUndo
+                ui.stage.linkedUndo = null
+            },
             onImportStageTemplate = {
                 ui.dismissAllPopovers()
                 if (!StageTemplateActivity.open(ctx))

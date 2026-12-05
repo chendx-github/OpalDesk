@@ -274,8 +274,10 @@ internal fun StageManagerHost(
             ui.stage.savedLayouts.putAll(plan.layouts)
             if (current == null) ui.stage.groups = plan.groups
             transition(plan.groups, plan.groups.activeId, explicit = true, afterSuccess = {
+                ProfileConfigStore.finishStageTemplateRestore(ui.stage.slotRevision, true)
                 ui.stage.slotRestore = null
             }, afterFailure = {
+                ProfileConfigStore.finishStageTemplateRestore(ui.stage.slotRevision, false)
                 ui.stage.savedLayouts.clear(); ui.stage.savedLayouts.putAll(oldLayouts)
                 ui.stage.layoutStamps.clear(); ui.stage.layoutStamps.putAll(oldStamps)
                 ui.stage.layoutFailures.clear(); ui.stage.layoutFailures.putAll(oldFailures)
@@ -393,6 +395,10 @@ internal fun StageManagerHost(
         }
         val windows = snapshot.visibleWindows.filter { it.windowId in active.active.windows && !it.isFullscreen }
         val before = windows.associate { it.windowId to it.frame }
+        if (frameRequest != null && !frameRequest.matches(active.activeId, ui.stage.slotRevision, area, active.active.windows, before)) {
+            Toast.makeText(ctx, label("布局已变化，请重试", "Layout changed; try again"), Toast.LENGTH_SHORT).show()
+            return@LaunchedEffect
+        }
         val gap = with(density) { 8.dp.roundToPx() }
         val snapPlan = snapRequest?.let { StageQuickLayoutPolicy.snap(active.activeId, windows.map { it.windowId }, it, area, gap, before) }
             ?: if (snapRequest == null && frameRequest == null && tilingRequest == WindowTilingLayout.SPLIT_4_GRID)
@@ -410,11 +416,12 @@ internal fun StageManagerHost(
                 StageVacancyPolicy.assist(active.activeId, windows.single().windowId, area, mapOf(windows.single().windowId to anchor), listOf(vacant))
             }
         } else null
-        val desired = snapPlan?.frames ?: frameRequest?.filterKeys { it in before }
+        val desired = snapPlan?.frames ?: frameRequest?.desired
             ?: splitAssist?.let { mapOf(it.anchorId to it.anchor) }
             ?: tilingRequest?.let { StageWorkspaceLayout.tiling(it, windows.sortedByDescending { win -> win.zOrder }.map { win -> win.windowId }, area, density.density) }.orEmpty()
         if (desired.isEmpty()) return@LaunchedEffect
         ui.stage.busy = true
+        if (frameRequest != null) ui.stage.linkedPreview = desired
         ui.stage.splitAssist = null
         desired.filter { (id, frame) -> before[id] != frame }.keys.forEach { LiveWindowPreviewRegistry.armResizeBridgeSync(it) }
         scope.launch {
@@ -422,12 +429,20 @@ internal fun StageManagerHost(
             val success = withContext(Dispatchers.IO) {
                 val applied = mutableListOf<Int>()
                 for ((id, raw) in desired) {
+                    if (frameRequest != null && (!StageLaunchController.isCurrent(frameRequest.revision) ||
+                        BridgeClient.sceneFlow.value.windows.none { it.windowId == id })) break
                     val frame = StageWorkspaceLayout.clamp(raw, area)
                     if (before[id] == frame || applyStageFrameWithRetry(id, frame)) applied.add(id) else break
                 }
-                if (applied.size != desired.size) applied.forEach { id -> before[id]?.let { applyStageFrameWithRetry(id, it) } }
                 BridgeClient.refreshSceneSnapshot()
-                applied.size == desired.size
+                val actual = BridgeClient.sceneFlow.value.visibleWindows.filter { it.windowId in before }.associate { it.windowId to it.frame }
+                val confirmed = applied.size == desired.size && (frameRequest == null ||
+                    actual.keys == before.keys && desired.all { (id, frame) -> actual[id] == StageWorkspaceLayout.clamp(frame, area) })
+                if (!confirmed) {
+                    applied.forEach { id -> before[id]?.let { applyStageFrameWithRetry(id, it) } }
+                    BridgeClient.refreshSceneSnapshot()
+                }
+                confirmed
             }
             if (success) {
                 ui.stage.managedWindows.addAll(desired.keys)
@@ -436,12 +451,14 @@ internal fun StageManagerHost(
                 val actual = BridgeClient.sceneFlow.value.visibleWindows.filter { it.windowId in before }.associate { it.windowId to it.frame }
                 if (actual.keys == before.keys) {
                     ui.stage.savedLayouts[active.activeId] = StageSavedLayout(area, actual, snapshot.focusedWindow?.windowId, true)
+                    if (frameRequest != null) ui.stage.linkedUndo = frameRequest.copy(before = actual,
+                        desired = before.filterKeys { it in desired })
                 }
                 if (splitAssist != null && ui.stage.groups?.activeId == active.activeId && actual.keys == splitAssist.occupied.keys) {
                     ui.stage.splitAssist = StageVacancyPolicy.assist(active.activeId, splitAssist.anchorId, area, actual, splitAssist.vacancies)
                 }
             } else Toast.makeText(ctx, label("布局调整失败", "Layout adjustment failed"), Toast.LENGTH_SHORT).show()
-        } finally { ui.stage.busy = false }
+        } finally { ui.stage.linkedPreview = emptyMap(); ui.stage.busy = false }
         }
     }
     val selection = ui.stage.splitSelection

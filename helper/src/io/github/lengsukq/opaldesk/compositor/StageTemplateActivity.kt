@@ -62,18 +62,66 @@ class StageTemplateActivity : Activity() {
                         } ?: error("Unavailable document")
                         StageTemplateCodec.decode(bytes)
                     } ?: error("Invalid template")
-                    confirm(snapshot)
+                    val apps = AppCatalogRepository.loadLaunchableApps(this@StageTemplateActivity)
+                    chooseProfiles(snapshot, apps)
                 } else finish()
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) { fail() }
         }
     }
 
-    private fun confirm(snapshot: SavedStageWorkspace) {
+    /** Explicitly remap secondary identities; numeric user IDs are local to a device. */
+    private fun chooseProfiles(snapshot: SavedStageWorkspace, apps: List<InstalledAppEntry>) {
+        val secondary = snapshot.groups.flatMap { it.windows }.filter { it.userId > 0 }
+            .distinctBy { it.pkg to it.userId }
+        if (secondary.isEmpty()) { confirm(snapshot, apps); return }
+        val mapping = linkedMapOf<Pair<String, Int>, InstalledAppEntry>()
+        fun next(index: Int) {
+            if (index >= secondary.size) {
+                val mapped = snapshot.copy(groups = snapshot.groups.map { group ->
+                    val entries = group.windows.map { entry ->
+                        mapping[entry.pkg to entry.userId]?.let { entry.copy(userId = it.userId, activityClass = it.activityClass) } ?: entry
+                    }
+                    val focus = group.windows.firstOrNull { StageSlotPolicy.key(it) == group.focusAppKey }
+                    val mappedFocus = focus?.let { entry -> mapping[entry.pkg to entry.userId]?.appKey } ?: group.focusAppKey
+                    group.copy(windows = entries.distinctBy { it.pkg to it.userId }, focusAppKey = mappedFocus)
+                })
+                confirm(mapped, apps); return
+            }
+            val entry = secondary[index]
+            val reserved = mapping.filterKeys { it.first == entry.pkg }.values.map { it.userId }.toSet() +
+                snapshot.groups.flatMap { it.windows }.filter { it.pkg == entry.pkg && it.userId == 0 }.map { it.userId }
+            val candidates = apps.filter { it.pkg == entry.pkg }.distinctBy { it.userId }
+            val options = candidates.filter { it.userId !in reserved }
+            if (options.isEmpty() && candidates.isNotEmpty()) { fail(); return }
+            if (options.isEmpty()) { next(index + 1); return }
+            val labels = options.map { app ->
+                app.label + " · " + AppCatalogRepository.formatProfileBadge(this, app.profileType, app.userId)
+                    .ifBlank { getString(R.string.stage_template_primary) } + " (${app.userId})"
+            }.toTypedArray()
+            AlertDialog.Builder(this)
+                .setTitle(getString(R.string.stage_template_choose_profile_desc, entry.pkg, entry.userId))
+                .setItems(labels) { _, chosen ->
+                    mapping[entry.pkg to entry.userId] = options[chosen]
+                    next(index + 1)
+                }
+                .setNegativeButton(android.R.string.cancel) { _, _ -> finish() }
+                .setOnCancelListener { finish() }.show()
+        }
+        next(0)
+    }
+
+    private fun confirm(snapshot: SavedStageWorkspace, apps: List<InstalledAppEntry>) {
         val groups = snapshot.groups.joinToString("\n") { "${it.name} (${it.windows.size})" }
+        val unavailable = snapshot.groups.flatMap { it.windows }.filter { entry ->
+            apps.none { it.pkg == entry.pkg && it.userId == entry.userId }
+        }.distinctBy { it.pkg to it.userId }
+        val details = if (unavailable.isEmpty()) "" else "\n\n" +
+            getString(R.string.stage_template_missing, unavailable.size) + "\n" +
+            unavailable.take(8).joinToString("\n") { "${it.pkg} (${it.userId})" }
         AlertDialog.Builder(this)
             .setTitle(R.string.stage_template_import)
-            .setMessage(getString(R.string.stage_template_confirm, snapshot.groups.size, snapshot.windowCount, groups))
+            .setMessage(getString(R.string.stage_template_confirm, snapshot.groups.size, snapshot.windowCount, groups) + details)
             .setPositiveButton(android.R.string.ok) { _, _ ->
                 if (!BridgeClient.statusFlow.value.connected || !ProfileConfigStore.requestStageTemplateRestore(snapshot)) fail()
                 else finish()

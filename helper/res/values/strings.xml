@@ -1217,4 +1217,9 @@
     <string name="stage_template_exported">Workspace layout exported</string>
     <string name="stage_template_failed">Unable to open or restore this workspace layout</string>
     <string name="stage_template_confirm">Restore %1$d task groups and %2$d windows? Existing saved configuration slots will not be overwritten.\n\n%3$s</string>
+    <string name="stage_layout_undo">Undo linked resize</string>
+    <string name="stage_template_missing">%1$d app identities are unavailable on this device. They will remain pending; no automatic profile switching.</string>
+    <string name="stage_template_choose_profile">Choose app profile</string>
+    <string name="stage_template_choose_profile_desc">Select the local identity for %1$s (source user %2$d). User IDs may differ across devices.</string>
+    <string name="stage_template_primary">Primary profile</string>
 </resources>

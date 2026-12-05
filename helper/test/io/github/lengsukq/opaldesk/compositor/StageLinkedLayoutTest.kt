@@ -5,6 +5,16 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class StageLinkedLayoutTest {
+    @Test fun linkedRequestRejectsStaleGeometryAndMembership() {
+        val area = WindowRect(0, 0, 1200, 900)
+        val before = mapOf(1 to WindowRect(0, 0, 596, 900), 2 to WindowRect(604, 0, 1200, 900))
+        val request = StageLinkedFrameRequest(5, 7L, area, before.keys, before,
+            StageLinkedLayout.boundaries(area, before, 24).single().preview(100))
+        assertTrue(request.matches(5, 7L, area, before.keys, before))
+        assertFalse(request.matches(5, 8L, area, before.keys, before))
+        assertFalse(request.matches(5, 7L, area, setOf(1), before.filterKeys { it == 1 }))
+        assertFalse(request.matches(5, 7L, area, before.keys, request.desired))
+    }
     private val area = WindowRect(0, 0, 1200, 900)
     private fun boundaries(frames: Map<Int, WindowRect>) = StageLinkedLayout.boundaries(area, frames, 24)
     @Test fun pairKeepsGapAndMinimumSize() {
@@ -27,10 +37,11 @@ class StageLinkedLayoutTest {
         assertEquals(704, result.getValue(3).left)
         assertEquals(1, boundaries(frames).count { it.axis == StageLinkedLayout.Axis.Y })
     }
-    @Test fun gridHasIndependentColumnsAndLinkedRows() {
+    @Test fun gridHasLinkedColumnsAndRows() {
         val frames = StageWorkspaceLayout.defaultFrames(listOf(1, 2, 3, 4), area, 8)
         val b = boundaries(frames)
-        assertEquals(2, b.count { it.axis == StageLinkedLayout.Axis.X })
+        assertEquals(1, b.count { it.axis == StageLinkedLayout.Axis.X })
+        assertEquals(4, b.single { it.axis == StageLinkedLayout.Axis.X }.preview(50).size)
         val y = b.single { it.axis == StageLinkedLayout.Axis.Y }
         assertEquals(4, y.preview(50).size)
         assertTrue(StageVacancyPolicy.disjoint(y.preview(50).values))

@@ -106,7 +106,7 @@ data class ProfileStoreState(
     val migratedLegacyResolution: Boolean = false,
     val loadRevision: Long = 0L, // in-memory load event; saving is not a load
     val stageRestoreRequested: Boolean = false,
-    val stageRestoreFromWorking: Boolean = false,
+    val pendingStageTemplate: SavedStageWorkspace? = null,
 ) {
     val activeSavedSlot: WorkspaceProfileConfig
         get() = slots.firstOrNull { it.id == activeSlotId } ?: slots.first()
@@ -361,7 +361,7 @@ object ProfileConfigStore {
                 hasUnsavedChanges = false,
                 loadRevision = cur.loadRevision + 1,
                 stageRestoreRequested = false,
-                stageRestoreFromWorking = false,
+                pendingStageTemplate = null,
             )
             persistSlotsLocked(ctx, next)
             if (ctx != null) DesktopWidgetStore.switchSlot(ctx, clamped)
@@ -394,7 +394,7 @@ object ProfileConfigStore {
     fun requestStageRestore(slotId: Int): Boolean = synchronized(lock) {
         val cur = _stateFlow.value
         if (cur.activeSlotId != slotId || cur.activeSavedSlot.stageWorkspace?.groups.isNullOrEmpty()) return@synchronized false
-        _stateFlow.value = cur.copy(loadRevision = cur.loadRevision + 1, stageRestoreRequested = true, stageRestoreFromWorking = false)
+        _stateFlow.value = cur.copy(loadRevision = cur.loadRevision + 1, stageRestoreRequested = true, pendingStageTemplate = null)
         true
     }
 
@@ -403,16 +403,24 @@ object ProfileConfigStore {
         val layout = StageWorkspaceCodec.sanitize(snapshot).copy(enabled = true)
         if (layout.groups.isEmpty()) return@synchronized false
         val cur = _stateFlow.value
-        _stateFlow.value = cur.copy(workingConfig = cur.workingConfig.copy(stageWorkspace = layout),
-            hasUnsavedChanges = true, loadRevision = cur.loadRevision + 1,
-            stageRestoreRequested = true, stageRestoreFromWorking = true)
+        _stateFlow.value = cur.copy(loadRevision = cur.loadRevision + 1,
+            stageRestoreRequested = true, pendingStageTemplate = layout)
         true
+    }
+
+    fun finishStageTemplateRestore(revision: Long?, success: Boolean) = synchronized(lock) {
+        val cur = _stateFlow.value
+        val template = cur.pendingStageTemplate ?: return@synchronized
+        if (revision != cur.loadRevision) return@synchronized
+        _stateFlow.value = cur.copy(pendingStageTemplate = null, stageRestoreRequested = false,
+            workingConfig = if (success) cur.workingConfig.copy(stageWorkspace = template) else cur.workingConfig,
+            hasUnsavedChanges = cur.hasUnsavedChanges || success)
     }
 
     fun consumeStageRestore(revision: Long) = synchronized(lock) {
         val cur = _stateFlow.value
         if (cur.loadRevision == revision && cur.stageRestoreRequested)
-            _stateFlow.value = cur.copy(stageRestoreRequested = false, stageRestoreFromWorking = false)
+            _stateFlow.value = cur.copy(stageRestoreRequested = false)
     }
 
     fun renameSlot(ctx: Context?, slotId: Int, newName: String): WorkspaceProfileConfig {

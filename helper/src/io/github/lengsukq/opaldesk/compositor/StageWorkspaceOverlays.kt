@@ -3,6 +3,7 @@ package io.github.lengsukq.opaldesk.compositor
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -37,6 +38,11 @@ internal fun StageWorkspaceOverlays(ui: WorkspaceUiState, scene: CompositorScene
         if (!ui.stage.busy && ui.stage.splitAssist != null && assist == null) ui.stage.splitAssist = null
     }
     Box(modifier.fillMaxSize()) {
+        if (ui.stage.busy) ui.stage.linkedPreview.values.forEach { frame ->
+            Box(Modifier.offset { IntOffset(frame.left, frame.top) }
+                .size(with(density) { frame.width.toDp() }, with(density) { frame.height.toDp() })
+                .border(1.5.dp, OpalPalette.AccentBlue.copy(alpha = .85f), RoundedCornerShape(12.dp)))
+        }
         if (assist != null && !ui.stage.busy && ui.stage.pendingSplit == null) StageSplitAssistant(ui, scene, assist, interactive)
         if (interactive && assist == null && !ui.stage.busy) {
             val maxGap = with(density) { 24.dp.roundToPx() }
@@ -45,7 +51,8 @@ internal fun StageWorkspaceOverlays(ui: WorkspaceUiState, scene: CompositorScene
                 key(group.id, boundary.axis, boundary.negative.keys, boundary.positive.keys) {
                     StageLinkedDivider(boundary) { desired ->
                         if (ui.stage.groups?.active?.id == group.id && !ui.stage.busy)
-                            ui.stage.frameRequest = desired
+                            ui.stage.frameRequest = StageLinkedFrameRequest(group.id, ui.stage.slotRevision, area,
+                                group.windows, frames, desired)
                     }
                 }
             }
@@ -127,7 +134,8 @@ private fun StageLinkedDivider(boundary: StageLinkedLayout.Boundary, onCommit: (
     val vertical = boundary.axis == StageLinkedLayout.Axis.X
     var delta by remember(boundary) { mutableFloatStateOf(0f) }
     var dragging by remember(boundary) { mutableStateOf(false) }
-    val preview = boundary.preview(delta.roundToInt())
+    val snapTolerance = with(density) { 8.dp.roundToPx() }
+    val preview = boundary.preview(boundary.snapOffset(delta.roundToInt(), snapTolerance))
     val latestCommit by rememberUpdatedState(onCommit)
     if (dragging) {
         preview.values.forEach { frame ->
@@ -142,18 +150,24 @@ private fun StageLinkedDivider(boundary: StageLinkedLayout.Boundary, onCommit: (
     val span = with(density) { (boundary.spanEnd - boundary.spanStart).toDp() }
     val cursor = if (vertical) android.view.PointerIcon.TYPE_HORIZONTAL_DOUBLE_ARROW
         else android.view.PointerIcon.TYPE_VERTICAL_DOUBLE_ARROW
-    val offset = boundary.offset(delta.roundToInt())
+    val offset = if (dragging) boundary.snapOffset(delta.roundToInt(), snapTolerance) else 0
     Box(Modifier.offset {
         if (vertical) IntOffset(boundary.center - half, boundary.spanStart)
         else IntOffset(boundary.spanStart, boundary.center - half)
     }.size(if (vertical) thickness else span, if (vertical) span else thickness)
         .pointerHoverIcon(PointerIcon(android.view.PointerIcon.getSystemIcon(LocalContext.current, cursor)))
         .pointerInput(boundary) {
+            detectTapGestures(onDoubleTap = {
+                if (boundary.equalOffset() != 0) latestCommit(boundary.preview(boundary.equalOffset()))
+            })
+        }
+        .pointerInput(boundary) {
             detectDragGestures(onDragStart = { dragging = true; delta = 0f },
                 onDrag = { change, amount -> change.consume(); delta += if (vertical) amount.x else amount.y },
                 onDragCancel = { dragging = false; delta = 0f },
                 onDragEnd = {
-                    if (boundary.offset(delta.roundToInt()) != 0) latestCommit(boundary.preview(delta.roundToInt()))
+                    val shift = boundary.snapOffset(delta.roundToInt(), snapTolerance)
+                    if (shift != 0) latestCommit(boundary.preview(shift))
                     dragging = false; delta = 0f
                 })
         }, contentAlignment = Alignment.Center) {

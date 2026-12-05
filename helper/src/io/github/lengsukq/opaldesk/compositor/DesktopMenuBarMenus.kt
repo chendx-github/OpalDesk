@@ -57,6 +57,8 @@ fun WorkstationBrandMenuPopover(
     onOpenFileShelf: () -> Unit = {},
     onImportStageTemplate: () -> Unit = {},
     onExportStageTemplate: () -> Unit = {},
+    canUndoStageLayout: Boolean = false,
+    onUndoStageLayout: () -> Unit = {},
 ) {
     val shape = OpalShapes.card
     Column(
@@ -127,6 +129,11 @@ fun WorkstationBrandMenuPopover(
             glyph = ChromeGlyph.STAGE_MANAGER,
             enabled = stageAvailable,
             onClick = onExportStageTemplate,
+        )
+        if (stageEnabled && canUndoStageLayout) BrandMenuItem(
+            title = stringResource(R.string.stage_layout_undo),
+            glyph = ChromeGlyph.STAGE_MANAGER,
+            onClick = onUndoStageLayout,
         )
         BrandMenuDivider()
         BrandMenuItem(

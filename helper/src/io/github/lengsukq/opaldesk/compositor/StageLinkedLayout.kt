@@ -3,6 +3,17 @@ package io.github.lengsukq.opaldesk.compositor
 import io.github.lengsukq.opaldesk.protocol.WindowRect
 import kotlin.math.abs
 
+internal data class StageLinkedFrameRequest(
+    val groupId: Int, val revision: Long?, val area: WindowRect,
+    val members: Set<Int>, val before: Map<Int, WindowRect>, val desired: Map<Int, WindowRect>,
+) {
+    fun matches(groupId: Int, revision: Long?, area: WindowRect, members: Set<Int>, frames: Map<Int, WindowRect>) =
+        this.groupId == groupId && this.revision == revision && this.area == area &&
+            this.members == members && before == frames && desired.isNotEmpty() &&
+            before.keys.containsAll(desired.keys) &&
+            StageVacancyPolicy.disjoint((before + desired).values)
+}
+
 /** Shared edges are derived from the current layout, never from a separate window model. */
 internal object StageLinkedLayout {
     enum class Axis { X, Y }
@@ -20,6 +31,15 @@ internal object StageLinkedLayout {
             } + positive.mapValues { (_, f) ->
                 if (axis == Axis.X) f.copy(left = f.left + d) else f.copy(top = f.top + d)
             }
+        }
+        fun equalOffset(): Int {
+            val lo = negative.values.minOf { if (axis == Axis.X) it.left else it.top }
+            val hi = positive.values.maxOf { if (axis == Axis.X) it.right else it.bottom }
+            return offset((lo + hi) / 2 - center)
+        }
+        fun snapOffset(delta: Int, tolerance: Int): Int {
+            val equal = equalOffset()
+            return if (abs(delta - equal) <= tolerance) equal else offset(delta)
         }
     }
     private data class Edge(val a: Int, val b: Int, val end: Int, val start: Int, val lo: Int, val hi: Int)
@@ -50,7 +70,7 @@ internal object StageLinkedLayout {
                         val next = remaining.firstOrNull { e ->
                             abs(e.end - seed.end) <= tolerance && abs(e.start - seed.start) <= tolerance &&
                                 group.any { g -> e.a == g.a || e.b == g.b ||
-                                    (axis == Axis.Y && e.lo <= g.hi + maxGap && g.lo <= e.hi + maxGap) }
+                                    (e.lo <= g.hi + maxGap && g.lo <= e.hi + maxGap) }
                         }
                         if (next != null) { group += next; remaining.remove(next) }
                     } while (next != null)

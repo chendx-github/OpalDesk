@@ -36,7 +36,9 @@ internal class StageSessionState {
     val layoutFailures = mutableMapOf<Int, StageLayoutStamp>()
     var snapRequest by mutableStateOf<StageSnapRequest?>(null)
     var tilingRequest by mutableStateOf<io.github.lengsukq.opaldesk.protocol.WindowTilingLayout?>(null)
-    var frameRequest by mutableStateOf<Map<Int, io.github.lengsukq.opaldesk.protocol.WindowRect>?>(null)
+    var frameRequest by mutableStateOf<StageLinkedFrameRequest?>(null)
+    var linkedPreview by mutableStateOf<Map<Int, io.github.lengsukq.opaldesk.protocol.WindowRect>>(emptyMap())
+    var linkedUndo by mutableStateOf<StageLinkedFrameRequest?>(null)
     var splitAssist by mutableStateOf<StageSplitAssist?>(null)
     var splitSelection by mutableStateOf<StageSplitSelection?>(null)
     var pendingSplit by mutableStateOf<StageSplitSelection?>(null)
@@ -58,6 +60,8 @@ internal class StageSessionState {
         snapRequest = null
         tilingRequest = null
         frameRequest = null
+        linkedPreview = emptyMap()
+        linkedUndo = null
         splitAssist = null
         splitSelection = null
         pendingSplit = null
