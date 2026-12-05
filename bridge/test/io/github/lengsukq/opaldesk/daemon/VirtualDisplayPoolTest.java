@@ -30,6 +30,7 @@ public class VirtualDisplayPoolTest {
         int hardOemLimit = Integer.MAX_VALUE;
         int activeCreated = 0;
         boolean failNextCreate = false;
+        int remainingResizeFailures = 0;
 
         @Override
         public CreatedDisplay createVirtualDisplay(
@@ -49,6 +50,13 @@ public class VirtualDisplayPoolTest {
         @Override
         public void resizeVirtualDisplay(Object handle, int width, int height, int dpi) {
             resizeEvents.add(handle + ":" + width + "x" + height + "@" + dpi);
+        }
+
+        @Override
+        public boolean resizeAndVerify(Object handle, int width, int height, int dpi) {
+            resizeVirtualDisplay(handle, width, height, dpi);
+            if (remainingResizeFailures > 0) { remainingResizeFailures--; return false; }
+            return true;
         }
 
         @Override
@@ -105,6 +113,21 @@ public class VirtualDisplayPoolTest {
         assertNotNull(pool.acquireOrBind(window, "new", 900, 640, 220, 60f, all, null));
         pool.applyResize(retired);
         assertEquals(1, driver.resizeEvents.size());
+    }
+
+    @Test
+    public void unconfirmedResizeRemainsRetryableAndRetryIsBounded() {
+        FakeDisplayDriver driver = new FakeDisplayDriver();
+        VirtualDisplayPool pool = new VirtualDisplayPool(driver, 4, false);
+        WindowSession window = makeSession(1, 501, 1000L, BridgeProtocol.STATE_LIVE, true);
+        pool.acquireOrBind(window, "surface", 800, 600, 200, 60f, Arrays.asList(window), null);
+        driver.remainingResizeFailures = 2;
+        pool.applyResize(pool.reserveResize(1, 900, 640, 220));
+        assertEquals(2, driver.resizeEvents.size());
+        assertTrue(pool.hasUnconfirmedResize(1));
+        pool.applyResize(pool.reserveResize(1, 900, 640, 220));
+        assertEquals(3, driver.resizeEvents.size());
+        assertTrue(!pool.hasUnconfirmedResize(1));
     }
 
     @Test

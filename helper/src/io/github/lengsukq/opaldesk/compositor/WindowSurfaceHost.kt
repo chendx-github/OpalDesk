@@ -196,6 +196,7 @@ fun WindowSurfaceHost(
                 if (resizeBridgeGen <= 0L) return@LaunchedEffect
                 val container = surfaceContainer ?: return@LaunchedEffect
                 if (!container.isResizeBridgeShowing) return@LaunchedEffect
+                val startMs = SystemClock.uptimeMillis()
                 delay(resizeBridgeSettleMs)
                 val cw = currentWin.contentWidth.coerceAtLeast(240)
                 val ch = currentWin.contentHeight.coerceAtLeast(200)
@@ -209,7 +210,7 @@ fun WindowSurfaceHost(
                 }
                 OpalLogStore.i(
                     "ResizeBridge",
-                    "release wid=${window.windowId} postFrames=${liveFrameCounter.get() - framesAtSettle}",
+                    "release wid=${window.windowId} postFrames=${liveFrameCounter.get() - framesAtSettle} elapsedMs=${SystemClock.uptimeMillis() - startMs} confirmed=${liveFrameCounter.get() > framesAtSettle}",
                 )
                 container.fadeOutResizeBridge(ResizeBridgePolicy.FADE_OUT_MS)
             }

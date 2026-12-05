@@ -218,7 +218,12 @@ public final class AndroidDisplayDriver
 
     @Override
     public void resizeVirtualDisplay(Object handle, int width, int height, int dpi) {
-        if (!(handle instanceof VirtualDisplay)) return;
+        resizeAndVerify(handle, width, height, dpi);
+    }
+
+    @Override
+    public boolean resizeAndVerify(Object handle, int width, int height, int dpi) {
+        if (!(handle instanceof VirtualDisplay)) return false;
         VirtualDisplay vd = (VirtualDisplay) handle;
         Display disp = vd.getDisplay();
         Surface savedSurface = vd.getSurface();
@@ -281,8 +286,14 @@ public final class AndroidDisplayDriver
                         + " off=" + outcome.observedStateOff + "(" + outcome.stateOffElapsedMs + "ms)"
                         + " spec=" + outcome.observedTargetSpec + "(" + outcome.resizeAppliedElapsedMs + "ms)");
             }
+            long deadline = SystemClock.uptimeMillis() + 64L;
+            while (!displayMatchesSpec(disp, width, height, dpi) && SystemClock.uptimeMillis() < deadline) {
+                SystemClock.sleep(4L);
+            }
+            return displayMatchesSpec(disp, width, height, dpi);
         } catch (RuntimeException e) {
             System.err.println("OPALDESK_VD_RESIZE_WARN: " + e.getMessage());
+            return false;
         }
     }
 

@@ -36,6 +36,11 @@ public final class VirtualDisplayPool {
 
         void resizeVirtualDisplay(Object handle, int width, int height, int dpi);
 
+        default boolean resizeAndVerify(Object handle, int width, int height, int dpi) {
+            resizeVirtualDisplay(handle, width, height, dpi);
+            return true;
+        }
+
         void setVirtualDisplaySurface(Object handle, Object surface);
 
         default void setSurfaceFrameRate(Object surface, float fps) {}
@@ -67,7 +72,7 @@ public final class VirtualDisplayPool {
         public final String uniqueId;
         public volatile float requestedFps;
         private volatile long resizeRevision;
-        private long appliedResizeRevision;
+        private volatile long appliedResizeRevision;
         boolean released = false;
 
         Lease(int windowId, Object handle, int displayId, String uniqueId, float requestedFps) {
@@ -147,7 +152,9 @@ public final class VirtualDisplayPool {
             existing.resizeRevision++;
             synchronized (existing) {
                 if (!existing.released) {
-                    driver.resizeVirtualDisplay(existing.handle, width, height, dpi);
+                    if (driver.resizeAndVerify(existing.handle, width, height, dpi)) {
+                        existing.appliedResizeRevision = existing.resizeRevision;
+                    }
                     driver.setVirtualDisplaySurface(existing.handle, surface);
                     return existing;
                 }
@@ -244,6 +251,11 @@ public final class VirtualDisplayPool {
         return new ResizeRequest(lease, ++lease.resizeRevision, width, height, dpi);
     }
 
+    public synchronized boolean hasUnconfirmedResize(int windowId) {
+        Lease lease = activeLeases.get(windowId);
+        return lease != null && lease.appliedResizeRevision != lease.resizeRevision;
+    }
+
     /** Drop superseded work before entering the expensive platform resize path. */
     public void applyResize(ResizeRequest request) {
         if (request == null) return;
@@ -253,8 +265,14 @@ public final class VirtualDisplayPool {
                     || lease.appliedResizeRevision == request.revision) return;
             long start = System.nanoTime();
             try {
-                driver.resizeVirtualDisplay(lease.handle, request.width, request.height, request.dpi);
-                lease.appliedResizeRevision = request.revision;
+                boolean confirmed = driver.resizeAndVerify(lease.handle, request.width, request.height, request.dpi);
+                if (!confirmed && lease.resizeRevision == request.revision && !lease.released) {
+                    confirmed = driver.resizeAndVerify(lease.handle, request.width, request.height, request.dpi);
+                }
+                if (lease.resizeRevision == request.revision && confirmed) {
+                    lease.appliedResizeRevision = request.revision;
+                }
+                if (!confirmed) System.err.println("OPALDESK_VD_RESIZE_UNCONFIRMED wid=" + lease.windowId);
             } finally {
                 long elapsedMs = (System.nanoTime() - start) / 1_000_000L;
                 System.out.println("OPALDESK_VD_RESIZE wid=" + lease.windowId

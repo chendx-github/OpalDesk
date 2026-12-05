@@ -504,7 +504,7 @@ public final class CompositorEngine {
             dpi = (reqDpi > 0) ? DisplayGeometryUtil.clampDpi(reqDpi)
                     : (customDpi > 0 ? customDpi : ws.profile.resolveContentDpi(cw, ch, config.getWindowDpiScalePct()));
             needResize = (cw != ws.contentWidth || ch != ws.contentHeight || dpi != ws.contentDpi);
-            if (needResize) {
+            if (needResize || vdPool.hasUnconfirmedResize(windowId)) {
                 ws.contentWidth = cw;
                 ws.contentHeight = ch;
                 ws.contentDpi = dpi;
@@ -512,7 +512,7 @@ public final class CompositorEngine {
                 request = vdPool.reserveResize(windowId, cw, ch, dpi);
             }
         }
-        if (needResize) {
+        if (request != null) {
             vdPool.applyResize(request);
         }
         return true;

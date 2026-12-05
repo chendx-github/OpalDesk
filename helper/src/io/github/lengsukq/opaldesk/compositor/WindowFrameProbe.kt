@@ -48,7 +48,7 @@ internal class WindowFrameProbe(private val operation: String, private val windo
         running = false
         choreographer.removeFrameCallback(callback)
         val s = stats.summary() ?: return
-        OpalLogStore.i("WindowMotion", "op=$operation wid=$windowId committed=$committed " +
+        OpalLogStore.i("WindowMotion", "op=$operation wid=$windowId committed=$committed truncated=${stats.full} " +
             "samples=${s.count} avgMs=${s.averageMs.toInt()} p50Ms=${s.p50Ms.toInt()} " +
             "p95Ms=${s.p95Ms.toInt()} maxMs=${s.maxMs.toInt()} missedBudget=${s.overBudget}")
     }
