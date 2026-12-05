@@ -42,6 +42,16 @@ case "$MODE" in
     "$ADB" devices -l
     "$ADB" mdns services
     ;;
+  screenshot)
+    ensure_connected
+    OUT="$PWD/build/device-screenshot.png"
+    mkdir -p "$(dirname "$OUT")"
+    TMP="${OUT}.tmp"
+    "$ADB" -s "$TARGET" exec-out screencap -p > "$TMP"
+    test -s "$TMP"
+    mv "$TMP" "$OUT"
+    echo "WROTE $OUT"
+    ;;
   status)
     ensure_connected
     echo "=== PACKAGES ==="
@@ -90,7 +100,7 @@ case "$MODE" in
     echo "WROTE $OUT ($(wc -l < "$OUT") lines)"
     ;;
   *)
-    echo "Usage: $0 {pair|status|install-main|install-ime|start-daemon|diag-ime} [target]" >&2
+    echo "Usage: $0 {pair|status|screenshot|install-main|install-ime|start-daemon|diag-ime} [target]" >&2
     exit 1
     ;;
 esac
