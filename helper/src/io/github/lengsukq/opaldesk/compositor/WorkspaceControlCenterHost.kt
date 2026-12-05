@@ -336,6 +336,17 @@ internal fun BoxScope.WorkspaceTopBarPopoversHost(
                 ui.openExposeOverview(openTools = false)
             },
             onOpenFileShelf = ui::toggleFileShelf,
+            onImportStageTemplate = {
+                ui.dismissAllPopovers()
+                if (!StageTemplateActivity.open(ctx))
+                    Toast.makeText(ctx, R.string.stage_template_failed, Toast.LENGTH_SHORT).show()
+            },
+            onExportStageTemplate = {
+                val snapshot = captureStageSlot(ui, scene, ctx)
+                ui.dismissAllPopovers()
+                if (snapshot == null || !StageTemplateActivity.open(ctx, snapshot))
+                    Toast.makeText(ctx, R.string.stage_template_failed, Toast.LENGTH_SHORT).show()
+            },
             onHideTopBar = {
                 ui.showWorkstationMenu = false
                 if (ui.stageRequested) io.github.lengsukq.opaldesk.prefs.StageModePrefs.update(ctx) { it.copy(top = io.github.lengsukq.opaldesk.prefs.StageBarVisibility.HIDE) }

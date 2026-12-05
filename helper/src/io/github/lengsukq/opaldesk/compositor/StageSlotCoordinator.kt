@@ -20,7 +20,7 @@ internal fun StageSlotCoordinator(ui: WorkspaceUiState, profile: ProfileStoreSta
         val latest = ProfileConfigStore.stateFlow.value
         if (latest.loadRevision != revision) return@LaunchedEffect
         val force = latest.stageRestoreRequested
-        val snapshot = if (force) latest.activeSavedSlot.stageWorkspace else latest.workingConfig.stageWorkspace
+        val snapshot = if (force && !latest.stageRestoreFromWorking) latest.activeSavedSlot.stageWorkspace else latest.workingConfig.stageWorkspace
         val enable = force || snapshot?.enabled == true
         ui.stage.failedSlotRevision = null
         ui.stage.failedRestoreGroup = null

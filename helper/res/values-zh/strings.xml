@@ -1212,4 +1212,9 @@
     <string name="file_shelf_selected">已选 %1$d 项</string>
     <string name="file_shelf_drop_here">放下以分享至 %1$s</string>
     <string name="file_shelf_limit">临时副本单文件最多 128 MB，总计最多 256 MB。</string>
+    <string name="stage_template_import">导入工作台布局</string>
+    <string name="stage_template_export">导出工作台布局</string>
+    <string name="stage_template_exported">工作台布局已导出</string>
+    <string name="stage_template_failed">无法打开或恢复此工作台布局</string>
+    <string name="stage_template_confirm">恢复 %1$d 个任务组、%2$d 个窗口？不会覆盖已保存的配置槽。\n\n%3$s</string>
 </resources>

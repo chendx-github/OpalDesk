@@ -1212,4 +1212,9 @@
     <string name="file_shelf_selected">%1$d selected</string>
     <string name="file_shelf_drop_here">Drop to share with %1$s</string>
     <string name="file_shelf_limit">Temporary copies: up to 128 MB each and 256 MB total.</string>
+    <string name="stage_template_import">Import workspace layout</string>
+    <string name="stage_template_export">Export workspace layout</string>
+    <string name="stage_template_exported">Workspace layout exported</string>
+    <string name="stage_template_failed">Unable to open or restore this workspace layout</string>
+    <string name="stage_template_confirm">Restore %1$d task groups and %2$d windows? Existing saved configuration slots will not be overwritten.\n\n%3$s</string>
 </resources>
