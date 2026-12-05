@@ -185,8 +185,8 @@ fun MacControlCenterPopover(
         }
     }
 
-    val shape = RoundedCornerShape(22.dp)
-    val infoCardShape = RoundedCornerShape(14.dp)
+    val shape = RoundedCornerShape(16.dp)
+    val infoCardShape = RoundedCornerShape(10.dp)
     Column(
         modifier = modifier
             .widthIn(max = 360.dp)
@@ -194,9 +194,9 @@ fun MacControlCenterPopover(
             .heightIn(max = maxHeight.coerceAtMost(580.dp))
             .liquidGlassSurface(
                 shape = shape,
-                fill = OpalPalette.LiquidPopoverFill,
-                rim = OpalPalette.LiquidGlassRim,
-                elevation = 28.dp,
+                fill = OpalPalette.SolidPopoverFill,
+                rim = OpalPalette.SolidPopoverRim,
+                elevation = 16.dp,
             )
             .pointerInput(Unit) { detectTapGestures {} }
             .padding(12.dp),
@@ -347,6 +347,8 @@ fun MacControlCenterPopover(
 
                 1 -> ControlCenterWindowsTab(
                     totalWindows = totalWindows,
+                    stageMode = stageEnabled,
+                    stageAvailable = stageAvailable,
                     canvasW = canvasW,
                     canvasH = canvasH,
                     showMoreTiling = showMoreTiling,

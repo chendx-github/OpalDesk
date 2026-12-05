@@ -292,7 +292,7 @@ fun OpalSpotlightOverlay(
             safeTopInsetDp = safeTopInsetDp.value,
         ).dp
         val panelMaxH = (maxHeight - topOffset - 20.dp).coerceIn(240.dp, 600.dp)
-        val panelShape = RoundedCornerShape(26.dp)
+        val panelShape = RoundedCornerShape(16.dp)
 
         Column(
             modifier = Modifier
@@ -304,9 +304,9 @@ fun OpalSpotlightOverlay(
                 .heightIn(max = panelMaxH)
                 .liquidGlassSurface(
                     shape = panelShape,
-                    fill = OpalPalette.LiquidPopoverFill,
-                    rim = OpalPalette.LiquidGlassRim,
-                    elevation = 28.dp,
+                    fill = OpalPalette.SolidPopoverFill,
+                    rim = OpalPalette.SolidPopoverRim,
+                    elevation = 16.dp,
                 )
                 .pointerInput(Unit) { detectTapGestures {} }
                 .padding(bottom = if (showFusedAppGrid) 10.dp else 0.dp),

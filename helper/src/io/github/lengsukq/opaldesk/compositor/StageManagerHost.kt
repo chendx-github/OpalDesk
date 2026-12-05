@@ -171,12 +171,12 @@ internal fun StageManagerHost(
         val layout = if (disable) null else planForGroup(target, latest.windows.filter { it.windowId in targetVisible && it.windowId in targetMembers })
         val targetFrames = layout?.second.orEmpty()
         ui.stage.busy = true
-        val outgoing = latest.windows.filter { it.windowId in change.minimize }.mapNotNull { win ->
+        val outgoing = latest.windows.filter { it.windowId in change.minimize }.take(6).mapNotNull { win ->
             LiveWindowPreviewRegistry.captureLivePreview(win.windowId)?.takeUnless { it.isRecycled }?.let {
                 StageWindowGhost(win.windowId, win.frame, it, ui.stage.dropTargets[next.groups.firstOrNull { group -> win.windowId in group.windows }?.id], false)
             }
         }
-        val incoming = latest.windows.filter { it.windowId in change.restore }.mapNotNull { win ->
+        val incoming = latest.windows.filter { it.windowId in change.restore }.take(6).mapNotNull { win ->
             LiveWindowPreviewRegistry.getCachedPreview(win.windowId)?.takeUnless { it.isRecycled }?.let {
                 StageWindowGhost(win.windowId, targetFrames[win.windowId] ?: win.frame, it, ui.stage.dropTargets[target], true)
             }
@@ -326,18 +326,45 @@ internal fun StageManagerHost(
     val request = ui.stage.moveRequest
     val frameRequest = ui.stage.frameRequest
     val tilingRequest = ui.stage.tilingRequest
-    LaunchedEffect(frameRequest, tilingRequest, busy, connected) {
+    val snapRequest = ui.stage.snapRequest
+    LaunchedEffect(frameRequest, tilingRequest, snapRequest, busy, connected) {
         if (ui.stage.busy || !connected || !ui.stageRequested) return@LaunchedEffect
         val active = ui.stage.groups ?: return@LaunchedEffect
         val area = stageWorkArea ?: return@LaunchedEffect
-        if (frameRequest == null && tilingRequest == null) return@LaunchedEffect
+        if (frameRequest == null && tilingRequest == null && snapRequest == null) return@LaunchedEffect
         ui.stage.frameRequest = null
         ui.stage.tilingRequest = null
-        val windows = BridgeClient.sceneFlow.value.visibleWindows.filter { it.windowId in active.active.windows }
+        ui.stage.snapRequest = null
+        val snapshot = BridgeClient.sceneFlow.value
+        if (snapRequest != null) {
+            val owner = active.groups.firstOrNull { snapRequest.windowId in it.windows } ?: return@LaunchedEffect
+            if (owner.id != active.activeId) {
+                transition(active, owner.id, explicit = true, afterSuccess = { ui.stage.snapRequest = snapRequest })
+                return@LaunchedEffect
+            }
+            if (snapshot.visibleWindows.none { it.windowId == snapRequest.windowId }) {
+                ui.stage.busy = true
+                scope.launch {
+                    try {
+                        val ok = withContext(Dispatchers.IO) {
+                            BridgeClient.performWindowActionSync(snapRequest.windowId, BridgeProtocol.WinAction.FOCUS).also {
+                                BridgeClient.refreshSceneSnapshot()
+                            }
+                        }
+                        if (ok && BridgeClient.sceneFlow.value.visibleWindows.any { it.windowId == snapRequest.windowId }) ui.stage.snapRequest = snapRequest
+                    } finally { ui.stage.busy = false }
+                }
+                return@LaunchedEffect
+            }
+        }
+        val windows = snapshot.visibleWindows.filter { it.windowId in active.active.windows && !it.isFullscreen }
         val before = windows.associate { it.windowId to it.frame }
+        val snapPlan = snapRequest?.let { StageQuickLayoutPolicy.snap(active.activeId, windows.map { it.windowId }, it, area, with(density) { 8.dp.roundToPx() }) }
+        if (snapRequest != null && snapPlan == null) return@LaunchedEffect
+        if (tilingRequest != null && !StageQuickLayoutPolicy.canApplyPreset(tilingRequest, windows.size)) return@LaunchedEffect
         // A two-window preset with only one visible app previously returned the full
         // work area, making the split button appear to do nothing. Reuse split assist.
-        val splitAssist = if (frameRequest == null && windows.size == 1 &&
+        val splitAssist = snapPlan?.assist ?: if (snapRequest == null && frameRequest == null && windows.size == 1 &&
             (tilingRequest == WindowTilingLayout.SPLIT_2_COLS || tilingRequest == WindowTilingLayout.SPLIT_2_MAIN_SIDE)) {
             val fraction = if (tilingRequest == WindowTilingLayout.SPLIT_2_MAIN_SIDE) 2f / 3f else .5f
             StageWorkspaceLayout.splitPair(area, area.left + (area.width * fraction).roundToInt(),
@@ -345,9 +372,9 @@ internal fun StageManagerHost(
                 StageSplitAssist(active.activeId, windows.single().windowId, anchor, vacant)
             }
         } else null
-        val desired = frameRequest?.filterKeys { it in before }
+        val desired = snapPlan?.frames ?: frameRequest?.filterKeys { it in before }
             ?: splitAssist?.let { mapOf(it.anchorId to it.anchor) }
-            ?: StageWorkspaceLayout.tiling(tilingRequest!!, windows.sortedByDescending { it.zOrder }.map { it.windowId }, area, density.density)
+            ?: tilingRequest?.let { StageWorkspaceLayout.tiling(it, windows.sortedByDescending { win -> win.zOrder }.map { win -> win.windowId }, area, density.density) }.orEmpty()
         if (desired.isEmpty()) return@LaunchedEffect
         ui.stage.busy = true
         ui.stage.splitAssist = null
@@ -413,13 +440,19 @@ internal fun StageManagerHost(
     LaunchedEffect(switchRequest, busy) {
         if (switchRequest == null || ui.stage.busy || !connected || !ui.stageRequested) return@LaunchedEffect
         ui.stage.switchRequest = null
+        val focusId = switchRequest.focusId
+        val targetId = switchRequest.groupId
         val current = ui.stage.groups ?: return@LaunchedEffect
-        if (switchRequest != current.activeId && current.groups.any { it.id == switchRequest }) {
+        if (targetId != current.activeId && current.groups.any { it.id == targetId }) {
             ui.stage.splitAssist = null
             ui.stage.pendingSplit = null
             ui.stage.joinNextAppKey = null
-            ui.stage.layoutFailures.remove(switchRequest)
-            transition(current, switchRequest, explicit = true)
+            ui.stage.layoutFailures.remove(targetId)
+            transition(current, targetId, explicit = true, afterSuccess = {
+                if (focusId != null && current.groups.firstOrNull { it.id == targetId }?.windows?.contains(focusId) == true) {
+                    BridgeClient.sendWindowActionAsync(focusId, BridgeProtocol.WinAction.FOCUS)
+                }
+            })
         }
     }
     LaunchedEffect(request, busy) {
@@ -514,7 +547,7 @@ internal fun StageManagerHost(
                         .semantics { contentDescription = group.name }
                         .pointerHoverIcon(PointerIcon.Hand)
                         .onTapOrContextAction(group.id, onPrimaryTap = {
-                            if (!collapsed) { ui.stage.menuGroupId = null; ui.stage.railRevealed = false; ui.stage.switchRequest = group.id }
+                            if (!collapsed) { ui.stage.menuGroupId = null; ui.stage.railRevealed = false; ui.stage.switchRequest = StageGroupSwitchRequest(group.id) }
                         }, onContextAction = { anchor ->
                             if (!busy && !collapsed) { ui.stage.menuGroupId = if (ui.stage.menuGroupId == group.id) null else group.id; draft = group.name; menuAnchor = anchor }
                         })

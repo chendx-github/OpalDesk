@@ -167,6 +167,12 @@ internal fun BridgeClient.resizeWindowDisplayOnewayImpl(windowId: Int, contentW:
 }
 
 internal fun BridgeClient.sendWindowActionAsyncImpl(windowId: Int, action: Int) {
+    if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper() &&
+        (action == BridgeProtocol.WinAction.MINIMIZE || action == BridgeProtocol.WinAction.CLOSE)) {
+        sceneFlow.value.visibleWindows.firstOrNull { it.windowId == windowId }?.let {
+            io.github.lengsukq.opaldesk.compositor.WindowExitMotionRegistry.capture(it, action)
+        }
+    }
     ioExec.execute {
         performWindowActionSync(windowId, action)
     }
@@ -324,6 +330,11 @@ internal fun BridgeClient.updateCompositorConfigAsyncImpl(
 }
 
 internal fun BridgeClient.closeAllWindowsAsyncImpl(removeTasks: Boolean) {
+    if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+        sceneFlow.value.visibleWindows.take(6).forEach {
+            io.github.lengsukq.opaldesk.compositor.WindowExitMotionRegistry.capture(it, BridgeProtocol.WinAction.CLOSE)
+        }
+    }
     ioExec.execute {
         val svc = getService() ?: return@execute
         transact(

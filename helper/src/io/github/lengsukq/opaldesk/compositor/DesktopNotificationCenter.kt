@@ -324,16 +324,16 @@ fun DesktopNotificationCenterPopover(
     onRequestAccess: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val shape = RoundedCornerShape(22.dp)
+    val shape = RoundedCornerShape(16.dp)
     Column(
         modifier = modifier
             .widthIn(min = 290.dp, max = 360.dp)
             .heightIn(max = maxHeight)
             .liquidGlassSurface(
                 shape = shape,
-                fill = OpalPalette.LiquidPopoverFill,
-                rim = OpalPalette.LiquidGlassRim,
-                elevation = 24.dp,
+                fill = OpalPalette.SolidPopoverFill,
+                rim = OpalPalette.SolidPopoverRim,
+                elevation = 16.dp,
             )
             .pointerInput(Unit) { detectTapGestures {} }
             .padding(14.dp),

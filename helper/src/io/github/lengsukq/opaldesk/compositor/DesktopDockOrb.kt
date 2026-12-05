@@ -117,6 +117,8 @@ fun DesktopDockOrbHost(
     topBarDp: Float = CompositorGeometry.TOP_BAR_DP,
     stageAutoHideOverride: Boolean? = null,
     stageMode: Boolean = false,
+    showTiling: Boolean = false,
+    onToggleTiling: () -> Unit = {},
 ) {
     val ctx = LocalContext.current
     val density = LocalDensity.current
@@ -177,6 +179,8 @@ fun DesktopDockOrbHost(
                 topBarVisible = topBarVisible,
                 stageAutoHideOverride = stageAutoHideOverride,
                 stageMode = stageMode,
+                showTiling = showTiling,
+                onToggleTiling = onToggleTiling,
             )
         }
         return

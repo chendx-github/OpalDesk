@@ -20,6 +20,8 @@ import io.github.lengsukq.opaldesk.R
 import io.github.lengsukq.opaldesk.external.ExternalTrackpadBridge
 import io.github.lengsukq.opaldesk.prefs.AppPrefs
 import io.github.lengsukq.opaldesk.prefs.DockCustomizationStore
+import io.github.lengsukq.opaldesk.prefs.DockPosition
+import io.github.lengsukq.opaldesk.protocol.WindowTilingLayout
 import io.github.lengsukq.opaldesk.prefs.WallpaperStorage
 import io.github.lengsukq.opaldesk.protocol.BridgeProtocol
 import io.github.lengsukq.opaldesk.protocol.CompositorScene
@@ -81,7 +83,7 @@ internal fun WorkspaceControlCenterHost(
 
     MacControlCenterPopover(
         tray = trayInfo,
-        totalWindows = scene.windows.size,
+        totalWindows = WorkspaceWindowActions.tilingWindowCount(scene, ui),
         focusedWindowId = scene.focusedWindow?.windowId ?: -1,
         canvasW = canvasW,
         canvasH = canvasH,
@@ -256,11 +258,11 @@ internal fun WorkspaceControlCenterHost(
         },
         onMinimizeAll = {
             ui.showControlCenter = false
-            minimizeAllVisibleWindows(scene)
+            WorkspaceWindowActions.minimizeAll(scene, ui)
         },
         onCloseAll = {
             ui.showControlCenter = false
-            BridgeClient.closeAllWindowsAsync(removeTasks = false)
+            WorkspaceWindowActions.closeAll(scene, ui, removeTasks = false)
         },
         onOpenWidgetStore = {
             ui.showControlCenter = false
@@ -303,6 +305,9 @@ internal fun BoxScope.WorkspaceTopBarPopoversHost(
     canvasH: Int,
     densityVal: Float,
     onOpenConsole: () -> Unit,
+    dockPosition: DockPosition = DockPosition.BOTTOM,
+    dockInsets: DockEdgeInsetsDp? = null,
+    dockPopoverReserveDp: Float = 76f,
 ) {
     val ctx = LocalContext.current
     if (ui.showWorkstationMenu && !hasFullscreenWindow) {
@@ -326,10 +331,7 @@ internal fun BoxScope.WorkspaceTopBarPopoversHost(
                 ui.dismissAllPopovers()
                 if (!ui.stageRequested) ui.isWidgetEditMode = !ui.isWidgetEditMode
             },
-            onOpenWindowTiling = {
-                ui.dismissAllPopovers()
-                ui.showTilingPopover = true
-            },
+            onOpenWindowTiling = { ui.toggleTilingPopover(PopoverAnchorSource.TOP_BAR) },
             onOpenExpose = {
                 ui.openExposeOverview(openTools = false)
             },
@@ -362,8 +364,25 @@ internal fun BoxScope.WorkspaceTopBarPopoversHost(
     }
 
     if (ui.showTilingPopover && !hasFullscreenWindow) {
+        val fromDock = ui.tilingAnchor == PopoverAnchorSource.DOCK
+        val alignment = if (!fromDock) Alignment.TopStart else when (dockPosition) {
+            DockPosition.BOTTOM -> Alignment.BottomCenter
+            DockPosition.TOP -> Alignment.TopCenter
+            DockPosition.LEFT -> Alignment.CenterStart
+            DockPosition.RIGHT -> Alignment.CenterEnd
+        }
+        val pad = if (!fromDock) Modifier.padding(top = (effectiveTopBarDp + 6f).dp, start = 12.dp, end = 12.dp)
+            else when (dockPosition) {
+                DockPosition.BOTTOM -> Modifier.padding(bottom = maxOf(dockInsets?.bottom ?: 0f, dockPopoverReserveDp).dp)
+                DockPosition.TOP -> Modifier.padding(top = maxOf(effectiveTopWorkInsetDp, effectiveTopBarDp + dockPopoverReserveDp).dp)
+                DockPosition.LEFT -> Modifier.padding(start = maxOf(dockInsets?.left ?: 0f, dockPopoverReserveDp).dp)
+                DockPosition.RIGHT -> Modifier.padding(end = maxOf(dockInsets?.right ?: 0f, dockPopoverReserveDp).dp)
+            }
+        val count = WorkspaceWindowActions.tilingWindowCount(scene, ui)
         WindowTilingPopover(
-            windowCount = scene.windows.size,
+            windowCount = count,
+            stageMode = ui.stageRequested,
+            enabledLayout = { layout -> !ui.stageRequested || (!ui.stage.busy && StageQuickLayoutPolicy.canApplyPreset(layout, count)) },
             onApplyLayout = { layout ->
                 ui.showTilingPopover = false
                 applyWindowTilingLayout(
@@ -377,10 +396,7 @@ internal fun BoxScope.WorkspaceTopBarPopoversHost(
                     workspace = ui,
                 )
             },
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .padding(top = (effectiveTopBarDp + 6f).dp, start = 12.dp, end = 12.dp)
-                .zIndex(10_024f),
+            modifier = Modifier.align(alignment).then(pad).zIndex(10_024f),
         )
     }
 }

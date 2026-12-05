@@ -1,6 +1,8 @@
 package io.github.lengsukq.opaldesk.compositor
 
 import android.os.SystemClock
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -52,6 +54,7 @@ import io.github.lengsukq.opaldesk.protocol.CompositorGeometry
 import io.github.lengsukq.opaldesk.protocol.CompositorWindow
 import io.github.lengsukq.opaldesk.protocol.ResizeEdge
 import io.github.lengsukq.opaldesk.protocol.WindowRect
+import io.github.lengsukq.opaldesk.ui.DesktopMotion
 import io.github.lengsukq.opaldesk.ui.ChromeGlyph
 import io.github.lengsukq.opaldesk.ui.OpalGlyphIcon
 import io.github.lengsukq.opaldesk.ui.OpalPalette
@@ -87,8 +90,15 @@ fun CompositorWindowFrameNode(
     onStageMinimize: (() -> Unit)? = null,
     onStageSnap: (String, WindowRect) -> Unit = { _, _ -> },
     topCropPreviewDp: Int? = null,
+    animateEntrance: Boolean = false,
+    restoringWindow: Boolean = false,
+    suppressWindowMotion: Boolean = false,
 ) {
     val ctx = LocalContext.current
+    val visualGeometry = LocalWindowVisualGeometry.current
+    androidx.compose.runtime.DisposableEffect(visualGeometry, window.windowId) {
+        onDispose { visualGeometry?.remove(window.windowId) }
+    }
     val density = LocalDensity.current
     val densityVal = density.density
     val currentWin by rememberUpdatedState(window)
@@ -160,11 +170,13 @@ fun CompositorWindowFrameNode(
         when {
             isFullscreen -> 0.dp
             window.isMaximized -> 8.dp
-            else -> 14.dp
+            else -> 12.dp
         },
     )
-    val borderColor = if (window.focused) OpalPalette.BorderFocused else OpalPalette.BorderHairline
-    val headerBg = if (window.focused) OpalPalette.GlassHeaderFocused else OpalPalette.GlassHeaderUnfocused
+    val borderColor by animateColorAsState(if (window.focused) OpalPalette.BorderFocused else OpalPalette.BorderHairline,
+        tween(DesktopMotion.FOCUS, easing = DesktopMotion.Ease), label = "windowBorder")
+    val headerBg by animateColorAsState(if (window.focused) OpalPalette.GlassHeaderFocused else OpalPalette.GlassHeaderUnfocused,
+        tween(DesktopMotion.FOCUS, easing = DesktopMotion.Ease), label = "windowHeader")
     val appIcon = remember(window.appKey) {
         AppCatalogRepository.getAppIcon(ctx, window.pkg, window.userId, window.profileType)
     }
@@ -181,7 +193,9 @@ fun CompositorWindowFrameNode(
         modifier = modifier
             .offset { IntOffset(activeFrame.left, activeFrame.top) }
             .size(width = frameWidthDp, height = frameHeightDp)
-            .onGloballyPositioned { frameCoords = it }
+            .windowGeometryMotion(activeFrame, isFullscreen, isInteracting || suppressWindowMotion,
+                animateEntrance && !suppressWindowMotion, window.appKey, restoringWindow)
+            .onGloballyPositioned { frameCoords = it; visualGeometry?.update(window.windowId, it) }
             // Focus immediately on initial press (zero double-tap delay, zero 120Hz hover churn) and absorb
             // any leftover unconsumed pointer event on the bottom-up Main pass (NEVER Final, which is
             // top-down and would cancel AndroidView TextureView ACTION_MOVE drags/scrolls!).
@@ -191,10 +205,10 @@ fun CompositorWindowFrameNode(
                     currentWindowInteraction()
                     if (!currentWin.focused) {
                         val pt = down.position
-                        val occluded = CompositorGeometry.isPointOccludedByHigherWindow(
+                        val occluded = visualGeometry.isWindowPointOccluded(
                             target = currentWin,
-                            canvasX = currentWin.frame.left + pt.x,
-                            canvasY = currentWin.frame.top + pt.y,
+                            localX = pt.x,
+                            localY = pt.y,
                             visibleWindows = BridgeClient.sceneFlow.value.visibleWindows,
                         )
                         if (!occluded) {
@@ -304,7 +318,7 @@ fun CompositorWindowFrameNode(
                                             )
                                             WindowRect(l, t, l + w, t + h)
                                         } else {
-                                            currentWin.frame
+                                            visualGeometry?.dragFrameOrLogical(currentWin) ?: currentWin.frame
                                         }
                                         lastLive = startFrame
                                         liveFrame = startFrame

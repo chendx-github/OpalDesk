@@ -150,14 +150,8 @@ fun ConsoleDashboardTab(
             remote.connected -> OpalPalette.AccentEmerald
             else -> OpalPalette.AccentBlue
         }
-        val heroShape = RoundedCornerShape(26.dp)
-        val heroBgBrush = Brush.linearGradient(
-            colors = if (isDark) {
-                listOf(heroAccent.copy(alpha = 0.24f), Color(0xE6171E2E), Color(0xEC111622))
-            } else {
-                listOf(heroAccent.copy(alpha = 0.16f), Color(0xF2FFFFFF), Color(0xE8F6F9FF))
-            },
-        )
+        val heroShape = RoundedCornerShape(12.dp)
+        val heroBgBrush = OpalPalette.SolidPopoverFill
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -165,8 +159,8 @@ fun ConsoleDashboardTab(
                 .liquidGlassSurface(
                     shape = heroShape,
                     fill = heroBgBrush,
-                    rim = Brush.verticalGradient(listOf(heroAccent.copy(alpha = 0.65f), heroAccent.copy(alpha = 0.16f))),
-                    elevation = if (isDark) 16.dp else 12.dp,
+                    rim = OpalPalette.SolidPopoverRim,
+                    elevation = 3.dp,
                 )
                 .padding(18.dp),
         ) {

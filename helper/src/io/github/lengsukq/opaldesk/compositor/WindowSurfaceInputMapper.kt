@@ -33,6 +33,7 @@ internal fun Modifier.windowSurfaceHoverAndScrollInput(
     getCurrentHeaderPx: () -> Int,
     getCurrentCropTopPx: () -> Int,
     hoverInputState: WindowHoverInputState,
+    visualGeometry: WindowVisualGeometryRegistry?,
 ): Modifier = pointerInput(windowId, "mouse_hover_and_scroll") {
     awaitPointerEventScope {
         while (true) {
@@ -51,12 +52,12 @@ internal fun Modifier.windowSurfaceHoverAndScrollInput(
                 val hScroll = delta.x
                 if (vScroll != 0f || hScroll != 0f) {
                     val win = getCurrentWindow()
-                    val canvasX = win.frame.left + change.position.x
-                    val canvasY = win.frame.top + (if (win.isFullscreen) 0 else getCurrentHeaderPx()) + change.position.y
-                    val occluded = CompositorGeometry.isPointOccludedByHigherWindow(
+                    val localX = change.position.x
+                    val localY = (if (win.isFullscreen) 0 else getCurrentHeaderPx()) + change.position.y
+                    val occluded = visualGeometry.isWindowPointOccluded(
                         target = win,
-                        canvasX = canvasX,
-                        canvasY = canvasY,
+                        localX = localX,
+                        localY = localY,
                         visibleWindows = BridgeClient.sceneFlow.value.visibleWindows,
                     )
                     if (!occluded && win.isLive && win.displayId > 0 &&
@@ -93,12 +94,12 @@ internal fun Modifier.windowSurfaceHoverAndScrollInput(
                 ) {
                     val win = getCurrentWindow()
                     if (win.isLive && win.displayId > 0 && size.width > 0 && size.height > 0) {
-                        val canvasX = win.frame.left + change.position.x
-                        val canvasY = win.frame.top + (if (win.isFullscreen) 0 else getCurrentHeaderPx()) + change.position.y
-                        val occluded = ev.type != PointerEventType.Exit && CompositorGeometry.isPointOccludedByHigherWindow(
+                        val localX = change.position.x
+                        val localY = (if (win.isFullscreen) 0 else getCurrentHeaderPx()) + change.position.y
+                        val occluded = ev.type != PointerEventType.Exit && visualGeometry.isWindowPointOccluded(
                             target = win,
-                            canvasX = canvasX,
-                            canvasY = canvasY,
+                            localX = localX,
+                            localY = localY,
                             visibleWindows = BridgeClient.sceneFlow.value.visibleWindows,
                         )
                         val hoverAction = when (ev.type) {
@@ -210,16 +211,17 @@ internal fun handleGenericMotionForWindow(
     cropTopDisplayPx: Int,
     hoverInputState: WindowHoverInputState,
     onFocusRequested: () -> Unit,
+    visualGeometry: WindowVisualGeometryRegistry? = null,
 ): Boolean {
     if (ev == null || viewW <= 0 || viewH <= 0) return false
     val masked = ev.actionMasked
     if (masked == MotionEvent.ACTION_BUTTON_PRESS || masked == MotionEvent.ACTION_BUTTON_RELEASE) {
-        val canvasX = win.frame.left + ev.x
-        val canvasY = win.frame.top + (if (win.isFullscreen) 0 else headerHeightPx) + ev.y
-        if (CompositorGeometry.isPointOccludedByHigherWindow(
+        val localX = ev.x
+        val localY = (if (win.isFullscreen) 0 else headerHeightPx) + ev.y
+        if (visualGeometry.isWindowPointOccluded(
                 target = win,
-                canvasX = canvasX,
-                canvasY = canvasY,
+                localX = localX,
+                localY = localY,
                 visibleWindows = BridgeClient.sceneFlow.value.visibleWindows,
             )
         ) {
@@ -260,12 +262,12 @@ internal fun handleGenericMotionForWindow(
             return true
         }
         return forwardMotionEventToWindow(
-            viewW, viewH, ev, win, headerHeightPx, cropTopDisplayPx, onFocusRequested, hoverInputState,
+            viewW, viewH, ev, win, headerHeightPx, cropTopDisplayPx, onFocusRequested, hoverInputState, visualGeometry,
         )
     }
     if (masked == MotionEvent.ACTION_SCROLL) {
         return forwardMotionEventToWindow(
-            viewW, viewH, ev, win, headerHeightPx, cropTopDisplayPx, onFocusRequested, hoverInputState,
+            viewW, viewH, ev, win, headerHeightPx, cropTopDisplayPx, onFocusRequested, hoverInputState, visualGeometry,
         )
     }
     return false
@@ -308,21 +310,22 @@ internal fun forwardMotionEventToWindow(
     cropTopDisplayPx: Int,
     onFocusRequested: () -> Unit,
     hoverInputState: WindowHoverInputState? = null,
+    visualGeometry: WindowVisualGeometryRegistry? = null,
 ): Boolean {
     if (ev == null || viewW <= 0 || viewH <= 0) return false
     val masked = ev.actionMasked
-    val canvasX = win.frame.left + ev.x
-    val canvasY = win.frame.top + (if (win.isFullscreen) 0 else headerHeightPx) + ev.y
+    val localX = ev.x
+    val localY = (if (win.isFullscreen) 0 else headerHeightPx) + ev.y
     // Geometric Z-order occlusion guard: never accept clicks/hovers underneath a higher-Z floating window
     if (masked == MotionEvent.ACTION_DOWN ||
         masked == MotionEvent.ACTION_HOVER_ENTER ||
         masked == MotionEvent.ACTION_HOVER_MOVE ||
         masked == MotionEvent.ACTION_SCROLL
     ) {
-        if (CompositorGeometry.isPointOccludedByHigherWindow(
+        if (visualGeometry.isWindowPointOccluded(
                 target = win,
-                canvasX = canvasX,
-                canvasY = canvasY,
+                localX = localX,
+                localY = localY,
                 visibleWindows = BridgeClient.sceneFlow.value.visibleWindows,
             )
         ) {

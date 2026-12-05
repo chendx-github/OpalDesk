@@ -35,6 +35,7 @@ import java.util.concurrent.TimeUnit
 import io.github.lengsukq.opaldesk.BridgeClient
 import io.github.lengsukq.opaldesk.compositor.applyWindowTilingLayout
 import io.github.lengsukq.opaldesk.input.InputBindingRule
+import io.github.lengsukq.opaldesk.input.InputBindingAction
 import io.github.lengsukq.opaldesk.input.LocalInputBindingExecutor
 import io.github.lengsukq.opaldesk.input.findMatchingKeyBinding
 import io.github.lengsukq.opaldesk.input.normalizeAndroidMetaState
@@ -248,6 +249,10 @@ object WorkstationKeyDispatcher {
                 triggerSpotlightToggle()
             }
             GlobalShortcutAction.SwitchNextWindow -> {
+                if (io.github.lengsukq.opaldesk.compositor.WorkspaceStageInputRouter.handle(InputBindingAction.SWITCH_WINDOW, focused?.windowId)) {
+                    consumedShortcutKeyCodes.add(event.keyCode)
+                    return true
+                }
                 val candidates = scene.windows.filter { !it.isMinimized }
                 if (candidates.size >= 2) {
                     val idx = candidates.indexOfFirst { it.focused }
@@ -256,6 +261,10 @@ object WorkstationKeyDispatcher {
                 }
             }
             is GlobalShortcutAction.ApplyTiling -> {
+                if (io.github.lengsukq.opaldesk.compositor.WorkspaceStageInputRouter.tile(action.layout)) {
+                    consumedShortcutKeyCodes.add(event.keyCode)
+                    return true
+                }
                 val st = BridgeClient.statusFlow.value
                 applyWindowTilingLayout(
                     layout = action.layout,

@@ -2,8 +2,11 @@ package io.github.lengsukq.opaldesk.ui
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.ui.semantics.Role
 
 import androidx.compose.foundation.background
@@ -45,6 +48,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -77,6 +81,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -345,7 +350,7 @@ fun OpalText(
 @Composable
 fun OpalGlassCard(
     modifier: Modifier = Modifier,
-    cornerRadius: Dp = 20.dp,
+    cornerRadius: Dp = 12.dp,
     fillColor: Color = OpalPalette.GlassSurface,
     borderColor: Color = OpalPalette.BorderSubtle,
     contentPadding: PaddingValues = PaddingValues(16.dp),
@@ -372,21 +377,21 @@ fun OpalButton(
     enabled: Boolean = true,
     compact: Boolean = false,
 ) {
-    val shape = RoundedCornerShape(if (compact) 10.dp else 13.dp)
+    val shape = RoundedCornerShape(if (compact) 6.dp else 8.dp)
     val bg = when {
         !enabled -> OpalPalette.ChipFill
         filled -> accent
-        else -> accent.copy(alpha = if (OpalPalette.isDark) 0.16f else 0.12f)
+        else -> OpalPalette.ChipFill
     }
     val borderCol = when {
         !enabled -> OpalPalette.BorderHairline
         filled -> Color.White.copy(alpha = 0.24f)
-        else -> accent.copy(alpha = if (OpalPalette.isDark) 0.36f else 0.28f)
+        else -> OpalPalette.BorderSubtle
     }
     val textCol = when {
         !enabled -> OpalPalette.TextMuted
         filled -> Color.White
-        else -> accent
+        else -> if (accent == OpalPalette.AccentDanger) accent else OpalPalette.TextPrimary
     }
     Box(
         modifier = modifier
@@ -492,8 +497,8 @@ fun OpalSwitchRow(
     enabled: Boolean = true,
 ) {
     val colors = LocalOpalColors.current
-    val track by animateColorAsState(if (checked) colors.accentEmerald else colors.switchTrackOff, tween(180), label = "switchTrack")
-    val thumbX by animateDpAsState(if (checked) 19.dp else 0.dp, tween(180, easing = DesktopMotion.Ease), label = "switchThumb")
+    val track by animateColorAsState(if (checked) colors.accentBlue else colors.switchTrackOff, tween(DesktopMotion.ENTER, easing = DesktopMotion.Ease), label = "switchTrack")
+    val thumbX by animateDpAsState(if (checked) 19.dp else 0.dp, tween(DesktopMotion.ENTER, easing = DesktopMotion.Ease), label = "switchThumb")
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -540,36 +545,49 @@ fun OpalSegmentedRow(
     disabledIndices: Set<Int> = emptySet(),
     onDisabledSelect: ((Int) -> Unit)? = null,
 ) {
+    if (options.isEmpty()) return
     val colors = LocalOpalColors.current
-    val shape = RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape(9.dp)
+    val validSelection = selectedIndex in options.indices && selectedIndex !in disabledIndices
+    val animatedIndex = animateFloatAsState(selectedIndex.coerceIn(options.indices).toFloat(),
+        tween(DesktopMotion.ENTER, easing = DesktopMotion.Ease), label = "segmentPosition")
+    val selectionAlpha = animateFloatAsState(if (validSelection) 1f else 0f,
+        tween(DesktopMotion.EXIT, easing = DesktopMotion.Ease), label = "segmentVisibility")
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .selectableGroup()
             .clip(shape)
             .background(colors.segmentedTrack)
             .border(0.8.dp, colors.borderHairline, shape)
-            .padding(3.dp),
+            .padding(3.dp)
+            .drawBehind {
+                val gap = 3.dp.toPx()
+                val itemWidth = ((size.width - gap * (options.size - 1)) / options.size).coerceAtLeast(0f)
+                val index = if (layoutDirection == LayoutDirection.Rtl) options.lastIndex - animatedIndex.value else animatedIndex.value
+                val x = index * (itemWidth + gap)
+                val a = selectionAlpha.value
+                if (itemWidth > 0f && a > 0f) {
+                    val corner = CornerRadius(6.dp.toPx())
+                    val bounds = Size(itemWidth, size.height)
+                    drawRoundRect(colors.segmentedSelected.copy(alpha = colors.segmentedSelected.alpha * a), Offset(x, 0f), bounds, corner)
+                    drawRoundRect(colors.segmentedSelectedBorder.copy(alpha = colors.segmentedSelectedBorder.alpha * a), Offset(x, 0f), bounds, corner,
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(.75.dp.toPx()))
+                }
+            },
         horizontalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         options.forEachIndexed { index, label ->
             val disabled = index in disabledIndices
             val selected = !disabled && index == selectedIndex
-            val pillShape = RoundedCornerShape(9.dp)
-            val fill by animateColorAsState(if (selected) colors.segmentedSelected else Color.Transparent, tween(160), label = "segmentFill")
-            val rim by animateColorAsState(if (selected) colors.segmentedSelectedBorder else Color.Transparent, tween(160), label = "segmentBorder")
+            val pillShape = RoundedCornerShape(6.dp)
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .clip(pillShape)
-                    .background(fill)
-                    .border(
-                        width = 0.75.dp,
-                        color = rim,
-                        shape = pillShape,
-                    )
                     .then(
                         when {
-                            !disabled -> Modifier.clickable { onSelect(index) }
+                            !disabled -> Modifier.selectable(selected = selected, role = Role.Tab, onClick = { onSelect(index) })
                             onDisabledSelect != null -> Modifier.clickable { onDisabledSelect(index) }
                             else -> Modifier
                         },

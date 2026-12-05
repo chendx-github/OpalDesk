@@ -606,10 +606,10 @@ internal fun DexSettingsGroupCard(
     title: String,
     subtitle: String = "",
     modifier: Modifier = Modifier,
-    contentPadding: PaddingValues = PaddingValues(16.dp),
+    contentPadding: PaddingValues = PaddingValues(12.dp),
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val shape = RoundedCornerShape(14.dp)
+    val shape = RoundedCornerShape(9.dp)
     Column(
         modifier = modifier
             .fillMaxWidth()

@@ -25,7 +25,7 @@ internal fun WorkspaceModeBackdrop(ui: WorkspaceUiState, stage: Boolean, fullscr
                     if (groups != null && groups.groups.size > 1) {
                         val current = groups.groups.indexOfFirst { it.id == groups.activeId }
                         val delta = if (gesture == DesktopGesture.NEXT_GROUP) 1 else -1
-                        ui.stage.switchRequest = groups.groups[(current + delta + groups.groups.size) % groups.groups.size].id
+                        ui.stage.switchRequest = StageGroupSwitchRequest(groups.groups[(current + delta + groups.groups.size) % groups.groups.size].id)
                     }
                 }
             }

@@ -16,13 +16,14 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.runtime.key
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -48,6 +49,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -55,6 +57,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -73,6 +76,7 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -153,6 +157,8 @@ fun DexMacTaskbar(
     topBarVisible: Boolean = false,
     stageAutoHideOverride: Boolean? = null,
     stageMode: Boolean = false,
+    showTiling: Boolean = false,
+    onToggleTiling: () -> Unit = {},
 ) {
     val ctx = LocalContext.current
     val dockDrag = LocalDockShortcutDrag.current
@@ -231,6 +237,11 @@ fun DexMacTaskbar(
     val navBtnSize = metrics.navBtnDp.dp
     val appTileSize = metrics.appTileDp.dp
     val appIconSize = metrics.appIconDp.dp
+    var hoveredAppKey by remember { mutableStateOf<String?>(null) }
+    val hoveredAppIndex = taskbarEntries.indexOfFirst { it.appKey == hoveredAppKey }
+    val onAppHover: (String, Boolean) -> Unit = { key, hovered ->
+        if (hovered) hoveredAppKey = key else if (hoveredAppKey == key) hoveredAppKey = null
+    }
     val borderWidthDp = when {
         effectScale <= 0.01f -> 0.dp
         dockCustom.glassStyle == DockGlassStyle.FROSTED -> 1.25.dp
@@ -352,16 +363,16 @@ fun DexMacTaskbar(
         }
 
         val enterAnim = when (dockPos) {
-            DockPosition.BOTTOM -> fadeIn(tween(170)) + slideInVertically(tween(210, easing = FastOutSlowInEasing)) { it }
-            DockPosition.TOP -> fadeIn(tween(170)) + slideInVertically(tween(210, easing = FastOutSlowInEasing)) { -it }
-            DockPosition.LEFT -> fadeIn(tween(170)) + slideInHorizontally(tween(210, easing = FastOutSlowInEasing)) { -it }
-            DockPosition.RIGHT -> fadeIn(tween(170)) + slideInHorizontally(tween(210, easing = FastOutSlowInEasing)) { it }
+            DockPosition.BOTTOM -> fadeIn(tween(170)) + slideInVertically(tween(DesktopMotion.DOCK_ENTER, easing = DesktopMotion.Ease)) { it }
+            DockPosition.TOP -> fadeIn(tween(170)) + slideInVertically(tween(DesktopMotion.DOCK_ENTER, easing = DesktopMotion.Ease)) { -it }
+            DockPosition.LEFT -> fadeIn(tween(170)) + slideInHorizontally(tween(DesktopMotion.DOCK_ENTER, easing = DesktopMotion.Ease)) { -it }
+            DockPosition.RIGHT -> fadeIn(tween(170)) + slideInHorizontally(tween(DesktopMotion.DOCK_ENTER, easing = DesktopMotion.Ease)) { it }
         }
         val exitAnim = when (dockPos) {
-            DockPosition.BOTTOM -> fadeOut(tween(150)) + slideOutVertically(tween(190, easing = FastOutSlowInEasing)) { it }
-            DockPosition.TOP -> fadeOut(tween(150)) + slideOutVertically(tween(190, easing = FastOutSlowInEasing)) { -it }
-            DockPosition.LEFT -> fadeOut(tween(150)) + slideOutHorizontally(tween(190, easing = FastOutSlowInEasing)) { -it }
-            DockPosition.RIGHT -> fadeOut(tween(150)) + slideOutHorizontally(tween(190, easing = FastOutSlowInEasing)) { it }
+            DockPosition.BOTTOM -> fadeOut(tween(150)) + slideOutVertically(tween(DesktopMotion.DOCK_EXIT, easing = DesktopMotion.Ease)) { it }
+            DockPosition.TOP -> fadeOut(tween(150)) + slideOutVertically(tween(DesktopMotion.DOCK_EXIT, easing = DesktopMotion.Ease)) { -it }
+            DockPosition.LEFT -> fadeOut(tween(150)) + slideOutHorizontally(tween(DesktopMotion.DOCK_EXIT, easing = DesktopMotion.Ease)) { -it }
+            DockPosition.RIGHT -> fadeOut(tween(150)) + slideOutHorizontally(tween(DesktopMotion.DOCK_EXIT, easing = DesktopMotion.Ease)) { it }
         }
 
         AnimatedVisibility(
@@ -424,6 +435,10 @@ fun DexMacTaskbar(
                 }
 
             val leadingButtons: @Composable () -> Unit = {
+                if (stageMode) GlassDockButton(
+                    glyph = ChromeGlyph.APPS_GRID, active = showAppDrawer, size = leadBtnSize,
+                    onClick = onToggleAppDrawer,
+                )
                 if (dockCustom.showSearchButton) {
                     GlassDockButton(
                         glyph = ChromeGlyph.SEARCH,
@@ -459,6 +474,10 @@ fun DexMacTaskbar(
                     unreadCount = unreadNotificationCount,
                     size = navBtnSize,
                     onClick = onToggleNotificationCenter,
+                )
+                if (stageMode) GlassDockButton(
+                    glyph = ChromeGlyph.TILE_LEFT, active = showTiling, size = navBtnSize,
+                    onClick = onToggleTiling,
                 )
                 if (!stageMode) GlassDockButton(
                     glyph = ChromeGlyph.HOME_DESKTOP,
@@ -502,8 +521,11 @@ fun DexMacTaskbar(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(metrics.itemSpacingDp.dp),
                     ) {
-                        items(taskbarEntries, key = { it.appKey }) { slot ->
-                            TaskbarAppEntryTile(slot, windows, appTileSize, appIconSize, tileCorner, iconCorner, clampedScale, dockCustom.showRunningDots, onLaunchOrToggleApp, onContextApp)
+                        itemsIndexed(taskbarEntries, key = { _, slot -> slot.appKey }) { index, slot ->
+                            TaskbarAppEntryTile(slot, windows, appTileSize, appIconSize, tileCorner, iconCorner, clampedScale, dockCustom.showRunningDots,
+                                index, hoveredAppIndex, dockPos, onAppHover, onLaunchOrToggleApp, onContextApp,
+                                modifier = Modifier.animateItem(fadeInSpec = tween(DesktopMotion.ENTER),
+                                    placementSpec = tween(DesktopMotion.ENTER, easing = DesktopMotion.Ease), fadeOutSpec = tween(DesktopMotion.EXIT)))
                         }
                     }
                     if (activeDockWidgets.isNotEmpty()) {
@@ -539,8 +561,11 @@ fun DexMacTaskbar(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(metrics.itemSpacingDp.dp),
                     ) {
-                        items(taskbarEntries, key = { it.appKey }) { slot ->
-                            TaskbarAppEntryTile(slot, windows, appTileSize, appIconSize, tileCorner, iconCorner, clampedScale, dockCustom.showRunningDots, onLaunchOrToggleApp, onContextApp)
+                        itemsIndexed(taskbarEntries, key = { _, slot -> slot.appKey }) { index, slot ->
+                            TaskbarAppEntryTile(slot, windows, appTileSize, appIconSize, tileCorner, iconCorner, clampedScale, dockCustom.showRunningDots,
+                                index, hoveredAppIndex, dockPos, onAppHover, onLaunchOrToggleApp, onContextApp,
+                                modifier = Modifier.animateItem(fadeInSpec = tween(DesktopMotion.ENTER),
+                                    placementSpec = tween(DesktopMotion.ENTER, easing = DesktopMotion.Ease), fadeOutSpec = tween(DesktopMotion.EXIT)))
                         }
                     }
                     if (activeDockWidgets.isNotEmpty()) {
@@ -571,8 +596,13 @@ private fun TaskbarAppEntryTile(
     iconCorner: Dp,
     clampedScale: Float,
     showRunningDots: Boolean,
+    index: Int,
+    hoveredIndex: Int,
+    dockPosition: DockPosition,
+    onAppHover: (String, Boolean) -> Unit,
     onLaunchOrToggleApp: (String, String, Int) -> Unit,
     onContextApp: (String, CompositorWindow?, Offset) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val ctx = LocalContext.current
     val drag = LocalDockShortcutDrag.current
@@ -582,16 +612,42 @@ private fun TaskbarAppEntryTile(
     val runningWin = runningWindows.firstOrNull { it.focused && !it.isMinimized } ?: runningWindows.firstOrNull { !it.isMinimized } ?: runningWindows.firstOrNull()
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
-    val hoverScale by animateFloatAsState(if (hovered) 1.06f else 1f, tween(120), label = "dockIconHover")
+    val latestHoverCallback by rememberUpdatedState(onAppHover)
+    LaunchedEffect(hovered, slot.appKey) { latestHoverCallback(slot.appKey, hovered) }
+    DisposableEffect(slot.appKey) { onDispose { latestHoverCallback(slot.appKey, false) } }
+    val isDragging = drag?.item != null || drag?.settling == true
+    val indicatorSpace = if (showRunningDots) (5f * clampedScale).coerceIn(4f, 7f) else 0f
+    val targetScale = if (isDragging) 1f else DockMotionPolicy.magnification(index, hoveredIndex,
+        appTileSize.value - indicatorSpace, appIconSize.value + 2f)
+    val hoverScale = animateFloatAsState(targetScale, tween(DesktopMotion.FOCUS, easing = DesktopMotion.Ease), label = "dockIconHover")
+    var launchPulse by remember(slot.appKey) { mutableIntStateOf(0) }
+    val pulse = remember(slot.appKey) { Animatable(0f) }
+    LaunchedEffect(launchPulse) {
+        if (launchPulse > 0) {
+            pulse.snapTo(0f)
+            pulse.animateTo(1f, tween(DesktopMotion.DOCK_LAUNCH_LIFT, easing = DesktopMotion.Ease))
+            pulse.animateTo(0f, tween(DesktopMotion.DOCK_LAUNCH_SETTLE, easing = DesktopMotion.Ease))
+        } else pulse.snapTo(0f)
+    }
+    val launch = {
+        if (runningWin == null) launchPulse++
+        onLaunchOrToggleApp(slot.pkg, slot.cls, slot.userId)
+    }
     val isFocused = runningWin != null && runningWin.focused && !runningWin.isMinimized
     val lifted by remember(drag, slot.appKey) { androidx.compose.runtime.derivedStateOf { drag?.item?.appKey == slot.appKey } }
-    val sourceAlpha by animateFloatAsState(if (lifted) .25f else 1f, tween(130), label = "dockLiftAlpha")
+    val sourceAlpha by animateFloatAsState(if (lifted) .25f else 1f, tween(DesktopMotion.EXIT, easing = DesktopMotion.Ease), label = "dockLiftAlpha")
+    val host = LocalView.current
+    val anchorOwner = remember(slot.appKey) { Any() }
+    DisposableEffect(host, slot.appKey, anchorOwner) {
+        onDispose { DockMotionAnchors.remove(host, slot.appKey, anchorOwner) }
+    }
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
-        modifier = Modifier
+        modifier = modifier
             .size(width = appTileSize, height = appTileSize)
+            .onGloballyPositioned { DockMotionAnchors.update(host, slot.appKey, anchorOwner, it.boundsInRoot()) }
             .hoverable(interaction)
             .clip(RoundedCornerShape(tileCorner))
             .background(
@@ -608,15 +664,25 @@ private fun TaskbarAppEntryTile(
             )
             .then(if (drag != null) Modifier.spotlightDragGesture(slot.appKey, slot.label, icon, drag,
                 onSecondaryTap = { rootPos -> onContextApp(slot.appKey, runningWin, rootPos) },
-                onTap = { onLaunchOrToggleApp(slot.pkg, slot.cls, slot.userId) },
+                onTap = launch,
             ) else Modifier.onTapOrContextAction(
                 slot.appKey, runningWin?.windowId, runningWin?.state, runningWin?.focused,
-                onPrimaryTap = { onLaunchOrToggleApp(slot.pkg, slot.cls, slot.userId) },
+                onPrimaryTap = launch,
                 onContextAction = { rootPos -> onContextApp(slot.appKey, runningWin, rootPos) },
             )),
     ) {
         Box(
-            modifier = Modifier.size(appIconSize + 2.dp).graphicsLayer { scaleX = hoverScale; scaleY = hoverScale; alpha = sourceAlpha },
+            modifier = Modifier.size(appIconSize + 2.dp).graphicsLayer {
+                val scale = hoverScale.value
+                scaleX = scale; scaleY = scale; alpha = sourceAlpha
+                val lift = pulse.value * 3.dp.toPx()
+                when (dockPosition) {
+                    DockPosition.BOTTOM -> translationY = -lift
+                    DockPosition.TOP -> translationY = lift
+                    DockPosition.LEFT -> translationX = lift
+                    DockPosition.RIGHT -> translationX = -lift
+                }
+            },
             contentAlignment = Alignment.Center,
         ) {
             val loadedIcon = icon
@@ -647,13 +713,16 @@ private fun TaskbarAppEntryTile(
             }
         }
         if (showRunningDots) {
+            val dotScale = animateFloatAsState(if (isFocused) 1f else .5f,
+                tween(DesktopMotion.FOCUS, easing = DesktopMotion.Ease), label = "dockRunningDot")
             Spacer(Modifier.height((2f * clampedScale).coerceIn(1.5f, 3f).dp))
             Box(
                 modifier = Modifier
                     .size(
-                        width = ((if (isFocused) 11f else 4f) * clampedScale).dp,
+                        width = (8f * clampedScale).dp,
                         height = (2.8f * clampedScale).coerceIn(2.2f, 3.8f).dp,
                     )
+                    .graphicsLayer { scaleX = dotScale.value }
                     .clip(CircleShape)
                     .background(
                         when {
@@ -661,7 +730,7 @@ private fun TaskbarAppEntryTile(
                             runningWin.isMinimized -> OpalPalette.TextMuted
                             runningWin.isHibernated -> OpalPalette.AccentAmber
                             isFocused -> OpalPalette.AccentBlue
-                            else -> OpalPalette.AccentCyan
+                            else -> OpalPalette.TextSecondary
                         },
                     ),
             )

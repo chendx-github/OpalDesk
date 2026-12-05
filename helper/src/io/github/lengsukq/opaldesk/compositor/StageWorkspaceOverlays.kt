@@ -32,8 +32,8 @@ internal fun StageWorkspaceOverlays(ui: WorkspaceUiState, scene: CompositorScene
     val density = LocalDensity.current
     val group = ui.stage.groups?.active ?: return
     val windows = scene.visibleWindows.filter { it.windowId in group.windows && !it.isFullscreen }
-    val assist = ui.stage.splitAssist?.takeIf { it.groupId == group.id && it.anchorId in group.windows && group.windows.size == 1 }
-    LaunchedEffect(group.id, group.windows, area) {
+    val assist = ui.stage.splitAssist?.takeIf { it.groupId == group.id && windows.singleOrNull()?.windowId == it.anchorId }
+    LaunchedEffect(group.id, windows.map { it.windowId }, area) {
         if (ui.stage.splitAssist != null && (assist == null || StageWorkspaceLayout.clamp(assist.vacant, area) != assist.vacant)) ui.stage.splitAssist = null
     }
     Box(modifier.fillMaxSize()) {

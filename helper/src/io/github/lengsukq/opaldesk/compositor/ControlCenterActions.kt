@@ -101,7 +101,7 @@ object ControlCenterActions {
             Toast.makeText(ctx, "当前没有可截取的焦点窗口", Toast.LENGTH_SHORT).show()
             return
         }
-        val bmp = LiveWindowPreviewRegistry.captureLivePreview(windowId, maxLongEdge = 2400)
+        val bmp = LiveWindowPreviewRegistry.captureScreenshot(windowId, maxLongEdge = 2400)
         if (bmp == null || bmp.isRecycled) {
             Toast.makeText(ctx, "无法获取当前窗口画面", Toast.LENGTH_SHORT).show()
             return

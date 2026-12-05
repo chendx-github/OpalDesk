@@ -56,6 +56,8 @@ import kotlin.math.abs
 @Composable
 internal fun ControlCenterWindowsTab(
     totalWindows: Int,
+    stageMode: Boolean = false,
+    stageAvailable: Boolean = true,
     canvasW: Int,
     canvasH: Int,
     showMoreTiling: Boolean,
@@ -109,7 +111,7 @@ internal fun ControlCenterWindowsTab(
             primaryTiles.forEach { layout ->
                 TilingPresetTile(
                     layout = layout,
-                    enabled = totalWindows > 0,
+                    enabled = totalWindows > 0 && (!stageMode || stageAvailable && StageQuickLayoutPolicy.canApplyPreset(layout, totalWindows)),
                     onClick = { onApplyTilingLayout(layout) },
                     modifier = Modifier.weight(1f),
                 )
@@ -129,7 +131,7 @@ internal fun ControlCenterWindowsTab(
                     row.forEach { layout ->
                         TilingPresetTile(
                             layout = layout,
-                            enabled = totalWindows > 0,
+                            enabled = totalWindows > 0 && (!stageMode || stageAvailable && StageQuickLayoutPolicy.canApplyPreset(layout, totalWindows)),
                             onClick = { onApplyTilingLayout(layout) },
                             modifier = Modifier.weight(1f),
                         )
@@ -155,7 +157,7 @@ internal fun ControlCenterWindowsTab(
             modifier = Modifier.weight(1f),
         )
         OpalButton(
-            label = stringResource(R.string.taskbar_cc_minimize_all),
+            label = stringResource(if (stageMode) R.string.stage_minimize_group else R.string.taskbar_cc_minimize_all),
             compact = true,
             filled = false,
             enabled = totalWindows > 0,
@@ -164,7 +166,7 @@ internal fun ControlCenterWindowsTab(
             modifier = Modifier.weight(1f),
         )
         OpalButton(
-            label = stringResource(R.string.dash_hero_close_all_windows),
+            label = stringResource(if (stageMode) R.string.stage_close_group else R.string.dash_hero_close_all_windows),
             compact = true,
             filled = false,
             enabled = totalWindows > 0,

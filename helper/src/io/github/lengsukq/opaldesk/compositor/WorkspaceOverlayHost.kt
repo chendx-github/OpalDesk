@@ -4,14 +4,13 @@ import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.slideIn
+import androidx.compose.animation.slideOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -37,17 +36,20 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import io.github.lengsukq.opaldesk.BridgeClient
 import io.github.lengsukq.opaldesk.R
 import io.github.lengsukq.opaldesk.external.ExternalTrackpadBridge
 import io.github.lengsukq.opaldesk.prefs.AppPrefs
+import io.github.lengsukq.opaldesk.prefs.DockPosition
 import io.github.lengsukq.opaldesk.protocol.BridgeProtocol
 import io.github.lengsukq.opaldesk.protocol.CompositorGeometry
 import io.github.lengsukq.opaldesk.settings.DexSettingsCategory
 import io.github.lengsukq.opaldesk.settings.DexSettingsOverlay
 import io.github.lengsukq.opaldesk.ui.ConsoleSectionKeys
+import io.github.lengsukq.opaldesk.ui.DesktopMotion
 import io.github.lengsukq.opaldesk.ui.OpalFaqModal
 import io.github.lengsukq.opaldesk.ui.OpalPalette
 import io.github.lengsukq.opaldesk.ui.PairingConsentModal
@@ -155,6 +157,12 @@ internal fun BoxScope.WorkspaceOverlayHost(
         canvasH = canvasH,
         densityVal = densityVal,
         onOpenConsole = onOpenConsole,
+        dockPosition = effectiveDockPos,
+        dockInsets = dockEdgeInsets,
+        dockPopoverReserveDp = DockAppearancePolicy.computeMetrics(
+            DockAppearancePolicy.clampScale(dockScale * DockAppearancePolicy.sizePresetScale(dockCustom.sizePreset)),
+            isCompactWidth,
+        ).estimatedTotalHeightDp + 8f,
     )
 
     // Floating Rounded Glass App Launcher Popover above Dock or below Top Menu Bar
@@ -181,7 +189,13 @@ internal fun BoxScope.WorkspaceOverlayHost(
             stageAddMode = ui.stageRequested && ui.stage.addAppPicker,
             onLaunch = { entry, profileCode ->
                 val addToStage = ui.stageRequested && ui.stage.addAppPicker
+                val assist = ui.stage.pickerSplitAssist
                 ui.showAppDrawer = false
+                if (assist != null && ui.stage.groups?.activeId == assist.groupId) {
+                    ui.stage.splitAssist = assist
+                    if (WorkspaceWindowActions.selectSplitCompanion(ui, entry.appKey, scene)) return@DexAppDrawerPopover
+                    return@DexAppDrawerPopover
+                }
                 AppPrefs.recordAppLaunch(ctx, entry.appKey)
                 scope.launch(Dispatchers.IO) {
                     val opened = BridgeClient.openWindow(
@@ -275,26 +289,14 @@ internal fun BoxScope.WorkspaceOverlayHost(
         ccFromTopBar -> (if (topBarVisible) effectiveTopBarDp else 12f) + ccBottomPadDp + 16f
         else -> effectiveTopBarDp + ccBottomPadDp + 18f
     }
+    val ccMotion = AnchoredPanelMotion(
+        if (ccOpenFromTop) DockPosition.TOP else if (dockVisible && !dockCustom.orbMode) effectiveDockPos else DockPosition.BOTTOM,
+        ccFromTopBar,
+    )
     AnimatedVisibility(
         visible = ui.showControlCenter,
-        enter = fadeIn(tween(180)) +
-            slideInVertically(tween(220, easing = FastOutSlowInEasing)) {
-                if (ccOpenFromTop) -it / 8 else it / 6
-            } +
-            scaleIn(
-                tween(220, easing = FastOutSlowInEasing),
-                initialScale = 0.94f,
-                transformOrigin = TransformOrigin(if (ccFromTopBar) 0.9f else 0.5f, if (ccOpenFromTop) 0f else 1f),
-            ),
-        exit = fadeOut(tween(140)) +
-            slideOutVertically(tween(160, easing = FastOutSlowInEasing)) {
-                if (ccOpenFromTop) -it / 10 else it / 8
-            } +
-            scaleOut(
-                tween(160, easing = FastOutSlowInEasing),
-                targetScale = 0.95f,
-                transformOrigin = TransformOrigin(if (ccFromTopBar) 0.9f else 0.5f, if (ccOpenFromTop) 0f else 1f),
-            ),
+        enter = ccMotion.enter(),
+        exit = ccMotion.exit(),
         modifier = ccAnchorModifier,
     ) {
         WorkspaceControlCenterHost(
@@ -405,8 +407,13 @@ internal fun BoxScope.WorkspaceOverlayHost(
     }
 
     // Mission Control / Exposé Multi-Window Overview Overlay
-    if (ui.showExposeOverview) {
-        Box(modifier = Modifier.fillMaxSize().zIndex(10_030f)) {
+    AnimatedVisibility(
+        visible = ui.showExposeOverview || ui.exposeMotion.hasReturning,
+        enter = EnterTransition.None,
+        exit = fadeOut(tween(DesktopMotion.EXIT, easing = DesktopMotion.Ease)),
+        modifier = Modifier.fillMaxSize().zIndex(10_030f),
+    ) {
+        Box(modifier = Modifier.fillMaxSize()) {
             WorkspaceExposeHost(
                 ui = ui,
                 canvasW = canvasW,
@@ -501,26 +508,14 @@ private fun BoxScope.WorkspaceNotificationsHost(
     val ncVerticalReserveDp = if (ncOpenFromTop) ncTopPadDp + 24f else effectiveTopBarDp + ncBottomPadDp + 20f
     val ncMaxH = (maxHeight - ncVerticalReserveDp.dp).coerceAtLeast(240.dp)
 
+    val ncMotion = AnchoredPanelMotion(
+        if (ncOpenFromTop) DockPosition.TOP else if (dockVisible && !dockCustom.orbMode) effectiveDockPos else DockPosition.BOTTOM,
+        ncFromTopBar,
+    )
     AnimatedVisibility(
         visible = ui.showNotificationCenter && !hasFullscreenWindow,
-        enter = fadeIn(tween(180)) +
-            slideInVertically(tween(220, easing = FastOutSlowInEasing)) {
-                if (ncOpenFromTop) -it / 8 else it / 6
-            } +
-            scaleIn(
-                tween(220, easing = FastOutSlowInEasing),
-                initialScale = 0.94f,
-                transformOrigin = TransformOrigin(if (ncFromTopBar) 0.9f else 0.5f, if (ncOpenFromTop) 0f else 1f),
-            ),
-        exit = fadeOut(tween(140)) +
-            slideOutVertically(tween(160, easing = FastOutSlowInEasing)) {
-                if (ncOpenFromTop) -it / 10 else it / 8
-            } +
-            scaleOut(
-                tween(160, easing = FastOutSlowInEasing),
-                targetScale = 0.95f,
-                transformOrigin = TransformOrigin(if (ncFromTopBar) 0.9f else 0.5f, if (ncOpenFromTop) 0f else 1f),
-            ),
+        enter = ncMotion.enter(),
+        exit = ncMotion.exit(),
         modifier = ncAnchorModifier,
     ) {
         DesktopNotificationCenterPopover(
@@ -769,4 +764,30 @@ private fun BoxScope.WorkspaceUtilityModalsHost(
             modifier = Modifier.zIndex(10_060f),
         )
     }
+}
+
+
+/** Menu-bar and Dock popovers travel toward their actual anchor, including vertical Docks. */
+private class AnchoredPanelMotion(private val edge: DockPosition, private val topBar: Boolean) {
+    private val origin = when (edge) {
+        DockPosition.TOP -> TransformOrigin(if (topBar) .9f else .5f, 0f)
+        DockPosition.BOTTOM -> TransformOrigin(.5f, 1f)
+        DockPosition.LEFT -> TransformOrigin(0f, .5f)
+        DockPosition.RIGHT -> TransformOrigin(1f, .5f)
+    }
+    private fun offset(width: Int, height: Int, divisor: Int): IntOffset = when (edge) {
+        DockPosition.TOP -> IntOffset(0, -height / divisor)
+        DockPosition.BOTTOM -> IntOffset(0, height / divisor)
+        DockPosition.LEFT -> IntOffset(-width / divisor, 0)
+        DockPosition.RIGHT -> IntOffset(width / divisor, 0)
+    }
+    fun enter(): EnterTransition =
+        fadeIn(tween(DesktopMotion.ENTER, easing = DesktopMotion.Ease)) +
+            slideIn(tween(DesktopMotion.ENTER, easing = DesktopMotion.Ease)) { offset(it.width, it.height, 18) } +
+            scaleIn(tween(DesktopMotion.ENTER, easing = DesktopMotion.Ease), initialScale = .98f, transformOrigin = origin)
+
+    fun exit(): ExitTransition =
+        fadeOut(tween(DesktopMotion.EXIT, easing = DesktopMotion.Ease)) +
+            slideOut(tween(DesktopMotion.EXIT, easing = DesktopMotion.Ease)) { offset(it.width, it.height, 24) } +
+            scaleOut(tween(DesktopMotion.EXIT, easing = DesktopMotion.Ease), targetScale = .98f, transformOrigin = origin)
 }

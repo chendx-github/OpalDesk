@@ -252,7 +252,7 @@ internal fun WorkspaceContextMenusHost(
                 ui.showSpotlight = false
                 ui.showAppDrawer = false
                 if (win != null) {
-                    BridgeClient.sendWindowActionAsync(win.windowId, BridgeProtocol.WinAction.FOCUS)
+                    WorkspaceWindowActions.focus(ui, win)
                 } else {
                     AppPrefs.recordAppLaunch(ctx, appKey)
                     scope.launch(Dispatchers.IO) {
@@ -267,29 +267,20 @@ internal fun WorkspaceContextMenusHost(
             },
             onSnapLeft = {
                 if (win != null) {
-                    val r = CompositorGeometry.computeSnapPreviewRect(
-                        BridgeProtocol.Presentation.SNAP_LEFT, canvasW, canvasH, densityVal, effectiveDockInsetDp, effectiveTopBarDp,
-                    )
-                    BridgeClient.updateWindowFrameAsync(
-                        win.windowId, r.left, r.top, r.right, r.bottom,
-                        BridgeProtocol.Presentation.SNAP_LEFT,
-                    )
+                    WorkspaceWindowActions.snap(ui, win, BridgeProtocol.Presentation.SNAP_LEFT,
+                        canvasW, canvasH, densityVal, effectiveDockInsetDp, effectiveTopBarDp)
                 }
             },
             onSnapRight = {
                 if (win != null) {
-                    val r = CompositorGeometry.computeSnapPreviewRect(
-                        BridgeProtocol.Presentation.SNAP_RIGHT, canvasW, canvasH, densityVal, effectiveDockInsetDp, effectiveTopBarDp,
-                    )
-                    BridgeClient.updateWindowFrameAsync(
-                        win.windowId, r.left, r.top, r.right, r.bottom,
-                        BridgeProtocol.Presentation.SNAP_RIGHT,
-                    )
+                    WorkspaceWindowActions.snap(ui, win, BridgeProtocol.Presentation.SNAP_RIGHT,
+                        canvasW, canvasH, densityVal, effectiveDockInsetDp, effectiveTopBarDp)
                 }
             },
             onMaximize = {
                 if (win != null) {
-                    BridgeClient.sendWindowActionAsync(win.windowId, BridgeProtocol.WinAction.TOGGLE_MAXIMIZE)
+                    WorkspaceWindowActions.snap(ui, win, BridgeProtocol.Presentation.MAXIMIZED,
+                        canvasW, canvasH, densityVal, effectiveDockInsetDp, effectiveTopBarDp)
                 }
             },
             onEditAppDpi = {

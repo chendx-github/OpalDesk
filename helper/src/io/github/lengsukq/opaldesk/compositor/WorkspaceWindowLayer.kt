@@ -24,7 +24,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -36,6 +38,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -171,68 +175,95 @@ internal fun BoxScope.WorkspaceWindowLayer(
         scene.visibleWindows.sortedBy { it.windowId }
     }
     val appLabels = remember(ui.allApps) { ui.allApps.associate { it.appKey to it.label } }
+    val visibleIds = stableWindows.map { it.windowId }.toSet()
+    var previousVisibleIds by remember { mutableStateOf(visibleIds) }
+    val knownIds = scene.windows.map { it.windowId }.toSet()
+    var previousKnownIds by remember { mutableStateOf(knownIds) }
+    val enteringIds = visibleIds - previousVisibleIds
+    val restoringIds = enteringIds.intersect(previousKnownIds)
+    SideEffect {
+        if (previousVisibleIds != visibleIds) previousVisibleIds = visibleIds
+        if (previousKnownIds != knownIds) previousKnownIds = knownIds
+    }
+    val visualGeometry = remember { WindowVisualGeometryRegistry() }
+    Box(Modifier.fillMaxSize().onGloballyPositioned { visualGeometry.canvasOrigin = it.positionInRoot() })
+    val exitMotionStore = remember(visualGeometry) { WindowExitMotionStore(visualGeometry) }
+    androidx.compose.runtime.DisposableEffect(exitMotionStore) {
+        WindowExitMotionRegistry.register(exitMotionStore)
+        onDispose { WindowExitMotionRegistry.unregister(exitMotionStore) }
+    }
+    SideEffect { exitMotionStore.visibleIds = if (status.connected && !ui.stage.busy) visibleIds else emptySet() }
+    WindowExitMotionLayer(exitMotionStore, visibleIds, status.connected && !ui.stage.busy, canvasW, canvasH,
+        effectiveDockPos, dockVisible && !dockCustom.orbMode, knownIds,
+        scene.windows.filter { it.isMinimized }.map { it.windowId }.toSet())
     for (win in stableWindows) {
         key(win.windowId) {
             val displayTitle = rememberWindowAppTitle(win, appLabels[win.appKey])
-            CompositorWindowFrameNode(
-                window = if (win.title == displayTitle) win else win.copy(title = displayTitle),
-                canvasW = canvasW,
-                canvasH = canvasH,
-                dockInsetDp = effectiveDockInsetDp,
-                topBarDp = effectiveTopWorkInsetDp,
-                occludedByFullscreen = (fullscreenWin != null && win.windowId != fullscreenWin.windowId),
-                onSnapPreviewChanged = { ui.snapPreviewRect = it },
-                onWindowInteraction = { ui.dexSettingsFocused = false },
-                onOpenAppDpi = {
-                    ui.dismissAllPopovers()
-                    ui.editingAppDpiTarget = win.pkg to displayTitle
-                },
-                onOpenHeaderMenu = ui::openWindowHeaderMenu,
-                stageWorkArea = stageWorkArea?.takeIf { ui.stageRequested && ui.stage.groups?.active?.windows?.contains(win.windowId) == true },
-                onStageMinimize = if (ui.stageRequested && ui.stage.groups?.active?.windows?.contains(win.windowId) == true) ({
-                    if (!ui.stage.busy) ui.stage.moveRequest = win.windowId to StageTaskGroups.NEW_GROUP_TARGET
-                }) else null,
-                onStageSnap = { presentation, rect ->
-                    val group = ui.stage.groups?.active
-                    val area = stageWorkArea
-                    if (group != null && area != null && group.windows == setOf(win.windowId) &&
-                        presentation in setOf(BridgeProtocol.Presentation.SNAP_LEFT, BridgeProtocol.Presentation.SNAP_RIGHT) && rect != area) {
-                        val other = if (presentation == BridgeProtocol.Presentation.SNAP_LEFT) BridgeProtocol.Presentation.SNAP_RIGHT else BridgeProtocol.Presentation.SNAP_LEFT
-                        ui.stage.splitAssist = StageSplitAssist(group.id, win.windowId, rect,
-                            StageWorkspaceLayout.snap(area, other, with(density) { 8.dp.roundToPx() }))
-                    } else ui.stage.splitAssist = null
-                },
-                onStageDrop = { root ->
-                    val groups = ui.stage.groups
-                    val target = ui.stage.dropTargets.entries.firstOrNull { (id, rect) ->
-                        groups != null && id != groups.activeId &&
-                            (groups.groups.any { it.id == id } || (id == StageTaskGroups.NEW_GROUP_TARGET && groups.groups.size < 16)) && rect.contains(root)
-                    }?.key
-                    if (target != null && !ui.stage.busy) {
-                        ui.stage.moveRequest = win.windowId to target
-                        true
-                    } else false
-                },
-                onStageHover = { root ->
-                    val groups = ui.stage.groups
-                    if (root != null && groups != null && !ui.stage.busy) {
-                        val edge = with(density) { (dockEdgeInsets.left + 22f).dp.toPx() }
-                        val topEdge = with(density) { effectiveTopWorkInsetDp.dp.toPx() }
-                        val revealEdge = if (stageTopRail) root.y in topEdge..(topEdge + with(density) { 22.dp.toPx() })
-                            else root.x <= edge
-                        if (revealEdge) ui.stage.railRevealed = true
-                    }
-                    val target = if (root == null || groups == null || ui.stage.busy) null else
-                        ui.stage.dropTargets.entries.firstOrNull { (id, rect) ->
-                            (groups.groups.any { it.id == id && id != groups.activeId } ||
-                                (id == StageTaskGroups.NEW_GROUP_TARGET && groups.groups.size < 16)) && rect.contains(root)
+            CompositionLocalProvider(LocalWindowVisualGeometry provides visualGeometry) {
+                CompositorWindowFrameNode(
+                    window = if (win.title == displayTitle) win else win.copy(title = displayTitle),
+                    canvasW = canvasW,
+                    canvasH = canvasH,
+                    dockInsetDp = effectiveDockInsetDp,
+                    topBarDp = effectiveTopWorkInsetDp,
+                    occludedByFullscreen = (fullscreenWin != null && win.windowId != fullscreenWin.windowId),
+                    animateEntrance = win.windowId in enteringIds,
+                    restoringWindow = win.windowId in restoringIds,
+                    suppressWindowMotion = ui.stage.busy || ui.stage.ghosts.isNotEmpty() || ui.exposeMotion.isReturning(win.windowId) ||
+                        (fullscreenWin != null && win.windowId != fullscreenWin.windowId),
+                    onSnapPreviewChanged = { ui.snapPreviewRect = it },
+                    onWindowInteraction = { ui.dexSettingsFocused = false },
+                    onOpenAppDpi = {
+                        ui.dismissAllPopovers()
+                        ui.editingAppDpiTarget = win.pkg to displayTitle
+                    },
+                    onOpenHeaderMenu = ui::openWindowHeaderMenu,
+                    stageWorkArea = stageWorkArea?.takeIf { ui.stageRequested && ui.stage.groups?.active?.windows?.contains(win.windowId) == true },
+                    onStageMinimize = if (ui.stageRequested && ui.stage.groups?.active?.windows?.contains(win.windowId) == true) ({
+                        if (!ui.stage.busy) ui.stage.moveRequest = win.windowId to StageTaskGroups.NEW_GROUP_TARGET
+                    }) else null,
+                    onStageSnap = { presentation, rect ->
+                        val group = ui.stage.groups?.active
+                        val area = stageWorkArea
+                        if (group != null && area != null && group.windows == setOf(win.windowId) &&
+                            presentation in setOf(BridgeProtocol.Presentation.SNAP_LEFT, BridgeProtocol.Presentation.SNAP_RIGHT) && rect != area) {
+                            val other = if (presentation == BridgeProtocol.Presentation.SNAP_LEFT) BridgeProtocol.Presentation.SNAP_RIGHT else BridgeProtocol.Presentation.SNAP_LEFT
+                            ui.stage.splitAssist = StageSplitAssist(group.id, win.windowId, rect,
+                                StageWorkspaceLayout.snap(area, other, with(density) { 8.dp.roundToPx() }))
+                        } else ui.stage.splitAssist = null
+                    },
+                    onStageDrop = { root ->
+                        val groups = ui.stage.groups
+                        val target = ui.stage.dropTargets.entries.firstOrNull { (id, rect) ->
+                            groups != null && id != groups.activeId &&
+                                (groups.groups.any { it.id == id } || (id == StageTaskGroups.NEW_GROUP_TARGET && groups.groups.size < 16)) && rect.contains(root)
                         }?.key
-                    ui.stage.hoverId = target
-                    target != null
-                },
-                topCropPreviewDp = ui.appTopCropPreviewFor(win.pkg),
-                modifier = Modifier.zIndex(CompositorGeometry.effectiveZOrder(win, pinnedWindowIds).toFloat()),
-            )
+                        if (target != null && !ui.stage.busy) {
+                            ui.stage.moveRequest = win.windowId to target
+                            true
+                        } else false
+                    },
+                    onStageHover = { root ->
+                        val groups = ui.stage.groups
+                        if (root != null && groups != null && !ui.stage.busy) {
+                            val edge = with(density) { (dockEdgeInsets.left + 22f).dp.toPx() }
+                            val topEdge = with(density) { effectiveTopWorkInsetDp.dp.toPx() }
+                            val revealEdge = if (stageTopRail) root.y in topEdge..(topEdge + with(density) { 22.dp.toPx() })
+                                else root.x <= edge
+                            if (revealEdge) ui.stage.railRevealed = true
+                        }
+                        val target = if (root == null || groups == null || ui.stage.busy) null else
+                            ui.stage.dropTargets.entries.firstOrNull { (id, rect) ->
+                                (groups.groups.any { it.id == id && id != groups.activeId } ||
+                                    (id == StageTaskGroups.NEW_GROUP_TARGET && groups.groups.size < 16)) && rect.contains(root)
+                            }?.key
+                        ui.stage.hoverId = target
+                        target != null
+                    },
+                    topCropPreviewDp = ui.appTopCropPreviewFor(win.pkg),
+                    modifier = Modifier.zIndex(CompositorGeometry.effectiveZOrder(win, pinnedWindowIds).toFloat()),
+                )
+            }
         }
     }
 
@@ -267,21 +298,13 @@ internal fun BoxScope.WorkspaceWindowLayer(
                 ui.dismissAllPopovers()
                 ui.showWorkstationMenu = next
             },
-            onToggleAppDrawer = {
-                val next = !ui.showAppDrawer
-                ui.dismissAllPopovers()
-                ui.showAppDrawer = next
-            },
+            onToggleAppDrawer = ui::toggleAppPicker,
             onToggleExpose = {
                 val next = !ui.showExposeOverview
                 ui.dismissAllPopovers()
                 ui.showExposeOverview = next
             },
-            onToggleTilingPopover = {
-                val next = !ui.showTilingPopover
-                ui.dismissAllPopovers()
-                ui.showTilingPopover = next
-            },
+            onToggleTilingPopover = { ui.toggleTilingPopover(PopoverAnchorSource.TOP_BAR) },
             onOpenSlotsTab = {
                 val next = !(ui.showControlCenter && ui.controlCenterInitialTab == 1)
                 ui.dismissAllPopovers()
@@ -439,11 +462,7 @@ internal fun BoxScope.WorkspaceWindowLayer(
             dockScale = dockScale,
             imeActive = imeActive,
             onToggleSoftKeyboard = onToggleSoftKeyboard,
-            onToggleAppDrawer = {
-                val next = !ui.showAppDrawer
-                ui.dismissAllPopovers()
-                ui.showAppDrawer = next
-            },
+            onToggleAppDrawer = ui::toggleAppPicker,
             onOpenSearch = {
                 val next = !ui.showSpotlight
                 ui.dismissAllPopovers()
@@ -508,6 +527,8 @@ internal fun BoxScope.WorkspaceWindowLayer(
             topBarDp = effectiveTopBarDp,
             stageAutoHideOverride = stagePrefs.dockAutoHide(ui.stageRequested, dockCustom.autoHide),
             stageMode = ui.stageRequested,
+            showTiling = ui.showTilingPopover && ui.tilingAnchor == PopoverAnchorSource.DOCK,
+            onToggleTiling = { if (!ui.stage.busy) ui.toggleTilingPopover(PopoverAnchorSource.DOCK) },
             modifier = Modifier.zIndex(10_010f),
         )
     } else if (!ui.stageRequested && fullscreenWin == null && TopMenuBarPolicy.shouldShowHiddenDockPill(dockVisible, topBarVisible)) {

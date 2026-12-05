@@ -103,7 +103,6 @@ internal fun openNotificationAppAction(
 
 internal fun minimizeAllVisibleWindows(scene: CompositorScene) {
     scene.visibleWindows.forEach { win ->
-        LiveWindowPreviewRegistry.captureLivePreview(win.windowId)
         BridgeClient.sendWindowActionAsync(win.windowId, BridgeProtocol.WinAction.MINIMIZE)
     }
 }
@@ -133,14 +132,17 @@ internal fun launchOrToggleDockAppAction(
     val prevTapMs = ui.dockLastTapMsByPkg[appKey] ?: 0L
     if (nowMs - prevTapMs < 280L) return
     ui.dockLastTapMsByPkg[appKey] = nowMs
+    if (ui.stageRequested && ui.stage.busy) return
+    if (WorkspaceWindowActions.selectSplitCompanion(ui, appKey, scene)) return
     ui.dismissAllPopovers()
     val candidates = scene.windows.filter { it.pkg == pkg && it.userId == userId }
     val existing = candidates.firstOrNull { it.focused && !it.isMinimized } ?: candidates.firstOrNull { !it.isMinimized } ?: candidates.firstOrNull()
     if (existing != null && existing.focused && !existing.isMinimized) {
-        LiveWindowPreviewRegistry.captureLivePreview(existing.windowId)
-        BridgeClient.sendWindowActionAsync(existing.windowId, BridgeProtocol.WinAction.MINIMIZE)
+        if (ui.stageRequested && existing.windowId in ui.stage.groups?.active?.windows.orEmpty()) {
+            ui.stage.moveRequest = existing.windowId to StageTaskGroups.NEW_GROUP_TARGET
+        } else BridgeClient.sendWindowActionAsync(existing.windowId, BridgeProtocol.WinAction.MINIMIZE)
     } else if (existing != null) {
-        BridgeClient.sendWindowActionAsync(existing.windowId, BridgeProtocol.WinAction.FOCUS)
+        WorkspaceWindowActions.focus(ui, existing)
     } else {
         AppPrefs.recordAppLaunch(ctx, appKey)
         scope.launch(Dispatchers.IO) {
@@ -274,8 +276,8 @@ internal fun handleWorkspaceSpotlightSelection(
                     applyWindowTilingLayout(WindowTilingLayout.CASCADE, scene, canvasW, canvasH, densityVal, effectiveDockInsetDp, effectiveTopWorkInsetDp, ui)
                 }
                 DexCommandIds.EXPOSE -> ui.showExposeOverview = true
-                DexCommandIds.MINIMIZE_ALL -> minimizeAllVisibleWindows(scene)
-                DexCommandIds.CLOSE_ALL -> BridgeClient.closeAllWindowsAsync(removeTasks = true)
+                DexCommandIds.MINIMIZE_ALL -> WorkspaceWindowActions.minimizeAll(scene, ui)
+                DexCommandIds.CLOSE_ALL -> WorkspaceWindowActions.closeAll(scene, ui, removeTasks = true)
                 DexCommandIds.SCREENSHOT_WINDOW -> {
                     ControlCenterActions.captureFocusedWindowScreenshot(
                         ctx,

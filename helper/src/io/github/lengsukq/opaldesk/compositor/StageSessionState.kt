@@ -11,8 +11,9 @@ internal class StageSessionState {
     var groups by mutableStateOf<StageTaskGroups?>(null)
     var busy by mutableStateOf(false)
     var addAppPicker by mutableStateOf(false)
+    var pickerSplitAssist by mutableStateOf<StageSplitAssist?>(null)
     var moveRequest by mutableStateOf<Pair<Int, Int>?>(null)
-    var switchRequest by mutableStateOf<Int?>(null)
+    var switchRequest by mutableStateOf<StageGroupSwitchRequest?>(null)
     var appDropRequest by mutableStateOf<Pair<String, Int>?>(null)
     var hoverId by mutableStateOf<Int?>(null)
     var railRevealed by mutableStateOf(false)
@@ -24,6 +25,7 @@ internal class StageSessionState {
     val layoutStamps = mutableMapOf<Int, StageLayoutStamp>()
     val savedLayouts = mutableMapOf<Int, StageSavedLayout>()
     val layoutFailures = mutableMapOf<Int, StageLayoutStamp>()
+    var snapRequest by mutableStateOf<StageSnapRequest?>(null)
     var tilingRequest by mutableStateOf<io.github.lengsukq.opaldesk.protocol.WindowTilingLayout?>(null)
     var frameRequest by mutableStateOf<Map<Int, io.github.lengsukq.opaldesk.protocol.WindowRect>?>(null)
     var splitAssist by mutableStateOf<StageSplitAssist?>(null)
@@ -34,10 +36,12 @@ internal class StageSessionState {
 
     fun clearTransientRequests() {
         addAppPicker = false
+        pickerSplitAssist = null
         moveRequest = null
         switchRequest = null
         appDropRequest = null
         mergeRequest = null
+        snapRequest = null
         tilingRequest = null
         frameRequest = null
         splitAssist = null

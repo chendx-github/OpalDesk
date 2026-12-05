@@ -1129,4 +1129,7 @@
     <string name="stage_add_app_title">添加并打开应用</string>
     <string name="stage_add_app_hint">选择应用，即可启动或切换到对应的任务组。</string>
     <string name="stage_add_app_failed">应用打开失败，请重试。</string>
+    <string name="stage_minimize_group">最小化当前组</string>
+    <string name="stage_close_group">关闭当前组窗口</string>
+    <string name="stage_tiling_count">当前任务组 %1$d 个窗口</string>
 </resources>

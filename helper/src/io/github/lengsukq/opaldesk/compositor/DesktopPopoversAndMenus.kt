@@ -72,6 +72,8 @@ fun WindowTilingPopover(
     windowCount: Int,
     onApplyLayout: (WindowTilingLayout) -> Unit,
     modifier: Modifier = Modifier,
+    enabledLayout: (WindowTilingLayout) -> Boolean = { true },
+    stageMode: Boolean = false,
 ) {
     val shape = RoundedCornerShape(22.dp)
     val layouts = listOf(
@@ -97,6 +99,7 @@ fun WindowTilingPopover(
                 elevation = 26.dp,
             )
             .pointerInput(Unit) { detectTapGestures {} }
+            .verticalScroll(rememberScrollState())
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -108,7 +111,7 @@ fun WindowTilingPopover(
             OpalText(text = stringResource(R.string.taskbar_tiling_title), fontSize = 14.sp, fontWeight = FontWeight.Bold)
             OpalText(
                 text = if (windowCount > 0) {
-                    stringResource(R.string.taskbar_tiling_sub_count, windowCount)
+                    stringResource(if (stageMode) R.string.stage_tiling_count else R.string.taskbar_tiling_sub_count, windowCount)
                 } else {
                     stringResource(R.string.taskbar_tiling_sub_empty)
                 },
@@ -125,7 +128,7 @@ fun WindowTilingPopover(
                     rowItems.forEach { layout ->
                         TilingPresetTile(
                             layout = layout,
-                            enabled = windowCount > 0,
+                            enabled = windowCount > 0 && enabledLayout(layout),
                             onClick = { onApplyLayout(layout) },
                             modifier = Modifier.weight(1f),
                         )

@@ -81,10 +81,7 @@ fun applyWindowTilingLayout(
     topBarDp: Float = CompositorGeometry.TOP_BAR_DP,
     workspace: WorkspaceUiState? = null,
 ) {
-    if (workspace?.stageRequested == true) {
-        workspace.stage.tilingRequest = layout
-        return
-    }
+    if (workspace != null && WorkspaceWindowActions.requestTiling(workspace, layout)) return
     val candidates = scene.visibleWindows.sortedByDescending { it.zOrder }
         .ifEmpty { scene.windows.sortedByDescending { it.zOrder } }
     if (candidates.isEmpty()) return

@@ -240,6 +240,7 @@ internal fun BoxScope.ResizeHandleZone(
     topBarDp: Float = CompositorGeometry.TOP_BAR_DP,
     stageArea: WindowRect? = null,
 ) {
+    val visualGeometry = LocalWindowVisualGeometry.current
     val latestWin by rememberUpdatedState(window)
     val latestHeaderPx by rememberUpdatedState(headerHeightPx)
     val latestGetFrameCoords by rememberUpdatedState(getFrameCoords)
@@ -270,7 +271,7 @@ internal fun BoxScope.ResizeHandleZone(
                     } else {
                         viewConfiguration.touchSlop.toDouble().coerceAtLeast(8.0)
                     }
-                    val base = latestWin.frame
+                    val base = visualGeometry?.dragFrameOrLogical(latestWin) ?: latestWin.frame
                     var cur = base
                     var moved = false
                     var committed = false
@@ -328,6 +329,7 @@ internal fun BoxScope.ResizeHandleZone(
                                     // Plain tap/click inside a corner or edge resize zone: pass through to window content.
                                     forwardResizeZoneTapToWindow(
                                         win = latestWin,
+                                        visualGeometry = visualGeometry,
                                         headerHeightPx = latestHeaderPx,
                                         frameCoords = latestGetFrameCoords(),
                                         handleCoords = handleCoords,
@@ -370,6 +372,7 @@ internal fun BoxScope.ResizeHandleZone(
 
 private fun forwardResizeZoneTapToWindow(
     win: CompositorWindow,
+    visualGeometry: WindowVisualGeometryRegistry?,
     headerHeightPx: Int,
     frameCoords: LayoutCoordinates?,
     handleCoords: LayoutCoordinates?,
@@ -392,12 +395,10 @@ private fun forwardResizeZoneTapToWindow(
     val surfH = (frameCoords.size.height - headerHeightPx).coerceAtLeast(1)
     if (surfX < 0f || surfX > surfW.toFloat() || surfY < 0f || surfY > surfH.toFloat()) return
 
-    val canvasX = win.frame.left + surfX
-    val canvasY = win.frame.top + headerHeightPx + surfY
-    if (CompositorGeometry.isPointOccludedByHigherWindow(
+    if (visualGeometry.isWindowPointOccluded(
             target = win,
-            canvasX = canvasX,
-            canvasY = canvasY,
+            localX = surfX,
+            localY = headerHeightPx + surfY,
             visibleWindows = BridgeClient.sceneFlow.value.visibleWindows,
         )
     ) {

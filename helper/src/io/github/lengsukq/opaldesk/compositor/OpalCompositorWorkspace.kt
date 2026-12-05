@@ -80,6 +80,23 @@ fun OpalCompositorWorkspace(
     val spotlightTogglePulse by WorkstationKeyDispatcher.spotlightTogglePulseFlow.collectAsState()
 
     val ui = remember { WorkspaceUiState(WorkstationKeyDispatcher.spotlightTogglePulseFlow.value) }
+    DisposableEffect(ui, ui.stageRequested) {
+        if (ui.stageRequested) WorkspaceStageInputRouter.attach(ui)
+        onDispose { WorkspaceStageInputRouter.detach(ui) }
+    }
+    DisposableEffect(ui) {
+        onDispose {
+            ui.exposeMotion.clear()
+            ui.stage.ghosts = emptyList()
+        }
+    }
+    LaunchedEffect(status.connected) {
+        if (!status.connected) {
+            ui.closeExposeOverview()
+            ui.exposeMotion.clear()
+            ui.stage.ghosts = emptyList()
+        }
+    }
     val spotlightController = rememberOpalSpotlightController()
     val trayInfo = rememberWorkspaceSystemTrayInfo(ctx)
     val desktopTheme by remember(ctx) { io.github.lengsukq.opaldesk.prefs.DesktopThemePrefs.observe(ctx) }.collectAsState()
@@ -94,7 +111,9 @@ fun OpalCompositorWorkspace(
     }
 
     LaunchedEffect(scene.windows) {
-        io.github.lengsukq.opaldesk.protocol.OpalWindowPinStore.prune(scene.windows.map { it.windowId }.toSet())
+        val ids = scene.windows.map { it.windowId }.toSet()
+        io.github.lengsukq.opaldesk.protocol.OpalWindowPinStore.prune(ids)
+        LiveWindowPreviewRegistry.prunePreviews(ids)
     }
 
     CompositionLocalProvider(LocalDensity provides workspaceDensity) {

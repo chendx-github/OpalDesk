@@ -34,6 +34,7 @@ class WorkspaceUiState(initialSpotlightPulse: Long) {
             val next = if (value) WorkspaceMode.STAGE else WorkspaceMode.DESKTOP
             if (next == workMode) return
             dismissAllPopovers()
+            exposeMotion.clear()
             desktopDropGrid = null
             isWidgetEditMode = false
             showWidgetStore = false
@@ -49,20 +50,45 @@ class WorkspaceUiState(initialSpotlightPulse: Long) {
         get() = appDrawerVisible
         set(value) {
             appDrawerVisible = value
-            if (!value) stage.addAppPicker = false
+            if (!value) { stage.addAppPicker = false; stage.pickerSplitAssist = null }
         }
+
+    internal fun toggleAppPicker() {
+        if (showAppDrawer) { showAppDrawer = false; return }
+        if (stageRequested) openStageAppPicker() else {
+            dismissAllPopovers()
+            showAppDrawer = true
+        }
+    }
 
     /** Reuse the app center, without creating an empty group before selection. */
     internal fun openStageAppPicker() {
         if (!stageRequested || stage.busy) return
+        val assist = stage.splitAssist
         dismissAllPopovers()
+        stage.pickerSplitAssist = assist
         stage.addAppPicker = true
         showAppDrawer = true
     }
-    var showExposeOverview by mutableStateOf(false)
+    internal val exposeMotion = ExposeMotionState()
+    private var exposeVisible by mutableStateOf(false)
+    var showExposeOverview: Boolean
+        get() = exposeVisible
+        set(value) {
+            exposeMotion.setOpen(value)
+            exposeVisible = value
+        }
     var showExposeTools by mutableStateOf(false)
     var showWorkstationMenu by mutableStateOf(false)
     var showTilingPopover by mutableStateOf(false)
+    var tilingAnchor by mutableStateOf(PopoverAnchorSource.TOP_BAR)
+
+    internal fun toggleTilingPopover(anchor: PopoverAnchorSource) {
+        val next = !(showTilingPopover && tilingAnchor == anchor)
+        dismissAllPopovers()
+        tilingAnchor = anchor
+        showTilingPopover = next
+    }
     var showControlCenter by mutableStateOf(false)
     var controlCenterInitialTab by mutableIntStateOf(0)
     var controlCenterAnchor by mutableStateOf(PopoverAnchorSource.DOCK)

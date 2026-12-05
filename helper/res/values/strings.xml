@@ -1129,4 +1129,7 @@
     <string name="stage_add_app_title">Add and open an app</string>
     <string name="stage_add_app_hint">Choose an app to open its stage group.</string>
     <string name="stage_add_app_failed">Could not open app. Please try again.</string>
+    <string name="stage_minimize_group">Minimize group</string>
+    <string name="stage_close_group">Close group windows</string>
+    <string name="stage_tiling_count">%1$d window(s) in current group</string>
 </resources>

@@ -61,6 +61,7 @@ fun WindowSurfaceHost(
     topCropPreviewDp: Int? = null,
 ) {
     val hostCtx = LocalContext.current
+    val visualGeometry = LocalWindowVisualGeometry.current
     val profileState by ProfileConfigStore.stateFlow.collectAsState()
     val cropDp = topCropPreviewDp ?: profileState.workingConfig.appTopCropDps[window.pkg] ?: 0
     val cropTopDisplayPx = if (cropDp > 0) {
@@ -138,6 +139,7 @@ fun WindowSurfaceHost(
                 getCurrentHeaderPx = { currentHeaderPx },
                 getCurrentCropTopPx = { currentCropTopPx },
                 hoverInputState = hoverInputState,
+                visualGeometry = visualGeometry,
             ),
     ) {
         if (!window.isHibernated && !occludedByFullscreen) {
@@ -297,12 +299,10 @@ fun WindowSurfaceHost(
                             if (masked == MotionEvent.ACTION_DOWN && isMouse &&
                                 CompositorGeometry.isSideNavigationOnlyMouseButton(ev.buttonState)
                             ) {
-                                val canvasX = currentWin.frame.left + ev.x
-                                val canvasY = currentWin.frame.top + (if (currentWin.isFullscreen) 0 else currentHeaderPx) + ev.y
-                                if (CompositorGeometry.isPointOccludedByHigherWindow(
+                                if (visualGeometry.isWindowPointOccluded(
                                         target = currentWin,
-                                        canvasX = canvasX,
-                                        canvasY = canvasY,
+                                        localX = ev.x,
+                                        localY = (if (currentWin.isFullscreen) 0 else currentHeaderPx) + ev.y,
                                         visibleWindows = BridgeClient.sceneFlow.value.visibleWindows,
                                     )
                                 ) {
@@ -318,13 +318,13 @@ fun WindowSurfaceHost(
                             }
                             forwardMotionEventToWindow(
                                 v.width, v.height, ev, currentWin, currentHeaderPx, currentCropTopPx,
-                                currentFocusCb, hoverInputState,
+                                currentFocusCb, hoverInputState, visualGeometry,
                             )
                         }
                         tv.setOnGenericMotionListener { v, ev ->
                             handleGenericMotionForWindow(
                                 v.width, v.height, ev, currentWin, currentHeaderPx, currentCropTopPx,
-                                hoverInputState, currentFocusCb,
+                                hoverInputState, currentFocusCb, visualGeometry,
                             )
                         }
                     }
@@ -384,6 +384,10 @@ internal class WindowSurfaceContainerView(context: android.content.Context) : Fr
     var isResizeBridgeShowing: Boolean = false
         private set
 
+    // The native overlay owns its pristine frame until the fade has actually completed.
+    var resizeBridgeBitmap: Bitmap? = null
+        private set
+
     init {
         addView(
             textureView,
@@ -414,6 +418,7 @@ internal class WindowSurfaceContainerView(context: android.content.Context) : Fr
             )
             bridgeOverlayView.layout(0, 0, w, h)
         }
+        resizeBridgeBitmap = bitmap
         bridgeOverlayView.setImageBitmap(bitmap)
         bridgeOverlayView.alpha = 1f
         bridgeOverlayView.visibility = View.VISIBLE
@@ -425,6 +430,7 @@ internal class WindowSurfaceContainerView(context: android.content.Context) : Fr
         if (!isResizeBridgeShowing) return
         isResizeBridgeShowing = false
         if (bridgeOverlayView.visibility != View.VISIBLE) {
+            resizeBridgeBitmap = null
             bridgeOverlayView.setImageDrawable(null)
             return
         }
@@ -436,6 +442,7 @@ internal class WindowSurfaceContainerView(context: android.content.Context) : Fr
                 if (!isResizeBridgeShowing) {
                     bridgeOverlayView.visibility = View.INVISIBLE
                     bridgeOverlayView.alpha = 1f
+                    resizeBridgeBitmap = null
                     bridgeOverlayView.setImageDrawable(null)
                 }
             }
@@ -447,6 +454,7 @@ internal class WindowSurfaceContainerView(context: android.content.Context) : Fr
         bridgeOverlayView.animate().cancel()
         bridgeOverlayView.visibility = View.INVISIBLE
         bridgeOverlayView.alpha = 1f
+        resizeBridgeBitmap = null
         bridgeOverlayView.setImageDrawable(null)
     }
 }

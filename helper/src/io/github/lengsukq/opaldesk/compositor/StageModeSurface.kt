@@ -12,7 +12,7 @@ import io.github.lengsukq.opaldesk.protocol.WindowRect
 internal fun StageModeSurface(ui: WorkspaceUiState, scene: CompositorScene, connected: Boolean, fullscreen: Boolean,
     canvasW: Int, canvasH: Int, stageWorkArea: WindowRect?, stageRailWidthDp: Float,
     topInset: Float, dockEdgeInsets: DockEdgeInsetsDp, autoHideRail: Boolean) {
-    StageTransitionGhostLayer(ui, false, canvasW,
+    StageTransitionGhostLayer(ui, false, canvasW, canvasH,
         Modifier.zIndex(10_004f))
     if (stageWorkArea != null && ui.stageRequested && !fullscreen && !ui.hasAnyOpenOverlay()) {
         StageWorkspaceOverlays(ui, scene, stageWorkArea, Modifier.zIndex(10_003.5f))
