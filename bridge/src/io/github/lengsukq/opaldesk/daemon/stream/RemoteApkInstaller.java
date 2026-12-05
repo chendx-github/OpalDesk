@@ -32,7 +32,7 @@ import java.util.zip.ZipInputStream;
  * cleans up temporary work directories in {@code finally}.
  */
 public final class RemoteApkInstaller {
-    public static final String DEFAULT_WORK_ROOT = "/data/local/tmp/opaldesk_apk_work";
+    public static final String DEFAULT_WORK_ROOT = io.github.lengsukq.opaldesk.daemon.util.DaemonStorage.CACHE + "/opaldesk_apk_work";
     public static final String DEFAULT_STAGING_ROOT = FileTransferReceiver.DEFAULT_APK_STAGING_DIR;
     public static final long MAX_TOTAL_EXTRACTED_BYTES = 2L * 1024L * 1024L * 1024L; // 2 GiB
     public static final int MAX_ZIP_ENTRIES = 2048;

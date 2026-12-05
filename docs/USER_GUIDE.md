@@ -148,8 +148,19 @@ USB 共享网络直连仅适用于界面明确提供该入口的配置，按 Bet
 
 ### 日志位置
 
-开发者可通过 USB/无线 ADB 查看 `/data/local/tmp/opaldesk.log`，或在仓库根目录运行 `./scripts/dev-deploy.sh --skip-build --logs`。提交问题前可使用 App 内的诊断或反馈入口；请检查并删除日志中可能包含的设备名、应用名和网络地址。
+开发者可通过 USB/无线 ADB 查看 `/data/local/tmp/opaldesk/logs/opaldesk.log`，或在仓库根目录运行 `./scripts/dev-deploy.sh --skip-build --logs`。提交问题前可使用 App 内的诊断或反馈入口；请检查并删除日志中可能包含的设备名、应用名和网络地址。
 
 ## 9. 版本与已知限制
 
 v1.0.31 增加了默认关闭的手写笔/手指和有线显示兼容模式，改进任务启动、显示器生命周期、键鼠焦点与音频恢复。OEM 设备验证仍在进行；部分 OEM ROM 的 Activity 启动异常和 Windows 客户端全屏冻结仍在排查。请参阅 [v1.0.31 更新说明](../scripts/v1.0.31-notes.md) 与 [完整更新日志](../CHANGELOG.md)。
+
+
+### Daemon 本地文件目录
+
+运行数据统一放在 Shell 所有的 `/data/local/tmp/opaldesk/`（0700）下：
+
+- `bin/`：Daemon JAR；`config/`：配置、证书和信任记录。
+- `logs/`：当前日志（运行时按约 4 MiB 检查并保留最近 256 KiB）、上次日志尾部（最多 256 KiB）。
+- `backup/`：系统设置恢复记录；`cache/`：安装和启动临时文件。
+
+首次启动在单实例锁内迁移旧配置，已存在的新配置优先；无法移除的旧文件保留，绝不清空整个 `/data/local/tmp`。超过 24 小时且归属可信、名称明确的启动临时文件会被回收。旧版客户端、Root 相机文件接口和跨权限传输的短期暂存仍保留兼容路径；不建议直接降级后复用旧配置。若卸载，先停止引擎以恢复系统设置。

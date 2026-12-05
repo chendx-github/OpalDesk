@@ -5,6 +5,7 @@ import io.github.lengsukq.opaldesk.daemon.compositor.WindowProfile;
 import io.github.lengsukq.opaldesk.daemon.input.InputBindingRule;
 import io.github.lengsukq.opaldesk.daemon.ipc.BridgeProtocol;
 import io.github.lengsukq.opaldesk.daemon.util.AtomicFiles;
+import io.github.lengsukq.opaldesk.daemon.util.DaemonStorage;
 
 import java.io.BufferedReader;
 import java.io.File;
@@ -20,27 +21,27 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
- * OEM-agnostic persistent daemon configuration ({@code /data/local/tmp/opaldesk_v2.conf},
- * {@code /data/local/tmp/opaldesk_profiles.conf}, {@code /data/local/tmp/opaldesk_app_dpis.conf},
- * and {@code /data/local/tmp/opaldesk_app_bounds.conf}) and package safety policy.
+ * OEM-agnostic persistent daemon configuration ({@code /data/local/tmp/opaldesk/config/opaldesk_v2.conf},
+ * {@code /data/local/tmp/opaldesk/config/opaldesk_profiles.conf}, {@code /data/local/tmp/opaldesk/config/opaldesk_app_dpis.conf},
+ * and {@code /data/local/tmp/opaldesk/config/opaldesk_app_bounds.conf}) and package safety policy.
  *
  * <p>Contains zero vendor-specific (MIUI/HyperOS/ColorOS/OneUI) package hardcodes.
  */
 public final class DaemonConfig {
-    public static final String DEFAULT_CONF_PATH = "/data/local/tmp/opaldesk_v2.conf";
-    public static final String DEFAULT_PROFILE_CONF_PATH = "/data/local/tmp/opaldesk_profiles.conf";
-    public static final String DEFAULT_LAUNCH_COUNTS_PATH = "/data/local/tmp/opaldesk_app_counts.conf";
-    public static final String DEFAULT_APP_DPIS_PATH = "/data/local/tmp/opaldesk_app_dpis.conf";
-    public static final String DEFAULT_APP_BOUNDS_PATH = "/data/local/tmp/opaldesk_app_bounds.conf";
-    public static final String DEFAULT_IME_CONF_PATH = "/data/local/tmp/opaldesk_ime.conf";
-    public static final String DEFAULT_IME_BACKUP_PATH = "/data/local/tmp/opaldesk_ime_backup.conf";
-    public static final String DEFAULT_COMPAT_BACKUP_PATH = "/data/local/tmp/opaldesk_compat_backup.conf";
-    public static final String DEFAULT_AUDIO_BACKUP_PATH = "/data/local/tmp/opaldesk_audio_backup.conf";
-    public static final String DEFAULT_EXT_DISPLAY_BACKUP_PATH = "/data/local/tmp/opaldesk_ext_display_backup.conf";
-    public static final String DEFAULT_EXT_IME_POLICY_BACKUP_PATH = "/data/local/tmp/opaldesk_ext_ime_policy_backup.conf";
-    public static final String DEFAULT_BLACKOUT_BACKUP_PATH = "/data/local/tmp/opaldesk_blackout_backup.conf";
-    public static final String DEFAULT_ROOT_ENHANCE_BACKUP_PATH = "/data/local/tmp/opaldesk_root_enhance_backup.conf";
-    public static final String DEFAULT_INPUT_BINDINGS_PATH = "/data/local/tmp/opaldesk_input_bindings.json";
+    public static final String DEFAULT_CONF_PATH = DaemonStorage.CONFIG + "/opaldesk_v2.conf";
+    public static final String DEFAULT_PROFILE_CONF_PATH = DaemonStorage.CONFIG + "/opaldesk_profiles.conf";
+    public static final String DEFAULT_LAUNCH_COUNTS_PATH = DaemonStorage.CONFIG + "/opaldesk_app_counts.conf";
+    public static final String DEFAULT_APP_DPIS_PATH = DaemonStorage.CONFIG + "/opaldesk_app_dpis.conf";
+    public static final String DEFAULT_APP_BOUNDS_PATH = DaemonStorage.CONFIG + "/opaldesk_app_bounds.conf";
+    public static final String DEFAULT_IME_CONF_PATH = DaemonStorage.CONFIG + "/opaldesk_ime.conf";
+    public static final String DEFAULT_IME_BACKUP_PATH = DaemonStorage.BACKUP + "/opaldesk_ime_backup.conf";
+    public static final String DEFAULT_COMPAT_BACKUP_PATH = DaemonStorage.BACKUP + "/opaldesk_compat_backup.conf";
+    public static final String DEFAULT_AUDIO_BACKUP_PATH = DaemonStorage.BACKUP + "/opaldesk_audio_backup.conf";
+    public static final String DEFAULT_EXT_DISPLAY_BACKUP_PATH = DaemonStorage.BACKUP + "/opaldesk_ext_display_backup.conf";
+    public static final String DEFAULT_EXT_IME_POLICY_BACKUP_PATH = DaemonStorage.BACKUP + "/opaldesk_ext_ime_policy_backup.conf";
+    public static final String DEFAULT_BLACKOUT_BACKUP_PATH = DaemonStorage.BACKUP + "/opaldesk_blackout_backup.conf";
+    public static final String DEFAULT_ROOT_ENHANCE_BACKUP_PATH = DaemonStorage.BACKUP + "/opaldesk_root_enhance_backup.conf";
+    public static final String DEFAULT_INPUT_BINDINGS_PATH = DaemonStorage.CONFIG + "/opaldesk_input_bindings.json";
     public static final int DEFAULT_ROOTLESS_MAX_VD = 6;
     public static final int DEFAULT_ROOT_ENHANCED_MAX_VD = 10;
     public static final int MIN_MAX_VD = 2;
@@ -227,6 +228,7 @@ public final class DaemonConfig {
 
     private static File deriveSiblingFile(File confFile, String fileName, String defaultPath) {
         if (confFile != null && confFile.getParentFile() != null) {
+            if (DEFAULT_CONF_PATH.equals(confFile.getAbsolutePath())) return new File(defaultPath);
             return new File(confFile.getParentFile(), fileName);
         }
         return new File(defaultPath);

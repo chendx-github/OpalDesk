@@ -186,7 +186,8 @@ public final class WindowProfileStore {
                 }
             }
             try {
-                AtomicFiles.writeAtomicUtf8(appDpisFile, sb.toString(), AtomicFiles.MODE_OWNER_RW);
+                if (sb.length() == 0) Files.deleteIfExists(appDpisFile.toPath());
+                else AtomicFiles.writeAtomicUtf8(appDpisFile, sb.toString(), AtomicFiles.MODE_OWNER_RW);
             } catch (IOException e) {
                 System.err.println("OPALDESK_APP_DPIS_SAVE_WARN: " + e.getMessage());
             }
@@ -237,7 +238,8 @@ public final class WindowProfileStore {
                 }
             }
             try {
-                AtomicFiles.writeAtomicUtf8(appBoundsFile, sb.toString(), AtomicFiles.MODE_OWNER_RW);
+                if (sb.length() == 0) Files.deleteIfExists(appBoundsFile.toPath());
+                else AtomicFiles.writeAtomicUtf8(appBoundsFile, sb.toString(), AtomicFiles.MODE_OWNER_RW);
             } catch (IOException e) {
                 System.err.println("OPALDESK_APP_BOUNDS_SAVE_WARN: " + e.getMessage());
             }

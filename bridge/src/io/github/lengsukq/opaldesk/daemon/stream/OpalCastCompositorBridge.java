@@ -51,8 +51,8 @@ import java.util.function.Consumer;
 public final class OpalCastCompositorBridge implements RemoteStreamServer.SessionListener {
     public static final int WIRELESS_MAX_BITRATE_KBPS = DisplayGeometryUtil.WIRELESS_MAX_BITRATE_KBPS;
     public static final int WIRED_MAX_BITRATE_KBPS = DisplayGeometryUtil.WIRED_MAX_BITRATE_KBPS;
-    private static final File TRUST_FILE = new File("/data/local/tmp/opaldesk_trusted_clients.conf");
-    private static final File CERT_FILE = new File("/data/local/tmp/opaldesk_tls_cert.p12");
+    private static final File TRUST_FILE = new File(io.github.lengsukq.opaldesk.daemon.util.DaemonStorage.CONFIG + "/opaldesk_trusted_clients.conf");
+    private static final File CERT_FILE = new File(io.github.lengsukq.opaldesk.daemon.util.DaemonStorage.CONFIG + "/opaldesk_tls_cert.p12");
 
     public static int resolveMaxBitrateKbpsForSink(int sinkType) {
         return DisplayGeometryUtil.resolveMaxBitrateKbpsForSink(sinkType);

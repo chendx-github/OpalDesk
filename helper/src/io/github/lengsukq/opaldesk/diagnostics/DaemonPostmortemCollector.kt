@@ -125,6 +125,7 @@ object PostmortemLogParser {
         return joined.contains("opaldesk") ||
             joined.contains("opaldaemon") ||
             joined.contains("extctlsocket") ||
+            joined.contains("/data/local/tmp/opaldesk/bin/opaldesk.jar") ||
             joined.contains("/data/local/tmp/opaldesk.jar") ||
             joined.contains("/system/bin/app_process") ||
             joined.contains("app_process64") ||
@@ -156,11 +157,11 @@ object PostmortemLogParser {
                 filteredCrash.forEach { appendLine("$POSTMORTEM_PREFIX $it") }
             }
             if (curTail.isNotEmpty()) {
-                appendLine("$POSTMORTEM_PREFIX --- /data/local/tmp/opaldesk.log tail ---")
+                appendLine("$POSTMORTEM_PREFIX --- /data/local/tmp/opaldesk/logs/opaldesk.log tail ---")
                 curTail.forEach { appendLine("$POSTMORTEM_PREFIX $it") }
             }
             if (prevTail.isNotEmpty()) {
-                appendLine("$POSTMORTEM_PREFIX --- /data/local/tmp/opaldesk.prev.log tail ---")
+                appendLine("$POSTMORTEM_PREFIX --- /data/local/tmp/opaldesk/logs/opaldesk.prev.log tail ---")
                 prevTail.forEach { appendLine("$POSTMORTEM_PREFIX $it") }
             }
         }.trimEnd()

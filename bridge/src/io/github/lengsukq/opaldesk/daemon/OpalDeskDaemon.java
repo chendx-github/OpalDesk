@@ -307,9 +307,10 @@ public final class OpalDeskDaemon implements Runnable {
                 System.exit(2);
                 return;
             }
+            io.github.lengsukq.opaldesk.daemon.util.DaemonStorage.prepare();
             DaemonLogBuffer.installSystemStreamTee();
             int restoredPrevLines = DaemonLogBuffer.loadPreviousAbnormalLogFile(
-                    new File("/data/local/tmp/opaldesk.prev.log"),
+                    new File(io.github.lengsukq.opaldesk.daemon.util.DaemonStorage.PREVIOUS_LOG),
                     DaemonLogBuffer.MAX_PREV_CRASH_LINES);
             if (restoredPrevLines > 0) {
                 System.err.println("OPALDESK_PREV_ABNORMAL_LOG_RESTORED lines=" + restoredPrevLines);

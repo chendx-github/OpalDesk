@@ -380,7 +380,7 @@ object AdbBootstrap {
             if (!DaemonBootstrapScripts.shouldVerifyWirelessLaunch(shRes.code, shRes.output)) {
                 OpalLogStore.e("ADB", "Wireless shell launch failed rc=${shRes.code}: ${shRes.output.take(400)}")
                 val tail = AdbProcessRunner.runAdb(appCtx, 3000, "-s", target, "shell",
-                    "tail -n 12 /data/local/tmp/opaldesk.log 2>/dev/null").output.trim()
+                    "tail -n 12 ${DaemonBootstrapScripts.STORAGE_ROOT}/logs/opaldesk.log 2>/dev/null").output.trim()
                 postResult(listener, false, "远程 Shell 启动失败:\n${shRes.output}" +
                     tail.takeIf { it.isNotEmpty() }?.let { "\n守护进程日志:\n$it" }.orEmpty())
                 return
@@ -425,7 +425,7 @@ object AdbBootstrap {
             hints.append("\n提示：检测到安装包签名校验不匹配，请从官方渠道重新安装同一签名的 OpalDesk APK 后重试。")
         }
         val tailSection = if (cleanTail.isNotEmpty()) "\n日志摘要:\n$cleanTail" else ""
-        return "守护进程命令已下发，但暂未收到 Binder 握手，请稍等几秒或查看 /data/local/tmp/opaldesk.log$hints$tailSection"
+        return "守护进程命令已下发，但暂未收到 Binder 握手，请稍等几秒或查看 /data/local/tmp/opaldesk/logs/opaldesk.log$hints$tailSection"
     }
 
     private fun awaitDaemonBinderReady(
@@ -448,10 +448,10 @@ object AdbBootstrap {
             try { Thread.sleep(250) } catch (_: InterruptedException) { Thread.currentThread().interrupt(); break }
         }
         val rawTail = when (diagSource) {
-            DIAG_ROOT -> AdbProcessRunner.runSu(3000, "tail -n 12 /data/local/tmp/opaldesk.log 2>/dev/null").output
-            DIAG_SHIZUKU -> ShizukuBootstrap.execShell(3000, null, "tail -n 12 /data/local/tmp/opaldesk.log 2>/dev/null").output
+            DIAG_ROOT -> AdbProcessRunner.runSu(3000, "tail -n 12 /data/local/tmp/opaldesk/logs/opaldesk.log 2>/dev/null").output
+            DIAG_SHIZUKU -> ShizukuBootstrap.execShell(3000, null, "tail -n 12 /data/local/tmp/opaldesk/logs/opaldesk.log 2>/dev/null").output
             DIAG_WIRELESS -> if (!wirelessTarget.isNullOrBlank()) {
-                AdbProcessRunner.runAdb(appCtx, 3000, "-s", wirelessTarget, "shell", "tail -n 12 /data/local/tmp/opaldesk.log 2>/dev/null").output
+                AdbProcessRunner.runAdb(appCtx, 3000, "-s", wirelessTarget, "shell", "tail -n 12 /data/local/tmp/opaldesk/logs/opaldesk.log 2>/dev/null").output
             } else ""
             else -> ""
         }

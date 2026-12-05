@@ -77,7 +77,7 @@ case "$MODE" in
       echo "=== SETTINGS IME ==="
       "$ADB" -s "$TARGET" shell "echo default=\$(settings get secure default_input_method); echo enabled=\$(settings get secure enabled_input_methods); echo show_hard_kbd=\$(settings get secure show_ime_with_hard_keyboard)" || true
       echo "=== DAEMON LOG (tail 120) ==="
-      "$ADB" -s "$TARGET" shell "tail -n 120 /data/local/tmp/opaldesk.log 2>/dev/null || true"
+      "$ADB" -s "$TARGET" shell "tail -n 120 /data/local/tmp/opaldesk/logs/opaldesk.log 2>/dev/null || true"
       echo "=== DUMPSYS INPUT_METHOD (key fields) ==="
       "$ADB" -s "$TARGET" shell "dumpsys input_method | grep -E 'mCurMethodId|mCurClient|mCurFocusedWindow|mCurFocusedWindowClient|mInputShown|mImeWindowVis|mDisplayId|mCurrentUserId|OpalYuyan|opaldesk|mCurFocusedWindowSoftInputMode|mShowRequested|mShowForced' | head -n 60" || true
       echo "=== DUMPSYS INPUT (focused + keyboards) ==="
