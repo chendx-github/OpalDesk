@@ -21,7 +21,7 @@ import java.util.concurrent.Executors;
 public final class FileTransferReceiver {
     public static final String DEFAULT_DOWNLOAD_DIR = "/sdcard/Download/OpalDesk";
     public static final String DEFAULT_STORAGE_ROOT = "/sdcard";
-    public static final String DEFAULT_APK_STAGING_DIR = "/data/local/tmp/opaldesk_apk_stage";
+    public static final String DEFAULT_APK_STAGING_DIR = io.github.lengsukq.opaldesk.daemon.util.DaemonStorage.CACHE + "/opaldesk_apk_stage";
     public static final String APK_STAGE_PREFIX = "@apk_stage/";
     public static final int MAX_CONCURRENT_TRANSFERS = 4;
     public static final long MAX_TRANSFER_FILE_BYTES = 4L * 1024L * 1024L * 1024L; // 4 GiB

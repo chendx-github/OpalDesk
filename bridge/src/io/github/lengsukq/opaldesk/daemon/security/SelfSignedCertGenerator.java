@@ -38,7 +38,7 @@ import javax.net.ssl.SSLContext;
  * Works identically on Android ART (API 30+) and standard JVM without sun.security or BouncyCastle.
  */
 public final class SelfSignedCertGenerator {
-    public static final String DEFAULT_KEYSTORE_PATH = "/data/local/tmp/opaldesk_tls.p12";
+    public static final String DEFAULT_KEYSTORE_PATH = io.github.lengsukq.opaldesk.daemon.util.DaemonStorage.CONFIG + "/opaldesk_tls.p12";
     private static final String KEY_ALIAS = "opaldesk-tls";
     private static final char[] DEFAULT_PASSWORD = "opaldesk-tls-p12".toCharArray();
     private static final long ONE_DAY_MS = 24L * 60L * 60L * 1000L;
