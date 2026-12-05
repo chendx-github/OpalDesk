@@ -2,11 +2,19 @@
 
 # <img src="site/assets/icon.svg" alt="OpalDesk Icon" width="42" height="42" align="top" /> OpalDesk
 
-> Current source version: **1.0.31** (2026-12-03). The download page lists published builds, which may lag behind the repository.
->
 > [3D product stage](https://lengsukq.github.io/OpalDesk/) · [Device gallery and layout demo](https://lengsukq.github.io/OpalDesk/overview.html) · [Web receiver and LAN activation](https://lengsukq.github.io/OpalDesk/cast/) · [GitHub Releases](https://github.com/lengsukq/OpalDesk/releases/latest) · [Changelog](CHANGELOG.md)
 
 OpalDesk is a desktop workstation for Android phones, tablets, and external displays. It manages windows using standard fullscreen app tasks on dedicated VirtualDisplays, then draws window chrome, the Dock, workspace, and task views in the OpalDesk client. The project prioritizes Wireless Debugging, Shizuku, or ADB to start its shell daemon. Root is not required for normal use, and the compositor does not depend on an OEM Freeform window mode.
+
+## Two work modes, one window engine
+
+| Desktop | Stage Manager (preview) |
+| --- | --- |
+| Free windows, desktop icons, widgets and Dock | Dedicated task groups, focused workspace and auto-hide Dock |
+| Move, resize and arrange windows | Drag-to-snap, assisted split view and group layout memory |
+| Personal desktop and shortcuts | Side-stage switching and app-center launch |
+
+Switch modes through Control Center, Settings or the Dock. Stage Manager has independent state and layout policies while sharing the underlying window engine. Device validation is ongoing; group layout memory does not imply restoration across restarts.
 
 ## Platforms and components
 
@@ -40,6 +48,7 @@ These captures are from the Xiaomi Pad 8 Pro (Android 17) and Xiaomi 14 Pro (And
 - **Touch and input**: Routes touch, keyboard, mouse, scroll, and stylus input. Includes IME display policies, shortcuts, and custom key/mouse bindings. Some ROMs restrict cross-display events, and fallback availability depends on device permissions.
 - **External displays**: A USB-C dock or monitor with DisplayPort Alt Mode can host a separate workstation. Available resolution, rotation, and refresh-rate modes are determined by the device and monitor. Wired-display compatibility mode is off by default.
 - **Cross-device sessions**: Share a desktop or one app between Android devices. Receivers include OpalCast, macOS, Windows, and the Web. Audio, clipboard, files, notifications, media, camera, and microphone features vary by client and enabled permissions.
+- **Personalization and settings**: Theme center, accent colors, icon styles, saved themes, separate local and external UI scaling, searchable settings and optional three-finger gestures.
 - **Desktop tools**: Unified app search, Dock and desktop shortcuts, saved workspace layouts, desktop widgets, Notification Center, Control Center, and light/dark themes.
 - **Rootless-first activation**: Activate with on-device Wireless Debugging, Shizuku/Sui, or computer ADB. When started through Root, the daemon attempts to drop to the Android shell identity before registering services; optional root enhancement is separate.
 
@@ -57,7 +66,7 @@ See the [User Guide](docs/USER_GUIDE.md) for detailed setup and troubleshooting.
 
 The core workstation does not require Accessibility Service and does not use overlay titlebars to assemble windows. Android may request notification, local network, Bluetooth, notification access, microphone, camera, or other permissions when the related feature is enabled. Standalone app windows in the Android receiver require overlay permission on that receiver. Call control, notification sync, and media uplink also have their own optional permissions.
 
-VirtualDisplays, task launch, external displays, refresh rates, and input injection vary across Android devices. Protected content, apps that refuse secondary displays, background restrictions, or ROM limits on platform APIs can result in black screens, failed launches, or incomplete input. Compatibility options in v1.0.31 are off by default; enable them only to address a problem on a specific device. Current known issues include Activity launch failures on some OEM ROMs and a fullscreen freeze in the Windows companion; see the [v1.0.31 notes](scripts/v1.0.31-notes.md).
+VirtualDisplays, task launch, external displays, refresh rates, and input injection vary across Android devices. Protected content, apps that refuse secondary displays, background restrictions, or ROM limits on platform APIs can result in black screens, failed launches, or incomplete input. Compatibility options are off by default; enable them only to address a specific device issue. Task launch on some OEM ROMs and Windows companion fullscreen behavior still require further validation.
 
 The website's multi-window simulator and 3D stage are interactive product illustrations. They do not create real Android VirtualDisplays and do not measure a device's frame rate, wake time, or compatibility. Screenshots in the gallery are from the devices identified on the page.
 
