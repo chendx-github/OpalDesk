@@ -25,6 +25,28 @@ public class DaemonStorageTest {
         }
     }
 
+    @Test public void legacyPreviousLogCanArriveAfterConfigMigration() throws IOException {
+        StorageMigration.migrate(legacy, root, path -> true);
+        Path old = legacy.resolve("opaldesk.prev.log");
+        write(old, "legacy crash");
+        StorageMigration.migrate(legacy, root, path -> true);
+        assertEquals("legacy crash", read(root.resolve("logs/opaldesk.prev.log")));
+        assertFalse(Files.exists(old));
+        write(old, "older crash");
+        StorageMigration.migrate(legacy, root, path -> true);
+        assertEquals("legacy crash", read(root.resolve("logs/opaldesk.prev.log")));
+        assertEquals("older crash", read(old));
+    }
+
+    @Test public void migratedConfigUsesPrivatePermissions() throws IOException {
+        Path old = legacy.resolve("opaldesk_v2.conf");
+        write(old, "dpi=240");
+        Files.setPosixFilePermissions(old, java.nio.file.attribute.PosixFilePermissions.fromString("rw-r--r--"));
+        StorageMigration.migrate(legacy, root, path -> true);
+        assertEquals(java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"),
+                Files.getPosixFilePermissions(root.resolve("config/opaldesk_v2.conf")));
+    }
+
     private void write(Path path, String value) throws IOException {
         Files.write(path, value.getBytes(StandardCharsets.UTF_8));
     }

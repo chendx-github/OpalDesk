@@ -149,7 +149,9 @@ public final class DaemonLogBuffer {
 
     private static List<String> readBoundedTailLines(File file, long fileLength) throws IOException {
         if (fileLength <= MAX_PREV_LOG_FILE_BYTES) {
-            return Files.readAllLines(file.toPath(), StandardCharsets.UTF_8);
+            // Shell tail -c may start mid UTF-8 character. Decode with replacement
+            // rather than losing the entire crash report on a malformed prefix.
+            return Arrays.asList(new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8).split("\\r?\\n"));
         }
         long startOffset = Math.max(0L, fileLength - OVERSIZED_PREV_TAIL_BYTES);
         int toRead = (int) Math.min(OVERSIZED_PREV_TAIL_BYTES, fileLength - startOffset);

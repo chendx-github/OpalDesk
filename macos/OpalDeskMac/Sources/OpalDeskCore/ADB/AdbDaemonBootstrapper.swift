@@ -154,17 +154,24 @@ enum AdbDaemonBootstrapper {
         return """
         (test ! -L /data/local/tmp/opaldesk && (mkdir -m 700 /data/local/tmp/opaldesk 2>/dev/null || test -d /data/local/tmp/opaldesk) && test -d /data/local/tmp/opaldesk && test -O /data/local/tmp/opaldesk && chmod 700 /data/local/tmp/opaldesk && test ! -L /data/local/tmp/opaldesk/bin && (mkdir -m 700 /data/local/tmp/opaldesk/bin 2>/dev/null || test -d /data/local/tmp/opaldesk/bin) && test -d /data/local/tmp/opaldesk/bin && test -O /data/local/tmp/opaldesk/bin && chmod 700 /data/local/tmp/opaldesk/bin && test ! -L /data/local/tmp/opaldesk/config && (mkdir -m 700 /data/local/tmp/opaldesk/config 2>/dev/null || test -d /data/local/tmp/opaldesk/config) && test -d /data/local/tmp/opaldesk/config && test -O /data/local/tmp/opaldesk/config && chmod 700 /data/local/tmp/opaldesk/config && test ! -L /data/local/tmp/opaldesk/logs && (mkdir -m 700 /data/local/tmp/opaldesk/logs 2>/dev/null || test -d /data/local/tmp/opaldesk/logs) && test -d /data/local/tmp/opaldesk/logs && test -O /data/local/tmp/opaldesk/logs && chmod 700 /data/local/tmp/opaldesk/logs && test ! -L /data/local/tmp/opaldesk/cache && (mkdir -m 700 /data/local/tmp/opaldesk/cache 2>/dev/null || test -d /data/local/tmp/opaldesk/cache) && test -d /data/local/tmp/opaldesk/cache && test -O /data/local/tmp/opaldesk/cache && chmod 700 /data/local/tmp/opaldesk/cache && test ! -L /data/local/tmp/opaldesk/backup && (mkdir -m 700 /data/local/tmp/opaldesk/backup 2>/dev/null || test -d /data/local/tmp/opaldesk/backup) && test -d /data/local/tmp/opaldesk/backup && test -O /data/local/tmp/opaldesk/backup && chmod 700 /data/local/tmp/opaldesk/backup) || { echo ERR_STORAGE_DIR >&2; exit 20; }
         \(stageStep)
-        rm -f /data/local/tmp/opaldesk/logs/opaldesk.prev.log 2>/dev/null
+        OPAL_ROTATE_SRC=
         if [ -f /data/local/tmp/opaldesk/logs/opaldesk.log ] && [ ! -L /data/local/tmp/opaldesk/logs/opaldesk.log ] && [ -s /data/local/tmp/opaldesk/logs/opaldesk.log ]; then
-          (umask 077; set -C; tail -c 262144 /data/local/tmp/opaldesk/logs/opaldesk.log | tail -n 240 > /data/local/tmp/opaldesk/logs/opaldesk.prev.log) 2>/dev/null || rm -f /data/local/tmp/opaldesk/logs/opaldesk.prev.log
+          OPAL_ROTATE_SRC=/data/local/tmp/opaldesk/logs/opaldesk.log
         elif [ -f /data/local/tmp/opaldesk.log ] && [ ! -L /data/local/tmp/opaldesk.log ] && [ -s /data/local/tmp/opaldesk.log ]; then
-          (umask 077; set -C; tail -c 262144 /data/local/tmp/opaldesk.log | tail -n 240 > /data/local/tmp/opaldesk/logs/opaldesk.prev.log) 2>/dev/null || rm -f /data/local/tmp/opaldesk/logs/opaldesk.prev.log
+          OPAL_ROTATE_SRC=/data/local/tmp/opaldesk.log
         fi
-        if [ -f /data/local/tmp/opaldesk/logs/opaldesk.prev.log ] && [ ! -L /data/local/tmp/opaldesk/logs/opaldesk.prev.log ]; then rm -f /data/local/tmp/opaldesk.log 2>/dev/null || true; fi
+        if [ -n "$OPAL_ROTATE_SRC" ] && [ ! -L /data/local/tmp/opaldesk/logs/opaldesk.prev.log ] && ([ ! -e /data/local/tmp/opaldesk/logs/opaldesk.prev.log ] || [ -f /data/local/tmp/opaldesk/logs/opaldesk.prev.log ]); then
+          OPAL_ROTATE_TMP=$(mktemp /data/local/tmp/opaldesk/logs/.prev.XXXXXX 2>/dev/null)
+          if [ -n "$OPAL_ROTATE_TMP" ] && tail -c 262144 "$OPAL_ROTATE_SRC" > "$OPAL_ROTATE_TMP" 2>/dev/null && [ -s "$OPAL_ROTATE_TMP" ] && mv -f "$OPAL_ROTATE_TMP" /data/local/tmp/opaldesk/logs/opaldesk.prev.log; then
+            rm -f "$OPAL_ROTATE_SRC" 2>/dev/null || true
+          else
+            [ -z "$OPAL_ROTATE_TMP" ] || rm -f "$OPAL_ROTATE_TMP" 2>/dev/null
+            echo OPALDESK_LOG_ROTATION_RETAINED >&2
+          fi
+        fi
         if [ -f /data/local/tmp/opaldesk/bin/opaldesk.jar ] && [ ! -L /data/local/tmp/opaldesk/bin/opaldesk.jar ] && [ -s /data/local/tmp/opaldesk/bin/opaldesk.jar ]; then rm -f /data/local/tmp/opaldesk.jar 2>/dev/null || true; fi
         LOG_DST=/dev/null
-        rm -f /data/local/tmp/opaldesk/logs/opaldesk.log 2>/dev/null
-        if (umask 022; set -C; : > /data/local/tmp/opaldesk/logs/opaldesk.log) 2>/dev/null && [ -f /data/local/tmp/opaldesk/logs/opaldesk.log ] && [ ! -L /data/local/tmp/opaldesk/logs/opaldesk.log ]; then
+        if [ ! -L /data/local/tmp/opaldesk/logs/opaldesk.log ] && ([ -f /data/local/tmp/opaldesk/logs/opaldesk.log ] || (umask 077; set -C; : > /data/local/tmp/opaldesk/logs/opaldesk.log) 2>/dev/null); then
           chown -h 2000:2000 /data/local/tmp/opaldesk/logs/opaldesk.log 2>/dev/null
           LOG_DST=/data/local/tmp/opaldesk/logs/opaldesk.log
         fi

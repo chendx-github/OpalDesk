@@ -47,6 +47,16 @@ final class StorageMigration {
         for (String name : CONFIG_FILES) validateTarget(root.resolve("config").resolve(name));
         for (String name : BACKUP_FILES) validateTarget(root.resolve("backup").resolve(name));
         Path marker = root.resolve(".layout-v1");
+        // Logs can still be written by legacy launchers after config migration.
+        // They have an independent lifetime; never revive deleted config entries.
+        Path previous = root.resolve("logs/opaldesk.prev.log");
+        try {
+            if (!Files.exists(previous, LinkOption.NOFOLLOW_LINKS)) {
+                migrateOne(legacy.resolve("opaldesk.prev.log"), previous, trusted);
+            }
+        } catch (IOException e) {
+            System.err.println("OPALDESK_STORAGE_PREVIOUS_LOG_RETAINED " + e.getMessage());
+        }
         if (Files.exists(marker, LinkOption.NOFOLLOW_LINKS)) {
             if (!Files.isRegularFile(marker, LinkOption.NOFOLLOW_LINKS)) {
                 throw new IOException("Unsafe migration marker: " + marker);
@@ -55,8 +65,6 @@ final class StorageMigration {
         }
         for (String name : CONFIG_FILES) migrateOne(legacy.resolve(name), root.resolve("config").resolve(name), trusted);
         for (String name : BACKUP_FILES) migrateOne(legacy.resolve(name), root.resolve("backup").resolve(name), trusted);
-        // Previous log can still be consumed after upgrading via an old client.
-        migrateOne(legacy.resolve("opaldesk.prev.log"), root.resolve("logs/opaldesk.prev.log"), trusted);
         AtomicFiles.writeAtomicUtf8(marker.toFile(), "1\n");
     }
 
@@ -89,22 +97,35 @@ final class StorageMigration {
             }
             return;
         }
+        // Copy before removing the source. Moving a root-owned 0600 file into the
+        // new directory can make it permanently unreadable to uid 2000.
+        if (!Files.isReadable(source)) throw new IOException("Legacy daemon file is unreadable: " + name);
+        Path tmp = Files.createTempFile(target.getParent(), ".migrate-", ".tmp");
         try {
-            Files.move(source, target);
-        } catch (IOException moveFailure) {
-            // Old root-owned files may be readable but not removable in the sticky legacy directory.
-            // Copy through a private temporary file, without overwriting a newer destination.
-            Path tmp = Files.createTempFile(target.getParent(), ".migrate-", ".tmp");
-            try {
-                Files.copy(source, tmp, StandardCopyOption.REPLACE_EXISTING, LinkOption.NOFOLLOW_LINKS);
-                if (!Files.isRegularFile(tmp, LinkOption.NOFOLLOW_LINKS)) {
-                    throw new IOException("Unsafe migration source: " + source);
-                }
-                Files.move(tmp, target);
-            } finally {
-                Files.deleteIfExists(tmp);
+            if (!trusted.test(source) || !Files.isRegularFile(source, LinkOption.NOFOLLOW_LINKS)) {
+                throw new IOException("Unsafe migration source: " + name);
             }
+            Files.copy(source, tmp, StandardCopyOption.REPLACE_EXISTING, LinkOption.NOFOLLOW_LINKS);
+            if (!Files.isRegularFile(tmp, LinkOption.NOFOLLOW_LINKS)) throw new IOException("Unsafe migration copy: " + name);
+            // The copied file is owned by the daemon; do not inherit legacy permissions.
+            FilePermissions.privateFile(tmp);
+            try (java.nio.channels.FileChannel channel = java.nio.channels.FileChannel.open(tmp, java.nio.file.StandardOpenOption.WRITE)) {
+                channel.force(true);
+            }
+            Files.move(tmp, target);
+        } finally {
+            Files.deleteIfExists(tmp);
+        }
+        try {
+            if (trusted.test(source)) Files.deleteIfExists(source);
+        } catch (IOException e) {
             System.err.println("OPALDESK_STORAGE_LEGACY_RETAINED " + name);
+        }
+    }
+
+    private static final class FilePermissions {
+        static void privateFile(Path path) throws IOException {
+            Files.setPosixFilePermissions(path, java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"));
         }
     }
 

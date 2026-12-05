@@ -12,6 +12,43 @@ import java.net.NetworkInterface
 class AdbHelperLogicTest {
 
     @Test
+    fun legacyLogFallbackAndRotationPreservePreviousOnEmptyOrUnsafeDestination() {
+        val dir = java.nio.file.Files.createTempDirectory("opal-log-test").toFile()
+        try {
+            val logs = java.io.File(dir, "opaldesk/logs").apply { mkdirs() }
+            val legacy = java.io.File(dir, "opaldesk.log").apply { writeText("legacy crash\n") }
+            val current = java.io.File(logs, "opaldesk.log")
+            val prev = java.io.File(logs, "opaldesk.prev.log")
+            fun run(script: String): String {
+                val p = ProcessBuilder("sh", "-c", script.replace("/data/local/tmp", dir.absolutePath))
+                    .redirectErrorStream(true).start()
+                val output = p.inputStream.bufferedReader().use { it.readText() }
+                org.junit.Assert.assertEquals(0, p.waitFor())
+                return output
+            }
+            assertTrue(run(DaemonBootstrapScripts.buildLogTailCommand()).contains("legacy crash"))
+            run(DaemonBootstrapScripts.buildLogRotationScript())
+            org.junit.Assert.assertEquals("legacy crash\n", prev.readText())
+            assertFalse(legacy.exists())
+            current.writeText("")
+            run(DaemonBootstrapScripts.buildLogRotationScript())
+            org.junit.Assert.assertEquals("legacy crash\n", prev.readText())
+            current.writeText("new crash\n")
+            prev.delete()
+            prev.mkdir()
+            run(DaemonBootstrapScripts.buildLogRotationScript())
+            org.junit.Assert.assertEquals("new crash\n", current.readText())
+            assertTrue(prev.isDirectory)
+            prev.delete()
+            run(DaemonBootstrapScripts.buildLogRotationScript())
+            org.junit.Assert.assertEquals("new crash\n", prev.readText())
+            assertFalse(current.exists())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
     fun isLocalDeviceAddressAcceptsLoopbackAndLocalNicAndRejectsRemoteAddresses() {
         assertFalse(AdbProcessRunner.isLocalDeviceAddress(null))
         assertTrue(AdbProcessRunner.isLocalDeviceAddress(InetAddress.getByName("127.0.0.1")))
@@ -241,8 +278,11 @@ class AdbHelperLogicTest {
         assertTrue(postmortemCmd.contains("===OPAL_CRASH_LOGCAT==="))
         assertTrue(postmortemCmd.contains("===OPAL_CUR_LOG==="))
         assertTrue(postmortemCmd.contains("===OPAL_PREV_LOG==="))
-        assertTrue(postmortemCmd.contains("[ ! -L /data/local/tmp/opaldesk/logs/opaldesk.log ]"))
-        assertTrue(postmortemCmd.contains("[ ! -L /data/local/tmp/opaldesk/logs/opaldesk.prev.log ]"))
+        assertTrue(postmortemCmd.contains("/data/local/tmp/opaldesk/logs/opaldesk.log /data/local/tmp/opaldesk.log"))
+        assertTrue(postmortemCmd.contains("/data/local/tmp/opaldesk/logs/opaldesk.prev.log /data/local/tmp/opaldesk.prev.log"))
+        assertTrue(postmortemCmd.contains("[ ! -L \"\$OPAL_LOG\" ]"))
+        assertTrue(postmortemCmd.contains("tail -c 3000"))
+        assertTrue(postmortemCmd.contains("tail -c 2200"))
     }
 
     @Test

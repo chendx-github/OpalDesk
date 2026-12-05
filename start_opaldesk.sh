@@ -164,18 +164,25 @@ else
     stop_existing_daemon "$DAEMON_JAR"
 fi
 
-rm -f /data/local/tmp/opaldesk/logs/opaldesk.prev.log 2>/dev/null
+OPAL_ROTATE_SRC=
 if [ -f /data/local/tmp/opaldesk/logs/opaldesk.log ] && [ ! -L /data/local/tmp/opaldesk/logs/opaldesk.log ] && [ -s /data/local/tmp/opaldesk/logs/opaldesk.log ]; then
-  (umask 077; set -C; tail -c 262144 /data/local/tmp/opaldesk/logs/opaldesk.log | tail -n 240 > /data/local/tmp/opaldesk/logs/opaldesk.prev.log) 2>/dev/null || rm -f /data/local/tmp/opaldesk/logs/opaldesk.prev.log
+  OPAL_ROTATE_SRC=/data/local/tmp/opaldesk/logs/opaldesk.log
 elif [ -f /data/local/tmp/opaldesk.log ] && [ ! -L /data/local/tmp/opaldesk.log ] && [ -s /data/local/tmp/opaldesk.log ]; then
-  (umask 077; set -C; tail -c 262144 /data/local/tmp/opaldesk.log | tail -n 240 > /data/local/tmp/opaldesk/logs/opaldesk.prev.log) 2>/dev/null || rm -f /data/local/tmp/opaldesk/logs/opaldesk.prev.log
+  OPAL_ROTATE_SRC=/data/local/tmp/opaldesk.log
 fi
-if [ -f /data/local/tmp/opaldesk/logs/opaldesk.prev.log ] && [ ! -L /data/local/tmp/opaldesk/logs/opaldesk.prev.log ]; then rm -f /data/local/tmp/opaldesk.log 2>/dev/null || true; fi
+if [ -n "$OPAL_ROTATE_SRC" ] && [ ! -L /data/local/tmp/opaldesk/logs/opaldesk.prev.log ] && ([ ! -e /data/local/tmp/opaldesk/logs/opaldesk.prev.log ] || [ -f /data/local/tmp/opaldesk/logs/opaldesk.prev.log ]); then
+  OPAL_ROTATE_TMP=$(mktemp /data/local/tmp/opaldesk/logs/.prev.XXXXXX 2>/dev/null)
+  if [ -n "$OPAL_ROTATE_TMP" ] && tail -c 262144 "$OPAL_ROTATE_SRC" > "$OPAL_ROTATE_TMP" 2>/dev/null && [ -s "$OPAL_ROTATE_TMP" ] && mv -f "$OPAL_ROTATE_TMP" /data/local/tmp/opaldesk/logs/opaldesk.prev.log; then
+    rm -f "$OPAL_ROTATE_SRC" 2>/dev/null || true
+  else
+    [ -z "$OPAL_ROTATE_TMP" ] || rm -f "$OPAL_ROTATE_TMP" 2>/dev/null
+    echo OPALDESK_LOG_ROTATION_RETAINED >&2
+  fi
+fi
 if [ -f /data/local/tmp/opaldesk/bin/opaldesk.jar ] && [ ! -L /data/local/tmp/opaldesk/bin/opaldesk.jar ] && [ -s /data/local/tmp/opaldesk/bin/opaldesk.jar ]; then rm -f /data/local/tmp/opaldesk.jar 2>/dev/null || true; fi
 
 LOG_DST=/dev/null
-rm -f "$DAEMON_LOG" 2>/dev/null
-if (umask 022; set -C; : > "$DAEMON_LOG") 2>/dev/null && [ -f "$DAEMON_LOG" ] && [ ! -L "$DAEMON_LOG" ]; then
+if [ ! -L "$DAEMON_LOG" ] && ([ -f "$DAEMON_LOG" ] || (umask 077; set -C; : > "$DAEMON_LOG") 2>/dev/null); then
     chown -h 2000:2000 "$DAEMON_LOG" 2>/dev/null
     LOG_DST="$DAEMON_LOG"
 fi

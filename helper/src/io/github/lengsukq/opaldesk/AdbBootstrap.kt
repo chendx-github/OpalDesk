@@ -380,7 +380,7 @@ object AdbBootstrap {
             if (!DaemonBootstrapScripts.shouldVerifyWirelessLaunch(shRes.code, shRes.output)) {
                 OpalLogStore.e("ADB", "Wireless shell launch failed rc=${shRes.code}: ${shRes.output.take(400)}")
                 val tail = AdbProcessRunner.runAdb(appCtx, 3000, "-s", target, "shell",
-                    "tail -n 12 ${DaemonBootstrapScripts.STORAGE_ROOT}/logs/opaldesk.log 2>/dev/null").output.trim()
+                    DaemonBootstrapScripts.buildLogTailCommand()).output.trim()
                 postResult(listener, false, "远程 Shell 启动失败:\n${shRes.output}" +
                     tail.takeIf { it.isNotEmpty() }?.let { "\n守护进程日志:\n$it" }.orEmpty())
                 return
@@ -447,11 +447,12 @@ object AdbBootstrap {
             }
             try { Thread.sleep(250) } catch (_: InterruptedException) { Thread.currentThread().interrupt(); break }
         }
+        val logTailCommand = DaemonBootstrapScripts.buildLogTailCommand()
         val rawTail = when (diagSource) {
-            DIAG_ROOT -> AdbProcessRunner.runSu(3000, "tail -n 12 /data/local/tmp/opaldesk/logs/opaldesk.log 2>/dev/null").output
-            DIAG_SHIZUKU -> ShizukuBootstrap.execShell(3000, null, "tail -n 12 /data/local/tmp/opaldesk/logs/opaldesk.log 2>/dev/null").output
+            DIAG_ROOT -> AdbProcessRunner.runSu(3000, logTailCommand).output
+            DIAG_SHIZUKU -> ShizukuBootstrap.execShell(3000, null, logTailCommand).output
             DIAG_WIRELESS -> if (!wirelessTarget.isNullOrBlank()) {
-                AdbProcessRunner.runAdb(appCtx, 3000, "-s", wirelessTarget, "shell", "tail -n 12 /data/local/tmp/opaldesk/logs/opaldesk.log 2>/dev/null").output
+                AdbProcessRunner.runAdb(appCtx, 3000, "-s", wirelessTarget, "shell", logTailCommand).output
             } else ""
             else -> ""
         }
