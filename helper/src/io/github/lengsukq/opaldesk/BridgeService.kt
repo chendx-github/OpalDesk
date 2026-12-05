@@ -136,6 +136,7 @@ class BridgeService : Service() {
 
         @Volatile
         private var activeInstance: BridgeService? = null
+        private val foregroundStartGate = BridgeServiceLifecyclePolicy.StartGate()
 
         private val _externalDisplayFlow = MutableStateFlow<ExternalDisplayInfo?>(null)
         val externalDisplayFlow: StateFlow<ExternalDisplayInfo?> = _externalDisplayFlow.asStateFlow()
@@ -273,7 +274,7 @@ class BridgeService : Service() {
                 running?.refreshActiveSessionFromHost()
                 return
             }
-            val importance = if (requireForegroundProcess) currentProcessImportance() else BridgeServiceLifecyclePolicy.IMPORTANCE_FOREGROUND
+            val importance = currentProcessImportance()
             if (!BridgeServiceLifecyclePolicy.shouldStartForegroundService(
                     userStopping = sUserStopping,
                     alreadyForegroundActive = alreadyFg,
@@ -284,9 +285,19 @@ class BridgeService : Service() {
                 Log.d(TAG, "Skipping startForegroundService (requireFg=$requireForegroundProcess, importance=$importance)")
                 return
             }
+            if (!foregroundStartGate.tryBegin(android.os.SystemClock.uptimeMillis())) return
             try {
-                appCtx.startForegroundService(Intent(appCtx, BridgeService::class.java))
+                val intent = Intent(appCtx, BridgeService::class.java)
+                val liveActivity = ctx is Activity && !ctx.isFinishing && !ctx.isDestroyed
+                if (BridgeServiceLifecyclePolicy.useVisibleActivityStart(Build.VERSION.SDK_INT, liveActivity, importance)) {
+                    // A foreground Activity may start a normal service; onCreate
+                    // promotes it before any display discovery or IPC.
+                    appCtx.startService(intent)
+                } else {
+                    appCtx.startForegroundService(intent)
+                }
             } catch (t: Throwable) {
+                foregroundStartGate.finish()
                 Log.d(TAG, "startForegroundService deferred: ${t.message}")
             }
         }
@@ -436,6 +447,7 @@ class BridgeService : Service() {
 
     @Volatile
     private var foregroundPromoted = false
+    private var sessionInitialized = false
 
     internal fun refreshActiveSessionFromHost() {
         handler.post {
@@ -506,13 +518,15 @@ class BridgeService : Service() {
     override fun onCreate() {
         super.onCreate()
         activeInstance = this
-        val promoted = startSessionForeground()
-        foregroundPromoted = promoted
-        if (!promoted) {
-            OpalLogStore.w("Service", "Foreground promotion denied in onCreate -> stopping cleanly to avoid Background ANR")
-            stopSelf()
-            return
-        }
+        foregroundPromoted = startSessionForeground()
+        if (foregroundPromoted) foregroundStartGate.finish()
+        // Allow onStartCommand one immediate promotion retry before stopping.
+        // Keep registration idempotent even if onCreate promotion was denied.
+    }
+
+    private fun initializeSessionOnce() {
+        if (sessionInitialized || !foregroundPromoted || sUserStopping || activeInstance !== this) return
+        sessionInitialized = true
         displayManager = (getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager)?.also { dm ->
             dm.registerDisplayListener(displayListener, handler)
         }
@@ -567,12 +581,20 @@ class BridgeService : Service() {
             val promoted = startSessionForeground()
             foregroundPromoted = promoted
             if (!promoted) {
+                foregroundStartGate.finish()
                 OpalLogStore.w("Service", "Foreground promotion denied by OS -> stopping cleanly to avoid Background ANR")
                 stopSelf(startId)
                 return START_NOT_STICKY
             }
         }
-        refreshActiveSessionFromHost()
+        foregroundStartGate.finish()
+        // Return from Android's startup callbacks before optional discovery,
+        // preference hydration, and other initialization.
+        handler.post {
+            if (activeInstance !== this || sUserStopping || !foregroundPromoted) return@post
+            initializeSessionOnce()
+            refreshActiveSessionFromHost()
+        }
         // Use START_NOT_STICKY so Android 14-17 never cold-restarts BridgeService with a null
         // Intent in the background after Recents swipe/kill (which cannot promote to FGS).
         return START_NOT_STICKY
@@ -595,6 +617,7 @@ class BridgeService : Service() {
 
     override fun onDestroy() {
         foregroundPromoted = false
+        foregroundStartGate.finish()
         if (activeInstance === this) activeInstance = null
         pendingWiredAddScanRunnable?.let { handler.removeCallbacks(it) }
         pendingWiredAddScanRunnable = null
@@ -797,8 +820,9 @@ class BridgeService : Service() {
         )
     }
 
-    private fun startSessionForeground(): Boolean {
-        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return false
+    private fun startSessionForeground(): Boolean = try {
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            ?: throw IllegalStateException("NotificationManager unavailable")
         val ch = NotificationChannel(
             CHANNEL_ID,
             "OpalDesk 桌面引擎服务",
@@ -824,16 +848,16 @@ class BridgeService : Service() {
             .setOngoing(true)
             .build()
 
-        return try {
             if (Build.VERSION.SDK_INT >= 34) {
                 startForeground(NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
             } else {
                 startForeground(NOTIF_ID, notif)
             }
-            true
-        } catch (t: Throwable) {
-            Log.w(TAG, "startForeground warning: ${t.message}")
-            false
-        }
+        OpalLogStore.i("Service", "BridgeService foreground promotion complete")
+        true
+    } catch (e: RuntimeException) {
+        Log.w(TAG, "startForeground warning", e)
+        OpalLogStore.w("Service", "BridgeService foreground promotion failed: ${e.javaClass.simpleName}: ${e.message}")
+        false
     }
 }

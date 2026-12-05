@@ -417,7 +417,15 @@ class DesktopActivity : ComponentActivity() {
     }
 
     override fun dispatchTouchEvent(ev: android.view.MotionEvent?): Boolean {
-        if (super.dispatchTouchEvent(ev)) return true
+        try {
+            if (super.dispatchTouchEvent(ev)) return true
+        } catch (e: IllegalStateException) {
+            if (!io.github.lengsukq.opaldesk.service.DesktopTouchFailurePolicy.isUnsupportedFreeformToggle(e)) throw e
+            // Some Android 12 desktop ROMs show a system caption even though
+            // this Activity cannot toggle freeform. Consume only that failed tap.
+            OpalLogStore.w("Desktop", "Ignored unsupported system freeform caption toggle")
+            return true
+        }
         return io.github.lengsukq.opaldesk.input.LocalInputBindingExecutor.shouldConsumeDesktopFallbackMouseTouch(ev)
     }
 
