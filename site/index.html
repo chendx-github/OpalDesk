@@ -23,6 +23,7 @@
     })();
   </script>
   <link rel="stylesheet" href="./experience.css" />
+  <link rel="stylesheet" href="./cinema.css" />
 </head>
 <body>
   <!-- Fullscreen WebGL2 Multi-Stage Opal Glass Compositor Stage -->
@@ -199,8 +200,8 @@
     <section class="film-scene scene-center" id="sec-0" data-scene="0">
       <div class="scene-copy" data-kinetic>
         <div class="glass-surface glass-hero-dock" data-glass-card>
-          <div class="eyebrow mono" data-i18n="s0_eyebrow">源码 v1.0.31 · ANDROID 11–17 · 免 ROOT 优先 · MIT 开源</div>
-          <h1 class="hero-display" data-i18n="s0_title"><span class="title-clause">一窗一独立虚拟屏，</span><span class="title-clause">重塑安卓桌面工作站。</span></h1>
+          <div class="eyebrow mono" data-i18n="s0_eyebrow">双工作模式 · ANDROID 11–17 · 免 ROOT 优先 · MIT 开源</div>
+          <h1 class="hero-display" data-i18n="s0_title"><span class="title-clause">自由桌面，专注调度。</span><span class="title-clause">重塑安卓桌面工作站。</span></h1>
           <p class="lead-prose" data-i18n="s0_desc">
             <span class="prose-clause">使用标准全屏任务和独立 VirtualDisplay 管理窗口。</span><span class="prose-clause">通过客户端工作区组织桌面，并连接 Android、macOS、Windows 或 Web 接收端；设备能力有所差异。</span>
           </p>
@@ -228,21 +229,28 @@
       <div class="scene-copy" data-kinetic>
         <div class="glass-surface glass-story-card" data-glass-card>
           <div class="index-num mono" data-i18n="s1_eyebrow">01 / 05 · WAYLAND-STYLE COMPOSITOR</div>
-          <h2 class="section-display" data-i18n="s1_title">一窗一独立虚拟屏，<br/>窗口在客户端工作区中合成。</h2>
+          <h2 class="section-display" data-i18n="s1_title">一种引擎，<br/>两种工作方式。</h2>
           <p class="body-prose" data-i18n="s1_desc">
-            每个应用以标准 AOSP FULLSCREEN (1) 运行在专属 VirtualDisplay 中。标题栏、外扩散阴影、8 向缩放与实时画面在客户端单一 RenderNode 同帧合成，纯拖拽零 IPC、零虚拟屏重绘。
+            在自由桌面与台前调度之间切换。独立窗口引擎负责应用运行，工作模式决定窗口如何组织。
           </p>
+          <div class="workspace-selector" role="group" aria-label="工作模式演示">
+            <button type="button" data-workspace-mode="desktop" aria-pressed="false"><span class="mode-symbol">▦</span><span data-i18n="mode_desktop">自由桌面</span></button>
+            <button type="button" data-workspace-mode="stage" class="active" aria-pressed="true"><span class="mode-symbol">◧</span><span data-i18n="mode_stage">台前调度</span></button>
+            <button type="button" data-workspace-mode="split" aria-pressed="false"><span class="mode-symbol">◫</span><span data-i18n="mode_split">智能分屏</span></button>
+            <button type="button" data-workspace-mode="engine" aria-pressed="false"><span class="mode-symbol">◇</span><span data-i18n="mode_engine">窗口引擎</span></button>
+          </div>
+          <p class="concept-caption" data-i18n="mode_caption">直接点击屏幕上的应用、任务组或 Dock，拖动分屏中线。网页模拟，不连接真实设备。</p>
           <dl class="metric-tiles">
             <div class="metric-tile">
-              <dt class="mono">0 IPC Drag</dt>
+              <dt class="mono">VirtualDisplay</dt>
               <dd data-i18n="s1_m1">窗口移动主要更新客户端几何</dd>
             </div>
             <div class="metric-tile">
-              <dt class="mono">DPI Super</dt>
+              <dt class="mono">DPI</dt>
               <dd data-i18n="s1_m2">宿主超采样，根治小窗字体裁切</dd>
             </div>
             <div class="metric-tile">
-              <dt class="mono">7 Layouts</dt>
+              <dt class="mono">Layouts</dt>
               <dd data-i18n="s1_m3">二分 / 三列 / 四宫格一键分屏</dd>
             </div>
           </dl>

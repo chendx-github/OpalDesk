@@ -3,6 +3,7 @@
    ========================================================================== */
 
 import { POOL_SLOTS, WAFER_SPECS } from './scene_data.js';
+import { makeWorkspaceTexture, makePhoneCanvas } from './workspace_texture.js';
 
 export function roundedRectShape(THREE, w, h, r) {
   const s = new THREE.Shape();
@@ -176,24 +177,28 @@ export function makeDockTexture(THREE, isLight) {
 }
 
 export function buildStageEntities(THREE, { scene, renderer, state, themeBlend }) {
-  const loader = new THREE.TextureLoader();
   const maxAniso = renderer.capabilities.getMaxAnisotropy ? Math.min(8, renderer.capabilities.getMaxAnisotropy()) : 4;
-  function loadShot(file) {
-    const tex = loader.load(`./assets/screenshots/${file}`);
+  function workspace(mode, light, active = 0) {
+    const tex = makeWorkspaceTexture(THREE, mode, light, state.lang, { active });
+    tex.anisotropy = maxAniso;
+    return tex;
+  }
+  function phone(mode) {
+    const tex = new THREE.CanvasTexture(makePhoneCanvas(mode, state.theme === 'pure-frost', state.lang));
     if ('colorSpace' in tex && THREE.SRGBColorSpace) tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = maxAniso;
     return tex;
   }
   const SHOTS = {
-    dexLight: loadShot('dex-workstation-light.jpg'),
-    dexDark: loadShot('dex-workstation-dark.jpg'),
-    dexCtrlDark: loadShot('dex-control-dark.jpg'),
-    castDesktop: loadShot('cast-desktop-phone-to-tablet.jpg'),
-    castFloat: loadShot('cast-floating-app.jpg'),
-    phoneTrackpad: loadShot('phone-trackpad.jpg'),
-    phoneCasting: loadShot('phone-casting-console.jpg'),
-    console: loadShot('tablet-console.jpg'),
-    settings: loadShot('tablet-settings.jpg')
+    dexLight: workspace('desktop', true),
+    dexDark: workspace('desktop', false),
+    dexCtrlDark: workspace('stage', false, 3),
+    castDesktop: workspace('split', false),
+    castFloat: workspace('desktop', false, 2),
+    phoneTrackpad: phone('trackpad'),
+    phoneCasting: phone('cast'),
+    console: workspace('stage', false, 1),
+    settings: workspace('stage', true, 3)
   };
 
   const haloUniforms = { uMorph: { value: 0 }, uLight: { value: themeBlend }, uPulse: { value: 0 } };
