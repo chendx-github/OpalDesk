@@ -250,6 +250,7 @@ internal fun BoxScope.ResizeHandleZone(
     val latestOnLive by rememberUpdatedState(onLiveFrameChanged)
     val latestOnCommit by rememberUpdatedState(onCommitFrame)
     val latestOnCancel by rememberUpdatedState(onDragCancelled)
+    val probeRefreshRate by rememberUpdatedState(androidx.compose.ui.platform.LocalView.current.display?.refreshRate ?: 60f)
     var handleCoords by remember(window.windowId, edge) { mutableStateOf<LayoutCoordinates?>(null) }
 
     Box(
@@ -275,6 +276,7 @@ internal fun BoxScope.ResizeHandleZone(
                     var cur = base
                     var moved = false
                     var committed = false
+                    var frameProbe: WindowFrameProbe? = null
 
                     if (!latestWin.focused) {
                         BridgeClient.sendWindowActionAsync(latestWin.windowId, BridgeProtocol.WinAction.FOCUS)
@@ -293,6 +295,7 @@ internal fun BoxScope.ResizeHandleZone(
                                 val dy = (curRoot.y - startRoot.y).roundToInt()
                                 if (!moved && hypot(dx.toDouble(), dy.toDouble()) >= dragSlopPx) {
                                     moved = true
+                                    frameProbe = WindowFrameProbe("resize", latestWin.windowId, probeRefreshRate)
                                     latestOnStart()
                                 }
                                 if (moved) {
@@ -343,6 +346,7 @@ internal fun BoxScope.ResizeHandleZone(
                             }
                         }
                     } finally {
+                        frameProbe?.finish(committed)
                         if (moved && !committed) {
                             latestOnCancel()
                         }

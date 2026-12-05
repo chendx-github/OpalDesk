@@ -494,6 +494,7 @@ public final class CompositorEngine {
     public boolean resizeWindowDisplay(int windowId, int contentW, int contentH, int reqDpi) {
         int cw, ch, dpi;
         boolean needResize;
+        VirtualDisplayPool.ResizeRequest request = null;
         synchronized (lock) {
             WindowSession ws = sessionsById.get(windowId);
             if (ws == null) return false;
@@ -508,10 +509,11 @@ public final class CompositorEngine {
                 ws.contentHeight = ch;
                 ws.contentDpi = dpi;
                 ws.markResized(System.currentTimeMillis());
+                request = vdPool.reserveResize(windowId, cw, ch, dpi);
             }
         }
         if (needResize) {
-            vdPool.resizeIfActive(windowId, cw, ch, dpi);
+            vdPool.applyResize(request);
         }
         return true;
     }
@@ -879,7 +881,14 @@ public final class CompositorEngine {
     private void flushPendingResizes(List<CompositorLayoutManager.PendingDisplayResize> pending) {
         if (pending == null || pending.isEmpty()) return;
         for (CompositorLayoutManager.PendingDisplayResize req : pending) {
-            vdPool.resizeIfActive(req.windowId, req.width, req.height, req.dpi);
+            VirtualDisplayPool.ResizeRequest request;
+            synchronized (lock) {
+                WindowSession ws = sessionsById.get(req.windowId);
+                if (ws == null || ws.contentWidth != req.width
+                        || ws.contentHeight != req.height || ws.contentDpi != req.dpi) continue;
+                request = vdPool.reserveResize(req.windowId, req.width, req.height, req.dpi);
+            }
+            vdPool.applyResize(request);
         }
     }
 

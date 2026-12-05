@@ -270,6 +270,7 @@ fun CompositorWindowFrameNode(
             if (!isFullscreen) {
             // macOS 36dp Title Bar Chrome — unified root-space drag + tap/double-tap gesture
             var titleCoords by remember(window.windowId) { mutableStateOf<LayoutCoordinates?>(null) }
+            val probeRefreshRate by rememberUpdatedState(androidx.compose.ui.platform.LocalView.current.display?.refreshRate ?: 60f)
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
@@ -291,6 +292,7 @@ fun CompositorWindowFrameNode(
                             var lastLive = startFrame
                             var activeSnap: String? = null
                             var committed = false
+                            var frameProbe: WindowFrameProbe? = null
 
                             try {
                                 while (true) {
@@ -305,6 +307,7 @@ fun CompositorWindowFrameNode(
 
                                     if (!dragging && change.pressed && hypot(dx, dy) >= slop) {
                                         dragging = true
+                                        frameProbe = WindowFrameProbe("move", currentWin.windowId, probeRefreshRate)
                                         isInteracting = true
                                         pendingCommitFrame = null
                                         activeSnap = null
@@ -440,6 +443,7 @@ fun CompositorWindowFrameNode(
                                     }
                                 }
                             } finally {
+                                frameProbe?.finish(committed)
                                 currentStageHover(null)
                                 onSnapPreviewChanged(null)
                                 if (dragging && !committed) {

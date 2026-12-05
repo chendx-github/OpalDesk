@@ -26,6 +26,7 @@ public class VirtualDisplayPoolTest {
         final AtomicInteger nextDisplayId = new AtomicInteger(100);
         final List<Integer> releasedDisplayIds = new ArrayList<>();
         final List<String> surfaceEvents = new ArrayList<>();
+        final List<String> resizeEvents = new ArrayList<>();
         int hardOemLimit = Integer.MAX_VALUE;
         int activeCreated = 0;
         boolean failNextCreate = false;
@@ -46,7 +47,9 @@ public class VirtualDisplayPoolTest {
         }
 
         @Override
-        public void resizeVirtualDisplay(Object handle, int width, int height, int dpi) {}
+        public void resizeVirtualDisplay(Object handle, int width, int height, int dpi) {
+            resizeEvents.add(handle + ":" + width + "x" + height + "@" + dpi);
+        }
 
         @Override
         public void setVirtualDisplaySurface(Object handle, Object surface) {
@@ -81,6 +84,40 @@ public class VirtualDisplayPoolTest {
         ws.state = state;
         ws.focused = focused;
         return ws;
+    }
+
+    @Test
+    public void supersededResizeAndReleasedLeaseAreIgnored() {
+        FakeDisplayDriver driver = new FakeDisplayDriver();
+        VirtualDisplayPool pool = new VirtualDisplayPool(driver, 4, false);
+        WindowSession window = makeSession(1, 501, 1000L, BridgeProtocol.STATE_LIVE, true);
+        List<WindowSession> all = Arrays.asList(window);
+        assertNotNull(pool.acquireOrBind(window, "surface", 800, 600, 200, 60f, all, null));
+
+        VirtualDisplayPool.ResizeRequest old = pool.reserveResize(1, 840, 600, 200);
+        VirtualDisplayPool.ResizeRequest latest = pool.reserveResize(1, 900, 640, 220);
+        pool.applyResize(old);
+        pool.applyResize(latest);
+        assertEquals(Arrays.asList("vd-100:900x640@220"), driver.resizeEvents);
+
+        VirtualDisplayPool.ResizeRequest retired = pool.reserveResize(1, 940, 640, 220);
+        pool.releaseLease(1);
+        assertNotNull(pool.acquireOrBind(window, "new", 900, 640, 220, 60f, all, null));
+        pool.applyResize(retired);
+        assertEquals(1, driver.resizeEvents.size());
+    }
+
+    @Test
+    public void surfaceRebindInvalidatesPendingResize() {
+        FakeDisplayDriver driver = new FakeDisplayDriver();
+        VirtualDisplayPool pool = new VirtualDisplayPool(driver, 4, false);
+        WindowSession window = makeSession(1, 501, 1000L, BridgeProtocol.STATE_LIVE, true);
+        List<WindowSession> all = Arrays.asList(window);
+        pool.acquireOrBind(window, "old", 800, 600, 200, 60f, all, null);
+        VirtualDisplayPool.ResizeRequest old = pool.reserveResize(1, 840, 600, 200);
+        pool.acquireOrBind(window, "new", 900, 640, 220, 60f, all, null);
+        pool.applyResize(old);
+        assertEquals(Arrays.asList("vd-100:900x640@220"), driver.resizeEvents);
     }
 
     @Test
