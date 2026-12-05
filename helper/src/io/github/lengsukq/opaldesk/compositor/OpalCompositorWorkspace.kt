@@ -617,6 +617,7 @@ private fun WorkspaceSpotlightHost(
     LaunchedEffect(settling) { if (settling != null) { delay(180L); ui.showSpotlight = false; settling = null } }
     androidx.compose.runtime.CompositionLocalProvider(io.github.lengsukq.opaldesk.ui.LocalSpotlightDrag provides drag) {
     OpalSpotlightOverlay(
+        autoShowKeyboard = false,
         items = aggregatedSpotlightItems,
         recentIds = spotlightRecents,
         placeholder = stringResource(R.string.workspace_spotlight_placeholder),
