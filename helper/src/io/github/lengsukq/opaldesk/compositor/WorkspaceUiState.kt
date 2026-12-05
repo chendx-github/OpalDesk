@@ -96,6 +96,12 @@ class WorkspaceUiState(initialSpotlightPulse: Long) {
         showTilingPopover = next
     }
     var showControlCenter by mutableStateOf(false)
+    var showFileShelf by mutableStateOf(false)
+    fun toggleFileShelf() {
+        val next = !showFileShelf
+        dismissAllPopovers()
+        showFileShelf = next
+    }
     var controlCenterInitialTab by mutableIntStateOf(0)
     var controlCenterAnchor by mutableStateOf(PopoverAnchorSource.DOCK)
     var notificationCenterAnchor by mutableStateOf(PopoverAnchorSource.DOCK)
@@ -203,6 +209,7 @@ class WorkspaceUiState(initialSpotlightPulse: Long) {
             guideIconMenuPos != null ||
             wallpaperMenuPos != null ||
             showControlCenter ||
+            showFileShelf ||
             (showDexSettings && dexSettingsFocused) ||
             showDpiPopover ||
             showResolutionModal ||
@@ -224,6 +231,7 @@ class WorkspaceUiState(initialSpotlightPulse: Long) {
             showWorkstationMenu ||
             showTilingPopover ||
             showControlCenter ||
+            showFileShelf ||
             showDexSettings ||
             showDpiPopover ||
             showResolutionModal ||
@@ -264,6 +272,7 @@ class WorkspaceUiState(initialSpotlightPulse: Long) {
             showWorkstationMenu -> showWorkstationMenu = false
             showNotificationCenter -> showNotificationCenter = false
             showControlCenter -> showControlCenter = false
+            showFileShelf -> showFileShelf = false
             showSpotlight -> showSpotlight = false
             showAppDrawer -> showAppDrawer = false
             showExposeOverview -> {
@@ -287,6 +296,7 @@ class WorkspaceUiState(initialSpotlightPulse: Long) {
         showWorkstationMenu = false
         showTilingPopover = false
         showControlCenter = false
+        showFileShelf = false
         showDpiPopover = false
         showResolutionModal = false
         showImePopover = false

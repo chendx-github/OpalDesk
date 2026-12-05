@@ -335,6 +335,7 @@ internal fun BoxScope.WorkspaceTopBarPopoversHost(
             onOpenExpose = {
                 ui.openExposeOverview(openTools = false)
             },
+            onOpenFileShelf = ui::toggleFileShelf,
             onHideTopBar = {
                 ui.showWorkstationMenu = false
                 if (ui.stageRequested) io.github.lengsukq.opaldesk.prefs.StageModePrefs.update(ctx) { it.copy(top = io.github.lengsukq.opaldesk.prefs.StageBarVisibility.HIDE) }

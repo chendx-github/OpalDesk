@@ -1197,4 +1197,19 @@
     <string name="ddns_qr_hint">Scan with an updated OpalDesk or OpalCast. The domain must already resolve to this phone. DNS caching may delay the change.</string>
     <string name="ddns_provider_aliyun">Alibaba Cloud DNS</string>
     <string name="ddns_provider_dnspod">Tencent Cloud DNSPod</string>
+    <string name="file_shelf_title">File Shelf</string>
+    <string name="file_shelf_add">Add files</string>
+    <string name="file_shelf_empty">Add files or share them here from another app.</string>
+    <string name="file_shelf_hint">Select files, then drag them onto an app window or use Share.</string>
+    <string name="file_shelf_share">Share</string>
+    <string name="file_shelf_remove">Remove</string>
+    <string name="file_shelf_import_confirm">Add %1$d selected files to File Shelf?</string>
+    <string name="file_shelf_import_result">Added %1$d of %2$d files.</string>
+    <string name="file_shelf_failed">Unable to open files. Check access and try again.</string>
+    <string name="file_shelf_dispatched">Share request opened. Confirm in the receiving app.</string>
+    <string name="file_shelf_target_failed">This window cannot receive a targeted share. Files retained; use Share to choose an app.</string>
+    <string name="file_shelf_target_missing">No available window here. Files retained.</string>
+    <string name="file_shelf_selected">%1$d selected</string>
+    <string name="file_shelf_drop_here">Drop to share with %1$s</string>
+    <string name="file_shelf_limit">Temporary copies: up to 128 MB each and 256 MB total.</string>
 </resources>

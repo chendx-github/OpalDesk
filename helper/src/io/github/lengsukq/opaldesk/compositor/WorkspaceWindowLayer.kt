@@ -444,6 +444,8 @@ internal fun BoxScope.WorkspaceWindowLayer(
             showControlCenter = ui.showControlCenter,
             showNotificationCenter = ui.showNotificationCenter,
             dexSettingsRunning = ui.dexSettingsRunning,
+            showFileShelf = ui.showFileShelf,
+            onToggleFileShelf = ui::toggleFileShelf,
             dexSettingsActive = ui.showDexSettings && ui.dexSettingsFocused,
             onToggleDexSettings = {
                 if (ui.showDexSettings && ui.dexSettingsFocused) ui.minimizeDexSettings(ui.dexSettingsInitialCategory)

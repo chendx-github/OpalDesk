@@ -159,6 +159,8 @@ fun DexMacTaskbar(
     stageMode: Boolean = false,
     showTiling: Boolean = false,
     onToggleTiling: () -> Unit = {},
+    showFileShelf: Boolean = false,
+    onToggleFileShelf: (() -> Unit)? = null,
 ) {
     val ctx = LocalContext.current
     val dockDrag = LocalDockShortcutDrag.current
@@ -457,6 +459,10 @@ fun DexMacTaskbar(
             }
 
             val trailingButtons: @Composable () -> Unit = {
+                if (onToggleFileShelf != null) GlassDockButton(
+                    glyph = ChromeGlyph.FILE_SHELF, active = showFileShelf, size = navBtnSize,
+                    onClick = onToggleFileShelf,
+                )
                 if (dexSettingsRunning) {
                     GlassDockButton(glyph = ChromeGlyph.CONTROL_CENTER, active = dexSettingsActive,
                         size = navBtnSize, onClick = onToggleDexSettings)

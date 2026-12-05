@@ -54,6 +54,7 @@ fun WorkstationBrandMenuPopover(
     stageEnabled: Boolean = false,
     stageAvailable: Boolean = true,
     onToggleStage: () -> Unit = {},
+    onOpenFileShelf: () -> Unit = {},
 ) {
     val shape = OpalShapes.card
     Column(
@@ -107,6 +108,11 @@ fun WorkstationBrandMenuPopover(
             title = stringResource(R.string.taskbar_recents),
             glyph = ChromeGlyph.EXPOSE,
             onClick = onOpenExpose,
+        )
+        BrandMenuItem(
+            title = stringResource(R.string.file_shelf_title),
+            glyph = ChromeGlyph.FILE_SHELF,
+            onClick = onOpenFileShelf,
         )
         BrandMenuDivider()
         BrandMenuItem(

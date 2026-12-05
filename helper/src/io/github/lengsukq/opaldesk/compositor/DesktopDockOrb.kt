@@ -119,6 +119,8 @@ fun DesktopDockOrbHost(
     stageMode: Boolean = false,
     showTiling: Boolean = false,
     onToggleTiling: () -> Unit = {},
+    showFileShelf: Boolean = false,
+    onToggleFileShelf: (() -> Unit)? = null,
 ) {
     val ctx = LocalContext.current
     val density = LocalDensity.current
@@ -181,6 +183,8 @@ fun DesktopDockOrbHost(
                 stageMode = stageMode,
                 showTiling = showTiling,
                 onToggleTiling = onToggleTiling,
+                showFileShelf = showFileShelf,
+                onToggleFileShelf = onToggleFileShelf,
             )
         }
         return
@@ -390,6 +394,8 @@ fun DesktopDockOrbHost(
                 onShowDesktopToggle = onShowDesktopToggle,
                 onLaunchOrToggleApp = onLaunchOrToggleApp,
                 onContextApp = onContextApp,
+                showFileShelf = showFileShelf,
+                onToggleFileShelf = onToggleFileShelf,
                 onCollapseToOrb = {
                     orbExpanded = false
                     expandedByHover = false

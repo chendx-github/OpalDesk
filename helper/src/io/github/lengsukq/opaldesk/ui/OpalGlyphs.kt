@@ -53,6 +53,7 @@ enum class ChromeGlyph {
     CHEVRON_UP,
     CHEVRON_DOWN,
     NOTIFICATIONS,
+    FILE_SHELF,
     TRASH,
 }
 
@@ -354,6 +355,14 @@ fun OpalGlyphIcon(
                     size = Size(w * 0.24f, h * 0.18f),
                     style = bellStroke,
                 )
+            }
+            ChromeGlyph.FILE_SHELF -> {
+                drawRoundRect(tint, topLeft = Offset(w * .11f, h * .43f), size = Size(w * .78f, h * .43f),
+                    cornerRadius = CornerRadius(w * .08f), style = Stroke(sw))
+                drawLine(tint, Offset(w * .28f, h * .43f), Offset(w * .28f, h * .16f), sw, StrokeCap.Round)
+                drawLine(tint, Offset(w * .28f, h * .16f), Offset(w * .72f, h * .16f), sw, StrokeCap.Round)
+                drawLine(tint, Offset(w * .72f, h * .16f), Offset(w * .72f, h * .43f), sw, StrokeCap.Round)
+                drawLine(tint, Offset(w * .40f, h * .62f), Offset(w * .60f, h * .62f), sw, StrokeCap.Round)
             }
             ChromeGlyph.TRASH -> {
                 val stroke = Stroke(width = sw * 0.95f, cap = StrokeCap.Round, join = StrokeJoin.Round)
