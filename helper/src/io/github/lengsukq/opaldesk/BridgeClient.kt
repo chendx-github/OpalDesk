@@ -685,7 +685,9 @@ object BridgeClient {
         canvasH: Int = -1,
         canvasDpi: Int = -1,
         dockInsetDp: Int = -1, topBarInsetDp: Int = -1,
-    ) = updateCompositorConfigAsyncImpl(inputBackendMode, maxVdCount, canvasW, canvasH, canvasDpi, dockInsetDp, topBarInsetDp)
+        leftDockInsetDp: Int = -1, rightDockInsetDp: Int = -1,
+    ) = updateCompositorConfigAsyncImpl(inputBackendMode, maxVdCount, canvasW, canvasH, canvasDpi, dockInsetDp, topBarInsetDp,
+        leftDockInsetDp, rightDockInsetDp)
 
     fun closeAllWindowsAsync(removeTasks: Boolean) = closeAllWindowsAsyncImpl(removeTasks)
 

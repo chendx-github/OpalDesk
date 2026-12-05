@@ -171,6 +171,8 @@ public final class DaemonConfig {
     private int canvasHeight = 1200;
     private int canvasDpi = 240;
     private int dockReservedBottomDp = DisplayGeometryUtil.DOCK_RESERVED_BOTTOM_DP;
+    private int dockReservedLeftDp;
+    private int dockReservedRightDp;
     private int topBarReservedDp = DisplayGeometryUtil.TOP_BAR_HEIGHT_DP;
     private int maxActiveDisplays = DEFAULT_ROOTLESS_MAX_VD;
     private int inputBackendMode = BridgeProtocol.INPUT_BACKEND_AUTO;
@@ -383,6 +385,12 @@ public final class DaemonConfig {
 
     public int getDockReservedBottomDp() {
         synchronized (lock) { return dockReservedBottomDp; }
+    }
+    public int getDockReservedLeftDp() {
+        synchronized (lock) { return dockReservedLeftDp; }
+    }
+    public int getDockReservedRightDp() {
+        synchronized (lock) { return dockReservedRightDp; }
     }
 
     public int getTopBarReservedDp() {
@@ -646,6 +654,12 @@ public final class DaemonConfig {
 
     public void updateRuntimeConfig(
             int inputMode, int maxVd, int workW, int workH, int workDpi, int dockInsetDp, int topBarInsetDp) {
+        updateRuntimeConfig(inputMode, maxVd, workW, workH, workDpi, dockInsetDp, topBarInsetDp, -1, -1);
+    }
+
+    public void updateRuntimeConfig(
+            int inputMode, int maxVd, int workW, int workH, int workDpi, int dockInsetDp, int topBarInsetDp,
+            int leftDockInsetDp, int rightDockInsetDp) {
         synchronized (lock) {
             if (inputMode >= BridgeProtocol.INPUT_BACKEND_AUTO && inputMode <= BridgeProtocol.INPUT_BACKEND_UHID) {
                 this.inputBackendMode = inputMode;
@@ -666,6 +680,8 @@ public final class DaemonConfig {
             if (topBarInsetDp >= 0) {
                 this.topBarReservedDp = Math.min(160, topBarInsetDp);
             }
+            if (leftDockInsetDp >= 0) this.dockReservedLeftDp = Math.min(200, leftDockInsetDp);
+            if (rightDockInsetDp >= 0) this.dockReservedRightDp = Math.min(200, rightDockInsetDp);
         }
         saveMainConf();
     }

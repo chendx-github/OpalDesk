@@ -84,7 +84,9 @@ internal object WorkspaceWindowActions {
             BridgeClient.sendWindowActionAsync(window.windowId, BridgeProtocol.WinAction.TOGGLE_MAXIMIZE)
             return
         }
-        val r = CompositorGeometry.computeSnapPreviewRect(presentation, canvasW, canvasH, density, dockInsetDp, topBarDp)
+        val insets = ui.windowDockInsets
+        val r = CompositorGeometry.computeSnapPreviewRect(presentation, canvasW, canvasH, density,
+            insets.bottom, ui.windowTopInsetDp, insets.left, insets.right)
         BridgeClient.updateWindowFrameAsync(window.windowId, r.left, r.top, r.right, r.bottom, presentation)
     }
 }

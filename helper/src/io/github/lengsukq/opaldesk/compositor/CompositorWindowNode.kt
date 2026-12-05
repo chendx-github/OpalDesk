@@ -95,6 +95,8 @@ fun CompositorWindowFrameNode(
     animateEntrance: Boolean = false,
     restoringWindow: Boolean = false,
     suppressWindowMotion: Boolean = false,
+    leftDockInsetDp: Float = 0f,
+    rightDockInsetDp: Float = 0f,
 ) {
     val ctx = LocalContext.current
     val visualGeometry = LocalWindowVisualGeometry.current
@@ -114,6 +116,8 @@ fun CompositorWindowFrameNode(
     val currentOnStageSnap by rememberUpdatedState(onStageSnap)
     val currentDockInsetDp by rememberUpdatedState(dockInsetDp)
     val currentTopBarDp by rememberUpdatedState(topBarDp)
+    val currentLeftDockDp by rememberUpdatedState(leftDockInsetDp)
+    val currentRightDockDp by rememberUpdatedState(rightDockInsetDp)
 
     var isInteracting by remember(window.windowId) { mutableStateOf(false) }
     var liveFrame by remember(window.windowId) { mutableStateOf(window.frame) }
@@ -129,7 +133,8 @@ fun CompositorWindowFrameNode(
 
     fun snapFrame(presentation: String): WindowRect =
         currentStageArea?.let { StageWorkspaceLayout.snap(it, presentation, (8 * densityVal).roundToInt()) }
-            ?: CompositorGeometry.computeSnapPreviewRect(presentation, canvasW, canvasH, densityVal, currentDockInsetDp, currentTopBarDp)
+            ?: CompositorGeometry.computeSnapPreviewRect(presentation, canvasW, canvasH, densityVal, currentDockInsetDp, currentTopBarDp,
+                currentLeftDockDp, currentRightDockDp)
 
     fun commitStageFrame(frame: WindowRect) {
         armResizeBridge(shrinking = frame.width < currentWin.frame.width || frame.height < currentWin.frame.height)
@@ -369,6 +374,8 @@ fun CompositorWindowFrameNode(
                                                 canvasH,
                                                 densityVal,
                                                 currentTopBarDp,
+                                                currentLeftDockDp,
+                                                currentRightDockDp,
                                             )
                                             val area = currentStageArea
                                             val stageSnap = area?.let { StageWorkspaceLayout.detectSnap(it, curRoot.x, curRoot.y, densityVal, canvasW, canvasH) }

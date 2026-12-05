@@ -85,14 +85,19 @@ fun applyWindowTilingLayout(
     val candidates = scene.visibleWindows.sortedByDescending { it.zOrder }
         .ifEmpty { scene.windows.sortedByDescending { it.zOrder } }
     if (candidates.isEmpty()) return
+    val keyboardInsets = if (workspace == null) WorkspaceTilingInsets.resolve(canvasW, canvasH) else null
+    val safeDock = workspace?.windowDockInsets ?: keyboardInsets?.dock
+    val safeTop = workspace?.windowTopInsetDp ?: keyboardInsets?.top
     val frames = CompositorGeometry.computeTilingFrames(
         layout = layout,
         windowCount = candidates.size,
         canvasW = canvasW,
         canvasH = canvasH,
         density = density,
-        dockInsetDp = dockInsetDp,
-        topBarDp = topBarDp,
+        dockInsetDp = safeDock?.bottom ?: dockInsetDp,
+        topBarDp = safeTop ?: topBarDp,
+        leftDockDp = safeDock?.left ?: 0f,
+        rightDockDp = safeDock?.right ?: 0f,
     )
     frames.forEachIndexed { idx, rect ->
         val win = candidates[idx]

@@ -208,6 +208,8 @@ internal fun BoxScope.WorkspaceWindowLayer(
                     canvasH = canvasH,
                     dockInsetDp = effectiveDockInsetDp,
                     topBarDp = effectiveTopWorkInsetDp,
+                    leftDockInsetDp = dockEdgeInsets.left,
+                    rightDockInsetDp = dockEdgeInsets.right,
                     occludedByFullscreen = (fullscreenWin != null && win.windowId != fullscreenWin.windowId),
                     animateEntrance = win.windowId in enteringIds,
                     restoringWindow = win.windowId in restoringIds,

@@ -26,6 +26,8 @@ enum class PopoverAnchorSource {
 @Stable
 class WorkspaceUiState(initialSpotlightPulse: Long) {
     internal val stage = StageSessionState()
+    internal var windowDockInsets by mutableStateOf(DockEdgeInsetsDp())
+    internal var windowTopInsetDp by mutableStateOf(io.github.lengsukq.opaldesk.protocol.CompositorGeometry.TOP_BAR_DP)
     internal var workMode by mutableStateOf(WorkspaceMode.DESKTOP)
         private set
     internal var stageRequested: Boolean

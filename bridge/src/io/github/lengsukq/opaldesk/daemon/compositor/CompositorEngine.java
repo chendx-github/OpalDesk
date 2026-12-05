@@ -283,18 +283,21 @@ public final class CompositorEngine {
                     if (!BridgeProtocol.PRES_FLOATING.equals(initialPres)
                             && !BridgeProtocol.PRES_FULLSCREEN.equals(initialPres)) {
                         initialFrame = WindowSnapGeometry.computeSnapFrame(
-                                initialPres, canvasW, canvasH, canvasDpi, dockInsetDp, topBarInsetDp);
+                                initialPres, canvasW, canvasH, canvasDpi, dockInsetDp, topBarInsetDp,
+                                config.getDockReservedLeftDp(), config.getDockReservedRightDp());
                     } else {
                         initialPres = BridgeProtocol.PRES_FLOATING;
                         initialFrame = remembered.toCanvasRect(canvasW, canvasH, canvasDpi, topBarInsetDp);
                     }
                 } else {
                     initialFrame = WindowSnapGeometry.computeInitialWindowFrame(
-                            profile, sessionsById.size(), canvasW, canvasH, canvasDpi, dockInsetDp, topBarInsetDp);
+                            profile, sessionsById.size(), canvasW, canvasH, canvasDpi, dockInsetDp, topBarInsetDp,
+                            config.getDockReservedLeftDp(), config.getDockReservedRightDp());
                 }
             } else {
                 initialFrame = WindowSnapGeometry.computeInitialWindowFrame(
-                        profile, sessionsById.size(), canvasW, canvasH, canvasDpi, dockInsetDp, topBarInsetDp);
+                        profile, sessionsById.size(), canvasW, canvasH, canvasDpi, dockInsetDp, topBarInsetDp,
+                        config.getDockReservedLeftDp(), config.getDockReservedRightDp());
             }
 
             int[] spec = layoutManager.computeWindowSpecLocked(initialFrame, false, profile, pkg);

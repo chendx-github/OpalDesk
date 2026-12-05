@@ -317,6 +317,8 @@ internal fun BridgeClient.updateCompositorConfigAsyncImpl(
     canvasDpi: Int,
     dockInsetDp: Int = -1,
     topBarInsetDp: Int = -1,
+    leftDockInsetDp: Int = -1,
+    rightDockInsetDp: Int = -1,
 ) {
     ioExec.execute {
         val svc = getService() ?: return@execute
@@ -332,6 +334,8 @@ internal fun BridgeClient.updateCompositorConfigAsyncImpl(
                 d.writeInt(canvasDpi)
                 d.writeInt(dockInsetDp)
                 d.writeInt(topBarInsetDp)
+                d.writeInt(leftDockInsetDp)
+                d.writeInt(rightDockInsetDp)
             },
         ) { it.readInt() }
         refreshStatus()

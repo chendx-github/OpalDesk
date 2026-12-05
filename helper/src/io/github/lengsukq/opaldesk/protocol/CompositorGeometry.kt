@@ -104,13 +104,15 @@ object CompositorGeometry {
         canvasH: Int,
         density: Float,
         topBarDp: Float = TOP_BAR_DP,
+        leftDockDp: Float = 0f,
+        rightDockDp: Float = 0f,
     ): String? {
         if (canvasW <= 0 || canvasH <= 0) return null
         val safeTopDp = topBarDp.coerceAtLeast(0f)
         val cornerZone = dpToPx(safeTopDp + 90f, density)
         val topTrigger = dpToPx(safeTopDp + 14f, density)
-        val nearLeft = pointerX <= SNAP_TRIGGER_PX
-        val nearRight = pointerX >= canvasW - SNAP_TRIGGER_PX
+        val nearLeft = pointerX <= SNAP_TRIGGER_PX + dpToPx(leftDockDp.coerceAtLeast(0f), density)
+        val nearRight = pointerX >= canvasW - SNAP_TRIGGER_PX - dpToPx(rightDockDp.coerceAtLeast(0f), density)
         val nearTop = pointerY <= topTrigger
         val nearBottom = pointerY >= canvasH - SNAP_TRIGGER_PX
 
@@ -134,12 +136,14 @@ object CompositorGeometry {
         density: Float,
         dockInsetDp: Float = DOCK_INSET_DP,
         topBarDp: Float = TOP_BAR_DP,
+        leftDockDp: Float = 0f,
+        rightDockDp: Float = 0f,
     ): WindowRect {
         val topInset = dpToPx(topBarDp.coerceAtLeast(0f) + 4f, density)
         val botInset = dpToPx(dockInsetDp.coerceAtLeast(4f), density)
         val pad = dpToPx(6f, density)
-        val wl = pad
-        val wr = max(wl + 200, canvasW - pad)
+        val wl = max(pad, dpToPx(leftDockDp.coerceAtLeast(0f), density)).coerceAtMost((canvasW - 200).coerceAtLeast(0))
+        val wr = max(wl + 200, canvasW - max(pad, dpToPx(rightDockDp.coerceAtLeast(0f), density)))
         val wt = topInset
         val wb = max(wt + 200, canvasH - botInset)
         val midX = (wl + wr) / 2
@@ -169,6 +173,8 @@ object CompositorGeometry {
         density: Float,
         dockInsetDp: Float = DOCK_INSET_DP,
         topBarDp: Float = TOP_BAR_DP,
+        leftDockDp: Float = 0f,
+        rightDockDp: Float = 0f,
     ): List<WindowRect> {
         if (windowCount <= 0 || canvasW <= 0 || canvasH <= 0) return emptyList()
         val slots = min(windowCount, layout.maxSlots)
@@ -176,8 +182,8 @@ object CompositorGeometry {
         val botInset = dpToPx(dockInsetDp.coerceAtLeast(4f), density)
         val pad = dpToPx(6f, density)
         val gap = dpToPx(8f, density)
-        val wl = pad
-        val wr = max(wl + 260, canvasW - pad)
+        val wl = max(pad, dpToPx(leftDockDp.coerceAtLeast(0f), density)).coerceAtMost((canvasW - 260).coerceAtLeast(0))
+        val wr = max(wl + 260, canvasW - max(pad, dpToPx(rightDockDp.coerceAtLeast(0f), density)))
         val wt = topInset
         val wb = max(wt + 240, canvasH - botInset)
         val workW = wr - wl

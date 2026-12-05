@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -298,6 +299,14 @@ private fun BoxWithConstraintsScope.WorkspaceCanvasContent(
     val effectiveDockInsetDp = dockEdgeInsets.bottom
     val effectiveTopBarDp = TopMenuBarPolicy.resolveEffectiveTopBarDp(topBarVisible)
     val effectiveTopWorkInsetDp = effectiveTopBarDp + dockEdgeInsets.top
+    SideEffect {
+        ui.windowDockInsets = dockEdgeInsets
+        ui.windowTopInsetDp = effectiveTopWorkInsetDp
+        WorkspaceTilingInsets.update(ui, canvasW, canvasH, dockEdgeInsets, effectiveTopWorkInsetDp)
+    }
+    DisposableEffect(ui) {
+        onDispose { WorkspaceTilingInsets.clear(ui) }
+    }
     val usableHeightDp = (maxHeight - (effectiveTopWorkInsetDp + effectiveDockInsetDp + 24f).dp)
         .coerceAtLeast(180.dp)
     val shortcutRowsPerCol = (usableHeightDp.value / 88f).toInt().coerceIn(3, 8)
@@ -382,7 +391,7 @@ private fun BoxWithConstraintsScope.WorkspaceCanvasContent(
     StageSlotCoordinator(ui, profileState, status.connected, scene, ctx)
 
     // Sync physical canvas dimensions, effective DPI & dynamic top/bottom insets with daemon compositor
-    LaunchedEffect(status.connected, canvasW, canvasH, dpiInt, effectiveDockInsetDp, effectiveTopWorkInsetDp) {
+    LaunchedEffect(status.connected, canvasW, canvasH, dpiInt, dockEdgeInsets, effectiveTopWorkInsetDp) {
         if (status.connected && canvasW >= 360 && canvasH >= 360) {
             BridgeClient.updateCompositorConfigAsync(
                 canvasW = canvasW,
@@ -390,6 +399,8 @@ private fun BoxWithConstraintsScope.WorkspaceCanvasContent(
                 canvasDpi = dpiInt,
                 dockInsetDp = effectiveDockInsetDp.roundToInt(),
                 topBarInsetDp = effectiveTopWorkInsetDp.roundToInt(),
+                leftDockInsetDp = dockEdgeInsets.left.roundToInt(),
+                rightDockInsetDp = dockEdgeInsets.right.roundToInt(),
             )
             val activeSlot = io.github.lengsukq.opaldesk.prefs.ProfileConfigStore.stateFlow.value.activeSavedSlot
             if (!ui.autoRestoredOnce && activeSlot.stageWorkspace?.enabled != true && !io.github.lengsukq.opaldesk.prefs.ProfileConfigStore.stateFlow.value.stageRestoreRequested && activeSlot.autoRestoreLayout && scene.windows.isEmpty() && activeSlot.savedLayout.isNotEmpty()) {
