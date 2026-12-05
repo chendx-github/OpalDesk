@@ -53,6 +53,7 @@ extension AppModel {
                 disconnectReason = message
                 if var ctx = pairingContext {
                     ctx.isSubmitting = false
+                    ctx.reverseSecret = nil
                     ctx.errorMessage = message
                     pairingContext = ctx
                 } else {
@@ -94,6 +95,21 @@ extension AppModel {
         let initialSize = resolveCurrentTargetDimensions()
         lastRequestedConfig = (initialSize.width, initialSize.height, selectedDPI, preferences.targetFPS)
         let isWifiDirect = activeConnection?.transport.transportHint == .wifiTls
+        var pairingCommitment = ""
+        if isWifiDirect, let secret = pairingContext?.reverseSecret, pairingContext?.isSubmitting == true {
+            let fingerprint = FingerprintUtil.normalize(session.verifiedPeerFingerprint ?? activeConnection?.fingerprint ?? "")
+            guard let commitment = ReversePairingChallenge.commitment(secret: secret, fingerprint: fingerprint) else {
+                if var ctx = pairingContext {
+                    ctx.isSubmitting = false
+                    ctx.reverseSecret = nil
+                    ctx.errorMessage = OpalL10n.text("pairing.reverse_error")
+                    pairingContext = ctx
+                }
+                session.disconnect()
+                return
+            }
+            pairingCommitment = commitment
+        }
         streamBridge.sendHello(HelloPayload(
             clientName: StreamSessionBridge.localClientName,
             clientId: discovery.trustStore.clientId,
@@ -106,7 +122,7 @@ extension AppModel {
             displayMode: Int(displayMode.rawValue),
             audioEnabled: !isAudioMuted,
             authToken: pendingAuth.authToken,
-            pinCode: "",
+            pinCode: pairingCommitment,
             transportHint: (activeConnection?.transport.transportHint ?? .usb).rawValue,
             sessionRole: OpalCastSessionRole.desktop.rawValue,
             companionEvents: true,
@@ -317,6 +333,7 @@ extension AppModel {
 
         if var ctx = pairingContext {
             ctx.isSubmitting = false
+            ctx.reverseSecret = nil
             ctx.errorMessage = failureText
             pairingContext = ctx
             session.disconnect()

@@ -59,8 +59,8 @@ android {
         applicationId = "io.github.lengsukq.opaldesk"
         minSdk = 30
         targetSdk = 37
-        versionCode = 10033
-        versionName = "1.0.33"
+        versionCode = 10034
+        versionName = "1.0.34-r1"
         buildConfigField("String", "SENTRY_DSN", escapeBuildConfigString(resolvedSentryDsn))
         buildConfigField("String", "SENTRY_TUNNEL_URL", escapeBuildConfigString(resolvedSentryTunnelUrl))
         buildConfigField("String", "FEEDBACK_STATUS_URL", escapeBuildConfigString(resolvedFeedbackStatusUrl))
@@ -75,6 +75,7 @@ android {
             java.directories.clear()
             java.directories.add("src")
             java.directories.add("../shared/input/src")
+            java.directories.add("../shared/network/src")
             kotlin.directories.clear()
             kotlin.directories.add("src")
             res.directories.clear()
@@ -192,6 +193,7 @@ android {
 }
 
 dependencies {
+    implementation("com.google.zxing:core:3.5.3")
     implementation("androidx.activity:activity-compose:1.13.0")
     implementation("org.jetbrains.compose.foundation:foundation:1.12.0")
     implementation("org.jetbrains.compose.ui:ui:1.12.0")
@@ -208,6 +210,8 @@ dependencies {
     implementation("io.sentry:sentry-android:8.64.0")
 
     testImplementation("junit:junit:4.13.2")
+    // Real JSON implementation for JVM-only mocked DNS provider tests; not shipped in the APK.
+    testImplementation("org.json:json:20240303")
 }
 
 val syncBridgeDaemonAsset = tasks.register<Copy>("syncBridgeDaemonAsset") {

@@ -419,6 +419,7 @@ fun OpalTextInput(
     placeholder: String,
     modifier: Modifier = Modifier,
     singleLine: Boolean = true,
+    password: Boolean = false,
     leading: (@Composable () -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
 ) {
@@ -438,6 +439,8 @@ fun OpalTextInput(
         value = value,
         onValueChange = onValueChange,
         singleLine = singleLine,
+        visualTransformation = if (password) androidx.compose.ui.text.input.PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
+        keyboardOptions = if (password) androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Password) else androidx.compose.foundation.text.KeyboardOptions.Default,
         modifier = modifier.onFocusChanged { st ->
             fieldFocused = st.isFocused
             val dispId = hostView.display?.displayId ?: android.view.Display.DEFAULT_DISPLAY

@@ -1,6 +1,9 @@
 package io.github.lengsukq.opalcast.ui
 
 import android.app.Activity
+import io.github.lengsukq.opaldesk.net.Ipv6PairingLink
+import io.github.lengsukq.opaldesk.net.Ipv6QrScanActivity
+import io.github.lengsukq.opaldesk.net.Ipv6TlsPinStore
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -40,6 +43,7 @@ import io.github.lengsukq.opalcast.prefs.ReceiverPrefs
 class CastHomeActivity : Activity() {
     companion object {
         private const val REQ_LOCAL_NET = 201
+        private const val REQ_IPV6_QR = 202
     }
 
     private lateinit var rootScroll: ScrollView
@@ -121,6 +125,20 @@ class CastHomeActivity : Activity() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         rebuildUi()
+    }
+
+    @Deprecated("Activity result retained for Android 5 compatibility")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQ_IPV6_QR || resultCode != RESULT_OK) return
+        val link = Ipv6PairingLink.parse(data?.getStringExtra(Ipv6QrScanActivity.EXTRA_RESULT))
+        if (link == null || Ipv6PairingLink.isLocalNumericAddress(link.host)) {
+            Toast.makeText(this, getString(R.string.home_invalid_ip_toast), Toast.LENGTH_SHORT).show()
+            return
+        }
+        Ipv6TlsPinStore.stageInvite(link)
+        manualInput.setText(Ipv6PairingLink.formatEndpoint(link.host, link.port))
+        launchViewer(link.host, link.port, link.host, OpalCastClient.DISPLAY_MODE_DEX)
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
@@ -339,6 +357,15 @@ class CastHomeActivity : Activity() {
 
         // ---- Manual IP:Port Connect Card ----
         val manualCard = buildSectionCard(pal, getString(R.string.home_manual_title), getString(R.string.home_manual_subtitle))
+        manualCard.addView(
+            OpalCastTheme.buildPillButton(this, getString(R.string.home_ipv6_scan_qr), pal.secondarySoft, pal.secondaryAccent, pal.secondaryAccent) {
+                startActivityForResult(Intent(this, Ipv6QrScanActivity::class.java).apply {
+                    putExtra(Ipv6QrScanActivity.EXTRA_HINT, getString(R.string.home_ipv6_scan_hint))
+                    putExtra(Ipv6QrScanActivity.EXTRA_ERROR, getString(R.string.home_ipv6_camera_error))
+                }, REQ_IPV6_QR)
+            },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) },
+        )
         manualInput = EditText(this).apply {
             hint = getString(R.string.home_manual_hint)
             setHintTextColor(pal.inkMuted)

@@ -71,7 +71,8 @@ class BridgeService : Service() {
         fun updatePairingNotification(ctx: Context?, pending: PendingPairingRequest?) {
             val appCtx = ctx?.applicationContext ?: return
             val nm = appCtx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
-            if (pending == null) {
+            // Reverse approvals require the physical QR scan in the app.
+            if (pending == null || pending.requiresQrProof) {
                 nm.cancel(PAIRING_NOTIF_ID)
                 return
             }
@@ -556,6 +557,7 @@ class BridgeService : Service() {
         }
         senderWifiLowLatencyLock = WifiLowLatencyLock(this, "OpalDesk:WifiCastTx")
         AppPrefs.hydrateFlows(this)
+        io.github.lengsukq.opaldesk.ddns.DdnsManager.start(this, serviceScope)
         serviceScope.launch {
             BridgeClient.remoteStatusFlow.collect { remote ->
                 val needLowLatency = remote.connected && BridgeProtocol.RemoteSink.isWireless(remote.sinkType)
@@ -621,6 +623,7 @@ class BridgeService : Service() {
         if (activeInstance === this) activeInstance = null
         pendingWiredAddScanRunnable?.let { handler.removeCallbacks(it) }
         pendingWiredAddScanRunnable = null
+        io.github.lengsukq.opaldesk.ddns.DdnsManager.stop()
         serviceScope.cancel()
         runCatching { io.github.lengsukq.opaldesk.cast.BleNearbyService.stop() }
         runCatching { io.github.lengsukq.opaldesk.notifications.OpalCallControlBridge.stop(this) }

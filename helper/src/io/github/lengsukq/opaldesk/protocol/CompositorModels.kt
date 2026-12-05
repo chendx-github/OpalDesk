@@ -73,13 +73,17 @@ data class RemoteStreamStatus(
     val usbTetherInterface: String = "",
     val tlsBindScope: Int = BridgeProtocol.TlsBindScope.ALL,
     val activeStandalonePackages: Set<String> = emptySet(),
+    val publicIpv6Address: String = "",
+    val publicIpv6Invite: String = "",
 ) {
     val hasActiveDesktopCast: Boolean
         get() = connected && desktopDisplayId > 0
     val isUsbTetherOnlyMode: Boolean
         get() = wifiEnabled && tlsBindScope == BridgeProtocol.TlsBindScope.USB_TETHER_ONLY
     val isLanShareActive: Boolean
-        get() = wifiEnabled && tlsBindScope == BridgeProtocol.TlsBindScope.ALL
+        get() = wifiEnabled && (tlsBindScope == BridgeProtocol.TlsBindScope.ALL || isPublicIpv6Enabled)
+    val isPublicIpv6Enabled: Boolean
+        get() = wifiEnabled && tlsBindScope == BridgeProtocol.TlsBindScope.PUBLIC_IPV6
     val hasUsbTetherInterface: Boolean
         get() = usbTetherIp.isNotBlank()
     val shortCertFingerprint: String
@@ -106,6 +110,7 @@ data class PendingPairingRequest(
     val peerIp: String,
     val createdAtMs: Long,
     val expiresAtMs: Long,
+    val requiresQrProof: Boolean = false,
 )
 
 data class TrustedPeerEntry(
@@ -316,6 +321,7 @@ object PairingJsonParser {
             peerIp = strs["peerIp"].orEmpty(),
             createdAtMs = nums["createdAtMs"] ?: 0L,
             expiresAtMs = nums["expiresAtMs"] ?: 0L,
+            requiresQrProof = nums["qrProofRequired"] == 1L,
         )
     }
 

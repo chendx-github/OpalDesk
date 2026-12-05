@@ -4,6 +4,8 @@
  */
 
 import { probeHttpsHealth } from './activation_client.js';
+import { formatEndpointAuthority } from './endpoint.js';
+import { createReversePairing, drawReverseQr } from './reverse_pairing.js';
 import {
   computeAdaptiveAutoBitrateStep,
   evaluateCertificateTrust,
@@ -212,7 +214,7 @@ export async function startCastConnection(app, { audioOverride = null } = {}) {
 
   app.activeHost = host;
   app.activePort = port;
-  const wsUrl = isUsb ? `ws://${host}:${port}/ws` : `wss://${host}:${port}/ws`;
+  const wsUrl = `${isUsb ? 'ws' : 'wss'}://${formatEndpointAuthority(host, port)}/ws`;
   openCastWebSocket(app, wsUrl, host, port, isUsb, audioOverride);
 }
 
@@ -249,8 +251,33 @@ export function openCastWebSocket(app, wsUrl, host, port, isUsb, audioOverride =
   const wantAudio = shouldRequestSessionAudio(app.sessionRole, audioOverride ?? Boolean($('castAudioCheck')?.checked));
   app.audio.setMuted(!wantAudio);
   app.enterStageView(host, !savedToken && !isUsb);
+  const qrCard = $('reversePairingCard');
+  const qrCanvas = $('reversePairingQr');
+  if (qrCard) qrCard.hidden = true;
+  if (qrCanvas) qrCanvas.width = qrCanvas.height = 0;
+  const qrRequested = !isUsb && !savedToken && app.sessionRole === SESSION_ROLE_DESKTOP
+    && Boolean($('reversePairingCheck')?.checked) && qrCanvas && qrCard;
 
-  ws.onopen = () => {
+  ws.onopen = async () => {
+    let commitment = '';
+    if (qrRequested) {
+      try {
+        const fp = app.desktop.enabled ? app.activeVerifiedFingerprint : '';
+        if (app.desktop.enabled && !fp) throw new Error('TLS fingerprint unavailable');
+        const pairing = await createReversePairing(fp);
+        if (app.ws !== ws || ws.readyState !== WebSocket.OPEN) return;
+        drawReverseQr(qrCanvas, pairing.secret);
+        qrCard.hidden = false;
+        if ($('approvalDesc')) $('approvalDesc').hidden = true;
+        commitment = pairing.commitment;
+      } catch (_) {
+        if (app.ws === ws) disconnectCast(app, t('cast.reversePairingFailed'));
+        return;
+      }
+    } else if ($('approvalDesc')) {
+      $('approvalDesc').hidden = false;
+    }
+    if (app.ws !== ws || ws.readyState !== WebSocket.OPEN) return;
     app.connected = true;
     const reqCodec = $('castCodecSelect')?.value || 'h264';
     app.diagnostics?.log(
@@ -270,6 +297,7 @@ export function openCastWebSocket(app, wsUrl, host, port, isUsb, audioOverride =
       displayMode: DISPLAY_MODE_DEX,
       audioEnabled: wantAudio,
       authToken: savedToken,
+      pinCode: commitment,
       transportHint: isUsb ? 'usb' : 'wifi_tls',
       clientPlatform: app.desktop.enabled ? 'windows' : 'web',
       sessionRole: app.sessionRole,
@@ -501,6 +529,9 @@ export function disconnectCast(app, reasonMessage = '') {
   $('stageView').hidden = true;
   $('lobbyView').hidden = false;
   $('approvalOverlay').hidden = true;
+  if ($('reversePairingCard')) $('reversePairingCard').hidden = true;
+  if ($('reversePairingQr')) $('reversePairingQr').width = $('reversePairingQr').height = 0;
+  if ($('approvalDesc')) $('approvalDesc').hidden = false;
   $('qualityPopover').hidden = true;
   $('appsPopover').hidden = true;
   $('connectCastBtn').disabled = false;

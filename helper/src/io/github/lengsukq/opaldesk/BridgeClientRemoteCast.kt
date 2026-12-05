@@ -15,7 +15,7 @@ import io.github.lengsukq.opaldesk.protocol.RemoteStreamStatus
 import io.github.lengsukq.opaldesk.protocol.TrustedPeerEntry
 import kotlin.math.roundToInt
 
-internal fun BridgeClient.refreshRemoteStatusImpl(): RemoteStreamStatus {
+internal fun BridgeClient.refreshRemoteStatusImpl(requireFresh: Boolean = false): RemoteStreamStatus {
     val svc = getService()
     if (svc == null) {
         val empty = RemoteStreamStatus()
@@ -52,12 +52,16 @@ internal fun BridgeClient.refreshRemoteStatusImpl(): RemoteStreamStatus {
             } else {
                 emptySet()
             },
+            publicIpv6Address = if (r.dataAvail() > 0) r.readString().orEmpty() else "",
+            publicIpv6Invite = if (r.dataAvail() > 0) r.readString().orEmpty() else "",
         )
     }?.also { st ->
         _remoteStatusFlow.value = st
-        maybeAutoApplyCustomResolutionToRemote(st)
-        io.github.lengsukq.opaldesk.cast.BleNearbyService.onRemoteStatusUpdated(st)
-    } ?: _remoteStatusFlow.value
+        if (!requireFresh) {
+            maybeAutoApplyCustomResolutionToRemote(st)
+            io.github.lengsukq.opaldesk.cast.BleNearbyService.onRemoteStatusUpdated(st)
+        }
+    } ?: if (requireFresh) RemoteStreamStatus() else _remoteStatusFlow.value
 }
 
 private fun BridgeClient.maybeAutoApplyCustomResolutionToRemote(st: RemoteStreamStatus) {
@@ -163,10 +167,19 @@ internal fun BridgeClient.refreshPendingPairingImpl(): PendingPairingRequest? {
     return PairingJsonParser.parsePending(json).also { _pendingPairingFlow.value = it }
 }
 
+internal fun BridgeClient.findReversePairingImpl(proof: String): PendingPairingRequest? {
+    if (!proof.matches(Regex("[0-9a-f]{32}"))) return null
+    val svc = getService() ?: return null
+    val json = transact(svc, BridgeProtocol.Tx.GET_PENDING_PAIRING, oneway = false,
+        writeArgs = { it.writeString(proof) }) { it.readString().orEmpty() } ?: return null
+    return PairingJsonParser.parsePending(json)?.takeIf { it.requiresQrProof }
+}
+
 internal fun BridgeClient.respondToPairingAsyncImpl(
     requestId: String,
     decision: Int,
     ctx: Context?,
+    qrProof: String,
     onDone: ((Boolean) -> Unit)?,
 ) {
     if (ctx != null) {
@@ -182,6 +195,7 @@ internal fun BridgeClient.respondToPairingAsyncImpl(
                 writeArgs = { d ->
                     d.writeString(requestId)
                     d.writeInt(decision)
+                    if (qrProof.isNotEmpty()) d.writeString(qrProof)
                 },
             ) { it.readInt() != 0 } ?: false
         } else {

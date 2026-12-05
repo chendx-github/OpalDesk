@@ -118,6 +118,7 @@ final class RemoteAuthHandshakeHandler {
 
     void handleWifiClient(SSLSocket sock) {
         try {
+            final boolean publicIpv6 = tlsAcceptor.isPublicClient(sock);
             boolean isUsbTetherLink = NetworkInterfaceClassifier.isUsbTetheringLocalAddress(sock.getLocalAddress());
             if (tlsAcceptor.getWifiBindScope() == BridgeProtocol.TLS_BIND_SCOPE_USB_TETHER_ONLY && !isUsbTetherLink) {
                 System.err.println("OPALDESK_USB_TETHER_REJECT_NON_USB local=" + sock.getLocalAddress());
@@ -153,8 +154,9 @@ final class RemoteAuthHandshakeHandler {
                 try { sock.setSendBufferSize(wifiBuf); } catch (SocketException ignored) {}
             }
 
+            String rateKey = publicIpv6 ? PublicIpv6Policy.rateLimitKey(sock.getInetAddress()) : peerIp;
             TrustStoreManager.TokenVerifyResult verify = trustStore.verifyTokenOrCheckRateLimit(
-                    hello.clientId, hello.clientName, hello.authToken, peerIp);
+                    hello.clientId, hello.clientName, hello.authToken, rateKey);
             if (verify.status == TrustStoreManager.TokenVerifyResult.STATUS_INVALID_CLIENT
                     || verify.isRateLimited()) {
                 sendAuthFailureAndClose(frameTransport, sock, verify.message);
@@ -173,27 +175,49 @@ final class RemoteAuthHandshakeHandler {
                 return;
             }
 
+            // A QR invitation is also consumed when scanned on the same LAN.
+            boolean qrPairing = hello.pinCode != null && hello.pinCode.matches("[0-9a-f]{32}");
+            String reverseDigest = io.github.lengsukq.opaldesk.daemon.security.ReversePairingProof
+                    .digestFromHello(hello.pinCode, tlsAcceptor.getCertFingerprint());
+            boolean reversePairing = !reverseDigest.isEmpty();
+            if (hello.pinCode != null && hello.pinCode.startsWith("reverse") && !reversePairing) {
+                sendAuthFailureAndClose(frameTransport, sock, "Invalid reverse pairing proof");
+                return;
+            }
+            if (reversePairing && publicIpv6 && !tlsAcceptor.allowReversePairing(sock)) {
+                sendAuthFailureAndClose(frameTransport, sock, "Public IPv6 pairing unavailable");
+                return;
+            }
+            if (!reversePairing && (publicIpv6 || qrPairing) && !tlsAcceptor.allowPublicPairing(sock, hello.pinCode)) {
+                trustStore.recordRejection(rateKey);
+                sendAuthFailureAndClose(frameTransport, sock, "Public IPv6: scan a current pairing QR code");
+                return;
+            }
             sock.setSoTimeout((int) PairingApprovalCoordinator.DEFAULT_TIMEOUT_MS + 10_000);
             int decision = pairingCoordinator.requestAndAwait(
-                    clientId, clientName, peerIp, PairingApprovalCoordinator.DEFAULT_TIMEOUT_MS);
+                    clientId, clientName, peerIp, PairingApprovalCoordinator.DEFAULT_TIMEOUT_MS, reverseDigest);
+            if (publicIpv6 && (sock.isClosed() || !tlsAcceptor.isPublicClient(sock))) {
+                return;
+            }
             if (decision == PairingApprovalCoordinator.DECISION_APPROVE_PERMANENT) {
-                String permanentToken = trustStore.grantPermanentTrust(clientId, clientName, peerIp);
+                String permanentToken = trustStore.grantPermanentTrust(clientId, clientName, rateKey);
                 completeHandshakeAndRun(
                         networkSinkType, false, true, clientId, clientName,
                         permanentToken, "已永久允许此设备连接", true,
                         hello, sock, () -> sock.setSoTimeout(postAuthSoTimeoutMs), frameTransport);
             } else if (decision == PairingApprovalCoordinator.DECISION_APPROVE_ONCE) {
-                trustStore.clearFailures(peerIp);
+                trustStore.clearFailures(rateKey);
                 String handoverToken = hello.isAppCatalog()
-                        ? trustStore.issueSingleUseHandoverToken(clientId, peerIp) : "";
+                        ? trustStore.issueSingleUseHandoverToken(clientId, rateKey) : "";
                 completeHandshakeAndRun(
                         networkSinkType, false, false, clientId, clientName,
                         handoverToken, "已临时允许本次连接", false,
                         hello, sock, () -> sock.setSoTimeout(postAuthSoTimeoutMs), frameTransport);
             } else if (decision == PairingApprovalCoordinator.DECISION_REJECT) {
-                trustStore.recordRejection(peerIp);
+                trustStore.recordRejection(rateKey);
                 sendAuthFailureAndClose(frameTransport, sock, "对方已拒绝此次投屏请求");
             } else if (decision == PairingApprovalCoordinator.DECISION_TIMED_OUT) {
+                if (publicIpv6 && reversePairing) trustStore.recordRejection(rateKey);
                 sendAuthFailureAndClose(frameTransport, sock, "等待对方确认超时，请重试");
             } else {
                 sendAuthFailureAndClose(frameTransport, sock, "对方正忙或已关闭无线接收服务");
@@ -215,7 +239,9 @@ final class RemoteAuthHandshakeHandler {
             return;
         }
         RemoteStreamServer.WifiConfigStatus st = tlsAcceptor.configureWifi(
-                true, tlsAcceptor.getWifiPort(), BridgeProtocol.TLS_BIND_SCOPE_ALL);
+                true, tlsAcceptor.getWifiPort(),
+                tlsAcceptor.getWifiBindScope() == BridgeProtocol.TLS_BIND_SCOPE_PUBLIC_IPV6
+                        ? BridgeProtocol.TLS_BIND_SCOPE_PUBLIC_IPV6 : BridgeProtocol.TLS_BIND_SCOPE_ALL);
         if (!st.enabled) {
             OpalCastProtocol.WifiUpgradeReadyMsg err = new OpalCastProtocol.WifiUpgradeReadyMsg(
                     false, "", st.port, st.certFingerprint, "", "Failed to start Wi-Fi TLS listener");
@@ -300,7 +326,15 @@ final class RemoteAuthHandshakeHandler {
             sendAuthFailureAndClose(frameTransport, sock, errMsg);
             return;
         }
-        OpalCastUdpMediaChannel udpChannel = maybeCreateUdpMediaChannel(sinkType, isAdbLocalSocket, hello);
+        // WAN IPv6 uses the existing single TLS port; no extra UDP firewall rules.
+        boolean publicIpv6 = sock instanceof SSLSocket && tlsAcceptor.isPublicClient((SSLSocket) sock);
+        if (sock instanceof SSLSocket && (((SSLSocket) sock).isClosed()
+                || (publicIpv6 && !tlsAcceptor.markPublicAuthenticated((SSLSocket) sock)))) {
+            ClientSession.closeTransportQuietly(sock);
+            return;
+        }
+        OpalCastUdpMediaChannel udpChannel = publicIpv6 ? null
+                : maybeCreateUdpMediaChannel(sinkType, isAdbLocalSocket, hello);
         try {
             OpalCastProtocol.AuthResultMsg okMsg = (udpChannel != null)
                     ? new OpalCastProtocol.AuthResultMsg(

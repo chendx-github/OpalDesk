@@ -162,6 +162,7 @@ internal class RemoteAppPickerDialog(
             host = host,
             port = port,
             savedAuthToken = ReceiverPrefs.getPeerAuthToken(activity, host),
+            pinContext = activity.applicationContext,
             clientId = ReceiverPrefs.getOrCreateClientId(activity),
             reqWidth = 720,
             reqHeight = 1280,

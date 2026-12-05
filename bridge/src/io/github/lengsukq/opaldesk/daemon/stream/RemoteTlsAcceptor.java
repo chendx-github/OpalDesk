@@ -54,6 +54,18 @@ final class RemoteTlsAcceptor {
     private volatile SelfSignedCertGenerator.ServerIdentity tlsIdentity;
     private SSLServerSocket wifiServerSocket;
     private Thread wifiAcceptThread;
+    // Socket identity is fixed at accept, even if interfaces change during authentication.
+    private final java.util.Map<SSLSocket, java.util.concurrent.ScheduledFuture<?>> publicIpv6Clients = new java.util.HashMap<>();
+    private final java.util.Set<SSLSocket> authenticatedPublicClients = new java.util.HashSet<>();
+    private final java.util.concurrent.ScheduledExecutorService publicDeadlines =
+            java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> {
+                Thread t = new Thread(r, "OpalPublicIpv6Deadline");
+                t.setDaemon(true);
+                return t;
+            });
+    private final PublicIpv6Invitation invitation = new PublicIpv6Invitation();
+    private static final int MAX_PUBLIC_PENDING = 4;
+    private static final int MAX_PUBLIC_ACTIVE = 8;
 
     RemoteTlsAcceptor(
             File certStoreFile,
@@ -73,6 +85,80 @@ final class RemoteTlsAcceptor {
     int getWifiPort() { return wifiPort; }
     int getWifiBindScope() { return wifiEnabled ? wifiBindScope : BridgeProtocol.TLS_BIND_SCOPE_ALL; }
     String getActiveBindHost() { return wifiEnabled ? activeBindHost : ""; }
+
+    String publicInvite() {
+        synchronized (lifecycleLock) {
+            return wifiEnabled && wifiBindScope == BridgeProtocol.TLS_BIND_SCOPE_PUBLIC_IPV6
+                    ? invitation.current() : "";
+        }
+    }
+
+    boolean isPublicClient(SSLSocket socket) {
+        synchronized (lifecycleLock) { return publicIpv6Clients.containsKey(socket); }
+    }
+
+    boolean allowPublicPairing(SSLSocket socket, String code) {
+        synchronized (lifecycleLock) {
+            if (socket.isClosed() || !wifiEnabled
+                    || wifiBindScope != BridgeProtocol.TLS_BIND_SCOPE_PUBLIC_IPV6
+                    || !invitation.consume(code)) return false;
+            if (publicIpv6Clients.containsKey(socket)) schedulePublicDeadlineLocked(socket, 70_000L);
+            return true;
+        }
+    }
+
+    boolean allowReversePairing(SSLSocket socket) {
+        synchronized (lifecycleLock) {
+            if (!publicIpv6Clients.containsKey(socket) || socket.isClosed()
+                    || !wifiEnabled || wifiBindScope != BridgeProtocol.TLS_BIND_SCOPE_PUBLIC_IPV6) return false;
+            schedulePublicDeadlineLocked(socket, 70_000L);
+            return true;
+        }
+    }
+
+    boolean markPublicAuthenticated(SSLSocket socket) {
+        synchronized (lifecycleLock) {
+            if (!publicIpv6Clients.containsKey(socket) || socket.isClosed()
+                    || !wifiEnabled || wifiBindScope != BridgeProtocol.TLS_BIND_SCOPE_PUBLIC_IPV6
+                    || authenticatedPublicClients.size() >= MAX_PUBLIC_ACTIVE) return false;
+            java.util.concurrent.ScheduledFuture<?> deadline = publicIpv6Clients.put(socket, null);
+            if (deadline != null) deadline.cancel(false);
+            authenticatedPublicClients.add(socket);
+            return true;
+        }
+    }
+
+    private void schedulePublicDeadlineLocked(SSLSocket socket, long millis) {
+        // A previously scheduled timeout may already be waiting on lifecycleLock.
+        // Check task identity before closing a socket whose deadline was extended.
+        final java.util.concurrent.ScheduledFuture<?>[] current = new java.util.concurrent.ScheduledFuture<?>[1];
+        current[0] = publicDeadlines.schedule(() -> {
+            synchronized (lifecycleLock) {
+                if (publicIpv6Clients.get(socket) == current[0] && !authenticatedPublicClients.contains(socket)) {
+                    pairingCoordinator.cancelPeer(socket.getInetAddress().getHostAddress());
+                    ClientSession.closeTransportQuietly(socket);
+                    releasePublicClientLocked(socket);
+                }
+            }
+        }, millis, java.util.concurrent.TimeUnit.MILLISECONDS);
+        java.util.concurrent.ScheduledFuture<?> old = publicIpv6Clients.put(socket, current[0]);
+        if (old != null) old.cancel(false);
+    }
+
+    private void releasePublicClientLocked(SSLSocket socket) {
+        java.util.concurrent.ScheduledFuture<?> old = publicIpv6Clients.remove(socket);
+        if (old != null) old.cancel(false);
+        authenticatedPublicClients.remove(socket);
+    }
+
+    private void closePublicClientsLocked() {
+        invitation.clear();
+        for (SSLSocket client : new ArrayList<>(publicIpv6Clients.keySet())) {
+            pairingCoordinator.cancelPeer(client.getInetAddress().getHostAddress());
+            ClientSession.closeTransportQuietly(client);
+            releasePublicClientLocked(client);
+        }
+    }
 
     String getCertFingerprint() {
         SelfSignedCertGenerator.ServerIdentity id = tlsIdentity;
@@ -95,9 +181,7 @@ final class RemoteTlsAcceptor {
     }
 
     RemoteStreamServer.WifiConfigStatus configureWifi(boolean enable, int requestedPort, int requestedBindScope) {
-        int effectiveScope = (requestedBindScope == BridgeProtocol.TLS_BIND_SCOPE_USB_TETHER_ONLY)
-                ? BridgeProtocol.TLS_BIND_SCOPE_USB_TETHER_ONLY
-                : BridgeProtocol.TLS_BIND_SCOPE_ALL;
+        int effectiveScope = BridgeProtocol.normalizeTlsBindScope(requestedBindScope);
         synchronized (lifecycleLock) {
             if (requestedPort >= 1024 && requestedPort <= 65535) {
                 wifiPort = requestedPort;
@@ -130,8 +214,12 @@ final class RemoteTlsAcceptor {
 
             if (wifiEnabled && wifiServerSocket != null && !wifiServerSocket.isClosed()
                     && wifiServerSocket.getLocalPort() == wifiPort
-                    && wifiBindScope == effectiveScope
                     && targetBindHost.equals(activeBindHost)) {
+                // LAN and public IPv6 share a socket. Scope toggles must not restart LAN streams.
+                if (wifiBindScope != effectiveScope) {
+                    wifiBindScope = effectiveScope;
+                    if (effectiveScope != BridgeProtocol.TLS_BIND_SCOPE_PUBLIC_IPV6) closePublicClientsLocked();
+                }
                 return new RemoteStreamServer.WifiConfigStatus(true, wifiPort, getCertFingerprint(), wifiBindScope);
             }
 
@@ -200,6 +288,7 @@ final class RemoteTlsAcceptor {
         synchronized (lifecycleLock) {
             stopped = true;
             stopWifiListenerLocked();
+            publicDeadlines.shutdownNow();
             if (usbServerSocket != null) {
                 ClientSession.closeTransportQuietly(usbServerSocket);
                 usbServerSocket = null;
@@ -248,7 +337,24 @@ final class RemoteTlsAcceptor {
                     continue;
                 }
                 SSLSocket ssl = (SSLSocket) raw;
-                Thread handler = new Thread(() -> dispatch.onWifiClientAccepted(ssl), "ExtWifiClient");
+                boolean publicIpv6 = PublicIpv6Policy.isOffLinkGlobalPeer(ssl.getInetAddress(), ssl.getLocalAddress());
+                synchronized (lifecycleLock) {
+                    if (stopped || !wifiEnabled || wifiServerSocket != serverSock
+                            || (publicIpv6 && (wifiBindScope != BridgeProtocol.TLS_BIND_SCOPE_PUBLIC_IPV6
+                            || publicIpv6Clients.size() - authenticatedPublicClients.size() >= MAX_PUBLIC_PENDING))) {
+                        ClientSession.closeTransportQuietly(ssl);
+                        continue;
+                    }
+                    if (publicIpv6) schedulePublicDeadlineLocked(ssl, 15_000L);
+                }
+                Thread handler = new Thread(() -> {
+                    try { dispatch.onWifiClientAccepted(ssl); }
+                    finally {
+                        if (publicIpv6) {
+                            synchronized (lifecycleLock) { releasePublicClientLocked(ssl); }
+                        }
+                    }
+                }, "ExtWifiClient");
                 handler.setDaemon(true);
                 handler.start();
             } catch (Throwable t) {
@@ -265,6 +371,7 @@ final class RemoteTlsAcceptor {
         wifiBindScope = BridgeProtocol.TLS_BIND_SCOPE_ALL;
         activeBindHost = "";
         pairingCoordinator.cancelAll();
+        closePublicClientsLocked();
         SSLServerSocket ss = wifiServerSocket;
         wifiServerSocket = null;
         ClientSession.closeTransportQuietly(ss);

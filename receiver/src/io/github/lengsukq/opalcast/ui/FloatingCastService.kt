@@ -321,6 +321,7 @@ class FloatingCastService : Service() {
             host = host,
             port = port,
             savedAuthToken = tokenToUse,
+            pinContext = applicationContext,
             clientId = ReceiverPrefs.getOrCreateClientId(this),
             reqWidth = streamW,
             reqHeight = streamH,

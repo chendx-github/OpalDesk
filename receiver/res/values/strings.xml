@@ -191,4 +191,7 @@
     <string name="mic_err_permission">Microphone init failed; check recording permission</string>
     <string name="mic_err_start_fmt">Failed to start microphone: %1$s</string>
     <string name="mic_err_read_fmt">Microphone capture error (err=%1$d)</string>
+    <string name="home_ipv6_scan_qr">Scan IPv6 pairing QR</string>
+    <string name="home_ipv6_scan_hint">Point the camera at the OpalDesk IPv6 pairing QR.</string>
+    <string name="home_ipv6_camera_error">Camera unavailable. Allow camera access and try again.</string>
 </resources>

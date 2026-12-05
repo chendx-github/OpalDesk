@@ -64,6 +64,9 @@
             android:name="android.window.PROPERTY_SUPPORTS_MULTI_INSTANCE_SYSTEM_UI"
             android:value="true" />
 
+        <activity android:name="io.github.lengsukq.opaldesk.net.Ipv6QrScanActivity"
+            android:exported="false" android:screenOrientation="portrait"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
         <activity
             android:name=".MainActivity"
             android:exported="true"

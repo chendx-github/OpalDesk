@@ -89,6 +89,7 @@ internal fun createAndStartFloatingPeerClient(
         host = host,
         port = port,
         savedAuthToken = tokenToUse,
+        pinContext = ctx.applicationContext,
         clientId = AppPrefs.getOrCreatePeerClientId(ctx),
         reqWidth = streamW,
         reqHeight = streamH,

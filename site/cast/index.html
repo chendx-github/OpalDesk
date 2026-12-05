@@ -221,6 +221,10 @@
 
           <div id="castErrorBox" class="alert-banner danger" hidden></div>
 
+          <label class="switch-row">
+            <input id="reversePairingCheck" type="checkbox" />
+            <span data-i18n="cast.reversePairing">Scan computer QR on phone (new pairing)</span>
+          </label>
           <div class="cta-row">
             <button id="connectCastBtn" type="button" class="primary-btn full" data-i18n="cast.connectWebBtn">Start Web Cast</button>
           </div>
@@ -597,6 +601,10 @@
         <div class="spinner"></div>
         <h2 id="approvalTitle" data-i18n="stage.approvalTitle">Waiting for Phone Approval…</h2>
         <p id="approvalDesc" data-i18n="stage.approvalDesc">Tap "Always Allow" or "Allow Once" on your phone notification or OpalDesk dialog.</p>
+        <div id="reversePairingCard" hidden>
+          <canvas id="reversePairingQr" aria-label="Pairing QR code" style="display:block;max-width:100%;height:auto;margin:12px auto;border-radius:8px;"></canvas>
+          <p data-i18n="stage.reversePairingHint">On the phone, open Interconnect → Share → Scan computer QR. Choose Allow Once or Always Allow.</p>
+        </div>
         <button id="cancelConnectBtn" type="button" class="ghost-btn" data-i18n="stage.cancelConnectBtn">Cancel Connection</button>
       </div>
     </div>

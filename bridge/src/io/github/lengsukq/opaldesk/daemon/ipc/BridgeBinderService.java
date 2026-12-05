@@ -363,6 +363,9 @@ public final class BridgeBinderService extends Binder {
                     reply.writeString(st.usbTetherInterface);
                     reply.writeInt(st.tlsBindScope);
                     reply.writeString(st.standalonePackagesCsv);
+                    reply.writeString(st.wifiEnabled && st.tlsBindScope == BridgeProtocol.TLS_BIND_SCOPE_PUBLIC_IPV6
+                            ? io.github.lengsukq.opaldesk.daemon.stream.PublicIpv6Policy.detectAddress() : "");
+                    reply.writeString(remoteBridge != null ? remoteBridge.getPublicIpv6Invite() : "");
                 }
                 return true;
             }
@@ -537,14 +540,17 @@ public final class BridgeBinderService extends Binder {
                 return true;
             }
             case BridgeProtocol.TX_GET_PENDING_PAIRING: {
-                String json = (remoteBridge != null) ? remoteBridge.getPendingPairingJson() : "";
+                String qrProof = data.dataAvail() > 0 ? data.readString() : "";
+                String json = remoteBridge == null ? "" : qrProof == null || qrProof.isEmpty()
+                        ? remoteBridge.getPendingPairingJson() : remoteBridge.findReversePairingJson(qrProof);
                 if (reply != null) reply.writeString(json);
                 return true;
             }
             case BridgeProtocol.TX_RESPOND_PAIRING: {
                 String requestId = data.readString();
                 int decision = data.readInt();
-                boolean ok = remoteBridge != null && remoteBridge.respondToPairing(requestId, decision);
+                String qrProof = data.dataAvail() > 0 ? data.readString() : "";
+                boolean ok = remoteBridge != null && remoteBridge.respondToPairing(requestId, decision, qrProof);
                 if (reply != null) reply.writeInt(ok ? 1 : 0);
                 return true;
             }

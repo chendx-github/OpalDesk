@@ -46,3 +46,7 @@
 4. **Shizuku API (`dev.rikka.shizuku:aidl` / `api` / `provider` `13.1.5`)**
    - Copyright (C) RikkaW and Shizuku Contributors (<https://github.com/RikkaApps/Shizuku-API>)
    - License: [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0)
+5. **ZXing Core (`com.google.zxing:core:3.5.3`)**
+   - ZXing Authors (<https://github.com/zxing/zxing>)
+   - License: [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0)
+   - Used only for local QR decoding; no network service, native library, or camera-frame upload.

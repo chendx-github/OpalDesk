@@ -1,6 +1,6 @@
 [package]
 name = "opaldesk-windows"
-version = "1.0.33"
+version = "1.0.34-r1"
 description = "OpalDesk Windows Companion Client (Tauri v2 + Edge WebView2)"
 authors = ["Lengsu"]
 license = "MIT"

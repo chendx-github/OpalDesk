@@ -229,6 +229,7 @@ internal object CastAndCompanionPrefs {
     fun clearPeerAuthToken(ctx: Context?, host: String) {
         if (host.isBlank()) return
         AppPrefs.sharedPrefs(ctx)?.edit()?.remove("peer_tok_${host.trim()}")?.apply()
+        io.github.lengsukq.opaldesk.net.Ipv6TlsPinStore.forget(ctx, host)
     }
 
     fun isSortAppsByUsageEnabled(ctx: Context?): Boolean {

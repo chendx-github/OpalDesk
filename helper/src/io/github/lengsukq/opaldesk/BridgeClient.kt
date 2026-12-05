@@ -423,6 +423,7 @@ object BridgeClient {
 
     // ---- Remote Cast & Companion Sync Facade (BridgeClientRemoteCast.kt) ----
     fun refreshRemoteStatus(): RemoteStreamStatus = refreshRemoteStatusImpl()
+    internal fun freshRemoteStatusForDdns(): RemoteStreamStatus = refreshRemoteStatusImpl(requireFresh = true)
 
     fun setWifiStreamEnabledAsync(
         enabled: Boolean,
@@ -438,8 +439,11 @@ object BridgeClient {
         requestId: String,
         decision: Int,
         ctx: Context? = null,
+        qrProof: String = "",
         onDone: ((Boolean) -> Unit)? = null,
-    ) = respondToPairingAsyncImpl(requestId, decision, ctx, onDone)
+    ) = respondToPairingAsyncImpl(requestId, decision, ctx, qrProof, onDone)
+
+    fun findReversePairing(proof: String): PendingPairingRequest? = findReversePairingImpl(proof)
 
     fun revokeTrustedPeerAsync(clientId: String, onDone: ((Boolean) -> Unit)? = null) =
         revokeTrustedPeerAsyncImpl(clientId, onDone)

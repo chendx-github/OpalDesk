@@ -142,6 +142,13 @@ public final class BridgeProtocol {
     public static final int TLS_BIND_SCOPE_ALL = 0;
     /** Beta opt-in: bind strictly to the active USB tethering IPv4 interface so Wi-Fi ports stay closed. */
     public static final int TLS_BIND_SCOPE_USB_TETHER_ONLY = 1;
+    /** Explicit opt-in for off-link public IPv6 clients; LAN and USB behavior is retained. */
+    public static final int TLS_BIND_SCOPE_PUBLIC_IPV6 = 2;
+
+    public static int normalizeTlsBindScope(int scope) {
+        return scope == TLS_BIND_SCOPE_USB_TETHER_ONLY || scope == TLS_BIND_SCOPE_PUBLIC_IPV6
+                ? scope : TLS_BIND_SCOPE_ALL;
+    }
 
     // ---- Interactive Pairing Approval Decisions (TX_RESPOND_PAIRING) ----
     public static final int PAIRING_DECISION_REJECT = 0;

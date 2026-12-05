@@ -125,9 +125,7 @@ public final class OpalCastCompositorBridge implements RemoteStreamServer.Sessio
             this.desktopDisplayId = desktopDisplayId;
             this.usbTetherIp = usbTetherIp != null ? usbTetherIp : "";
             this.usbTetherInterface = usbTetherInterface != null ? usbTetherInterface : "";
-            this.tlsBindScope = (tlsBindScope == BridgeProtocol.TLS_BIND_SCOPE_USB_TETHER_ONLY)
-                    ? BridgeProtocol.TLS_BIND_SCOPE_USB_TETHER_ONLY
-                    : BridgeProtocol.TLS_BIND_SCOPE_ALL;
+            this.tlsBindScope = BridgeProtocol.normalizeTlsBindScope(tlsBindScope);
             this.standalonePackagesCsv = standalonePackagesCsv != null ? standalonePackagesCsv : "";
         }
     }
@@ -590,6 +588,10 @@ public final class OpalCastCompositorBridge implements RemoteStreamServer.Sessio
     public boolean revokeTrustedClient(String clientId) { return server.revokeTrustedClient(clientId); }
     public String getPendingPairingJson() { return server.getPendingPairingJson(); }
     public boolean respondToPairing(String requestId, int decision) { return server.respondToPairing(requestId, decision); }
+    public boolean respondToPairing(String requestId, int decision, String qrProof) {
+        return server.respondToPairing(requestId, decision, qrProof);
+    }
+    public String findReversePairingJson(String proof) { return server.findReversePairingJson(proof); }
     public void start() { server.startUsbListener(); }
 
     public void shutdown() {
@@ -620,6 +622,7 @@ public final class OpalCastCompositorBridge implements RemoteStreamServer.Sessio
     }
 
     public RemoteStatusSnapshot getStatusSnapshot() { return wifiCoordinator.getStatusSnapshot(); }
+    public String getPublicIpv6Invite() { return server.getPublicIpv6Invite(); }
 
     public RemoteStreamServer.WifiConfigStatus configureWifi(boolean enable, int port) {
         return configureWifi(enable, port, BridgeProtocol.TLS_BIND_SCOPE_ALL);

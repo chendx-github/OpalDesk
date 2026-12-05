@@ -279,6 +279,9 @@
 "pairing.cancel_request" = "Cancel Request";
 "pairing.waiting" = "Waiting for Phone…";
 "pairing.trust_and_pair" = "Trust & Pair";
+"pairing.reverse_action" = "Pair by scanning computer QR";
+"pairing.reverse_hint" = "On your phone, open Interconnect → Share → Scan computer QR. Choose Allow Once or Always Allow.";
+"pairing.reverse_error" = "Could not verify the full phone certificate for QR pairing. Retry the connection.";
 "pairing.resend" = "Resend Request";
 
 /* Display Window & Banners */

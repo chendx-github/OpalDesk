@@ -191,4 +191,7 @@
     <string name="mic_err_permission">本地麦克风初始化失败，请检查录音权限</string>
     <string name="mic_err_start_fmt">启动本地麦克风失败：%1$s</string>
     <string name="mic_err_read_fmt">麦克风采集异常 (err=%1$d)</string>
+    <string name="home_ipv6_scan_qr">扫码连接 IPv6</string>
+    <string name="home_ipv6_scan_hint">将摄像头对准 OpalDesk 的 IPv6 配对二维码。</string>
+    <string name="home_ipv6_camera_error">摄像头不可用，请允许摄像头权限后重试。</string>
 </resources>

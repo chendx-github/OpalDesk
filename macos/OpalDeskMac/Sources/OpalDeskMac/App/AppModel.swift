@@ -491,9 +491,10 @@ public final class AppModel {
 
     /// Sends an interactive pairing / connection consent request to the Android host
     /// after the user verifies the TOFU TLS certificate fingerprint.
-    public func requestPairing() {
+    public func requestPairing(reverseQR: Bool = false) {
         guard var context = pairingContext, !context.isSubmitting else { return }
         context.errorMessage = nil
+        context.reverseSecret = reverseQR ? ReversePairingChallenge.makeSecret() : nil
         context.isSubmitting = true
         pairingContext = context
         openWirelessSession(

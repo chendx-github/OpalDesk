@@ -163,6 +163,7 @@ object BridgeProtocol {
     object TlsBindScope {
         const val ALL = 0
         const val USB_TETHER_ONLY = 1
+        const val PUBLIC_IPV6 = 2
     }
 
     object RemoteSink {

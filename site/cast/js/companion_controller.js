@@ -9,6 +9,7 @@
  *    call HUD, file manager, and APK installer live in the background / system tray!
  */
 
+import { formatEndpointAuthority } from './endpoint.js';
 import {
   TYPE_HELLO,
   TYPE_AUTH_RESULT,
@@ -325,7 +326,7 @@ export class OpalCompanionController {
       } else {
         wsUrl = isUsb
           ? `ws://127.0.0.1:${target.port || 19878}/ws`
-          : `wss://${target.host}:${target.port || 19878}/ws`;
+          : `wss://${formatEndpointAuthority(target.host, target.port || 19878)}/ws`;
       }
 
       const authToken = isUsb

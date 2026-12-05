@@ -72,9 +72,7 @@ public final class RemoteStreamServer {
             this.enabled = enabled;
             this.port = port;
             this.certFingerprint = (certFingerprint != null) ? certFingerprint : "";
-            this.bindScope = (bindScope == BridgeProtocol.TLS_BIND_SCOPE_USB_TETHER_ONLY)
-                    ? BridgeProtocol.TLS_BIND_SCOPE_USB_TETHER_ONLY
-                    : BridgeProtocol.TLS_BIND_SCOPE_ALL;
+            this.bindScope = BridgeProtocol.normalizeTlsBindScope(bindScope);
         }
     }
 
@@ -115,12 +113,17 @@ public final class RemoteStreamServer {
     public int getWifiBindScope() { return tlsAcceptor.getWifiBindScope(); }
     public String getActiveBindHost() { return tlsAcceptor.getActiveBindHost(); }
     public String getCertFingerprint() { return tlsAcceptor.getCertFingerprint(); }
+    public String getPublicIpv6Invite() { return tlsAcceptor.publicInvite(); }
     public PairingApprovalCoordinator getPairingCoordinator() { return pairingCoordinator; }
     public void setPairingChangeListener(PairingApprovalCoordinator.ChangeListener listener) { pairingCoordinator.setChangeListener(listener); }
     public int getTrustedCount() { return trustStore.getTrustedCount(); }
     public String getTrustedPeersJson() { return trustStore.toTrustedPeersJson(); }
     public String getPendingPairingJson() { return pairingCoordinator.getActivePendingRequestJson(); }
     public boolean respondToPairing(String requestId, int decision) { return pairingCoordinator.respond(requestId, decision); }
+    public boolean respondToPairing(String requestId, int decision, String qrProof) {
+        return pairingCoordinator.respond(requestId, decision, qrProof);
+    }
+    public String findReversePairingJson(String proof) { return pairingCoordinator.findReverseRequestJson(proof); }
     public boolean isActiveSessionPermanent() { return sessions.isActiveSessionPermanent(); }
     public boolean hasDesktopSession() { return sessions.hasDesktopSession(); }
     public boolean hasActiveSession() { return sessions.hasActiveSession(); }

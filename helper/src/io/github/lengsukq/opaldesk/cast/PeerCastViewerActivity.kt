@@ -395,6 +395,7 @@ class PeerCastViewerActivity : ComponentActivity() {
             host = targetHost,
             port = targetPort,
             savedAuthToken = AppPrefs.getPeerAuthToken(this, targetHost),
+            pinContext = applicationContext,
             clientId = AppPrefs.getOrCreatePeerClientId(this),
             reqWidth = reqWidth,
             reqHeight = reqHeight,

@@ -130,6 +130,7 @@ public struct DeviceHubView: View {
             PairingSheetView(
                 context: ctx,
                 onRequestPairing: { model.requestPairing() },
+                onReversePairing: { model.requestPairing(reverseQR: true) },
                 onCancel: { model.cancelPairing() }
             )
         }

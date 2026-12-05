@@ -105,6 +105,7 @@ object ReceiverPrefs {
         val clean = host.trim()
         if (clean.isEmpty()) return
         prefs(ctx).edit().remove(PREFIX_TOKEN + clean).apply()
+        io.github.lengsukq.opaldesk.net.Ipv6TlsPinStore.forget(ctx, host)
     }
 
     fun clearAllPeerAuthTokens(ctx: Context): Int {
@@ -118,6 +119,7 @@ object ReceiverPrefs {
             }
         }
         editor.apply()
+        io.github.lengsukq.opaldesk.net.Ipv6TlsPinStore.forgetAll(ctx)
         return count
     }
 

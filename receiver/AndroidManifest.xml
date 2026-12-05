@@ -28,6 +28,9 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.OpalCast">
 
+        <activity android:name="io.github.lengsukq.opaldesk.net.Ipv6QrScanActivity"
+            android:exported="false" android:screenOrientation="portrait"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
         <activity
             android:name=".ui.CastHomeActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|uiMode"

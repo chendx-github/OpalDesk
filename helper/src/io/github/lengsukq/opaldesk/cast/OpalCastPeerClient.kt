@@ -1,6 +1,8 @@
 package io.github.lengsukq.opaldesk.cast
 
 import android.annotation.SuppressLint
+import android.content.Context
+import io.github.lengsukq.opaldesk.net.Ipv6TlsPinStore
 import android.net.Network
 import android.os.Build
 import android.os.Looper
@@ -64,6 +66,7 @@ class OpalCastPeerClient(
     private val isUsbTether: Boolean = (targetNetwork != null),
     private val preferredBitrateKbps: Int = 0,
     private val listener: Listener,
+    private val pinContext: Context? = null,
 ) {
     data class RemoteAppEntry(
         val pkg: String,
@@ -207,12 +210,13 @@ class OpalCastPeerClient(
             targetPort: Int,
             boundSocketFactory: SocketFactory? = null,
             connectTimeoutMs: Int = SOCKET_CONNECT_TIMEOUT_MS,
+            targetAddress: InetSocketAddress? = null,
         ): SSLSocket {
             return if (boundSocketFactory != null) {
                 val raw = boundSocketFactory.createSocket()
                 try {
                     configureTransportSocket(raw, highThroughput = true)
-                    raw.connect(InetSocketAddress(targetHost, targetPort), connectTimeoutMs)
+                    raw.connect(targetAddress ?: InetSocketAddress(targetHost, targetPort), connectTimeoutMs)
                     sslSocketFactory.createSocket(raw, targetHost, targetPort, true) as SSLSocket
                 } catch (t: Throwable) {
                     try { raw.close() } catch (_: Throwable) {}
@@ -222,7 +226,7 @@ class OpalCastPeerClient(
                 val ssl = sslSocketFactory.createSocket() as SSLSocket
                 try {
                     configureTransportSocket(ssl, highThroughput = false)
-                    ssl.connect(InetSocketAddress(targetHost, targetPort), connectTimeoutMs)
+                    ssl.connect(targetAddress ?: InetSocketAddress(targetHost, targetPort), connectTimeoutMs)
                     ssl
                 } catch (t: Throwable) {
                     try { ssl.close() } catch (_: Throwable) {}
@@ -563,6 +567,8 @@ class OpalCastPeerClient(
         outQueue.offer(OpalPeerUplinkFrame(type, flags, safeElapsedRealtimeNanos() / 1000L, payload))
     }
 
+    private var effectiveAuthToken = savedAuthToken
+
     @SuppressLint("CustomX509TrustManager", "TrustAllX509TrustManager")
     private fun openTlsSocket(): Pair<SSLSocket, String> {
         val trustAll = arrayOf<TrustManager>(
@@ -579,12 +585,14 @@ class OpalCastPeerClient(
             targetHost = host,
             targetPort = port,
             boundSocketFactory = targetNetwork?.socketFactory,
+            targetAddress = Ipv6TlsPinStore.resolveEnrolledDomainEndpoint(pinContext, host, port),
         )
         try {
             ssl.soTimeout = 10_000
             ssl.startHandshake()
             val peerCert = ssl.session.peerCertificates.firstOrNull() as? X509Certificate
             val fp = if (peerCert != null) frameCodec.sha256Hex(peerCert.encoded) else ""
+            effectiveAuthToken = Ipv6TlsPinStore.validateBeforeAuth(pinContext, host, ssl, fp, savedAuthToken)
             ssl.soTimeout = 70_000
             return ssl to fp
         } catch (t: Throwable) {
@@ -624,8 +632,8 @@ class OpalCastPeerClient(
                 put("bitrateKbps", initialBitrateKbps)
                 put("displayMode", initialDisplayMode)
                 put("audioEnabled", audioEnabled)
-                put("authToken", savedAuthToken)
-                put("pinCode", "")
+                put("authToken", effectiveAuthToken)
+                put("pinCode", Ipv6TlsPinStore.invitationFor(host, ssl, peerFp))
                 put("transportHint", resolveTransportHint(isUsbTether))
                 put("clientPlatform", CLIENT_PLATFORM_ANDROID)
                 put("sessionRole", sessionRole)
@@ -640,7 +648,7 @@ class OpalCastPeerClient(
             frameCodec.writeFrame(output, TYPE_HELLO, 0, SystemClock.elapsedRealtimeNanos() / 1000L, helloJson)
             output.flush()
 
-            if (savedAuthToken.isBlank()) {
+            if (effectiveAuthToken.isBlank()) {
                 listener.onWaitingForApproval()
             } else {
                 Thread({
@@ -772,6 +780,9 @@ class OpalCastPeerClient(
                         }
                     },
                     onRejected = { stop() },
+                    onVerifiedAuth = { token, permanent ->
+                        Ipv6TlsPinStore.rememberAfterApproval(pinContext, host, ssl, peerFp, token, permanent)
+                    },
                 )
             }
             TYPE_DEVICE_STATE -> frameCodec.dispatchDeviceState(frame.payload, listener)

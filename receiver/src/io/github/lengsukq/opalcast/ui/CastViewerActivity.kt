@@ -359,6 +359,7 @@ class CastViewerActivity : Activity() {
             host = targetHost,
             port = targetPort,
             savedAuthToken = ReceiverPrefs.getPeerAuthToken(this, targetHost),
+            pinContext = applicationContext,
             clientId = ReceiverPrefs.getOrCreateClientId(this),
             reqWidth = reqWidth,
             reqHeight = reqHeight,

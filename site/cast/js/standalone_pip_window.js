@@ -20,6 +20,7 @@ import {
 } from './protocol.js';
 import { MAX_STANDALONE_WINDOWS, recordStandaloneLaunch } from './standalone_history.js';
 import { t } from './i18n.js';
+import { formatEndpointAuthority } from './endpoint.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -285,7 +286,7 @@ export async function resolveAppCatalogWsUrl(ctrl, target) {
   return {
     wsUrl: isUsb
       ? `ws://127.0.0.1:${target.port || 19878}/ws`
-      : `wss://${target.host}:${target.port || 19878}/ws`,
+      : `wss://${formatEndpointAuthority(target.host, target.port || 19878)}/ws`,
     isUsb,
   };
 }

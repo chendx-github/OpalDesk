@@ -116,8 +116,8 @@ android {
         // 100% universal single APK across armeabi-v7a, arm64-v8a, x86, and x86_64.
         minSdk = 21
         targetSdk = 37
-        versionCode = 10033
-        versionName = "1.0.33"
+        versionCode = 10034
+        versionName = "1.0.34-r1"
         buildConfigField("String", "RECEIVER_CERT_SHA256", "\"$receiverCertSha256\"")
     }
 
@@ -127,6 +127,7 @@ android {
             java.directories.clear()
             java.directories.add("src")
             java.directories.add("../shared/input/src")
+            java.directories.add("../shared/network/src")
             kotlin.directories.clear()
             kotlin.directories.add("src")
             res.directories.clear()
@@ -204,5 +205,6 @@ android {
 }
 
 dependencies {
+    implementation("com.google.zxing:core:3.5.3")
     testImplementation("junit:junit:4.13.2")
 }

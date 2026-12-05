@@ -112,6 +112,9 @@ export function handleDownlinkFrame(app, frame) {
       }
       app.authenticated = true;
       $('approvalOverlay').hidden = true;
+      if ($('reversePairingCard')) $('reversePairingCard').hidden = true;
+      if ($('reversePairingQr')) $('reversePairingQr').width = $('reversePairingQr').height = 0;
+      if ($('approvalDesc')) $('approvalDesc').hidden = false;
       $('stagePeerName').textContent =
         app.sessionRole === SESSION_ROLE_STANDALONE_APP && app.standaloneAppLabel
           ? app.standaloneAppLabel

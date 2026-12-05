@@ -279,6 +279,9 @@
 "pairing.cancel_request" = "取消请求";
 "pairing.waiting" = "等待手机确认…";
 "pairing.trust_and_pair" = "信任指纹并请求配对";
+"pairing.reverse_action" = "手机扫描电脑二维码授权";
+"pairing.reverse_hint" = "在手机进入互联 → 分享 → 扫描电脑二维码授权，再选择仅本次允许或永久允许。";
+"pairing.reverse_error" = "无法确认手机的完整 TLS 证书指纹，请重新连接。";
 "pairing.resend" = "重新发送配对请求";
 
 /* Display Window & Banners */
