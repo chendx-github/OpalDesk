@@ -125,11 +125,15 @@ internal fun BoxScope.WorkspaceWindowLayer(
         orbMode = dockCustom.orbMode,
         position = effectiveDockPos,
     )
-    // The recent-app rail is consistently on the left, beside (not over) a left Dock.
+    // Portrait uses a top rail; landscape retains the existing side rail.
+    val stageTopRail = StageWorkspaceLayout.usesTopRail(canvasW, canvasH)
     val stageRailWidthDp = minOf(if (isCompactWidth) 84f else 112f,
         ((canvasW - 260f) / density.density - dockEdgeInsets.left - dockEdgeInsets.right - 24f).coerceAtLeast(48f))
+    val stageOverlayRail = StageWorkspaceLayout.usesOverlayRail(canvasW, canvasH, stagePrefs.autoHideRail,
+        density.density, effectiveTopWorkInsetDp, dockEdgeInsets.bottom)
+    val stageRailReservationDp = if (stageTopRail) StageWorkspaceLayout.TOP_RAIL_HEIGHT_DP else stageRailWidthDp
     val stageWorkArea = if (ui.stageRequested || ui.stage.groups != null)
-        StageWorkspaceLayout.workArea(canvasW, canvasH, density.density, if (stagePrefs.autoHideRail) 0f else stageRailWidthDp, false,
+        StageWorkspaceLayout.workArea(canvasW, canvasH, density.density, if (stageOverlayRail) 0f else stageRailReservationDp, false,
             dockEdgeInsets.left, dockEdgeInsets.right, effectiveTopWorkInsetDp, dockEdgeInsets.bottom)
         else null
     val notifications by io.github.lengsukq.opaldesk.notifications.OpalNotificationStore.notificationsFlow.collectAsState()
@@ -213,7 +217,10 @@ internal fun BoxScope.WorkspaceWindowLayer(
                     val groups = ui.stage.groups
                     if (root != null && groups != null && !ui.stage.busy) {
                         val edge = with(density) { (dockEdgeInsets.left + 22f).dp.toPx() }
-                        if (root.x <= edge) ui.stage.railRevealed = true
+                        val topEdge = with(density) { effectiveTopWorkInsetDp.dp.toPx() }
+                        val revealEdge = if (stageTopRail) root.y in topEdge..(topEdge + with(density) { 22.dp.toPx() })
+                            else root.x <= edge
+                        if (revealEdge) ui.stage.railRevealed = true
                     }
                     val target = if (root == null || groups == null || ui.stage.busy) null else
                         ui.stage.dropTargets.entries.firstOrNull { (id, rect) ->
@@ -402,7 +409,7 @@ internal fun BoxScope.WorkspaceWindowLayer(
     // Controller must also be mounted during exit to restore daemon window frames.
     if (ui.workMode == WorkspaceMode.STAGE || ui.stage.groups != null || ui.stage.busy || ui.stage.managedWindows.isNotEmpty()) {
         StageModeSurface(ui, scene, status.connected, fullscreenWin != null, canvasW, canvasH,
-            stageWorkArea, stageRailWidthDp, effectiveTopWorkInsetDp, dockEdgeInsets, stagePrefs.autoHideRail)
+            stageWorkArea, stageRailWidthDp, effectiveTopWorkInsetDp, dockEdgeInsets, stageOverlayRail)
     }
 
     // Bottom/Edge Floating Liquid Frosted Glass Dock (hidden during true app fullscreen or when disabled)

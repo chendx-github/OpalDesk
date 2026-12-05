@@ -5,6 +5,31 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class StageWorkspaceLayoutTest {
+    @Test fun portraitRailMovesToTopAndFullWidthWindowCanReachLeftEdge() {
+        assertTrue(StageWorkspaceLayout.usesTopRail(1080, 2400))
+        assertFalse(StageWorkspaceLayout.usesTopRail(1920, 1080))
+        assertFalse(StageWorkspaceLayout.usesOverlayRail(1080, 2400, false, 3f))
+        assertTrue(StageWorkspaceLayout.usesOverlayRail(1080, 2400, true, 3f))
+        assertTrue(StageWorkspaceLayout.usesOverlayRail(300, 500, false, 3f))
+        assertFalse(StageWorkspaceLayout.usesOverlayRail(1920, 1080, false))
+        assertTrue(StageWorkspaceLayout.usesOverlayRail(1920, 1080, true))
+        val area = StageWorkspaceLayout.workArea(1080, 2400, 3f, 0f, false, 0f, 0f, 0f, 70f)!!
+        assertEquals(0, area.left)
+        assertEquals(1080, area.right)
+        val base = WindowRect(160, area.top, area.right, area.bottom)
+        val resized = StageWorkspaceLayout.resize(base, area, io.github.lengsukq.opaldesk.protocol.ResizeEdge.W, -1000, 0, 3f)
+        assertEquals(0, resized.left)
+        assertEquals(area.right, resized.right)
+        val dock = StageWorkspaceLayout.workArea(1080, 2400, 3f, 0f, false, 64f, 0f, 0f, 70f)!!
+        assertEquals(192, dock.left)
+        val reserved = StageWorkspaceLayout.workArea(1080, 2400, 3f, StageWorkspaceLayout.TOP_RAIL_HEIGHT_DP, false, 0f, 0f, 28f, 70f)!!
+        assertEquals(0, reserved.left)
+        assertEquals(1080, reserved.right)
+        assertEquals(396, reserved.top)
+        val rotated = StageWorkspaceLayout.workArea(2400, 1080, 3f, 84f, false, 0f, 0f, 28f, 70f)!!
+        assertEquals(288, rotated.left)
+        assertEquals(114, rotated.top)
+    }
     @Test fun snapTargetsRespectRailAndWorkArea() {
         val area = WindowRect(150, 50, 1150, 750)
         val targets = listOf(
@@ -108,7 +133,11 @@ class StageWorkspaceLayoutTest {
     }
 
     @Test fun narrowCanvasDoesNotForceAnUnusableWorkArea() {
-        assertNull(StageWorkspaceLayout.workArea(360, 640, 1f, 112f, false, 0f, 0f, 0f, 70f))
+        // The old left rail consumed too much of a narrow portrait canvas.
+        // A top rail now leaves the entire width available.
+        assertEquals(WindowRect(0, 122, 360, 560),
+            StageWorkspaceLayout.workArea(360, 640, 1f, 112f, false, 0f, 0f, 0f, 70f))
+        assertNull(StageWorkspaceLayout.workArea(240, 640, 1f, 112f, false, 0f, 0f, 0f, 70f))
         assertNull(StageWorkspaceLayout.workArea(0, 0, 1f, 112f, false, 0f, 0f, 0f, 0f))
     }
 

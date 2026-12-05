@@ -30,6 +30,7 @@ internal fun StageModeSurface(ui: WorkspaceUiState, scene: CompositorScene, conn
         railTopInsetDp = topInset,
         railBottomInsetDp = dockEdgeInsets.bottom,
         railSideInsetDp = dockEdgeInsets.left,
+        railRightInsetDp = dockEdgeInsets.right,
         autoHideRail = autoHideRail,
         modifier = Modifier
             .fillMaxSize()

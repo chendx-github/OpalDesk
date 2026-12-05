@@ -54,6 +54,7 @@ object CompositorGeometry {
         canvasH: Int,
         density: Float,
         topBarDp: Float = TOP_BAR_DP,
+        flushHorizontalEdges: Boolean = canvasH > canvasW,
     ): WindowRect {
         val safeTopDp = topBarDp.coerceAtLeast(0f)
         val rawMinW = min(dpToPx(MIN_WIN_W_DP, density), max(220, canvasW - 12))
@@ -70,10 +71,11 @@ object CompositorGeometry {
 
         when (edge) {
             ResizeEdge.E, ResizeEdge.NE, ResizeEdge.SE -> {
-                r = (base.right + dx).coerceIn(l + minW, max(l + minW, canvasW - 4))
+                val edgeLimit = if (flushHorizontalEdges) canvasW else canvasW - 4
+                r = (base.right + dx).coerceIn(l + minW, max(l + minW, edgeLimit))
             }
             ResizeEdge.W, ResizeEdge.NW, ResizeEdge.SW -> {
-                val minLeft = min(4, base.left)
+                val minLeft = min(if (flushHorizontalEdges) 0 else 4, base.left)
                 l = (base.left + dx).coerceIn(minLeft, max(minLeft, r - minW))
             }
             else -> Unit

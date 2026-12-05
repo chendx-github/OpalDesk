@@ -10,15 +10,26 @@ import kotlin.math.roundToInt
 
 /** Stage layout is independent of the ordinary desktop's snap policy. */
 internal object StageWorkspaceLayout {
+    const val TOP_RAIL_HEIGHT_DP = 94f
+
+    fun usesTopRail(width: Int, height: Int): Boolean = width > 0 && height > width
+
+    fun usesOverlayRail(width: Int, height: Int, autoHide: Boolean, density: Float = 1f,
+        topDp: Float = 0f, bottomDp: Float = 0f): Boolean =
+        autoHide || (usesTopRail(width, height) &&
+            height - ((topDp + bottomDp + 20f + TOP_RAIL_HEIGHT_DP) * density).roundToInt() < 260)
+
     fun workArea(
         width: Int, height: Int, density: Float, railDp: Float, towardRight: Boolean,
         leftDockDp: Float, rightDockDp: Float, topDp: Float, bottomDp: Float,
     ): WindowRect? {
         if (width <= 0 || height <= 0 || density <= 0f) return null
         fun px(dp: Float) = (dp * density).roundToInt().coerceAtLeast(0)
-        val l = px(leftDockDp + 12f + if (towardRight) 0f else railDp)
-        val r = width - px(rightDockDp + 12f + if (towardRight) railDp else 0f)
-        val t = px(topDp + 10f)
+        val topRail = usesTopRail(width, height)
+        val sidePadding = if (topRail) 0f else 12f
+        val l = px(leftDockDp + sidePadding + if (topRail || towardRight) 0f else railDp)
+        val r = width - px(rightDockDp + sidePadding + if (!topRail && towardRight) railDp else 0f)
+        val t = px(topDp + 10f + if (topRail) railDp else 0f)
         val b = height - px(bottomDp + 10f)
         // On phones the workspace may be smaller than the usual desktop minimum.
         // Reserve a rail only if the daemon's minimum 260px window still fits.
@@ -177,7 +188,8 @@ internal object StageWorkspaceLayout {
 
     fun resize(base: WindowRect, area: WindowRect, edge: ResizeEdge, dx: Int, dy: Int, density: Float): WindowRect {
         val local = WindowRect(base.left - area.left, base.top - area.top, base.right - area.left, base.bottom - area.top)
-        val result = CompositorGeometry.computeResize(local, edge, dx, dy, area.width, area.height, density, 0f)
+        val result = CompositorGeometry.computeResize(local, edge, dx, dy, area.width, area.height, density, 0f,
+            flushHorizontalEdges = area.height > area.width)
         return clamp(WindowRect(result.left + area.left, result.top + area.top, result.right + area.left, result.bottom + area.top), area)
     }
 

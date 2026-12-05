@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -81,6 +82,7 @@ internal fun StageManagerHost(
     railTopInsetDp: Float,
     railBottomInsetDp: Float,
     railSideInsetDp: Float,
+    railRightInsetDp: Float,
     autoHideRail: Boolean,
     modifier: Modifier = Modifier,
 ) {
@@ -446,11 +448,14 @@ internal fun StageManagerHost(
     // The rail belongs to the desktop, not to the popover stack.
     val inactive = state?.groups.orEmpty().filter { it.id != state?.activeId && it.windows.isNotEmpty() }
     val railVisible = connected && ui.stageRequested && showPanel && state != null
-    DisposableEffect(railVisible) {
+    val topRail = StageWorkspaceLayout.usesTopRail(canvasW, canvasH)
+    DisposableEffect(railVisible, topRail) {
         onDispose {
             ui.stage.dropTargets.clear()
             ui.stage.hoverId = null
             ui.stage.railBounds = null
+            ui.stage.menuGroupId = null
+            draggingId = null
         }
     }
     if (!railVisible) { LaunchedEffect(Unit) { ui.stage.menuGroupId = null; draggingId = null }; return }
@@ -459,7 +464,8 @@ internal fun StageManagerHost(
     val reveal = ui.stage.railRevealed || draggingId != null || ui.stage.hoverId != null
     val activeOverlaps = scene.visibleWindows.any { win ->
         val edge = with(density) { (railWidth + 10.dp).toPx() }
-        if (towardRight) win.frame.right > canvasW - edge else win.frame.left < edge + with(density) { railSideInsetDp.dp.toPx() }
+        if (topRail) win.frame.top < with(density) { (railTopInsetDp + StageWorkspaceLayout.TOP_RAIL_HEIGHT_DP).dp.toPx() }
+        else if (towardRight) win.frame.right > canvasW - edge else win.frame.left < edge + with(density) { railSideInsetDp.dp.toPx() }
     }
     // A window may intentionally occupy the rail area. Keep a small edge handle
     // available rather than intercepting input over the application.
@@ -472,32 +478,27 @@ internal fun StageManagerHost(
         ui.stage.dropTargets.keys.retainAll(inactive.map { it.id }.toSet() + StageTaskGroups.NEW_GROUP_TARGET)
     }
     Box(modifier.fillMaxSize().onGloballyPositioned { originRef.value = it.positionInRoot() }) {
-        Box(Modifier.align(if (towardRight) Alignment.CenterEnd else Alignment.CenterStart)
+        val railAlignment = if (topRail) Alignment.TopCenter else if (towardRight) Alignment.CenterEnd else Alignment.CenterStart
+        val railContainer = if (topRail) Modifier.align(railAlignment)
+            .padding(top = (railTopInsetDp + 6f).dp, start = (railSideInsetDp + 6f).dp, end = (railRightInsetDp + 6f).dp)
+            .fillMaxWidth()
+        else Modifier.align(railAlignment)
             .padding(top = (railTopInsetDp + 6f).dp, bottom = (railBottomInsetDp + 6f).dp, start = (if (towardRight) 6f else railSideInsetDp + 6f).dp, end = (if (towardRight) railSideInsetDp + 6f else 6f).dp)
-            .width(railWidth)) {
+            .width(railWidth)
+        Box(railContainer) {
         if (collapsed) {
             Box(
-                Modifier.align(if (towardRight) Alignment.CenterEnd else Alignment.CenterStart)
-                    .width(16.dp).height(64.dp).clip(RoundedCornerShape(8.dp))
+                Modifier.align(railAlignment)
+                    .width(if (topRail) 64.dp else 16.dp).height(if (topRail) 16.dp else 64.dp).clip(RoundedCornerShape(8.dp))
                     .background(OpalPalette.GlassSurface)
                     .pointerInput(Unit) { awaitPointerEventScope { while (true) { if (awaitPointerEvent().type == PointerEventType.Enter) ui.stage.railRevealed = true } } }
                     .onTapOrContextAction(onPrimaryTap = { ui.stage.railRevealed = true }, onContextAction = { ui.stage.railRevealed = true }),
                 contentAlignment = Alignment.Center
             ) {
-                OpalText(if (towardRight) "‹" else "›", fontSize = 16.sp)
+                OpalText(if (topRail) "⌄" else if (towardRight) "‹" else "›", fontSize = 16.sp)
             }
         }
-        if (!collapsed || slide > .01f) Column(
-            Modifier.fillMaxWidth()
-                .graphicsLayer {
-                    alpha = slide
-                    translationX = (1f - slide) * railWidth.toPx() * if (towardRight) 1f else -1f
-                }
-                .onGloballyPositioned { if (!collapsed) ui.stage.railBounds = it.boundsInRoot() }
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
+        val railContent: @Composable () -> Unit = {
             inactive.forEach { group ->
                 key(group.id) {
                     val members = scene.windows.filter { it.windowId in group.windows }.sortedByDescending { it.zOrder }
@@ -505,7 +506,7 @@ internal fun StageManagerHost(
                     var origin by remember { mutableStateOf(Offset.Zero) }
                     val scale by animateFloatAsState(if (hovered || draggingId == group.id) 1.06f else 1f, tween(160), label = "stageThumbnailScale")
                     val alpha by animateFloatAsState(if (draggingId == group.id) .45f else 1f, tween(140), label = "stageThumbnailAlpha")
-                    Box(Modifier.fillMaxWidth().height(82.dp)
+                    Box((if (topRail) Modifier.width(railWidth) else Modifier.fillMaxWidth()).height(82.dp)
                         .onGloballyPositioned {
                             origin = it.positionInRoot()
                             if (!collapsed) ui.stage.dropTargets[group.id] = it.boundsInRoot()
@@ -517,7 +518,7 @@ internal fun StageManagerHost(
                         }, onContextAction = { anchor ->
                             if (!busy && !collapsed) { ui.stage.menuGroupId = if (ui.stage.menuGroupId == group.id) null else group.id; draft = group.name; menuAnchor = anchor }
                         })
-                        .pointerInput(group.id, collapsed, towardRight, canvasW, canvasH) {
+                        .pointerInput(group.id, collapsed, towardRight, topRail, canvasW, canvasH) {
                             if (collapsed) return@pointerInput
                             detectDragGestures(
                                 onDragStart = { local ->
@@ -533,7 +534,8 @@ internal fun StageManagerHost(
                                         val rail = ui.stage.railBounds
                                         val position = dragPosition
                                         if (latest != null && rail != null && !currentBusy) {
-                                            val inward = if (towardRight) position.x < rail.left - 24.dp.toPx() else position.x > rail.right + 24.dp.toPx()
+                                            val inward = if (topRail) position.y > rail.bottom + 24.dp.toPx()
+                                                else if (towardRight) position.x < rail.left - 24.dp.toPx() else position.x > rail.right + 24.dp.toPx()
                                             val insideCanvas = position.x in 0f..canvasW.toFloat() && position.y in 0f..canvasH.toFloat()
                                             if (inward && insideCanvas) {
                                                 ui.stage.mergeRequest = group.id
@@ -593,7 +595,7 @@ internal fun StageManagerHost(
             }
             // Drag a live window here to split; tapping opens the shared app center.
             // Groups are created only after a real app window appears.
-            Box(Modifier.fillMaxWidth(.72f).height(34.dp)
+            Box((if (topRail) Modifier.width(42.dp) else Modifier.fillMaxWidth(.72f)).height(34.dp)
                 .onGloballyPositioned { if (!collapsed) ui.stage.dropTargets[StageTaskGroups.NEW_GROUP_TARGET] = it.boundsInRoot() }
                 .clip(RoundedCornerShape(11.dp))
                 .background(if (ui.stage.hoverId == StageTaskGroups.NEW_GROUP_TARGET) OpalPalette.ChipActiveFill else OpalPalette.GlassSurface)
@@ -605,7 +607,23 @@ internal fun StageManagerHost(
                 contentAlignment = Alignment.Center) {
                 OpalText("+", fontSize = 22.sp, color = OpalPalette.TextSecondary)
             }
-            if ((autoHideRail || activeOverlaps) && reveal) OpalButton(label = if (towardRight) "›" else "‹", compact = true, filled = false, onClick = { ui.stage.railRevealed = false })
+            if ((autoHideRail || activeOverlaps) && reveal) OpalButton(label = if (topRail) "⌃" else if (towardRight) "›" else "‹", compact = true, filled = false, onClick = { ui.stage.railRevealed = false })
+        }
+        if (!collapsed || slide > .01f) {
+            val railModifier = Modifier.fillMaxWidth().graphicsLayer {
+                alpha = slide
+                if (topRail) translationY = -(1f - slide) * 82.dp.toPx()
+                else translationX = (1f - slide) * railWidth.toPx() * if (towardRight) 1f else -1f
+            }.onGloballyPositioned { if (!collapsed) ui.stage.railBounds = it.boundsInRoot() }
+            if (topRail) {
+                Row(railModifier.height(82.dp).horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically) { railContent() }
+            } else {
+                Column(railModifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally) { railContent() }
+            }
         }
         }
         // A true anchored context menu, outside the rail's narrow layout and scroll bounds.
