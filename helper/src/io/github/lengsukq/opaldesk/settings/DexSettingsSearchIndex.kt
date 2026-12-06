@@ -16,6 +16,8 @@ internal object DexSettingsSearchIndex {
         DexSettingResult(DexSettingsCategory.APPEARANCE, "编辑桌面", "Edit Desktop"),
         DexSettingResult(DexSettingsCategory.APPEARANCE, "应用语言", "Language"),
         DexSettingResult(DexSettingsCategory.DOCK, "Dock 开关与位置", "Dock Visibility & Edge"),
+        DexSettingResult(DexSettingsCategory.DOCK, "布局与工具栏", "Layout & toolbars"),
+        DexSettingResult(DexSettingsCategory.DOCK, "菜单栏外观 电池 时间 标题", "Menu bar appearance battery time title"),
         DexSettingResult(DexSettingsCategory.DOCK, "启用 Dock 栏", "Enable Dock"),
         DexSettingResult(DexSettingsCategory.DOCK, "停靠边缘", "Dock Edge"),
         DexSettingResult(DexSettingsCategory.DOCK, "小白点模式", "Floating Orb"),
@@ -89,6 +91,7 @@ internal object DexSettingsSearchIndex {
         DexSettingResult(DexSettingsCategory.THEME, "应用图标风格", "App icon style"),
         DexSettingResult(DexSettingsCategory.THEME, "主题方案", "Theme schemes"),
         DexSettingResult(DexSettingsCategory.THEME, "自定义壁纸", "Custom wallpaper"),
+        DexSettingResult(DexSettingsCategory.THEME, "动态视频壁纸", "Video wallpaper"),
     )
 
     fun search(query: String): List<DexSettingResult> {

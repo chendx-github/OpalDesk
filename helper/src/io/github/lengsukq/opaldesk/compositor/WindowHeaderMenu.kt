@@ -59,7 +59,7 @@ import io.github.lengsukq.opaldesk.ui.desktopMotionClick
 import io.github.lengsukq.opaldesk.ui.desktopPanelEntrance
 import io.github.lengsukq.opaldesk.ui.liquidGlassSurface
 
-enum class WindowMenuIcon { DPI, PIN, SNAP_LEFT, SNAP_RIGHT, MAXIMIZE, RESTORE, DESKTOP, TABLET, PHONE, RELOAD, CROP, ROTATE, CONTROL_CENTER, MORE }
+enum class WindowMenuIcon { DPI, PIN, SNAP_LEFT, SNAP_RIGHT, MAXIMIZE, RESTORE, DESKTOP, TABLET, PHONE, RELOAD, CROP, ROTATE, CONTROL_CENTER, MORE, CLOSE, MINIMIZE, BACK }
 
 /** UI-only commands: their actions retain the window's existing resize bridge and daemon paths. */
 data class WindowHeaderAction(
@@ -197,6 +197,9 @@ private fun WindowMenuActionRow(action: WindowHeaderAction, onDismiss: () -> Uni
 @Composable
 private fun WindowMenuActionIcon(icon: WindowMenuIcon, tint: Color) {
     val glyph = when (icon) {
+        WindowMenuIcon.CLOSE -> ChromeGlyph.CLOSE
+        WindowMenuIcon.MINIMIZE -> ChromeGlyph.MINIMIZE
+        WindowMenuIcon.BACK -> ChromeGlyph.BACK
         WindowMenuIcon.SNAP_LEFT -> ChromeGlyph.TILE_LEFT
         WindowMenuIcon.SNAP_RIGHT -> ChromeGlyph.TILE_RIGHT
         WindowMenuIcon.MAXIMIZE -> ChromeGlyph.MAXIMIZE

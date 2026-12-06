@@ -206,6 +206,7 @@ fun OpalCompositorWorkspace(
         )
 
         val hasFullscreenWindow = scene.visibleWindows.any { it.isFullscreen }
+        val wallpaperRemote by BridgeClient.remoteStatusFlow.collectAsState()
         io.github.lengsukq.opaldesk.ui.DaemonUpgradePrompt(
             canShow = !hasFullscreenWindow && !ui.hasAnyOpenOverlay() && pendingPairing == null,
             onReactivate = {
@@ -219,6 +220,7 @@ fun OpalCompositorWorkspace(
             modifier = Modifier.fillMaxSize(),
             wallpaperPreset = wallpaperPreset,
             suspendBackdrop = hasFullscreenWindow,
+            playVideoWallpaper = !wallpaperRemote.connected && scene.memoryPressure < 2 && !hasFullscreenWindow,
         ) {
             BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                 WorkspaceCanvasContent(
@@ -659,7 +661,6 @@ private fun WorkspaceSpotlightHost(
                 SpotlightDropTarget.DOCK -> {
                     val pinned = AppPrefs.getDockPinnedPackages(ctx)
                     if (item.appKey in pinned || AppPrefs.toggleDockPin(ctx, item.appKey) == AppPrefs.DockPinResult.ADDED) settling = item
-                    else Toast.makeText(ctx, ctx.getString(R.string.workspace_dock_limit, AppPrefs.MAX_DOCK_PINNED), Toast.LENGTH_SHORT).show()
                 }
                 SpotlightDropTarget.DESKTOP -> if (grid != null) {
                     val (c,r) = grid.cellAt(item.position)

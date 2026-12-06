@@ -29,7 +29,6 @@ object AppPrefs {
     const val MIN_TRACKPAD_SENSITIVITY = 0.10f
     const val MAX_TRACKPAD_SENSITIVITY = 5.00f
     const val DEFAULT_TRACKPAD_SENSITIVITY = 1.45f
-    const val MAX_DOCK_PINNED = 8
 
     const val PROJECTION_MODE_AUTO = 0
     const val PROJECTION_MODE_PRESENTATION = 1
@@ -221,10 +220,10 @@ object AppPrefs {
     fun resetDockAppearance(ctx: Context?) =
         DisplayAndInputPrefs.resetDockAppearance(ctx)
 
-    enum class DockPinResult { ADDED, REMOVED, LIMIT_REACHED }
+    enum class DockPinResult { ADDED, REMOVED }
 
     /**
-     * Toggles [pkg] in the bottom Dock pinned strip, strictly enforcing [MAX_DOCK_PINNED].
+     * Toggles [pkg] in the Dock pinned strip without a fixed capacity limit.
      */
     fun toggleDockPin(ctx: Context?, pkg: String): DockPinResult =
         DisplayAndInputPrefs.toggleDockPin(ctx, pkg)
@@ -242,8 +241,10 @@ object AppPrefs {
     fun setAutoBlackoutOnCast(ctx: Context?, enabled: Boolean) =
         CastAndCompanionPrefs.setAutoBlackoutOnCast(ctx, enabled)
 
-    fun clearCustomWallpaper(ctx: Context?) =
+    fun clearCustomWallpaper(ctx: Context?) {
+        ctx?.let { io.github.lengsukq.opaldesk.wallpaper.VideoWallpaperStore.clear(it) }
         DisplayAndInputPrefs.clearCustomWallpaper(ctx)
+    }
 
     fun getThemeMode(ctx: Context?): Int =
         DisplayAndInputPrefs.getThemeMode(ctx)

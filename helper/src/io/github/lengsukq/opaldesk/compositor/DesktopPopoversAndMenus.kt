@@ -205,7 +205,6 @@ fun TaskbarContextMenuPopover(
     val cropDp = profileState.workingConfig.appTopCropDps[pkg] ?: 0
     val isCropTop = cropDp > 0
     val shape = OpalShapes.panel
-    val dockFull = !isPinnedToDock && dockPinnedCount >= AppPrefs.MAX_DOCK_PINNED
     Column(
         modifier = modifier
             .width(244.dp)
@@ -281,12 +280,7 @@ fun TaskbarContextMenuPopover(
             onDismiss()
         }
         ContextMenuRow(
-            title = when {
-                isPinnedToDock -> stringResource(R.string.taskbar_ctx_unpin_dock, dockPinnedCount, AppPrefs.MAX_DOCK_PINNED)
-                dockFull -> stringResource(R.string.taskbar_ctx_dock_full, AppPrefs.MAX_DOCK_PINNED, AppPrefs.MAX_DOCK_PINNED)
-                else -> stringResource(R.string.taskbar_ctx_pin_dock, dockPinnedCount, AppPrefs.MAX_DOCK_PINNED)
-            },
-            textColor = if (dockFull) OpalPalette.TextMuted else OpalPalette.TextPrimary,
+            title = stringResource(if (isPinnedToDock) R.string.taskbar_ctx_unpin_dock else R.string.taskbar_ctx_pin_dock, dockPinnedCount),
         ) {
             onToggleDockPin()
             onDismiss()

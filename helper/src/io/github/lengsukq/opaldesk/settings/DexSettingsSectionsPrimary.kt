@@ -227,6 +227,8 @@ internal fun DexDockSettingsSection(isZh: Boolean) {
 
     // 1.2 Global Top Menu Bar Card (default OFF, applies to all 5 slots)
     DexTopBarSettingsCard(topBarVisible = topBarVisible, isZh = isZh)
+    DexTopBarAppearanceSettings(isZh)
+    DexBarLayoutEditor(isZh)
 
     // 1.5 Dock Enable & 4-Edge Position
     DexSettingsGroupCard(
@@ -441,27 +443,6 @@ internal fun DexDockSettingsSection(isZh: Boolean) {
         title = if (isZh) "底栏元素" else "Dock Elements",
     ) {
         OpalSwitchRow(
-            title = if (isZh) "显示搜索图标" else "Show Search Button",
-            subtitle = "",
-            checked = config.showSearchButton,
-            onCheckedChange = { enabled ->
-                DockCustomizationStore.update(ctx) { it.copy(showSearchButton = enabled) }
-            },
-        )
-        OpalSwitchRow(
-            title = if (isZh) "显示设置图标" else "Show Settings Button",
-            subtitle = if (!topBarVisible && !config.showSettingsButton) {
-                if (isZh) "提示：可通过桌面右键、Spotlight 搜索或桌面设置图标随时打开控制中心"
-                else "Tip: Open Control Center anytime via desktop right-click, Spotlight, or DeX Settings icon"
-            } else {
-                ""
-            },
-            checked = config.showSettingsButton,
-            onCheckedChange = { enabled ->
-                DockCustomizationStore.update(ctx) { it.copy(showSettingsButton = enabled) }
-            },
-        )
-        OpalSwitchRow(
             title = if (isZh) "显示运行中应用" else "Show Running Apps",
             subtitle = "",
             checked = config.showRunningApps,
@@ -486,6 +467,7 @@ internal fun DexDockSettingsSection(isZh: Boolean) {
             onClick = {
                 DockCustomizationStore.reset(ctx)
                 AppPrefs.resetDockAppearance(ctx)
+                io.github.lengsukq.opaldesk.bar.BarLayoutStore.reset(ctx, io.github.lengsukq.opaldesk.bar.BarKind.DOCK)
                 Toast.makeText(ctx, if (isZh) "已恢复默认 Dock 配置" else "Dock settings reset to defaults", Toast.LENGTH_SHORT).show()
             },
         )

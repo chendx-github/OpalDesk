@@ -96,7 +96,7 @@ internal object DisplayAndInputPrefs {
     private val _desktopShortcutsFlow = MutableStateFlow(DEFAULT_PINNED)
     val desktopShortcutsFlow: StateFlow<List<String>> = _desktopShortcutsFlow.asStateFlow()
 
-    private val _dockPinnedFlow = MutableStateFlow(DEFAULT_PINNED.take(AppPrefs.MAX_DOCK_PINNED))
+    private val _dockPinnedFlow = MutableStateFlow(DEFAULT_PINNED.distinct())
     val dockPinnedFlow: StateFlow<List<String>> = _dockPinnedFlow.asStateFlow()
 
     private val _customWallpaperPathFlow = MutableStateFlow("")
@@ -175,7 +175,6 @@ internal object DisplayAndInputPrefs {
             .coerceIn(AppPrefs.MOUSE_TARGET_LOCAL, AppPrefs.MOUSE_TARGET_EXTERNAL)
         _desktopShortcutsFlow.value = loadPkgList(p, KEY_DESKTOP_SHORTCUTS, fallbackKey = KEY_PINNED_PKGS)
         _dockPinnedFlow.value = loadPkgList(p, KEY_DOCK_PINNED, fallbackKey = KEY_PINNED_PKGS)
-            .take(AppPrefs.MAX_DOCK_PINNED)
         _autoShowPhoneTrackpadFlow.value = p.getBoolean(KEY_AUTO_SHOW_PHONE_TRACKPAD, true)
         _autoEnterDexFlow.value = p.getBoolean(KEY_AUTO_ENTER_DEX, false)
         _externalProjectionModeFlow.value = p.getInt(KEY_EXTERNAL_PROJECTION_MODE, AppPrefs.PROJECTION_MODE_AUTO)
@@ -382,9 +381,6 @@ internal object DisplayAndInputPrefs {
             AppPrefs.sharedPrefs(ctx)?.edit()?.putString(KEY_DOCK_PINNED, current.joinToString(","))?.apply()
             _dockPinnedFlow.value = current
             return AppPrefs.DockPinResult.REMOVED
-        }
-        if (current.size >= AppPrefs.MAX_DOCK_PINNED) {
-            return AppPrefs.DockPinResult.LIMIT_REACHED
         }
         current.add(pkg)
         AppPrefs.sharedPrefs(ctx)?.edit()?.putString(KEY_DOCK_PINNED, current.joinToString(","))?.apply()

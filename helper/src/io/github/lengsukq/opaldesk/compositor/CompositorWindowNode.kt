@@ -63,6 +63,10 @@ import io.github.lengsukq.opaldesk.ui.OpalPalette
 import io.github.lengsukq.opaldesk.ui.OpalText
 import io.github.lengsukq.opaldesk.ui.WindowTrafficLightCluster
 import io.github.lengsukq.opaldesk.ui.WindowTrafficLightPolicy
+import io.github.lengsukq.opaldesk.ui.MacTrafficLightButton
+import io.github.lengsukq.opaldesk.ui.TrafficLightType
+import io.github.lengsukq.opaldesk.bar.*
+import androidx.compose.foundation.layout.widthIn
 import kotlinx.coroutines.delay
 import kotlin.math.hypot
 import kotlin.math.roundToInt
@@ -195,6 +199,8 @@ fun CompositorWindowFrameNode(
     val headerHeightPx = if (isFullscreen) 0 else with(density) { CompositorGeometry.HEADER_HEIGHT_DP.dp.roundToPx() }
     val showInlineDpi = WindowHeaderPolicy.showInlineDpi(frameWidthDp.value)
     val swapHeaderButtons by AppPrefs.swapWindowHeaderButtonsFlow.collectAsState()
+    val barLayouts by BarLayoutStore.observe(ctx).collectAsState()
+    val customHeader = barLayouts[BarKind.WINDOW] ?: BarComponentRegistry.default(BarKind.WINDOW, swapHeaderButtons)
 
     var frameCoords by remember(window.windowId) { mutableStateOf<LayoutCoordinates?>(null) }
 
@@ -465,35 +471,30 @@ fun CompositorWindowFrameNode(
             ) {
                 val pinnedIds by io.github.lengsukq.opaldesk.protocol.OpalWindowPinStore.pinnedIdsFlow.collectAsState()
                 val isPinned = pinnedIds.contains(window.windowId)
-                val renderTrafficLights: @Composable () -> Unit = {
-                    WindowTrafficLightCluster(
-                        focused = window.focused,
-                        isFullscreen = window.isFullscreen,
-                        rightAligned = swapHeaderButtons,
-                        onClose = {
-                            BridgeClient.sendWindowActionAsync(window.windowId, BridgeProtocol.WinAction.CLOSE)
-                        },
-                        onMinimize = {
-                            if (onStageMinimize != null) onStageMinimize()
-                            else BridgeClient.sendWindowActionAsync(window.windowId, BridgeProtocol.WinAction.MINIMIZE)
-                        },
-                        onToggleFullscreen = {
-                            if (!toggleStageFill()) {
-                                armResizeBridge(shrinking = WindowTrafficLightPolicy.shouldArmShrinkOnFullscreenToggle(window.isFullscreen))
-                                BridgeClient.sendWindowActionAsync(window.windowId, BridgeProtocol.WinAction.TOGGLE_FULLSCREEN)
-                            }
-                        },
-                    )
+                val closeAction: () -> Unit = {
+                    BridgeClient.sendWindowActionAsync(window.windowId, BridgeProtocol.WinAction.CLOSE)
                 }
-                val renderUtilityButtons: @Composable () -> Unit = {
-                    Row(verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                        if (showInlineDpi && onOpenAppDpi != null) {
-                            HeaderDpiButton(focused = window.focused, onClick = onOpenAppDpi)
-                        }
-                        HeaderMoreButton(focused = window.focused) { anchor ->
+                val minimizeAction: () -> Unit = {
+                    if (onStageMinimize != null) onStageMinimize()
+                    else BridgeClient.sendWindowActionAsync(window.windowId, BridgeProtocol.WinAction.MINIMIZE)
+                }
+                val fullscreenAction: () -> Unit = {
+                    if (!toggleStageFill()) {
+                        armResizeBridge(shrinking = WindowTrafficLightPolicy.shouldArmShrinkOnFullscreenToggle(window.isFullscreen))
+                        BridgeClient.sendWindowActionAsync(window.windowId, BridgeProtocol.WinAction.TOGGLE_FULLSCREEN)
+                    }
+                }
+                val backAction: () -> Unit = {
+                    BridgeClient.sendWindowActionAsync(window.windowId, BridgeProtocol.WinAction.SEND_BACK)
+                }
+                val renderMore: @Composable () -> Unit = {
+                    HeaderMoreButton(focused = window.focused) { anchor ->
                             val actions = buildList {
-                                if (!showInlineDpi && onOpenAppDpi != null) {
+                                    add(WindowHeaderAction(ctx.getString(io.github.lengsukq.opaldesk.R.string.window_action_close), icon = WindowMenuIcon.CLOSE, run = closeAction))
+                                    add(WindowHeaderAction(ctx.getString(io.github.lengsukq.opaldesk.R.string.window_action_minimize), icon = WindowMenuIcon.MINIMIZE, run = minimizeAction))
+                                    add(WindowHeaderAction(ctx.getString(io.github.lengsukq.opaldesk.R.string.taskbar_fullscreen), icon = WindowMenuIcon.MAXIMIZE, run = fullscreenAction))
+                                    add(WindowHeaderAction(ctx.getString(io.github.lengsukq.opaldesk.R.string.window_header_back), icon = WindowMenuIcon.BACK, run = backAction))
+                                if (onOpenAppDpi != null) {
                                     add(WindowHeaderAction(ctx.getString(io.github.lengsukq.opaldesk.R.string.taskbar_ctx_custom_dpi), icon = WindowMenuIcon.DPI, run = onOpenAppDpi))
                                 }
                                 add(WindowHeaderAction(ctx.getString(io.github.lengsukq.opaldesk.R.string.window_header_pin), selected = isPinned, icon = WindowMenuIcon.PIN) {
@@ -546,103 +547,61 @@ fun CompositorWindowFrameNode(
                             }
                             onOpenHeaderMenu(WindowHeaderMenuRequest(window.windowId, anchor, actions))
                         }
-                    }
                 }
-
-                // Left cluster: traffic lights and Back, or Back and utility controls when swapped.
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    if (!swapHeaderButtons) {
-                        renderTrafficLights()
+                Box(Modifier.weight(1f)) {
+                    BarLayoutRenderer(customHeader, scrollable = false) { id ->
+                        when (id) {
+                            "close" -> MacTrafficLightButton(TrafficLightType.CLOSE, window.focused, onClick = closeAction)
+                            "minimize" -> MacTrafficLightButton(TrafficLightType.MINIMIZE, window.focused, onClick = minimizeAction)
+                            "fullscreen" -> MacTrafficLightButton(TrafficLightType.FULLSCREEN, window.focused, onClick = fullscreenAction)
+                            "back" -> HeaderSubtleIconButton(ChromeGlyph.BACK, window.focused, backAction)
+                            "icon" -> if (appIcon != null) io.github.lengsukq.opaldesk.ui.DesktopStyledAppIcon(
+                                bitmap = appIcon, preserveProfileBadge = window.isSecondaryProfile, contentDescription = window.title,
+                                modifier = Modifier.size(16.dp).clip(RoundedCornerShape(4.dp)),
+                            )
+                            "title" -> Row(verticalAlignment = Alignment.CenterVertically) {
+                if (WindowHeaderPolicy.showTitle(frameWidthDp.value)) {
+                    OpalText(
+                        text = window.title,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (window.focused) OpalPalette.TextPrimary else OpalPalette.TextSecondary,
+                        maxLines = 1,
+                    )
+                    if (window.isSecondaryProfile) {
+                        val badgeText = AppCatalogRepository.formatProfileBadge(ctx, window.profileType, window.userId)
+                        val badgeColor = when (io.github.lengsukq.opaldesk.protocol.AppProfileKey.normalizeProfileType(window.profileType, window.userId)) {
+                            io.github.lengsukq.opaldesk.protocol.AppProfileKey.PROFILE_CLONE -> OpalPalette.AccentAmber
+                            io.github.lengsukq.opaldesk.protocol.AppProfileKey.PROFILE_WORK -> OpalPalette.AccentBlue
+                            else -> Color(0xFF8B5CF6)
+                        }
                         Spacer(Modifier.width(5.dp))
                         Box(
                             modifier = Modifier
-                                .width(1.dp)
-                                .height(14.dp)
-                                .background(OpalPalette.DividerColor),
-                        )
-                        Spacer(Modifier.width(3.dp))
-                        HeaderSubtleIconButton(glyph = ChromeGlyph.BACK, focused = window.focused) {
-                            BridgeClient.sendWindowActionAsync(window.windowId, BridgeProtocol.WinAction.SEND_BACK)
+                                .clip(RoundedCornerShape(5.dp))
+                                .background(badgeColor.copy(alpha = 0.18f))
+                                .border(0.6.dp, badgeColor.copy(alpha = 0.55f), RoundedCornerShape(5.dp))
+                                .padding(horizontal = 5.dp, vertical = 1.dp),
+                        ) {
+                            OpalText(
+                                text = badgeText,
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = badgeColor,
+                                maxLines = 1,
+                            )
                         }
-                    } else {
-                        HeaderSubtleIconButton(glyph = ChromeGlyph.BACK, focused = window.focused) {
-                            BridgeClient.sendWindowActionAsync(window.windowId, BridgeProtocol.WinAction.SEND_BACK)
-                        }
-                        Spacer(Modifier.width(3.dp))
-                        Box(
-                            modifier = Modifier
-                                .width(1.dp)
-                                .height(14.dp)
-                                .background(OpalPalette.DividerColor),
-                        )
-                        Spacer(Modifier.width(5.dp))
-                        renderUtilityButtons()
                     }
                 }
-
-                // Flexible Centered App Icon + Title (physically isolated between left & right clusters)
-                Row(
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(horizontal = 6.dp),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (appIcon != null) {
-                        io.github.lengsukq.opaldesk.ui.DesktopStyledAppIcon(
-                            bitmap = appIcon,
-                            preserveProfileBadge = window.isSecondaryProfile,
-                            contentDescription = window.title,
-                            modifier = Modifier
-                                .size(16.dp)
-                                .clip(RoundedCornerShape(4.dp)),
-                        )
-                        Spacer(Modifier.width(6.dp))
-                    }
-                    if (WindowHeaderPolicy.showTitle(frameWidthDp.value)) {
-                        OpalText(
-                            text = window.title,
-                            fontSize = 12.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (window.focused) OpalPalette.TextPrimary else OpalPalette.TextSecondary,
-                            maxLines = 1,
-                        )
-                        if (window.isSecondaryProfile) {
-                            val badgeText = AppCatalogRepository.formatProfileBadge(ctx, window.profileType, window.userId)
-                            val badgeColor = when (io.github.lengsukq.opaldesk.protocol.AppProfileKey.normalizeProfileType(window.profileType, window.userId)) {
-                                io.github.lengsukq.opaldesk.protocol.AppProfileKey.PROFILE_CLONE -> OpalPalette.AccentAmber
-                                io.github.lengsukq.opaldesk.protocol.AppProfileKey.PROFILE_WORK -> OpalPalette.AccentBlue
-                                else -> Color(0xFF8B5CF6)
                             }
-                            Spacer(Modifier.width(5.dp))
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(5.dp))
-                                    .background(badgeColor.copy(alpha = 0.18f))
-                                    .border(0.6.dp, badgeColor.copy(alpha = 0.55f), RoundedCornerShape(5.dp))
-                                    .padding(horizontal = 5.dp, vertical = 1.dp),
-                            ) {
-                                OpalText(
-                                    text = badgeText,
-                                    fontSize = 9.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = badgeColor,
-                                    maxLines = 1,
-                                )
-                            }
+                            "dpi" -> if (onOpenAppDpi != null && showInlineDpi) HeaderDpiButton(window.focused, onOpenAppDpi)
+                            "more" -> Unit // Protected recovery menu is rendered outside the clipped region.
                         }
                     }
                 }
+                Spacer(Modifier.width(18.dp))
+                renderMore()
 
-                // Right cluster: DPI / More, or traffic lights when swapped.
-                if (!swapHeaderButtons) {
-                    renderUtilityButtons()
-                } else {
-                    renderTrafficLights()
-                }
             }
 
             // Hairline separator beneath macOS titlebar

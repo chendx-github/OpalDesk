@@ -1,6 +1,5 @@
 package io.github.lengsukq.opaldesk.widgets
 
-import io.github.lengsukq.opaldesk.prefs.DockCustomizationStore
 
 /**
  * Built-in 2-icon-slot Dock-dedicated widgets (2x1 horizontal / 1x2 vertical capsule).
@@ -89,7 +88,6 @@ enum class DockWidgetType(
             ids.asSequence()
                 .mapNotNull { fromId(it) }
                 .distinct()
-                .take(DockCustomizationStore.MAX_DOCK_WIDGETS)
                 .toList()
     }
 }

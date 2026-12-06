@@ -303,12 +303,6 @@ internal fun WorkspaceContextMenusHost(
                         Toast.makeText(ctx, ctx.getString(R.string.workspace_dock_pinned), Toast.LENGTH_SHORT).show()
                     AppPrefs.DockPinResult.REMOVED ->
                         Toast.makeText(ctx, ctx.getString(R.string.workspace_dock_unpinned), Toast.LENGTH_SHORT).show()
-                    AppPrefs.DockPinResult.LIMIT_REACHED ->
-                        Toast.makeText(
-                            ctx,
-                            ctx.getString(R.string.workspace_dock_limit, AppPrefs.MAX_DOCK_PINNED),
-                            Toast.LENGTH_SHORT,
-                        ).show()
                 }
             },
             onCloseWindow = {

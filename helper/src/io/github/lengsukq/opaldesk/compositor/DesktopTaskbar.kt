@@ -83,6 +83,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.lengsukq.opaldesk.R
+import io.github.lengsukq.opaldesk.bar.*
 import io.github.lengsukq.opaldesk.prefs.AppPrefs
 import io.github.lengsukq.opaldesk.prefs.DockCustomizationStore
 import io.github.lengsukq.opaldesk.prefs.DockGlassStyle
@@ -163,18 +164,19 @@ fun DexMacTaskbar(
     onToggleFileShelf: (() -> Unit)? = null,
 ) {
     val ctx = LocalContext.current
+    val layouts by BarLayoutStore.observe(ctx).collectAsState()
     val dockDrag = LocalDockShortcutDrag.current
     val desktopDrag = io.github.lengsukq.opaldesk.ui.LocalDesktopShortcutDrag.current
     val desktopDragActive by remember(desktopDrag) { androidx.compose.runtime.derivedStateOf { desktopDrag?.isTransferActive == true } }
     val storedDockCustom by remember(ctx) { DockCustomizationStore.observe(ctx) }.collectAsState()
     val dockCustom = stageAutoHideOverride?.let { storedDockCustom.copy(autoHide = it) } ?: storedDockCustom
+    val customLayout = layouts[BarKind.DOCK] ?: BarComponentRegistry.default(BarKind.DOCK)
 
     val taskbarEntries = remember(dockPinnedPkgs, windows, allApps, dockCustom.showRunningApps) {
         val installedByKey = allApps.associateBy { it.appKey }
         val combined = LinkedHashSet<String>()
         dockPinnedPkgs
             .filter { installedByKey.containsKey(it) }
-            .take(AppPrefs.MAX_DOCK_PINNED)
             .forEach { combined.add(it) }
         if (dockCustom.showRunningApps) {
             windows.forEach { combined.add(it.appKey) }
@@ -197,7 +199,11 @@ fun DexMacTaskbar(
     }
 
     val presetScale = DockAppearancePolicy.sizePresetScale(dockCustom.sizePreset)
-    val clampedScale = DockAppearancePolicy.clampScale(dockScale * presetScale)
+    val requestedScale = DockAppearancePolicy.clampScale(dockScale * presetScale)
+    val screen = androidx.compose.ui.platform.LocalConfiguration.current
+    val axisLength = if (dockCustom.position.isVertical && onCollapseToOrb == null)
+        minOf(screen.screenHeightDp.toFloat(), 560f) else minOf(screen.screenWidthDp.toFloat(), 780f * maxOf(1f, requestedScale))
+    val clampedScale = DockAppearancePolicy.adaptiveScale(requestedScale, taskbarEntries.size, axisLength, isCompactWidth)
     val metrics = remember(clampedScale, isCompactWidth) {
         DockAppearancePolicy.computeMetrics(clampedScale, isCompactWidth)
     }
@@ -436,156 +442,75 @@ fun DexMacTaskbar(
                     }
                 }
 
-            val leadingButtons: @Composable () -> Unit = {
-                if (stageMode) GlassDockButton(
-                    glyph = ChromeGlyph.APPS_GRID, active = showAppDrawer, size = leadBtnSize,
-                    onClick = onToggleAppDrawer,
-                )
-                if (dockCustom.showSearchButton) {
-                    GlassDockButton(
-                        glyph = ChromeGlyph.SEARCH,
-                        active = showSpotlight,
-                        size = if (isCompactWidth) leadBtnSize else searchBtnSize,
-                        onClick = onOpenSearch,
-                    )
-                }
-                if (dockCustom.showSettingsButton) {
-                    GlassDockSettingButton(
-                        active = showControlCenter,
-                        size = if (isCompactWidth) leadBtnSize else searchBtnSize,
-                        onClick = onToggleControlCenter,
-                    )
-                }
+            // Optional tools share bounded, lazy regions with app entries; keep recovery outside scrolling.
+            val required = buildList {
+                add("settings")
+                if (onCollapseToOrb != null) add("collapse")
+                if (stageMode) add("apps")
+                if (stageMode) add("expose")
             }
-
-            val trailingButtons: @Composable () -> Unit = {
-                if (onToggleFileShelf != null) GlassDockButton(
-                    glyph = ChromeGlyph.FILE_SHELF, active = showFileShelf, size = navBtnSize,
-                    onClick = onToggleFileShelf,
-                )
-                if (dexSettingsRunning) {
-                    GlassDockButton(glyph = ChromeGlyph.CONTROL_CENTER, active = dexSettingsActive,
-                        size = navBtnSize, onClick = onToggleDexSettings)
-                }
-                if (onToggleSoftKeyboard != null) {
-                    GlassDockButton(
-                        glyph = ChromeGlyph.KEYBOARD,
-                        active = imeActive,
-                        size = navBtnSize,
-                        onClick = onToggleSoftKeyboard,
-                    )
-                }
-                GlassDockNotificationButton(
-                    active = showNotificationCenter,
-                    unreadCount = unreadNotificationCount,
-                    size = navBtnSize,
-                    onClick = onToggleNotificationCenter,
-                )
-                if (stageMode) GlassDockButton(
-                    glyph = ChromeGlyph.TILE_LEFT, active = showTiling, size = navBtnSize,
-                    onClick = onToggleTiling,
-                )
-                if (!stageMode) GlassDockButton(
-                    glyph = ChromeGlyph.HOME_DESKTOP,
-                    active = false,
-                    size = navBtnSize,
-                    onClick = onShowDesktopToggle,
-                )
-                GlassDockButton(
-                    glyph = if (stageMode) ChromeGlyph.HOME_DESKTOP else ChromeGlyph.EXPOSE,
-                    active = !stageMode && showExpose,
-                    size = navBtnSize,
-                    onClick = onToggleExpose,
-                )
-                if (onCollapseToOrb != null) {
-                    GlassDockButton(
-                        glyph = ChromeGlyph.CHEVRON_DOWN,
-                        active = false,
-                        size = navBtnSize,
-                        onClick = onCollapseToOrb,
-                    )
-                }
+            fun available(id: String): Boolean = when (id) {
+                "shelf" -> onToggleFileShelf != null
+                "keyboard" -> onToggleSoftKeyboard != null
+                "tile" -> stageMode
+                "desktop" -> !stageMode
+                "collapse" -> onCollapseToOrb != null
+                "widgets" -> activeDockWidgets.isNotEmpty()
+                else -> true
             }
-
-            if (isVertical) {
-                Column(
-                    modifier = Modifier
-                        .then(if (isFloating) Modifier.heightIn(max = 560.dp) else Modifier.fillMaxHeight())
-                        .then(dockSurfaceModifier)
-                        .padding(horizontal = vPadDp, vertical = hPadDp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = if (isFloating) {
-                        Arrangement.spacedBy(metrics.itemSpacingDp.dp)
-                    } else {
-                        Arrangement.spacedBy(metrics.itemSpacingDp.dp, Alignment.CenterVertically)
-                    },
-                ) {
-                    leadingButtons()
-                    Box(modifier = Modifier.width(metrics.dividerHeightDp.dp).height(1.dp).background(OpalPalette.BorderHairline))
-                    LazyColumn(
-                        modifier = Modifier.weight(1f, fill = false),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(metrics.itemSpacingDp.dp),
-                    ) {
-                        itemsIndexed(taskbarEntries, key = { _, slot -> slot.appKey }) { index, slot ->
-                            TaskbarAppEntryTile(slot, windows, appTileSize, appIconSize, tileCorner, iconCorner, clampedScale, dockCustom.showRunningDots,
-                                index, hoveredAppIndex, dockPos, onAppHover, onLaunchOrToggleApp, onContextApp,
-                                modifier = Modifier.animateItem(fadeInSpec = tween(DesktopMotion.ENTER),
-                                    placementSpec = tween(DesktopMotion.ENTER, easing = DesktopMotion.Ease), fadeOutSpec = tween(DesktopMotion.EXIT)))
+            val explicit = BarComponentRegistry.explicitDockApps(customLayout)
+            val pinnedKeys = dockPinnedPkgs.toSet()
+            val appKeys = taskbarEntries.map { it.appKey }
+            val appIndices = appKeys.withIndex().associate { it.value to it.index }
+            val regions = BarRegion.entries.map { region ->
+                customLayout.visibleItems(region).filter { it !in required && available(it) }.flatMap { id ->
+                    if (id == "pinned" || BarComponentRegistry.dockAppKey(id) != null) {
+                        BarComponentRegistry.dockAppsForItem(id, explicit, pinnedKeys, appKeys).map { key ->
+                            DockLayoutEntry(BarComponentRegistry.dockAppId(key), id, metrics.appTileDp, appIndices.getValue(key))
                         }
-                    }
-                    if (activeDockWidgets.isNotEmpty()) {
-                        Box(modifier = Modifier.width(metrics.dividerHeightDp.dp).height(1.dp).background(OpalPalette.BorderHairline))
-                        DockWidgetsStripHost(
-                            activeWidgets = activeDockWidgets,
-                            vertical = true,
-                            tileSizeDp = metrics.appTileDp,
-                            spacingDp = metrics.itemSpacingDp,
-                            onOpenControlCenter = onToggleControlCenter,
-                        )
-                    }
-                    Box(modifier = Modifier.width(metrics.dividerHeightDp.dp).height(1.dp).background(OpalPalette.BorderHairline))
-                    trailingButtons()
+                    } else listOf(DockLayoutEntry("component:$id", id,
+                        if (id == "widgets") {
+                            if (isVertical) (metrics.appTileDp*2.35f+10f).coerceIn(102f,136f)
+                            else (metrics.appTileDp*2.75f+12f).coerceIn(124f,156f)
+                        } else maxOf(metrics.leadBtnDp, metrics.navBtnDp, metrics.searchBtnDp)))
+                }
+            }
+            val renderTool: @Composable (String) -> Unit = { id ->
+                when (id) {
+                    "apps" -> GlassDockButton(ChromeGlyph.APPS_GRID, showAppDrawer, leadBtnSize, onClick = onToggleAppDrawer)
+                    "search" -> GlassDockButton(ChromeGlyph.SEARCH, showSpotlight, searchBtnSize, onClick = onOpenSearch)
+                    "control" -> GlassDockSettingButton(showControlCenter, searchBtnSize, onClick = onToggleControlCenter)
+                    "settings" -> GlassDockButton(ChromeGlyph.CONSOLE, dexSettingsActive, navBtnSize, onClick = onToggleDexSettings)
+                    "shelf" -> if (onToggleFileShelf != null) GlassDockButton(ChromeGlyph.FILE_SHELF, showFileShelf, navBtnSize, onClick = onToggleFileShelf)
+                    "keyboard" -> if (onToggleSoftKeyboard != null) GlassDockButton(ChromeGlyph.KEYBOARD, imeActive, navBtnSize, onClick = onToggleSoftKeyboard)
+                    "notification" -> GlassDockNotificationButton(showNotificationCenter, unreadNotificationCount, navBtnSize, onClick = onToggleNotificationCenter)
+                    "tile" -> GlassDockButton(ChromeGlyph.TILE_LEFT, showTiling, navBtnSize, onClick = onToggleTiling)
+                    "desktop" -> GlassDockButton(ChromeGlyph.HOME_DESKTOP, false, navBtnSize, onClick = onShowDesktopToggle)
+                    "expose" -> GlassDockButton(if (stageMode) ChromeGlyph.HOME_DESKTOP else ChromeGlyph.EXPOSE, !stageMode && showExpose, navBtnSize, onClick = onToggleExpose)
+                    "collapse" -> if (onCollapseToOrb != null) GlassDockButton(ChromeGlyph.CHEVRON_DOWN, false, navBtnSize, onClick = onCollapseToOrb)
+                    "widgets" -> DockWidgetsStripHost(activeDockWidgets, isVertical, metrics.appTileDp, metrics.itemSpacingDp, onToggleControlCenter)
+                }
+            }
+            val renderEntry: @Composable (DockLayoutEntry, Modifier) -> Unit = { entry, animation ->
+                if (entry.appIndex >= 0) {
+                    val slot = taskbarEntries[entry.appIndex]
+                    TaskbarAppEntryTile(slot, windows, appTileSize, appIconSize, tileCorner, iconCorner, clampedScale, dockCustom.showRunningDots,
+                        entry.appIndex, hoveredAppIndex, dockPos, onAppHover, onLaunchOrToggleApp, onContextApp, modifier = animation)
+                } else Box(animation) { renderTool(entry.component) }
+            }
+            if (isVertical) {
+                Column(Modifier.then(if (isFloating) Modifier.heightIn(max = 560.dp) else Modifier.fillMaxHeight())
+                    .then(dockSurfaceModifier).padding(horizontal = vPadDp, vertical = hPadDp),
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(metrics.itemSpacingDp.dp)) {
+                    DockLayoutRenderer(regions, true, metrics.itemSpacingDp.dp, Modifier.weight(1f, fill = false), renderEntry)
+                    required.forEach { renderTool(it) }
                 }
             } else {
-                Row(
-                    modifier = Modifier
-                        .then(if (isFloating) Modifier.widthIn(max = metrics.maxWidthDp.dp) else Modifier.fillMaxWidth())
-                        .then(dockSurfaceModifier)
-                        .padding(horizontal = hPadDp, vertical = vPadDp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = if (isFloating) {
-                        Arrangement.spacedBy(metrics.itemSpacingDp.dp)
-                    } else {
-                        Arrangement.spacedBy(metrics.itemSpacingDp.dp, Alignment.CenterHorizontally)
-                    },
-                ) {
-                    leadingButtons()
-                    GlassDockDivider(height = metrics.dividerHeightDp.dp)
-                    LazyRow(
-                        modifier = Modifier.weight(1f, fill = false),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(metrics.itemSpacingDp.dp),
-                    ) {
-                        itemsIndexed(taskbarEntries, key = { _, slot -> slot.appKey }) { index, slot ->
-                            TaskbarAppEntryTile(slot, windows, appTileSize, appIconSize, tileCorner, iconCorner, clampedScale, dockCustom.showRunningDots,
-                                index, hoveredAppIndex, dockPos, onAppHover, onLaunchOrToggleApp, onContextApp,
-                                modifier = Modifier.animateItem(fadeInSpec = tween(DesktopMotion.ENTER),
-                                    placementSpec = tween(DesktopMotion.ENTER, easing = DesktopMotion.Ease), fadeOutSpec = tween(DesktopMotion.EXIT)))
-                        }
-                    }
-                    if (activeDockWidgets.isNotEmpty()) {
-                        GlassDockDivider(height = metrics.dividerHeightDp.dp)
-                        DockWidgetsStripHost(
-                            activeWidgets = activeDockWidgets,
-                            vertical = false,
-                            tileSizeDp = metrics.appTileDp,
-                            spacingDp = metrics.itemSpacingDp,
-                            onOpenControlCenter = onToggleControlCenter,
-                        )
-                    }
-                    GlassDockDivider(height = metrics.dividerHeightDp.dp)
-                    trailingButtons()
+                Row(Modifier.then(if (isFloating) Modifier.widthIn(max = metrics.maxWidthDp.dp) else Modifier.fillMaxWidth())
+                    .then(dockSurfaceModifier).padding(horizontal = hPadDp, vertical = vPadDp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(metrics.itemSpacingDp.dp)) {
+                    DockLayoutRenderer(regions, false, metrics.itemSpacingDp.dp, Modifier.weight(1f, fill = false), renderEntry)
+                    required.forEach { renderTool(it) }
                 }
             }
         }

@@ -129,6 +129,17 @@ object DockAppearancePolicy {
         return (op / DEFAULT_OPACITY).coerceIn(0f, 1f)
     }
 
+    /** Shrink before scrolling without changing the user's saved size. */
+    fun adaptiveScale(requested: Float, appCount: Int, availableLength: Float, compact: Boolean): Float {
+        val scale = clampScale(requested)
+        if (appCount <= 0 || !availableLength.isFinite() || availableLength <= 0f) return scale
+        val metrics = computeMetrics(scale, compact)
+        val reserved = 6 * metrics.navBtnDp + metrics.horizontalPaddingDp * 2
+        val needed = appCount.toFloat() * (metrics.appTileDp + metrics.itemSpacingDp) + reserved
+        if (needed <= availableLength) return scale
+        return (scale * availableLength / needed).coerceIn(minOf(scale, .75f), scale)
+    }
+
     fun computeMetrics(scale: Float, isCompactWidth: Boolean): DockLayoutMetrics {
         val s = clampScale(scale)
         val baseCorner = if (isCompactWidth) 19f else 22f

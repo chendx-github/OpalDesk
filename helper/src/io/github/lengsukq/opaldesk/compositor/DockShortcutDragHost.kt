@@ -276,11 +276,11 @@ internal fun DockShortcutDragHost(
                 desktopLanding = item
             } else {
                 val pins = AppPrefs.getDockPinnedPackages(ctx)
-                val action = DesktopDockDropPolicy.action(target, distance, minDist, enabled && exists, item.appKey in pins, pins.size, AppPrefs.MAX_DOCK_PINNED)
+                val action = DesktopDockDropPolicy.action(target, distance, minDist, enabled && exists, item.appKey in pins, pins.size, Int.MAX_VALUE)
                 val moved = when (action) {
                     DesktopDockDropAction.PIN_AND_REMOVE -> AppPrefs.toggleDockPin(ctx, item.appKey) == AppPrefs.DockPinResult.ADDED
                     DesktopDockDropAction.REMOVE_DUPLICATE -> true
-                    DesktopDockDropAction.FULL -> { Toast.makeText(ctx, ctx.getString(R.string.workspace_dock_limit, AppPrefs.MAX_DOCK_PINNED), Toast.LENGTH_SHORT).show(); false }
+                    DesktopDockDropAction.FULL -> false
                     DesktopDockDropAction.CANCEL -> false
                 }
                 desktopLandingTarget = SpotlightDropTarget.NONE

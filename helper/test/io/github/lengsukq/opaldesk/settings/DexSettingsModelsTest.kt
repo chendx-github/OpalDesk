@@ -70,8 +70,6 @@ class DexSettingsModelsTest {
         assertEquals(DockSizePreset.STANDARD, defaults.sizePreset)
         assertTrue(defaults.floatingStyle)
         assertFalse(defaults.autoHide)
-        assertTrue(defaults.showSearchButton)
-        assertTrue(defaults.showSettingsButton)
         assertTrue(defaults.showRunningApps)
         assertTrue(defaults.showRunningDots)
         assertEquals(DockGlassStyle.BALANCED, defaults.glassStyle)

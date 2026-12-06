@@ -34,8 +34,6 @@ data class DockCustomizationConfig(
     val floatingStyle: Boolean = true,
     val autoHide: Boolean = false,
     val autoHideDelaySec: Int = io.github.lengsukq.opaldesk.compositor.DockAppearancePolicy.DEFAULT_AUTO_HIDE_DELAY_SEC,
-    val showSearchButton: Boolean = true,
-    val showSettingsButton: Boolean = true,
     val showRunningApps: Boolean = true,
     val showRunningDots: Boolean = true,
     val glassStyle: DockGlassStyle = DockGlassStyle.BALANCED,
@@ -72,7 +70,6 @@ data class DockCustomizationConfig(
  * Emits live updates through [observe] so the taskbar and preview bar update immediately.
  */
 object DockCustomizationStore {
-    const val MAX_DOCK_WIDGETS = 6
 
     private const val PREFS_NAME = "opaldesk_dock_customization_prefs"
     private const val KEY_SIZE_PRESET = "dock_size_preset"
@@ -80,8 +77,6 @@ object DockCustomizationStore {
     private const val KEY_FLOATING_STYLE = "dock_floating_style"
     private const val KEY_AUTO_HIDE = "dock_auto_hide"
     private const val KEY_AUTO_HIDE_DELAY_SEC = "dock_auto_hide_delay_sec"
-    private const val KEY_SHOW_SEARCH = "dock_show_search_button"
-    private const val KEY_SHOW_SETTINGS = "dock_show_settings_button"
     private const val KEY_SHOW_RUNNING_APPS = "dock_show_running_apps"
     private const val KEY_SHOW_RUNNING_DOTS = "dock_show_running_dots"
     private const val KEY_GLASS_STYLE = "dock_glass_style"
@@ -201,7 +196,7 @@ object DockCustomizationStore {
         if (normalized.isEmpty()) return false
         var added = false
         update(context) { cur ->
-            val next = applyDockWidgetToggle(cur.dockWidgetIds, normalized, MAX_DOCK_WIDGETS)
+            val next = applyDockWidgetToggle(cur.dockWidgetIds, normalized)
             added = normalized in next
             cur.copy(dockWidgetIds = next)
         }
@@ -212,7 +207,7 @@ object DockCustomizationStore {
     fun applyDockWidgetToggle(
         currentIds: List<String>,
         widgetId: String,
-        maxSlots: Int = MAX_DOCK_WIDGETS,
+        maxSlots: Int = Int.MAX_VALUE,
     ): List<String> {
         val clean = currentIds.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
         val target = widgetId.trim()
@@ -265,7 +260,6 @@ object DockCustomizationStore {
             .map { it.trim() }
             .filter { it.isNotEmpty() }
             .distinct()
-            .take(MAX_DOCK_WIDGETS)
         val rawFraction = p.getFloat(KEY_ORB_VERTICAL_FRACTION, 0.72f)
         val safeFraction = if (rawFraction.isFinite()) rawFraction.coerceIn(0.10f, 0.90f) else 0.72f
         val rawOrbOpacity = p.getFloat(KEY_ORB_OPACITY, 0.86f)
@@ -278,8 +272,6 @@ object DockCustomizationStore {
             autoHideDelaySec = io.github.lengsukq.opaldesk.compositor.DockAppearancePolicy.clampAutoHideDelaySec(
                 p.getInt(KEY_AUTO_HIDE_DELAY_SEC, io.github.lengsukq.opaldesk.compositor.DockAppearancePolicy.DEFAULT_AUTO_HIDE_DELAY_SEC),
             ),
-            showSearchButton = p.getBoolean(KEY_SHOW_SEARCH, true),
-            showSettingsButton = p.getBoolean(KEY_SHOW_SETTINGS, true),
             showRunningApps = p.getBoolean(KEY_SHOW_RUNNING_APPS, true),
             showRunningDots = p.getBoolean(KEY_SHOW_RUNNING_DOTS, true),
             glassStyle = glassStyle,
@@ -301,12 +293,10 @@ object DockCustomizationStore {
             .putBoolean(KEY_FLOATING_STYLE, config.floatingStyle)
             .putBoolean(KEY_AUTO_HIDE, config.autoHide)
             .putInt(KEY_AUTO_HIDE_DELAY_SEC, config.clampedAutoHideDelaySec())
-            .putBoolean(KEY_SHOW_SEARCH, config.showSearchButton)
-            .putBoolean(KEY_SHOW_SETTINGS, config.showSettingsButton)
             .putBoolean(KEY_SHOW_RUNNING_APPS, config.showRunningApps)
             .putBoolean(KEY_SHOW_RUNNING_DOTS, config.showRunningDots)
             .putString(KEY_GLASS_STYLE, config.glassStyle.name)
-            .putString(KEY_DOCK_WIDGET_IDS, config.dockWidgetIds.distinct().take(MAX_DOCK_WIDGETS).joinToString(","))
+            .putString(KEY_DOCK_WIDGET_IDS, config.dockWidgetIds.distinct().joinToString(","))
             .putBoolean(KEY_ORB_MODE, config.orbMode)
             .putBoolean(KEY_ORB_SNAP_TO_EDGE, config.orbSnapToEdge)
             .putBoolean(KEY_ORB_HOVER_EXPAND, config.orbHoverExpand)

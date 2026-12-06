@@ -14,6 +14,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import io.github.lengsukq.opaldesk.bar.BarKind
+import io.github.lengsukq.opaldesk.bar.BarLayoutStore
+import io.github.lengsukq.opaldesk.bar.BarComponentRegistry
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -32,6 +37,8 @@ import io.github.lengsukq.opaldesk.prefs.DockPosition
 import io.github.lengsukq.opaldesk.prefs.DockSizePreset
 import io.github.lengsukq.opaldesk.ui.ChromeGlyph
 import io.github.lengsukq.opaldesk.ui.OpalGlyphIcon
+import io.github.lengsukq.opaldesk.ui.OpalBrandIcon
+import io.github.lengsukq.opaldesk.bar.TopBarAppearanceStore
 import io.github.lengsukq.opaldesk.ui.OpalPalette
 import io.github.lengsukq.opaldesk.ui.OpalStatusBadge
 import io.github.lengsukq.opaldesk.ui.OpalSwitchRow
@@ -93,6 +100,8 @@ internal fun DexDockLivePreviewCard(
     topBarVisible: Boolean,
     isZh: Boolean,
 ) {
+    val layouts by BarLayoutStore.observe(LocalContext.current).collectAsState()
+    val dockItems = (layouts[BarKind.DOCK] ?: BarComponentRegistry.default(BarKind.DOCK)).visibleItems()
     val isDark = OpalPalette.isDark
     val effectivePos = DockCustomizationStore.resolveEffectivePosition(
         position = config.position,
@@ -251,13 +260,13 @@ internal fun DexDockLivePreviewCard(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterHorizontally),
                         ) {
-                            if (config.showSearchButton) {
+                            if ("search" in dockItems) {
                                 MiniDockTile(iconSize, Color(0xFF0A84FF), ChromeGlyph.SEARCH, showDot = false)
                             }
-                            if (config.showSettingsButton) {
+                            if ("control" in dockItems) {
                                 MiniDockTile(iconSize, Color(0xFF64748B), ChromeGlyph.CONTROL_CENTER, showDot = false)
                             }
-                            if (config.showRunningApps) {
+                            if ("pinned" in dockItems && config.showRunningApps) {
                                 MiniDockTile(iconSize, Color(0xFF30D158), ChromeGlyph.HOME_DESKTOP, showDot = config.showRunningDots)
                                 MiniDockTile(iconSize, Color(0xFFFF9F0A), ChromeGlyph.EXPOSE, showDot = config.showRunningDots)
                                 MiniDockTile(iconSize, Color(0xFFFF375F), ChromeGlyph.MIC, showDot = false)
@@ -276,6 +285,7 @@ private fun MiniTopBarPreviewStrip(
     isDark: Boolean,
     modifier: Modifier = Modifier,
 ) {
+    val appearance by TopBarAppearanceStore.observe(LocalContext.current).collectAsState()
     val barBg = if (isDark) Color(0xD4121928) else Color(0xD8F8FAFF)
     val barLine = if (isDark) Color.White.copy(alpha = 0.14f) else Color(0x1E0F172A)
     Row(
@@ -292,18 +302,16 @@ private fun MiniTopBarPreviewStrip(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
-            Box(
-                modifier = Modifier
-                    .size(5.dp)
-                    .clip(CircleShape)
-                    .background(OpalPalette.AccentEmerald),
-            )
-            OpalText(
-                text = "OpalDesk",
-                fontSize = 8.5.sp,
-                fontWeight = FontWeight.Bold,
-                color = OpalPalette.TextPrimary,
-            )
+            OpalBrandIcon(modifier = Modifier.size(10.dp))
+            if (appearance.title.isNotBlank()) {
+                OpalText(
+                    text = appearance.title,
+                    fontSize = 8.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = OpalPalette.TextPrimary,
+                    maxLines = 1,
+                )
+            }
         }
         Row(
             verticalAlignment = Alignment.CenterVertically,

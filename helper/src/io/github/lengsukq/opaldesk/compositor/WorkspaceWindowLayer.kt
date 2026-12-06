@@ -530,7 +530,7 @@ internal fun BoxScope.WorkspaceWindowLayer(
             onToggleTiling = { if (!ui.stage.busy) ui.toggleTilingPopover(PopoverAnchorSource.DOCK) },
             modifier = Modifier.zIndex(10_010f),
         )
-    } else if (!ui.stageRequested && fullscreenWin == null && TopMenuBarPolicy.shouldShowHiddenDockPill(dockVisible, topBarVisible)) {
+    } else if (fullscreenWin == null && TopMenuBarPolicy.shouldShowHiddenDockPill(dockVisible, topBarVisible)) {
         HiddenDockQuickPill(
             stageEnabled = ui.stageRequested,
             stageAvailable = status.connected && !ui.stage.busy,
@@ -550,6 +550,10 @@ internal fun BoxScope.WorkspaceWindowLayer(
                 ui.controlCenterInitialTab = 0
                 ui.showControlCenter = next
             },
+            onOpenSettings = {
+                ui.dismissAllPopovers()
+                ui.openDexSettings(io.github.lengsukq.opaldesk.settings.DexSettingsCategory.DOCK)
+            },
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .padding(bottom = 10.dp)
@@ -562,6 +566,7 @@ internal fun BoxScope.WorkspaceWindowLayer(
 private fun HiddenDockQuickPill(
     onOpenApps: () -> Unit,
     onOpenControlCenter: () -> Unit,
+    onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
     stageEnabled: Boolean = false,
     stageAvailable: Boolean = true,
@@ -592,6 +597,12 @@ private fun HiddenDockQuickPill(
             glyph = ChromeGlyph.CONTROL_CENTER,
             contentDescription = stringResource(R.string.taskbar_cc_title),
             onClick = onOpenControlCenter,
+        )
+        OpalTopPillDivider()
+        OpalTopPillIconButton(
+            glyph = ChromeGlyph.CONSOLE,
+            contentDescription = stringResource(R.string.taskbar_cc_dex_settings),
+            onClick = onOpenSettings,
         )
         if (stageAvailable) {
             OpalTopPillDivider()
