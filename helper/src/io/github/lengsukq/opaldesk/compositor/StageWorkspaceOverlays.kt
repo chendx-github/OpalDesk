@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -108,7 +109,9 @@ private fun StageVacancyPicker(slot: WindowRect, apps: List<InstalledAppEntry>, 
             OpalGlyphButton(ChromeGlyph.CLOSE, size = if (compact) 22.dp else 26.dp, onClick = onDismiss)
         }
         if (height >= 160.dp) OpalTextInput(value = search, onValueChange = onSearch, placeholder = if (zh) "搜索应用" else "Search apps", modifier = Modifier.fillMaxWidth())
-        LazyVerticalGrid(columns = GridCells.Adaptive(if (compact) 52.dp else 82.dp), modifier = Modifier.weight(1f),
+        val gridState = rememberLazyGridState()
+        LazyVerticalGrid(columns = GridCells.Adaptive(if (compact) 52.dp else 82.dp),
+            state = gridState, modifier = Modifier.weight(1f).desktopMouseWheel(gridState),
             verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 8.dp),
             horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 8.dp)) {
             items(apps, key = { it.appKey }) { app ->

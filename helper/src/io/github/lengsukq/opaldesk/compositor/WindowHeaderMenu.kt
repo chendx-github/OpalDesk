@@ -23,7 +23,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
+import io.github.lengsukq.opaldesk.ui.desktopVerticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -137,7 +137,7 @@ internal fun WindowHeaderMenu(
             )
             .pointerInput(Unit) { detectTapGestures {} }
             .padding(6.dp)
-            .verticalScroll(rememberScrollState()),
+            .desktopVerticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         request.actions.forEach { action ->

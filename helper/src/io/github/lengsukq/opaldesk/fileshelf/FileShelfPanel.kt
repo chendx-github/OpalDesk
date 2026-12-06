@@ -8,6 +8,7 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -102,7 +103,9 @@ internal fun FileShelfOverlay(
                 color = OpalPalette.TextSecondary, fontSize = 12.sp)
             if (files.isNotEmpty()) OpalTextInput(value = search, onValueChange = { search = it },
                 placeholder = stringResource(R.string.file_shelf_search), modifier = Modifier.fillMaxWidth())
-            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 228.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            val shelfListState = rememberLazyListState()
+            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 228.dp).desktopMouseWheel(shelfListState),
+                state = shelfListState, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 items(files.filter { search.isBlank() || it.name.contains(search, true) || it.mime.contains(search, true) }, key = { it.id }) { file ->
                     var handleOrigin by remember { mutableStateOf(Offset.Zero) }
                     Row(Modifier.fillMaxWidth()

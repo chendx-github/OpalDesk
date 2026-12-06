@@ -6,7 +6,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
+import io.github.lengsukq.opaldesk.ui.desktopVerticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,7 +69,7 @@ internal fun WidgetConfigEditor(
             OpalText(tr("编辑小组件", "Edit Widget"), fontSize = 16.sp, fontWeight = FontWeight.Bold)
             OpalText(if (isZh) spec.titleZh else spec.titleEn, fontSize = 12.sp, color = OpalPalette.TextSecondary)
             Spacer(Modifier.height(8.dp))
-            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+            Column(Modifier.weight(1f, fill = false).desktopVerticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(9.dp)) {
                 OpalSwitchRow(tr("紧凑样式", "Compact style"), tr("减少辅助信息，保留核心操作", "Show essential content"), config.optBoolean("compactStyle", false), { bool("compactStyle", it) })
                 OpalText(tr("卡片透明度", "Card opacity"), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)

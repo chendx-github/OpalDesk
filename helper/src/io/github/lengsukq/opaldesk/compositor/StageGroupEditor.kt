@@ -4,7 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import io.github.lengsukq.opaldesk.ui.desktopVerticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -32,7 +32,7 @@ internal fun StageGroupEditor(group: StageTaskGroup, appCount: Int, busy: Boolea
         .liquidGlassSurface(OpalShapes.panel, fill = OpalPalette.SolidPopoverFill,
             rim = OpalPalette.LiquidGlassRim, elevation = 16.dp)
         .pointerInput(Unit) { detectTapGestures {} }
-        .verticalScroll(rememberScrollState()).padding(14.dp),
+        .desktopVerticalScroll(rememberScrollState()).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Box(Modifier.size(40.dp).clip(OpalShapes.control)

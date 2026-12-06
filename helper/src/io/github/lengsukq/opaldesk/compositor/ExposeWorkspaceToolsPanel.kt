@@ -16,7 +16,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
+import io.github.lengsukq.opaldesk.ui.desktopVerticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -74,7 +74,7 @@ internal fun ExposeWorkspaceToolsPanel(
                 indication = null,
                 onClick = {},
             )
-            .verticalScroll(rememberScrollState())
+            .desktopVerticalScroll(rememberScrollState())
             .padding(horizontal = if (isCompactWidth) 14.dp else 18.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {

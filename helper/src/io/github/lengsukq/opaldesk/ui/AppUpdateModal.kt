@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -152,7 +151,7 @@ fun AppUpdateModal(
                     indication = null,
                     interactionSource = remember { MutableInteractionSource() },
                 ) {}
-                .verticalScroll(rememberScrollState())
+                .desktopVerticalScroll(rememberScrollState())
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
@@ -208,7 +207,7 @@ fun AppUpdateModal(
                         .clip(RoundedCornerShape(14.dp))
                         .background(OpalPalette.ChipFill)
                         .border(0.75.dp, OpalPalette.BorderHairline, RoundedCornerShape(14.dp))
-                        .verticalScroll(rememberScrollState())
+                        .desktopVerticalScroll(rememberScrollState())
                         .padding(12.dp),
                 ) {
                     OpalText(

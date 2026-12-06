@@ -48,7 +48,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
+import io.github.lengsukq.opaldesk.ui.desktopVerticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -351,7 +351,7 @@ private fun DexSettingsDualPaneLayout(
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .verticalScroll(navScroll),
+                    .desktopVerticalScroll(navScroll),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 DexSettingResultList(searchResults, isZh, onSelectResult)
@@ -398,7 +398,7 @@ private fun DexSettingsDualPaneLayout(
                 Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     SettingsPageHeader(page, isZh)
                     Column(
-                        modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(detailScroll),
+                        modifier = Modifier.weight(1f).fillMaxWidth().desktopVerticalScroll(detailScroll),
                         verticalArrangement = Arrangement.spacedBy(14.dp),
                         content = { detailContent(page) },
                     )
@@ -464,7 +464,7 @@ private fun DexSettingsPhoneLayout(
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .verticalScroll(listScroll),
+                    .desktopVerticalScroll(listScroll),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 DexSettingResultList(searchResults, isZh, onSelectResult)
@@ -520,7 +520,7 @@ private fun DexSettingsPhoneLayout(
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .verticalScroll(detailScroll),
+                    .desktopVerticalScroll(detailScroll),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 content = { detailContent(selectedCategory) },
             )

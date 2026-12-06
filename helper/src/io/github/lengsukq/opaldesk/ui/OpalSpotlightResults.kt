@@ -117,7 +117,7 @@ internal fun SpotlightResultsList(
 ) {
     LazyColumn(
         state = listState,
-        modifier = modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+        modifier = modifier.padding(horizontal = 10.dp, vertical = 8.dp).desktopMouseWheel(listState),
         verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         items(

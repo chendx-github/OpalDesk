@@ -33,6 +33,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import io.github.lengsukq.opaldesk.ui.desktopMouseWheel
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -373,7 +375,10 @@ internal fun ExposeWindowSwitcherOverlay(
                             }
                         }
                     } else {
+                        val gridState = rememberLazyGridState()
                         LazyVerticalGrid(
+                            state = gridState,
+                            modifier = Modifier.desktopMouseWheel(gridState),
                             columns = GridCells.Adaptive(minSize = if (isCompactWidth) 180.dp else 276.dp),
                             verticalArrangement = Arrangement.spacedBy(16.dp),
                             horizontalArrangement = Arrangement.spacedBy(16.dp),

@@ -11,7 +11,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
-import androidx.compose.foundation.horizontalScroll
+import io.github.lengsukq.opaldesk.ui.desktopHorizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,7 +26,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
+import io.github.lengsukq.opaldesk.ui.desktopVerticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -101,7 +101,7 @@ fun WindowTilingPopover(
                 elevation = 26.dp,
             )
             .pointerInput(Unit) { detectTapGestures {} }
-            .verticalScroll(rememberScrollState())
+            .desktopVerticalScroll(rememberScrollState())
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -372,7 +372,7 @@ fun DesktopWallpaperContextMenu(
                 elevation = 24.dp,
             )
             .pointerInput(Unit) { detectTapGestures {} }
-            .verticalScroll(rememberScrollState())
+            .desktopVerticalScroll(rememberScrollState())
             .padding(8.dp),
     ) {
         OpalText(
@@ -686,7 +686,7 @@ fun FullscreenExitOverlay(
                         rim = OpalPalette.LiquidGlassRim,
                         elevation = 20.dp,
                     )
-                    .horizontalScroll(rememberScrollState())
+                    .desktopHorizontalScroll(rememberScrollState())
                     .padding(horizontal = 11.dp, vertical = 5.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),

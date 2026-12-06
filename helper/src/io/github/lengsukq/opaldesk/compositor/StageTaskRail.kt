@@ -23,8 +23,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.horizontalScroll
+import io.github.lengsukq.opaldesk.ui.desktopVerticalScroll
+import io.github.lengsukq.opaldesk.ui.desktopHorizontalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -236,11 +236,11 @@ internal fun StageTaskRail(ui: WorkspaceUiState, scene: CompositorScene, connect
                 else translationX = (1f - slide) * railWidth.toPx() * if (towardRight) 1f else -1f
             }.onGloballyPositioned { if (!collapsed) ui.stage.railBounds = it.boundsInRoot() }
             if (topRail) {
-                Row(railModifier.height(82.dp).horizontalScroll(rememberScrollState()),
+                Row(railModifier.height(82.dp).desktopHorizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                     verticalAlignment = Alignment.CenterVertically) { railContent() }
             } else {
-                Column(railModifier.verticalScroll(rememberScrollState()),
+                Column(railModifier.desktopVerticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                     horizontalAlignment = Alignment.CenterHorizontally) { railContent() }
             }
