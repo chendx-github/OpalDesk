@@ -549,6 +549,7 @@ fun ConsoleDashboardTab(
         UpgradeReactivateTipCard(
             connected = status.connected,
             onOpenActivation = onOpenActivation,
+            restartRequired = status.restartRequired,
         )
 
         // 5b. Compact Frequently Asked Questions (FAQ) Quick Entry

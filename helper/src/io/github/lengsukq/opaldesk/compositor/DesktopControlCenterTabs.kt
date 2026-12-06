@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -233,6 +235,8 @@ internal fun ControlCenterDisplayTab(
     onToggleAutoBlackout: (Boolean) -> Unit,
     onSelectUiScale: (Float) -> Unit,
     onSelectMouseTarget: (Int) -> Unit,
+    inputRescueActive: Boolean = false,
+    onToggleInputRescue: (() -> Unit)? = null,
 ) {
     val effActualHz = actualRefreshHz.coerceAtLeast(24)
     val effMaxHz = maxSupportedRefreshHz.coerceAtLeast(effActualHz)
@@ -396,6 +400,27 @@ internal fun ControlCenterDisplayTab(
                     selectedIndex = mouseTargetMode.coerceIn(AppPrefs.MOUSE_TARGET_LOCAL, AppPrefs.MOUSE_TARGET_EXTERNAL),
                     onSelect = onSelectMouseTarget,
                 )
+                if (onToggleInputRescue != null) {
+                    val rescue by io.github.lengsukq.opaldesk.external.ExternalInputRescue.session.collectAsState()
+                    val phase = rescue?.phase
+                    OpalButton(
+                        label = stringResource(if (inputRescueActive) R.string.input_rescue_restore else R.string.input_rescue_start),
+                        compact = true,
+                        filled = inputRescueActive,
+                        enabled = phase != io.github.lengsukq.opaldesk.external.ExternalInputRescue.Phase.RESTORING,
+                        onClick = onToggleInputRescue,
+                    )
+                    OpalText(
+                        when (phase) {
+                            io.github.lengsukq.opaldesk.external.ExternalInputRescue.Phase.SWITCHING -> stringResource(R.string.input_rescue_switching)
+                            io.github.lengsukq.opaldesk.external.ExternalInputRescue.Phase.RESTORING -> stringResource(R.string.input_rescue_restoring)
+                            io.github.lengsukq.opaldesk.external.ExternalInputRescue.Phase.ACTIVE -> stringResource(R.string.input_rescue_countdown, rescue?.remainingSeconds ?: 0)
+                            null -> stringResource(R.string.input_rescue_hint)
+                        },
+                        fontSize = 11.sp,
+                        color = OpalPalette.TextSecondary,
+                    )
+                }
 
                 if (!isRemoteCast) {
                     Box(modifier = Modifier.fillMaxWidth().height(0.75.dp).background(OpalPalette.DividerColor))

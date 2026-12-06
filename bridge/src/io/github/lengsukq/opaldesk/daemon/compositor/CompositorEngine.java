@@ -29,6 +29,7 @@ import java.util.function.IntConsumer;
 public final class CompositorEngine {
     /** Both launch paths rejected a fresh task; unlike -1, this is not an unverified task lookup. */
     public static final int LAUNCH_REJECTED = -2;
+    static final long WIDGET_ACTION_WAIT_MS = 6000L;
 
     /** Immutable {@code (pkg, userId)} pair identifying a managed window's app instance. */
     public static final class WindowAppTarget {
@@ -237,6 +238,17 @@ public final class CompositorEngine {
     public int openOrFocusWindow(
             String pkg, String activityClass, int userId, int requestedProfileCode,
             int reqLeft, int reqTop, int reqRight, int reqBottom, boolean independent) {
+        return openOrFocusWindow(pkg, activityClass, userId, requestedProfileCode, reqLeft, reqTop, reqRight, reqBottom, independent, false);
+    }
+
+    /** Allocate/focus a normal managed window, but let the original widget action start its task. */
+    public int prepareWidgetActionWindow(String pkg, int userId) {
+        return openOrFocusWindow(pkg, "", userId, BridgeProtocol.PROFILE_AUTO, 0, 0, 0, 0, false, true);
+    }
+
+    private int openOrFocusWindow(
+            String pkg, String activityClass, int userId, int requestedProfileCode,
+            int reqLeft, int reqTop, int reqRight, int reqBottom, boolean independent, boolean widgetAction) {
         if (PackagePolicy.isBlockedWindowPkg(pkg)) return -1;
         int safeUserId = Math.max(0, userId);
         String safeCls = PackagePolicy.isValidClassName(activityClass) ? activityClass : "";
@@ -249,6 +261,12 @@ public final class CompositorEngine {
         synchronized (lock) {
             WindowSession existing = independent ? null : findByPackageAndUserLocked(pkg, safeUserId);
             if (existing != null) {
+                if (widgetAction) {
+                    existing.widgetActionUntilMs = now + WIDGET_ACTION_WAIT_MS;
+                    existing.lastLaunchAtMs = now;
+                    existing.emptyDisplayTicks = 0;
+                    existing.emptySinceMs = 0L;
+                }
                 boolean wasHidden = existing.isMinimized() || existing.isHibernated();
                 boolean clsChanged = !safeCls.isEmpty() && !safeCls.equals(existing.activityClass);
                 if (clsChanged) {
@@ -341,6 +359,10 @@ public final class CompositorEngine {
                     spec[0], spec[1], spec[2], now);
             created.presentation = initialPres;
             created.independentTask = independent;
+            if (widgetAction) {
+                created.widgetActionUntilMs = now + WIDGET_ACTION_WAIT_MS;
+                created.widgetActionOnly = true;
+            }
             if (independent) {
                 for (WindowSession sibling : sessionsById.values()) {
                     if (sibling.matchesApp(pkg, safeUserId)) sibling.independentTask = true;
@@ -364,7 +386,7 @@ public final class CompositorEngine {
         if (surface == null) return -1;
         String pkgToLaunch, clsToLaunch;
         int userIdToLaunch, prevTaskId, assignedDisplayId;
-        boolean reusedExistingLease, forceExplicitLaunch, independentTask;
+        boolean reusedExistingLease, forceExplicitLaunch, independentTask, waitForWidgetAction;
 
         synchronized (lock) {
             WindowSession ws = sessionsById.get(windowId);
@@ -418,8 +440,13 @@ public final class CompositorEngine {
             independentTask = ws.independentTask;
             forceExplicitLaunch = ws.pendingActivitySwitch;
             ws.pendingActivitySwitch = false;
+            waitForWidgetAction = ws.widgetActionOnly || ws.widgetActionUntilMs > nowMs;
             markDirtyAndNotifyLocked();
         }
+
+        // Never pre-launch an app homepage or force-stop a package for a widget click:
+        // either operation could invalidate the original PendingIntent.
+        if (waitForWidgetAction) return assignedDisplayId;
 
         int existingTopTid = (reusedExistingLease && !forceExplicitLaunch)
                 ? runtimeBridge.findTopVisibleTaskIdOnDisplay(assignedDisplayId, pkgToLaunch, userIdToLaunch) : -1;
@@ -628,7 +655,7 @@ public final class CompositorEngine {
                         pkgToClose = ws.pkg;
                         closeUserId = ws.userId;
                     }
-                    if (forceStopOnClose && !ws.independentTask && ws.pkg != null && !ws.pkg.isEmpty()
+                    if (forceStopOnClose && !ws.widgetActionOnly && !ws.independentTask && ws.pkg != null && !ws.pkg.isEmpty()
                             && !PackagePolicy.shouldSkipForceStopOnClose(ws.pkg)) {
                         boolean hasOther = false;
                         for (WindowSession other : sessionsById.values()) {

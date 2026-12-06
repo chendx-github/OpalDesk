@@ -1227,4 +1227,16 @@
     <string name="stage_template_choose_profile">选择应用身份</string>
     <string name="stage_template_choose_profile_desc">请选择 %1$s 在本机对应的应用身份（来源用户 %2$d）。不同设备的用户编号可能不同。</string>
     <string name="stage_template_primary">主用户</string>
+    <string name="input_rescue_start">临时控制手机</string>
+    <string name="input_rescue_restore">恢复桌面输入</string>
+    <string name="input_rescue_hint">唤醒手机并临时切换实体键鼠，2 分钟后自动恢复原设置。</string>
+    <string name="input_rescue_unavailable">暂时无法切换输入，请检查连接。</string>
+    <string name="input_rescue_switching">正在切换输入…</string>
+    <string name="input_rescue_restoring">正在恢复输入…</string>
+    <string name="input_rescue_countdown">%1$d 秒后恢复</string>
+    <string name="input_rescue_restored">已恢复原输入路由。</string>
+    <string name="engine_upgrade_title">引擎需要更新</string>
+    <string name="engine_upgrade_message">当前运行的引擎与安装包内置版本不一致，重新激活前部分新功能可能无法使用。重新激活会中断已打开的窗口及投屏会话，请先保存工作。</string>
+    <string name="engine_upgrade_reactivate">重新激活引擎</string>
+    <string name="engine_upgrade_later">稍后处理</string>
 </resources>

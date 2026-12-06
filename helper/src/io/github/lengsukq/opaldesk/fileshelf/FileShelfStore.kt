@@ -105,7 +105,6 @@ internal object FileShelfStore {
         lock.withLock {
             loadLocked(app)
             pruneLocked(app)
-            pruneLocked(app)
             var added = 0
             for ((index, uri) in uris.distinct().take(FileShelfPolicy.MAX_ITEMS).withIndex()) {
                 coroutineContext.ensureActive()

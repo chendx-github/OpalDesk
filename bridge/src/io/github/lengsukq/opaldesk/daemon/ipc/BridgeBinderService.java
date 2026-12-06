@@ -119,7 +119,7 @@ public final class BridgeBinderService extends Binder {
                     reply.writeInt(config.getCanvasDpi());
                     reply.writeInt(config.getTargetFps());
                     reply.writeInt(config.getWindowDpiScalePct());
-                    reply.writeInt(config.getMouseTargetMode());
+                    reply.writeInt(mouseRouter != null ? mouseRouter.getEffectiveMouseTargetMode() : config.getMouseTargetMode());
                     reply.writeInt(mouseRouter != null ? mouseRouter.getBoundMouseCount() : 0);
                     reply.writeInt(mouseRouter != null ? mouseRouter.getConnectedMouseCount() : 0);
                     reply.writeInt(mouseRouter != null ? mouseRouter.getBoundDisplayId() : -1);
@@ -130,7 +130,38 @@ public final class BridgeBinderService extends Binder {
                     reply.writeInt(config.getAudioRouteMode());
                     reply.writeInt(config.getWindowSupersampleMode());
                     reply.writeInt(config.isForcePhoneSpeaker() ? 1 : 0);
+                    // Optional trailing field: old clients ignore it and new clients
+                    // distinguish an old daemon from one with an unavailable fingerprint.
+                    reply.writeString(io.github.lengsukq.opaldesk.daemon.util.DaemonBuildIdentity.sha256());
                 }
+                return true;
+            }
+            case BridgeProtocol.TX_RELEASE_LOCAL_INPUT: {
+                inputRouter.releaseLocalInputSequences();
+                if (reply != null) reply.writeInt(1);
+                return true;
+            }
+            case BridgeProtocol.TX_PREPARE_WIDGET_ACTION: {
+                String provider = data.readString();
+                android.content.IntentSender sender = data.readInt() != 0
+                        ? android.content.IntentSender.CREATOR.createFromParcel(data) : null;
+                int windowId = -1;
+                int callerUser = HelperPackageResolver.extractUserIdFromUid(Binder.getCallingUid());
+                long identity = Binder.clearCallingIdentity();
+                try {
+                    if (callerUser >= 0 && sender != null && !DaemonConfig.PackagePolicy.isBlockedWindowPkg(provider)
+                            && provider.equals(sender.getCreatorPackage())
+                            && HelperPackageResolver.extractUserIdFromUid(sender.getCreatorUid()) == callerUser
+                            && io.github.lengsukq.opaldesk.daemon.platform.WidgetIntentKind.isActivity(
+                                    services == null ? null : services.iActivityManager, sender)) {
+                        windowId = compositor.prepareWidgetActionWindow(provider, callerUser);
+                    }
+                } catch (RuntimeException unavailable) {
+                    // The provider or the original token may have become unavailable.
+                } finally {
+                    Binder.restoreCallingIdentity(identity);
+                }
+                if (reply != null) reply.writeInt(windowId);
                 return true;
             }
             case BridgeProtocol.TX_GET_SCENE_SNAPSHOT: {
@@ -285,7 +316,16 @@ public final class BridgeBinderService extends Binder {
                 int scanCode = (data.dataAvail() >= 4) ? data.readInt() : 0;
                 int repeatCount = (data.dataAvail() >= 4) ? data.readInt() : 0;
                 WindowSession ws = compositor.getWindowSnapshot(winId);
-                boolean ok = inputRouter.injectWindowKey(ws, action, keyCode, metaState, deviceId, scanCode, repeatCount);
+                boolean ok;
+                if (data.dataAvail() >= 8) {
+                    int displayId = data.readInt();
+                    int taskId = data.readInt();
+                    String uniqueId = data.dataAvail() > 0 ? data.readString() : "";
+                    ok = inputRouter.injectGuardedWindowKey(ws, action, keyCode, metaState,
+                            deviceId, scanCode, repeatCount, displayId, taskId, uniqueId == null ? "" : uniqueId);
+                } else {
+                    ok = inputRouter.injectWindowKey(ws, action, keyCode, metaState, deviceId, scanCode, repeatCount);
+                }
                 if (ok && ws != null && keyCode == KeyEvent.KEYCODE_BACK && action == KeyEvent.ACTION_UP) {
                     compositor.notifyBackSent(ws.windowId);
                 }
@@ -488,8 +528,15 @@ public final class BridgeBinderService extends Binder {
             case BridgeProtocol.TX_SET_MOUSE_TARGET: {
                 int targetMode = data.readInt();
                 int externalDisplayId = data.readInt();
+                boolean persist = data.dataAvail() < 4 || data.readInt() != 0;
+                if (mouseRouter != null &&
+                        (targetMode == BridgeProtocol.MOUSE_TARGET_LOCAL || targetMode == BridgeProtocol.MOUSE_TARGET_EXTERNAL)
+                        && mouseRouter.getEffectiveMouseTargetMode() != targetMode) {
+                    inputRouter.releaseLocalInputSequences();
+                    inputRouter.releaseAllHeldKeys();
+                }
                 int boundCount = (mouseRouter != null)
-                        ? mouseRouter.setMouseTarget(targetMode, externalDisplayId)
+                        ? mouseRouter.setMouseTarget(targetMode, externalDisplayId, persist)
                         : 0;
                 if (reply != null) {
                     reply.writeInt(1);

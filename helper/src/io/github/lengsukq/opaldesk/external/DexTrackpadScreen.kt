@@ -103,6 +103,11 @@ fun DexTrackpadScreen(
     val sensitivity by AppPrefs.trackpadSensitivityFlow.collectAsState()
     val wallpaperPreset by AppPrefs.wallpaperPresetFlow.collectAsState()
     val mouseTarget by AppPrefs.mouseTargetFlow.collectAsState()
+    val rescueSession by ExternalInputRescue.session.collectAsState()
+    val externalSession by ExternalTrackpadBridge.sessionFlow.collectAsState()
+    val rescueActive = rescueSession?.displayId == externalDisplayId &&
+        rescueSession?.epoch == ExternalTrackpadBridge.currentSessionEpoch()
+    val effectiveMouseTarget = if (rescueActive) status.mouseTargetMode else mouseTarget
     var oledDimMode by remember { mutableStateOf(false) }
     var leftButtonHeld by remember { mutableStateOf(false) }
     var rightButtonHeld by remember { mutableStateOf(false) }
@@ -263,7 +268,7 @@ fun DexTrackpadScreen(
                         onSelect = { next -> AppPrefs.setExternalOverscanPct(ctx, next) },
                     )
                 }
-                val mouseOnExternal = mouseTarget == AppPrefs.MOUSE_TARGET_EXTERNAL
+                val mouseOnExternal = effectiveMouseTarget == AppPrefs.MOUSE_TARGET_EXTERNAL
                 val mousePillShape = RoundedCornerShape(14.dp)
                 Row(
                     modifier = Modifier
@@ -283,7 +288,7 @@ fun DexTrackpadScreen(
                         AppPrefs.MOUSE_TARGET_LOCAL to stringResource(R.string.trackpad_target_local),
                         AppPrefs.MOUSE_TARGET_EXTERNAL to stringResource(R.string.trackpad_target_cast),
                     ).forEach { (mode, lbl) ->
-                        val active = mouseTarget == mode
+                        val active = effectiveMouseTarget == mode
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
@@ -295,6 +300,7 @@ fun DexTrackpadScreen(
                                     },
                                 )
                                 .clickable {
+                                    ExternalInputRescue.clear()
                                     AppPrefs.setMouseTarget(ctx, mode)
                                     BridgeClient.setMouseTargetAsync(mode, externalDisplayId)
                                 }
@@ -307,6 +313,17 @@ fun DexTrackpadScreen(
                                 color = if (active) Color.White else OpalPalette.TextSecondary,
                             )
                         }
+                    }
+                }
+                if (status.connected && externalSession.isPhysicalActive && externalSession.displayId == externalDisplayId) {
+                    OpalButton(
+                        label = stringResource(if (rescueActive) R.string.input_rescue_restore else R.string.input_rescue_start),
+                        onClick = { ExternalInputRescue.toggle(ctx) },
+                        compact = true,
+                        enabled = rescueSession?.phase != ExternalInputRescue.Phase.RESTORING,
+                    )
+                    if (rescueSession?.phase == ExternalInputRescue.Phase.ACTIVE) {
+                        OpalText(stringResource(R.string.input_rescue_countdown, rescueSession?.remainingSeconds ?: 0), fontSize = 11.sp)
                     }
                 }
                 Row(

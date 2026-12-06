@@ -34,6 +34,45 @@ public final class PerDisplayInputRouter {
     public interface TapUpListener {
         void onWindowTapUp(int windowId, int displayId, long tapDownUptimeMs, boolean isTouch);
     }
+    private final Object motionLock = new Object();
+    private final Map<Integer, MotionTarget> activeMotions = new HashMap<>();
+
+    private static final class MotionTarget {
+        final KeyTarget target;
+        final MotionEvent event;
+        MotionTarget(WindowSession ws, MotionEvent event) {
+            this.target = new KeyTarget(ws);
+            this.event = MotionEvent.obtain(event);
+        }
+    }
+
+    public void releaseLocalInputSequences() {
+        releaseGuardedKeys(-1);
+        cancelLocalMotions(-1);
+    }
+
+    private void cancelLocalMotions(int displayId) {
+        synchronized (motionLock) {
+            java.util.Iterator<Map.Entry<Integer, MotionTarget>> iterator = activeMotions.entrySet().iterator();
+            while (iterator.hasNext()) {
+                MotionTarget motion = iterator.next().getValue();
+                if (displayId > 0 && motion.target.display != displayId) continue;
+                iterator.remove();
+                try {
+                    WindowSession ws = motion.target.window;
+                    if (motion.target.matches(ws)) {
+                        motion.event.setAction(MotionEvent.ACTION_CANCEL);
+                        dispatchToDisplay(motion.event, ws.displayId, ws.vdUniqueId, ws.contentWidth, ws.contentHeight);
+                    }
+                } finally { motion.event.recycle(); }
+            }
+            if (activeMotions.isEmpty()) {
+                lastDownWinId = -1;
+                activeMouseTouchEmulation = false;
+                activeSideNavMouseSuppression = false;
+            }
+        }
+    }
 
     /**
      * Callback invoked synchronously BEFORE {@code ACTION_DOWN} or {@code KeyEvent} is injected
@@ -62,6 +101,67 @@ public final class PerDisplayInputRouter {
     private volatile boolean physicalKeyboardConnected = false;
     private volatile java.util.function.BooleanSupplier hostMouseAnchoredProvider;
     private volatile int lastKeyTargetDisplayId = -1;
+    private final Object guardedKeyLock = new Object();
+    private final AcceptedKeySequences<KeyTarget> guardedKeys = new AcceptedKeySequences<>();
+
+    private static final class KeyTarget {
+        final WindowSession window;
+        final int display, task;
+        final String unique;
+        KeyTarget(WindowSession ws) {
+            window = ws; display = ws.displayId; task = ws.taskId;
+            unique = ws.vdUniqueId;
+        }
+        boolean matches(WindowSession ws) {
+            return ws == window && ws.isLive() && ws.displayId == display &&
+                    ws.taskId == task && java.util.Objects.equals(ws.vdUniqueId, unique);
+        }
+    }
+
+    public boolean injectGuardedWindowKey(WindowSession ws, int action, int keyCode, int metaState,
+            int deviceId, int scanCode, int repeatCount, int displayId, int taskId, String uniqueId) {
+        synchronized (guardedKeyLock) {
+            AcceptedKeySequences.Key key = new AcceptedKeySequences.Key(deviceId, keyCode, scanCode);
+            KeyTarget previous = guardedKeys.get(key);
+            if (action == KeyEvent.ACTION_DOWN && repeatCount == 0) {
+                if (previous != null) {
+                    guardedKeys.finish(key);
+                    releaseGuardedKey(key, previous);
+                }
+                if (ws == null || !ws.isLive() || ws.displayId != displayId || ws.taskId != taskId ||
+                        (!uniqueId.isEmpty() && !uniqueId.equals(ws.vdUniqueId))) return false;
+                KeyTarget target = new KeyTarget(ws);
+                boolean accepted = injectWindowKey(ws, action, keyCode, metaState, deviceId, scanCode, repeatCount);
+                if (accepted && target.matches(ws)) guardedKeys.accept(key, target);
+                return accepted;
+            }
+            if (previous == null) return false;
+            if (!previous.matches(ws) || previous.display != displayId || previous.task != taskId ||
+                    (!uniqueId.isEmpty() && !uniqueId.equals(previous.unique))) {
+                guardedKeys.finish(key);
+                releaseGuardedKey(key, previous);
+                return false;
+            }
+            if (action == KeyEvent.ACTION_UP) guardedKeys.finish(key);
+            else if (action != KeyEvent.ACTION_DOWN) return false;
+            return injectWindowKey(ws, action, keyCode, metaState, deviceId, scanCode, repeatCount);
+        }
+    }
+
+    private void releaseGuardedKey(AcceptedKeySequences.Key key, KeyTarget target) {
+        // Never inject into a recycled display. Resource teardown closes the old UHID device.
+        if (!target.matches(target.window)) return;
+        injectWindowKey(target.window, KeyEvent.ACTION_UP, key.code, 0, key.device, key.scan, 0);
+    }
+
+    private void releaseGuardedKeys(int displayId) {
+        synchronized (guardedKeyLock) {
+            for (Map.Entry<AcceptedKeySequences.Key, KeyTarget> entry :
+                    guardedKeys.drain(target -> displayId <= 0 || target.display == displayId)) {
+                releaseGuardedKey(entry.getKey(), entry.getValue());
+            }
+        }
+    }
     private volatile TapUpListener tapUpListener;
     private volatile DexInteractionListener dexInteractionListener;
 
@@ -204,6 +304,7 @@ public final class PerDisplayInputRouter {
             return false;
         }
         int masked = action & MotionEvent.ACTION_MASK;
+        if (masked == MotionEvent.ACTION_DOWN) cancelLocalMotions(ws.displayId);
         if (masked == MotionEvent.ACTION_BUTTON_PRESS || masked == MotionEvent.ACTION_BUTTON_RELEASE) {
             if (masked == MotionEvent.ACTION_BUTTON_PRESS && actionButton == MotionEvent.BUTTON_BACK) {
                 return sendBackToWindow(ws);
@@ -399,8 +500,26 @@ public final class PerDisplayInputRouter {
             AndroidServices.setActionButton(ev, actionButton);
         }
         try {
-            boolean ok = dispatchToDisplay(
-                    ev, ws.displayId, ws.vdUniqueId, ws.contentWidth, ws.contentHeight, !isPassiveHover);
+            boolean ok;
+            synchronized (motionLock) {
+                MotionTarget previous = activeMotions.get(ws.displayId);
+                boolean continuation = masked == MotionEvent.ACTION_MOVE || masked == MotionEvent.ACTION_POINTER_DOWN ||
+                        masked == MotionEvent.ACTION_POINTER_UP || masked == MotionEvent.ACTION_UP || masked == MotionEvent.ACTION_CANCEL;
+                // Do not forward an orphaned drag after route/focus teardown.
+                if (continuation && previous == null) return false;
+                if (previous != null && !previous.target.matches(ws)) {
+                    cancelLocalMotions(ws.displayId);
+                    if (continuation) return false;
+                }
+                ok = dispatchToDisplay(ev, ws.displayId, ws.vdUniqueId, ws.contentWidth, ws.contentHeight, !isPassiveHover);
+                if (masked == MotionEvent.ACTION_UP || masked == MotionEvent.ACTION_CANCEL) {
+                    MotionTarget removed = activeMotions.remove(ws.displayId);
+                    if (removed != null) removed.event.recycle();
+                } else if (ok && (masked == MotionEvent.ACTION_DOWN || continuation)) {
+                    MotionTarget removed = activeMotions.put(ws.displayId, new MotionTarget(ws, ev));
+                    if (removed != null) removed.event.recycle();
+                }
+            }
             if (ok && triggerTapUpCheck) {
                 TapUpListener listener = tapUpListener;
                 if (listener != null) {
@@ -426,20 +545,22 @@ public final class PerDisplayInputRouter {
             int scanCode,
             int repeatCount) {
         if (ws == null || !ws.isLive() || ws.displayId <= 0) return false;
-        if (MouseRoutingPolicy.shouldDropWindowKeyInjectionDuringLocalIme(localImeActive, deviceId)) {
+        if (action != KeyEvent.ACTION_UP
+                && MouseRoutingPolicy.shouldDropWindowKeyInjectionDuringLocalIme(localImeActive, deviceId)) {
             return false;
         }
         ws.lastActiveAtMs = System.currentTimeMillis();
-        if (action == KeyEvent.ACTION_DOWN) {
+        boolean initialDown = action == KeyEvent.ACTION_DOWN && repeatCount == 0;
+        if (initialDown) {
             notifyDexInteraction(ws.displayId, false);
-        }
-        int prevDisplay = lastKeyTargetDisplayId;
-        if (prevDisplay > 0 && prevDisplay != ws.displayId) {
-            releaseHeldKeysOnDisplay(prevDisplay);
-        }
-        lastKeyTargetDisplayId = ws.displayId;
-        if (MouseRoutingPolicy.shouldFocusWindowDisplayOnKeyInjection(localImeActive)) {
-            services.focusDisplay(ws.displayId);
+            int prevDisplay = lastKeyTargetDisplayId;
+            if (prevDisplay > 0 && prevDisplay != ws.displayId) {
+                releaseHeldKeysOnDisplay(prevDisplay);
+            }
+            lastKeyTargetDisplayId = ws.displayId;
+            if (MouseRoutingPolicy.shouldFocusWindowDisplayOnKeyInjection(localImeActive)) {
+                services.focusDisplay(ws.displayId);
+            }
         }
         long now = SystemClock.uptimeMillis();
         int effDeviceId = (deviceId > 0) ? deviceId : KeyCharacterMap.VIRTUAL_KEYBOARD;
@@ -469,6 +590,7 @@ public final class PerDisplayInputRouter {
 
     /** Releases held modifier/key state across all open UHID keyboards (prevents stuck Alt/Ctrl on focus switch). */
     public void releaseAllHeldKeys() {
+        releaseGuardedKeys(-1);
         ArrayList<UhidInputDevice> devs = new ArrayList<>();
         synchronized (uhidLock) {
             devs.addAll(uhidByDisplay.values());
@@ -483,6 +605,7 @@ public final class PerDisplayInputRouter {
 
     public void releaseHeldKeysOnDisplay(int displayId) {
         if (displayId <= 0) return;
+        releaseGuardedKeys(displayId);
         UhidInputDevice fullDev;
         UhidInputDevice kbdDev;
         synchronized (uhidLock) {
@@ -592,6 +715,8 @@ public final class PerDisplayInputRouter {
     }
 
     public void releaseDisplayResources(int displayId) {
+        releaseGuardedKeys(displayId);
+        cancelLocalMotions(displayId);
         UhidInputDevice dev;
         UhidInputDevice kbdDev;
         synchronized (uhidLock) {
@@ -610,6 +735,7 @@ public final class PerDisplayInputRouter {
 
     /** Closes all standalone keyboard-only UHID devices when no physical keyboard remains connected. */
     public void releasePhysicalKeyboardUhidDevices() {
+        releaseGuardedKeys(-1);
         ArrayList<UhidInputDevice> kbds;
         synchronized (uhidLock) {
             uhidKbdBlockedUntilMs.clear();
@@ -623,6 +749,8 @@ public final class PerDisplayInputRouter {
     }
 
     public void releaseAllDisplays() {
+        releaseGuardedKeys(-1);
+        cancelLocalMotions(-1);
         ArrayList<UhidInputDevice> all = new ArrayList<>();
         synchronized (uhidLock) {
             uhidBlockedUntilMs.clear();

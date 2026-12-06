@@ -199,6 +199,8 @@ final class CompositorTaskReconciler {
                 Integer liveTid = discoveredVisibleTasks.get(ws.windowId);
                 if (liveTid != null && liveTid > 0 && checkedDisplays.get(ws.windowId) == ws.displayId
                         && !claimedBySiblingLocked(ws.windowId, liveTid)) {
+                    ws.widgetActionOnly = false;
+                    ws.widgetActionUntilMs = 0L;
                     ws.emptyDisplayTicks = 0;
                     ws.emptySinceMs = 0L;
                     if (ws.taskId != liveTid || ws.taskConfirmedDisplayId != ws.displayId) {
@@ -206,6 +208,11 @@ final class CompositorTaskReconciler {
                         ws.taskConfirmedDisplayId = ws.displayId;
                         dirty = true;
                     }
+                } else if (ws.widgetActionUntilMs > now) {
+                    continue;
+                } else if (ws.widgetActionOnly && ws.displayId <= 0 && ws.taskId <= 0) {
+                    // No client surface arrived before the reservation expired.
+                    toClose.add(ws.windowId);
                 } else if (ws.lastResizeAtMs > 0L
                         && now >= ws.lastResizeAtMs
                         && (now - ws.lastResizeAtMs) <= CompositorEngine.RESIZE_RECONCILE_GRACE_MS) {

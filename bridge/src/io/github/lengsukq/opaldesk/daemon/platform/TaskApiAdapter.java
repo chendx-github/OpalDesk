@@ -43,6 +43,7 @@ public final class TaskApiAdapter {
         this.atm = iActivityTaskManager;
     }
 
+
     public static ActivityOptions makeFullscreenLaunchOptions(int displayId) {
         ActivityOptions opts = ActivityOptions.makeBasic();
         opts.setLaunchDisplayId(displayId);

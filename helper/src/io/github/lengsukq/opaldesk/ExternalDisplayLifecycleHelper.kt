@@ -268,6 +268,7 @@ internal fun syncExternalMouseRouting(ctx: Context, extDisplayId: Int) {
         return
     }
     val mode = AppPrefs.getMouseTarget(ctx)
+    if (io.github.lengsukq.opaldesk.external.ExternalInputRescue.owns(extDisplayId)) return
     BridgeClient.setMouseTargetAsync(mode, extDisplayId)
 }
 

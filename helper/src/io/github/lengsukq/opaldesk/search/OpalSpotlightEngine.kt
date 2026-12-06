@@ -11,8 +11,6 @@ enum class SpotlightCategory(
     DEX_ACTION("桌面指令", 350),
     CONSOLE_ACTION("快捷操作", 300),
     CONSOLE_SECTION("控制台设置", 250),
-    SHELF_FILE("文件中转站", 280),
-    LOCAL_FILE("本机文件", 290),
     WORKFLOW("工作台", 380),
 }
 
@@ -303,7 +301,6 @@ object OpalSpotlightEngine {
         SpotlightCategory.DEX_ACTION -> 55
         SpotlightCategory.CONSOLE_ACTION -> 45
         SpotlightCategory.CONSOLE_SECTION -> 35
-        SpotlightCategory.SHELF_FILE, SpotlightCategory.LOCAL_FILE -> 60
         SpotlightCategory.WORKFLOW -> 85
     }
 

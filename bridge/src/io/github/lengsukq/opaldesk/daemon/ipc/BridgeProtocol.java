@@ -119,6 +119,8 @@ public final class BridgeProtocol {
     public static final int TX_SET_WIRED_DISPLAY_ROTATION = 59;
     public static final int TX_OPEN_INDEPENDENT_WINDOW = 60;
     public static final int TX_HOLD_RESOURCE_RECLAIM = 61;
+    public static final int TX_RELEASE_LOCAL_INPUT = 62;
+    public static final int TX_PREPARE_WIDGET_ACTION = 65;
     public static final int TX_SHUTDOWN = 99;
 
     // ---- Input Binding Capture Mode Ops (TX_INPUT_BINDING_CAPTURE) ----

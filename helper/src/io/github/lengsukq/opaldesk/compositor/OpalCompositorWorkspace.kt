@@ -1,13 +1,5 @@
 package io.github.lengsukq.opaldesk.compositor
 
-import io.github.lengsukq.opaldesk.ui.OpalText
-import io.github.lengsukq.opaldesk.ui.OpalShapes
-import androidx.compose.ui.Alignment
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.border
-import androidx.compose.foundation.background
 import android.widget.Toast
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.BoxWithConstraintsScope
@@ -214,6 +206,15 @@ fun OpalCompositorWorkspace(
         )
 
         val hasFullscreenWindow = scene.visibleWindows.any { it.isFullscreen }
+        io.github.lengsukq.opaldesk.ui.DaemonUpgradePrompt(
+            canShow = !hasFullscreenWindow && !ui.hasAnyOpenOverlay() && pendingPairing == null,
+            onReactivate = {
+                val intent = io.github.lengsukq.opaldesk.MainActivity.createLaunchIntent(ctx, fromDesktop = true, openActivation = true)
+                runCatching {
+                    ctx.startActivity(intent, android.app.ActivityOptions.makeBasic().setLaunchDisplayId(android.view.Display.DEFAULT_DISPLAY).toBundle())
+                }.onFailure { onOpenConsole() }
+            },
+        )
         OpalAmbientBackdrop(
             modifier = Modifier.fillMaxSize(),
             wallpaperPreset = wallpaperPreset,
@@ -597,17 +598,12 @@ private fun WorkspaceSpotlightHost(
         resolutionEditable = isExternalMonitor || curExtDisplay != null || remote.connected,
         unreadNotificationCount = notifications.size,
     )
-    val shelfFiles by io.github.lengsukq.opaldesk.fileshelf.FileShelfStore.files.collectAsState()
-    LaunchedEffect(ctx) { io.github.lengsukq.opaldesk.fileshelf.FileShelfStore.load(ctx) }
-    val shelfTitle = stringResource(R.string.file_shelf_title)
     val aggregatedSpotlightItems = remember(
         scene.windows,
         ui.allApps,
         launchCounts,
         dexSpotlightState,
         consoleSpotlightState,
-        shelfFiles,
-        shelfTitle,
         profileState.slots,
     ) {
         buildWorkspaceSpotlightItems(
@@ -625,11 +621,6 @@ private fun WorkspaceSpotlightHost(
                     title = slot.name, subtitle = snapshot.groups.joinToString(" · ") { it.name },
                     keywords = snapshot.groups.map { it.name }, payload = slot.id.toString(),
                 )
-            )
-        } + shelfFiles.map { file ->
-            io.github.lengsukq.opaldesk.search.SpotlightItem(
-                id = "shelf:${file.id}", category = SpotlightCategory.SHELF_FILE,
-                title = file.name, subtitle = "$shelfTitle · ${file.mime}", payload = file.id,
             )
         }
     }
@@ -662,28 +653,9 @@ private fun WorkspaceSpotlightHost(
     val grid = ui.desktopDropGrid.takeUnless { ui.stageRequested }
     val isZh = ctx.resources.configuration.locales[0].language == "zh"
     var settling by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<io.github.lengsukq.opaldesk.ui.SpotlightDragItem?>(null) }
-    val fileShelfDrop = androidx.compose.ui.geometry.Rect(12f * densityVal, 12f * densityVal, 210f * densityVal, 76f * densityVal)
-    fun fileTarget(point: androidx.compose.ui.geometry.Offset) = scene.windows.sortedByDescending { it.zOrder }.firstOrNull {
-        !it.isMinimized && point.x >= it.frame.left && point.x < it.frame.right &&
-            point.y >= it.frame.top && point.y < it.frame.bottom
-    }?.takeIf(io.github.lengsukq.opaldesk.fileshelf.FileShelfDelivery::isEligible)
     drag.onDrop = { item ->
         if ((item.position - item.start).getDistance() >= 12f * densityVal) {
-            val file = item.file
-            if (file != null) {
-                val docs = io.github.lengsukq.opaldesk.search.SpotlightDocuments
-                if (fileShelfDrop.contains(item.position)) {
-                    if (docs.addToShelf(ctx, file.payload)) ui.dismissSpotlightLayer()
-                } else {
-                    val target = fileTarget(item.position)
-                    if (target != null) scope.launch {
-                        val shelf = kotlinx.coroutines.withContext(Dispatchers.IO) { docs.shelfFile(ctx, file) }
-                        val delivered = shelf?.let { io.github.lengsukq.opaldesk.fileshelf.FileShelfDelivery.shareTo(ctx, target, listOf(it)) }
-                        if (delivered == io.github.lengsukq.opaldesk.fileshelf.FileShelfDelivery.Result.REQUESTED) ui.dismissSpotlightLayer()
-                        else Toast.makeText(ctx, if (isZh) "无法发送到该窗口" else "Could not send to this window", Toast.LENGTH_SHORT).show()
-                    }
-                }
-            } else when (SpotlightDropPolicy.target(item.position, grid?.bounds, dockBounds)) {
+            when (SpotlightDropPolicy.target(item.position, grid?.bounds, dockBounds)) {
                 SpotlightDropTarget.DOCK -> {
                     val pinned = AppPrefs.getDockPinnedPackages(ctx)
                     if (item.appKey in pinned || AppPrefs.toggleDockPin(ctx, item.appKey) == AppPrefs.DockPinResult.ADDED) settling = item
@@ -704,7 +676,6 @@ private fun WorkspaceSpotlightHost(
     androidx.compose.runtime.CompositionLocalProvider(io.github.lengsukq.opaldesk.ui.LocalSpotlightDrag provides drag) {
     OpalSpotlightOverlay(
         autoShowKeyboard = false,
-        includeLocalDocuments = true,
         items = aggregatedSpotlightItems,
         recentIds = spotlightRecents,
         placeholder = stringResource(R.string.workspace_spotlight_placeholder),
@@ -747,28 +718,6 @@ private fun WorkspaceSpotlightHost(
             )
         },
 
-        onFileActions = { chosen ->
-            if (chosen.category == SpotlightCategory.LOCAL_FILE) {
-                val zh = ctx.resources.configuration.locales[0].language == "zh"
-                val labels = if (zh) arrayOf("打开文件", "分享文件", "加入文件中转站")
-                    else arrayOf("Open file", "Share file", "Add to File Shelf")
-                runCatching {
-                    android.app.AlertDialog.Builder(ctx).setTitle(chosen.title)
-                        .setItems(labels) { _, index ->
-                            val docs = io.github.lengsukq.opaldesk.search.SpotlightDocuments
-                            scope.launch {
-                                val ok = when (index) {
-                                    0 -> docs.openInWorkspace(ctx, chosen, scene.windows)
-                                    1 -> docs.share(ctx, chosen.payload)
-                                    else -> docs.addToShelf(ctx, chosen.payload)
-                                }
-                                if (ok) ui.dismissSpotlightLayer() else Toast.makeText(ctx,
-                                    if (zh) "文件不可用或访问授权已失效" else "File unavailable or access revoked", Toast.LENGTH_SHORT).show()
-                            }
-                        }.setNegativeButton(android.R.string.cancel, null).show()
-                }.onFailure { Toast.makeText(ctx, if (zh) "无法显示文件操作" else "Could not open file actions", Toast.LENGTH_SHORT).show() }
-            }
-        },
         onSelectItem = { chosen ->
             if (ui.contextMenuTarget == null) handleWorkspaceSpotlightSelection(
                 ctx = ctx,
@@ -801,24 +750,6 @@ private fun WorkspaceSpotlightHost(
     )
     }
     (settling ?: drag.item)?.let { item ->
-        if (item.file == null) SpotlightDropFeedback(item, dockBounds, grid, SpotlightDropPolicy.target(item.position, grid?.bounds, dockBounds), isZh, settling != null)
-        else {
-            SpotlightDropFeedback(item, null, null, SpotlightDropTarget.NONE, isZh, false)
-            val target = fileTarget(item.position)
-            androidx.compose.foundation.layout.Box(Modifier.zIndex(10_061f).offset(x = 12.dp, y = 12.dp)
-                .size(198.dp, 64.dp).background(OpalPalette.SolidPopoverFill, OpalShapes.control)
-                .border(2.dp, OpalPalette.AccentBlue, OpalShapes.control), contentAlignment = Alignment.Center) {
-                OpalText(if (isZh) "拖入文件中转站" else "Drop into File Shelf", color = OpalPalette.AccentBlue)
-            }
-            if (target != null && !fileShelfDrop.contains(item.position)) {
-                androidx.compose.foundation.layout.Box(Modifier.zIndex(10_059f)
-                    .offset(x = (target.frame.left / densityVal).dp, y = (target.frame.top / densityVal).dp)
-                    .size((target.frame.width / densityVal).dp, (target.frame.height / densityVal).dp)
-                    .border(2.dp, OpalPalette.AccentBlue, OpalShapes.control), contentAlignment = Alignment.Center) {
-                    OpalText(if (isZh) "发送到 ${target.title}" else "Send to ${target.title}", color = OpalPalette.AccentBlue,
-                        modifier = Modifier.background(OpalPalette.SolidPopoverFill, OpalShapes.control).padding(8.dp))
-                }
-            }
-        }
+        SpotlightDropFeedback(item, dockBounds, grid, SpotlightDropPolicy.target(item.position, grid?.bounds, dockBounds), isZh, settling != null)
     }
 }

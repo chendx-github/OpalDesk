@@ -190,10 +190,12 @@ public final class OpalDeskDaemon implements Runnable {
             });
         }
         this.mouseRouter.setPhysicalKeyboardListener(connected -> bgExec.execute(() -> {
+            if (!connected) inputRouter.releaseLocalInputSequences();
             syncWindowImePolicy();
             helperBridge.pushRemoteStateChanged();
         }));
         this.mouseRouter.setExternalImeContextListener(() -> bgExec.execute(() -> {
+            if (!mouseRouter.hasPhysicalExternalDisplay()) inputRouter.releaseLocalInputSequences();
             syncWindowImePolicy();
             helperBridge.pushRemoteStateChanged();
             if (services != null && !config.shuttingDown && config.isPreferLocalAudio()
@@ -308,6 +310,7 @@ public final class OpalDeskDaemon implements Runnable {
                 System.exit(2);
                 return;
             }
+            io.github.lengsukq.opaldesk.daemon.util.DaemonBuildIdentity.captureAtStartup();
             io.github.lengsukq.opaldesk.daemon.util.DaemonStorage.prepare();
             DaemonLogBuffer.installSystemStreamTee();
             int restoredPrevLines = DaemonLogBuffer.loadPreviousAbnormalLogFile(

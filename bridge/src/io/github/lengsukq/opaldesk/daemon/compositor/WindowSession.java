@@ -16,6 +16,9 @@ public final class WindowSession {
     public final String profileType;
     public String activityClass;
     public boolean pendingActivitySwitch = false;
+    /** Pending widget click supplies its own Activity, rather than the launcher intent. */
+    public long widgetActionUntilMs = 0L;
+    public boolean widgetActionOnly = false;
     public boolean independentTask = false;
 
     public String title;
@@ -146,8 +149,10 @@ public final class WindowSession {
                 .put("contentH", contentHeight)
                 .put("contentDpi", contentDpi)
                 .put("displayId", displayId)
+                .put("displayUniqueId", vdUniqueId)
                 .put("taskId", taskId)
                 .put("taskVerified", displayId > 0 && taskId > 0 && taskConfirmedDisplayId == displayId)
+                .put("widgetActionPending", widgetActionUntilMs > System.currentTimeMillis())
                 .put("zOrder", zOrder)
                 .put("focused", focused)
                 .put("snapshotVer", snapshotVersion)

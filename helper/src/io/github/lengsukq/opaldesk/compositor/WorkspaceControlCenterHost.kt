@@ -70,6 +70,10 @@ internal fun WorkspaceControlCenterHost(
     val wallpaperPreset by AppPrefs.wallpaperPresetFlow.collectAsState()
     val externalUiScale by AppPrefs.externalUiScaleFlow.collectAsState()
     val mouseTargetMode by AppPrefs.mouseTargetFlow.collectAsState()
+    val rescueSession by io.github.lengsukq.opaldesk.external.ExternalInputRescue.session.collectAsState()
+    val externalSession by ExternalTrackpadBridge.sessionFlow.collectAsState()
+    val rescueActive = rescueSession?.displayId == externalSession.displayId && externalSession.isPhysicalActive &&
+        rescueSession?.epoch == ExternalTrackpadBridge.currentSessionEpoch()
     val autoBlackoutOnCast by AppPrefs.autoBlackoutOnCastFlow.collectAsState()
     val autoShowPhoneTrackpad by AppPrefs.autoShowPhoneTrackpadFlow.collectAsState()
     val dexImeDisplayMode by AppPrefs.dexImeDisplayModeFlow.collectAsState()
@@ -97,7 +101,11 @@ internal fun WorkspaceControlCenterHost(
         externalUiScale = externalUiScale,
         themeMode = themeMode,
         wallpaperPreset = wallpaperPreset,
-        mouseTargetMode = mouseTargetMode,
+        mouseTargetMode = if (rescueActive) status.mouseTargetMode else mouseTargetMode,
+        inputRescueActive = rescueActive,
+        onToggleInputRescue = if (externalSession.isPhysicalActive && status.connected) {
+            { io.github.lengsukq.opaldesk.external.ExternalInputRescue.toggle(ctx) }
+        } else null,
         isExternalMonitor = isExternalMonitor,
         hostScreenOff = status.hostScreenOff,
         autoBlackoutOnCast = autoBlackoutOnCast,
@@ -199,6 +207,7 @@ internal fun WorkspaceControlCenterHost(
             onPickCustomWallpaper()
         },
         onSelectMouseTarget = { target ->
+            io.github.lengsukq.opaldesk.external.ExternalInputRescue.clear()
             AppPrefs.setMouseTarget(ctx, target)
             val extId = extDisplay?.displayId ?: -1
             if (extId > 0) {

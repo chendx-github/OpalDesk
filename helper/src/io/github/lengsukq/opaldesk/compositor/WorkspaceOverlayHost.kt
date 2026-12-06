@@ -180,9 +180,8 @@ internal fun BoxScope.WorkspaceOverlayHost(
     if (ui.showFileShelf && !hasFullscreenWindow) {
         val groupIds = if (ui.stageRequested) ui.stage.groups?.active?.windows?.toSet().orEmpty() else null
         io.github.lengsukq.opaldesk.fileshelf.FileShelfOverlay(
-            initialSelection = ui.shelfSelection,
             windows = scene.visibleWindows.filter { groupIds == null || it.windowId in groupIds },
-            onDismiss = { ui.showFileShelf = false; ui.shelfSelection = null },
+            onDismiss = { ui.showFileShelf = false },
             panelModifier = Modifier.padding(
                 start = (dockEdgeInsets.left + 10f).dp,
                 end = (dockEdgeInsets.right + 10f).dp,

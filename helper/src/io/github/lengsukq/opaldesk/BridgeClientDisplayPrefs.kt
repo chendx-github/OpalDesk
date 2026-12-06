@@ -445,8 +445,9 @@ internal fun BridgeClient.setMouseTargetAsyncImpl(
     targetMode: Int,
     externalDisplayId: Int,
     onDone: ((Int) -> Unit)?,
+    persist: Boolean = true,
 ) {
-    pendingExternalMouseTarget = if (
+    if (persist) pendingExternalMouseTarget = if (
         externalDisplayId > android.view.Display.DEFAULT_DISPLAY &&
         targetMode != BridgeProtocol.MouseTarget.RELEASE_EXTERNAL
     ) {
@@ -464,6 +465,7 @@ internal fun BridgeClient.setMouseTargetAsyncImpl(
                 writeArgs = { d ->
                     d.writeInt(targetMode)
                     d.writeInt(externalDisplayId)
+                    if (!persist) d.writeInt(0)
                 },
             ) { r ->
                 r.readInt()

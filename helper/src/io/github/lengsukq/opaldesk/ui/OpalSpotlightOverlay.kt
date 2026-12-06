@@ -5,8 +5,6 @@ import android.view.KeyEvent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -32,7 +30,6 @@ import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -84,11 +81,6 @@ class OpalSpotlightController {
 
     fun resetSelection() {
         selectedIndex = 0
-    }
-    internal fun replaceSelectableItems(next: List<SpotlightItem>) {
-        val previous = currentSelectableItems.getOrNull(selectedIndex)?.id
-        currentSelectableItems = next
-        selectedIndex = next.indexOfFirst { it.id == previous }.takeIf { it >= 0 } ?: 0
     }
 
     fun selectIndex(index: Int) {
@@ -198,8 +190,6 @@ fun OpalSpotlightOverlay(
     extraTopInsetDp: Float = 0f,
     onContextItem: ((SpotlightItem, Offset) -> Unit)? = null,
     autoShowKeyboard: Boolean = true,
-    includeLocalDocuments: Boolean = false,
-    onFileActions: ((SpotlightItem) -> Unit)? = null,
 ) {
     val drag = LocalSpotlightDrag.current
     val dragAlpha by androidx.compose.animation.core.animateFloatAsState(if (drag?.item != null || drag?.settling == true) 0.12f else 1f, androidx.compose.animation.core.tween(160), label = "spotlightDragFade")
@@ -228,33 +218,11 @@ fun OpalSpotlightOverlay(
     LaunchedEffect(query) { controller.resetSelection() }
 
     val trimmedQuery = query.trim()
-    var categoryFilter by remember { mutableStateOf("all") }
-    val showFusedAppGrid = appDrawerContent != null && trimmedQuery.isEmpty() && categoryFilter == "all"
+    val showFusedAppGrid = appDrawerContent != null && trimmedQuery.isEmpty()
 
-    val documentRevision by io.github.lengsukq.opaldesk.search.SpotlightDocuments.revision.collectAsState()
-    var documentItems by remember { mutableStateOf<List<SpotlightItem>>(emptyList()) }
-    var documentQuery by remember { mutableStateOf("") }
-    var resultRevision by remember { mutableStateOf(-1L) }
-    LaunchedEffect(trimmedQuery, documentRevision, includeLocalDocuments) {
-        documentItems = emptyList()
-        documentQuery = ""
-        if (includeLocalDocuments && trimmedQuery.isNotEmpty()) {
-            delay(180)
-            documentItems = io.github.lengsukq.opaldesk.search.SpotlightDocuments.search(ctx, trimmedQuery)
-            documentQuery = trimmedQuery
-            resultRevision = documentRevision
-        }
-    }
-    val results = remember(items, trimmedQuery, recentIds, documentItems, documentQuery, documentRevision, resultRevision, categoryFilter) {
-        val all = items + (if (documentQuery == trimmedQuery && resultRevision == documentRevision) documentItems else emptyList())
+    val results = remember(items, trimmedQuery, recentIds) {
         OpalSpotlightEngine.search(
-            items = all.filter { item -> when (categoryFilter) {
-                "apps" -> item.category.name in listOf("APP", "RUNNING_WINDOW")
-                "files" -> item.category.name in listOf("LOCAL_FILE", "SHELF_FILE")
-                "workflows" -> item.category.name == "WORKFLOW"
-                "actions" -> item.category.name in listOf("DEX_ACTION", "CONSOLE_ACTION", "CONSOLE_SECTION")
-                else -> true
-            } },
+            items = items,
             query = trimmedQuery,
             recentIds = recentIds,
             maxResults = if (trimmedQuery.isEmpty()) 14 else 32,
@@ -274,9 +242,14 @@ fun OpalSpotlightOverlay(
         )
     }
 
-    androidx.compose.runtime.SideEffect {
-        controller.replaceSelectableItems(if (showFusedAppGrid) emptyList() else flatSelectable)
+    LaunchedEffect(flatSelectable, showFusedAppGrid) {
+        controller.currentSelectableItems = if (showFusedAppGrid) emptyList() else flatSelectable
+        if (controller.selectedIndex >= flatSelectable.size) {
+            controller.resetSelection()
+        }
     }
+
+    controller.currentSelectableItems = if (showFusedAppGrid) emptyList() else flatSelectable
     controller.onExecuteItem = onSelectItem
     controller.onDismissOverlay = onDismiss
 
@@ -353,58 +326,7 @@ fun OpalSpotlightOverlay(
                 onDismiss = onDismiss,
             )
 
-            if (includeLocalDocuments) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    val zh = ctx.resources.configuration.locales[0].language == "zh"
-                    OpalButton(label = if (zh) "添加搜索目录" else "Add search folder", compact = true, filled = false,
-                        onClick = {
-                            runCatching { ctx.startActivity(android.content.Intent(ctx,
-                                io.github.lengsukq.opaldesk.search.SpotlightDirectoryActivity::class.java)
-                                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                        })
-                    val hasRoots = remember(documentRevision) {
-                        io.github.lengsukq.opaldesk.search.SpotlightDocuments.roots(ctx).isNotEmpty() ||
-                            io.github.lengsukq.opaldesk.search.SpotlightDocuments.mediaEnabled(ctx)
-                    }
-                    if (hasRoots && trimmedQuery.isNotEmpty() && (documentQuery != trimmedQuery || resultRevision != documentRevision)) {
-                        OpalText(if (zh) "搜索文件中…" else "Searching files…", fontSize = 11.sp, color = OpalPalette.TextMuted, modifier = Modifier.align(Alignment.CenterVertically))
-                    }
-                    OpalButton(label = if (zh) "管理来源" else "Sources", compact = true, filled = false,
-                        onClick = {
-                            val docs = io.github.lengsukq.opaldesk.search.SpotlightDocuments
-                            val roots = docs.roots(ctx).sorted()
-                            val media = docs.mediaEnabled(ctx)
-                            val labels = roots.map { (if (zh) "移除 · " else "Remove · ") + docs.rootLabel(it) } +
-                                (if (media) (if (zh) "停用媒体库搜索" else "Disable media library") else (if (zh) "启用媒体库搜索" else "Enable media library")) +
-                                (if (zh) "刷新索引" else "Refresh index")
-                            runCatching {
-                                android.app.AlertDialog.Builder(ctx).setTitle(if (zh) "文件搜索来源" else "File search sources")
-                                    .setItems(labels.toTypedArray()) { _, i ->
-                                        when {
-                                            i < roots.size -> docs.forgetRoot(ctx, roots[i])
-                                            i == roots.size && media -> docs.disableMedia(ctx)
-                                            i == roots.size -> ctx.startActivity(android.content.Intent(ctx,
-                                                io.github.lengsukq.opaldesk.search.SpotlightDirectoryActivity::class.java)
-                                                .putExtra("media", true).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
-                                            else -> docs.invalidate()
-                                        }
-                                    }.setNegativeButton(android.R.string.cancel, null).show()
-                            }
-                        })
-                }
-                Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 3.dp).horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    val zh = ctx.resources.configuration.locales[0].language == "zh"
-                    listOf("all" to if (zh) "全部" else "All", "apps" to if (zh) "应用" else "Apps",
-                        "files" to if (zh) "文件" else "Files", "workflows" to if (zh) "工作台" else "Workspaces",
-                        "actions" to if (zh) "指令" else "Actions").forEach { (key, title) ->
-                        OpalButton(label = title, compact = true, filled = categoryFilter == key,
-                            onClick = { categoryFilter = key; controller.resetSelection() })
-                    }
-                }
-            }
-            if (showFusedAppGrid && appDrawerContent != null) {
+            if (showFusedAppGrid) {
                 appDrawerContent(
                     trimmedQuery,
                     Modifier
@@ -432,7 +354,6 @@ fun OpalSpotlightOverlay(
                         iconProvider = iconProvider,
                         onSelectItem = onSelectItem,
                         onContextItem = onContextItem,
-                        onFileActions = onFileActions,
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f, fill = false),

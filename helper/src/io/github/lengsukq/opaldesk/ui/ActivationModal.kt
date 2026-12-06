@@ -80,10 +80,10 @@ fun ActivationModal(
     // a fresh connection transition (disconnected -> connected) or explicit bootstrap completion.
     val initiallyConnected = remember { BridgeClient.statusFlow.value.connected }
     var sawDisconnected by remember { mutableStateOf(!initiallyConnected) }
-    LaunchedEffect(daemonStatus.connected) {
+    LaunchedEffect(daemonStatus.connected, daemonStatus.versionState) {
         if (!daemonStatus.connected) {
             sawDisconnected = true
-        } else if (sawDisconnected) {
+        } else if (sawDisconnected && !daemonStatus.restartRequired) {
             onActivated()
         }
     }

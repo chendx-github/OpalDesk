@@ -112,7 +112,14 @@ object WorkstationKeyDispatcher {
     private val textCommitExec = Executors.newSingleThreadExecutor { r ->
         Thread(r, "OpalImeTextCommit").apply { isDaemon = true }
     }
-    private val consumedShortcutKeyCodes = java.util.concurrent.ConcurrentHashMap.newKeySet<Int>()
+    private val shortcutOwners = io.github.lengsukq.opaldesk.input.KeySequenceOwners<Unit>()
+    private val windowKeyOwners = io.github.lengsukq.opaldesk.input.KeySequenceOwners<io.github.lengsukq.opaldesk.protocol.CompositorWindow>()
+    internal fun clearKeyOwners() {
+        shortcutOwners.clear()
+        windowKeyOwners.clear()
+    }
+    private fun keySequence(event: KeyEvent) =
+        io.github.lengsukq.opaldesk.input.KeySequenceId(event.deviceId, event.keyCode, event.scanCode)
     private val _spotlightTogglePulseFlow = MutableStateFlow(0L)
     val spotlightTogglePulseFlow: StateFlow<Long> = _spotlightTogglePulseFlow.asStateFlow()
 
@@ -208,10 +215,15 @@ object WorkstationKeyDispatcher {
     }
 
     fun handleGlobalShortcut(event: KeyEvent): Boolean {
+        val sequence = keySequence(event)
         if (event.action == KeyEvent.ACTION_UP) {
-            return consumedShortcutKeyCodes.remove(event.keyCode)
+            return shortcutOwners.finish(sequence) != null || forwardOwnedWindowKey(event)
         }
         if (event.action != KeyEvent.ACTION_DOWN) return false
+        // A held shortcut must not execute a second time or change consumer when focus changes.
+        if (event.repeatCount > 0) return shortcutOwners.owner(sequence) != null || forwardOwnedWindowKey(event)
+        shortcutOwners.finish(sequence)
+        windowKeyOwners.finish(sequence)
         val scene = BridgeClient.sceneFlow.value
         val focused = scene.focusedWindow
         val customRule = findMatchingKeyBinding(
@@ -228,7 +240,7 @@ object WorkstationKeyDispatcher {
                 metaMask = normalizeAndroidMetaState(event.metaState),
             )
             if (executed) {
-                consumedShortcutKeyCodes.add(event.keyCode)
+                shortcutOwners.remember(sequence, Unit)
                 return true
             }
         }
@@ -250,7 +262,7 @@ object WorkstationKeyDispatcher {
             }
             GlobalShortcutAction.SwitchNextWindow -> {
                 if (io.github.lengsukq.opaldesk.compositor.WorkspaceStageInputRouter.handle(InputBindingAction.SWITCH_WINDOW, focused?.windowId)) {
-                    consumedShortcutKeyCodes.add(event.keyCode)
+                    shortcutOwners.remember(sequence, Unit)
                     return true
                 }
                 val candidates = scene.windows.filter { !it.isMinimized }
@@ -262,7 +274,7 @@ object WorkstationKeyDispatcher {
             }
             is GlobalShortcutAction.ApplyTiling -> {
                 if (io.github.lengsukq.opaldesk.compositor.WorkspaceStageInputRouter.tile(action.layout)) {
-                    consumedShortcutKeyCodes.add(event.keyCode)
+                    shortcutOwners.remember(sequence, Unit)
                     return true
                 }
                 val st = BridgeClient.statusFlow.value
@@ -287,7 +299,7 @@ object WorkstationKeyDispatcher {
                 }
             }
         }
-        consumedShortcutKeyCodes.add(event.keyCode)
+        shortcutOwners.remember(sequence, Unit)
         return true
     }
 
@@ -515,6 +527,9 @@ object WorkstationKeyDispatcher {
     }
 
     fun forwardToFocusedWindow(event: KeyEvent, forwardImeSwitch: Boolean = false): Boolean {
+        if (event.action == KeyEvent.ACTION_UP || event.repeatCount > 0) {
+            return forwardOwnedWindowKey(event)
+        }
         if (!shouldForwardKeyEventToFocusedWindow(
                 action = event.action,
                 flags = event.flags,
@@ -525,17 +540,39 @@ object WorkstationKeyDispatcher {
             )
         ) return false
         val focused = BridgeClient.sceneFlow.value.focusedWindow ?: return false
-        if (focused.isMinimized) return false
+        if (!focused.isLive || focused.isMinimized) return false
         if (event.keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_DOWN) {
             sideBackDeduplicator.recordBackKeyForwarded(android.os.SystemClock.uptimeMillis())
         }
+        windowKeyOwners.remember(keySequence(event), focused)
+        injectOwnedWindowKey(focused, event)
+        return true
+    }
+
+    private fun forwardOwnedWindowKey(event: KeyEvent): Boolean {
+        val sequence = keySequence(event)
+        val owner = if (event.action == KeyEvent.ACTION_UP) windowKeyOwners.finish(sequence)
+            else windowKeyOwners.owner(sequence)
+        owner ?: return false
+        val current = BridgeClient.sceneFlow.value.windows.firstOrNull {
+            it.windowId == owner.windowId && it.displayId == owner.displayId &&
+                it.taskId == owner.taskId && it.displayUniqueId == owner.displayUniqueId && it.isLive
+        }
+        // Never send the tail of an old sequence to a reused display or another task.
+        if (current != null && BridgeClient.statusFlow.value.connected) {
+            injectOwnedWindowKey(owner, event)
+        }
+        return true
+    }
+
+    private fun injectOwnedWindowKey(window: io.github.lengsukq.opaldesk.protocol.CompositorWindow, event: KeyEvent) {
         val effDeviceId = if (isPhysicalKeyboardEvent(event)) {
             event.deviceId
         } else {
             KeyCharacterMap.VIRTUAL_KEYBOARD
         }
-        BridgeClient.injectWindowKeyAsync(
-            windowId = focused.windowId,
+        BridgeClient.injectGuardedWindowKeyAsync(
+            window = window,
             action = event.action,
             keyCode = event.keyCode,
             metaState = event.metaState,
@@ -543,17 +580,20 @@ object WorkstationKeyDispatcher {
             scanCode = event.scanCode,
             repeatCount = event.repeatCount,
         )
-        return true
     }
 
     fun commitTextToFocusedWindow(ctx: Context, text: String) {
         if (text.isEmpty()) return
         val appCtx = ctx.applicationContext
+        val focused = BridgeClient.sceneFlow.value.focusedWindow?.takeIf { it.isLive } ?: return
+        fun stillFocused(): Boolean = BridgeClient.sceneFlow.value.focusedWindow?.let {
+            it.isLive && it.windowId == focused.windowId && it.displayId == focused.displayId &&
+                it.taskId == focused.taskId && it.displayUniqueId == focused.displayUniqueId
+        } == true && BridgeClient.statusFlow.value.connected
         // Serialize clipboard + Ctrl+V commits on a dedicated single thread so rapid consecutive
         // Chinese IME phrases in apps like WeChat never overwrite each other before pasting lands.
         textCommitExec.execute {
-            val focused = BridgeClient.sceneFlow.value.focusedWindow ?: return@execute
-            if (focused.isMinimized) return@execute
+            if (!stillFocused()) return@execute
             // Fast path: when OpalDesk's built-in channel IME holds a live InputConnection to a
             // managed app window (never looping back into OpalDesk itself), commit directly with
             // zero clipboard mutation and zero Ctrl+V delay.
@@ -561,24 +601,32 @@ object WorkstationKeyDispatcher {
                 text = text,
                 rejectSelfPackage = true,
                 selfPackageName = appCtx.packageName,
+                expectedDisplayId = focused.displayId,
+                expectedPackageName = focused.pkg,
             )
             if (committedDirectly) return@execute
             val clipLatch = CountDownLatch(1)
+            val clipboardReady = java.util.concurrent.atomic.AtomicBoolean(false)
             mainHandler.post {
                 try {
+                    if (!stillFocused()) return@post
                     val cm = appCtx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                    cm?.setPrimaryClip(ClipData.newPlainText("OpalDesk", text))
+                    if (cm != null) {
+                        cm.setPrimaryClip(ClipData.newPlainText("OpalDesk", text))
+                        clipboardReady.set(true)
+                    }
                 } catch (_: Throwable) {
                 } finally {
                     clipLatch.countDown()
                 }
             }
             try {
-                clipLatch.await(150L, TimeUnit.MILLISECONDS)
+                if (!clipLatch.await(150L, TimeUnit.MILLISECONDS) || !clipboardReady.get()) return@execute
                 Thread.sleep(32L)
+                if (!stillFocused()) return@execute
                 val ctrl = KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON
-                BridgeClient.injectWindowKeyAsync(focused.windowId, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_V, ctrl)
-                BridgeClient.injectWindowKeyAsync(focused.windowId, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_V, ctrl)
+                BridgeClient.injectGuardedWindowKeyAsync(focused, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_V, ctrl, KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0)
+                BridgeClient.injectGuardedWindowKeyAsync(focused, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_V, ctrl, KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0)
                 Thread.sleep(45L)
             } catch (_: InterruptedException) {
                 Thread.currentThread().interrupt()

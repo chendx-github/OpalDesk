@@ -37,7 +37,6 @@ import kotlinx.coroutines.launch
 /** A shelf is a desktop surface, not a second window compositor. Only explicit drops dispatch. */
 @Composable
 internal fun FileShelfOverlay(
-    initialSelection: String? = null,
     windows: List<CompositorWindow>,
     onDismiss: () -> Unit,
     panelModifier: Modifier,
@@ -47,7 +46,7 @@ internal fun FileShelfOverlay(
     val scope = rememberCoroutineScope()
     val files by FileShelfStore.files.collectAsState()
     val latestWindows by rememberUpdatedState(windows)
-    var selected by remember(initialSelection) { mutableStateOf(setOfNotNull(initialSelection)) }
+    var selected by remember { mutableStateOf(emptySet<String>()) }
     var rootOrigin by remember { mutableStateOf(Offset.Zero) }
     var panelBounds by remember { mutableStateOf<Rect?>(null) }
     var dragIds by remember { mutableStateOf<Set<String>>(emptySet()) }

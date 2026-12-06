@@ -83,6 +83,9 @@ public final class ExternalMouseRouter {
     private volatile Runnable comboKeyboardStateListener;
     private volatile boolean localDesktopPinned = false;
     private volatile boolean listenersRegistered = false;
+    private volatile int temporaryMouseTargetMode = -1;
+    private Runnable pendingMouseTargetRestore;
+    private long mouseTargetGeneration;
 
     private PlatformListeners platformListeners;
 
@@ -156,8 +159,9 @@ public final class ExternalMouseRouter {
         }
     }
 
-    private void onExternalDisplayRemoved(int displayId) {
+    private synchronized void onExternalDisplayRemoved(int displayId) {
         if (displayId > 0 && (displayId == activeExternalDisplayId || displayId == observedExternalDisplayId)) {
+            cancelTemporaryMouseTarget();
             System.out.println("OPALDESK_MOUSE_EXT_DISPLAY_REMOVED id=" + displayId + " -> returning mouse to Display 0");
             boolean prevPhysicalExt = hasPhysicalExternalDisplay();
             synchronized (lock) {
@@ -208,7 +212,8 @@ public final class ExternalMouseRouter {
         }
     }
 
-    public void shutdown() {
+    public synchronized void shutdown() {
+        cancelTemporaryMouseTarget();
         if (mainHandler != null) {
             mainHandler.removeCallbacks(debouncedTopologyResync);
         }
@@ -284,6 +289,15 @@ public final class ExternalMouseRouter {
     }
 
     public int setMouseTarget(int targetMode, int externalDisplayId) {
+        return setMouseTarget(targetMode, externalDisplayId, true);
+    }
+
+    public int getEffectiveMouseTargetMode() {
+        int temporary = temporaryMouseTargetMode;
+        return temporary >= 0 ? temporary : config.getMouseTargetMode();
+    }
+
+    public synchronized int setMouseTarget(int targetMode, int externalDisplayId, boolean persist) {
         if (targetMode == BridgeProtocol.MOUSE_TARGET_PIN_LOCAL_DISPLAY0) {
             localDesktopPinned = true;
             refreshPhysicalKeyboardState(true);
@@ -304,7 +318,22 @@ public final class ExternalMouseRouter {
             return 0;
         }
 
-        config.setMouseTargetMode(targetMode);
+        cancelTemporaryMouseTarget();
+        if (persist) {
+            config.setMouseTargetMode(targetMode);
+        } else {
+            temporaryMouseTargetMode = targetMode;
+            if (delayScheduler != null) {
+                long generation = mouseTargetGeneration;
+                pendingMouseTargetRestore = () -> {
+                    synchronized (ExternalMouseRouter.this) {
+                        if (temporaryMouseTargetMode < 0 || generation != mouseTargetGeneration) return;
+                        setMouseTarget(config.getMouseTargetMode(), externalDisplayId, true);
+                    }
+                };
+                delayScheduler.postDelayed(pendingMouseTargetRestore, 120_000L);
+            }
+        }
         String uniqueId = (externalDisplayId > 0) ? synthesizer.getDisplayUniqueId(externalDisplayId) : null;
         int physPort = (externalDisplayId > 0) ? synthesizer.getDisplayPhysicalPort(externalDisplayId) : -1;
         boolean prevPhysicalExt = hasPhysicalExternalDisplay();
@@ -355,7 +384,17 @@ public final class ExternalMouseRouter {
         return bound;
     }
 
-    public void releaseToLocal() {
+    private void cancelTemporaryMouseTarget() {
+        mouseTargetGeneration++;
+        temporaryMouseTargetMode = -1;
+        if (pendingMouseTargetRestore != null && delayScheduler != null) {
+            delayScheduler.removeCallbacks(pendingMouseTargetRestore);
+        }
+        pendingMouseTargetRestore = null;
+    }
+
+    public synchronized void releaseToLocal() {
+        cancelTemporaryMouseTarget();
         boolean prevPhysicalExt = hasPhysicalExternalDisplay();
         localDesktopPinned = false;
         synchronized (lock) {
@@ -446,10 +485,11 @@ public final class ExternalMouseRouter {
             String outerUniqueId = null;
             int outerPort = -1;
 
+            int mouseTargetMode = getEffectiveMouseTargetMode();
             boolean routeExternal = MouseRoutingPolicy.shouldRoutePhysicalPeripheralsToDisplay(
-                    config.getMouseTargetMode(), activeExternalDisplayId, activeDisplayUniqueId, activeDisplayPort);
+                    mouseTargetMode, activeExternalDisplayId, activeDisplayUniqueId, activeDisplayPort);
             boolean pinDisplay0 = !routeExternal && MouseRoutingPolicy.shouldPinPhysicalMiceToDisplay0(
-                    localDesktopPinned, remoteDesktopActive, observedExternalDisplayId > 0, config.getMouseTargetMode());
+                    localDesktopPinned, remoteDesktopActive, observedExternalDisplayId > 0, mouseTargetMode);
             if (routeExternal) {
                 outerDisplayId = activeExternalDisplayId;
                 outerUniqueId = activeDisplayUniqueId;

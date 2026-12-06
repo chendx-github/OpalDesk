@@ -287,9 +287,10 @@ internal fun DashboardBentoTile(
 internal fun UpgradeReactivateTipCard(
     connected: Boolean,
     onOpenActivation: () -> Unit,
+    restartRequired: Boolean = false,
 ) {
     val shape = CircleShape
-    val accent = OpalPalette.AccentBlue
+    val accent = if (restartRequired) OpalPalette.AccentAmber else OpalPalette.AccentBlue
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -303,14 +304,14 @@ internal fun UpgradeReactivateTipCard(
     ) {
         OpalText(text = "↻", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = accent)
         OpalText(
-            text = stringResource(R.string.dash_upgrade_tip),
+            text = stringResource(if (restartRequired) R.string.engine_upgrade_title else R.string.dash_upgrade_tip),
             fontSize = 11.5.sp,
             color = OpalPalette.TextSecondary,
             maxLines = 1,
             modifier = Modifier.weight(1f),
         )
         OpalText(
-            text = stringResource(if (connected) R.string.dash_upgrade_reactivate else R.string.dash_upgrade_activate),
+            text = stringResource(if (restartRequired) R.string.engine_upgrade_reactivate else if (connected) R.string.dash_upgrade_reactivate else R.string.dash_upgrade_activate),
             fontSize = 11.5.sp,
             fontWeight = FontWeight.SemiBold,
             color = accent,

@@ -114,7 +114,6 @@ internal fun SpotlightResultsList(
     onSelectItem: (SpotlightItem) -> Unit,
     modifier: Modifier = Modifier,
     onContextItem: ((SpotlightItem, Offset) -> Unit)? = null,
-    onFileActions: ((SpotlightItem) -> Unit)? = null,
 ) {
     LazyColumn(
         state = listState,
@@ -165,9 +164,6 @@ internal fun SpotlightResultsList(
                         appIcon = iconProvider?.invoke(entry.item),
                         onHover = { controller.selectIndex(entry.flatIndex) },
                         onClick = { onSelectItem(entry.item) },
-                        onFileActions = if (entry.item.category == SpotlightCategory.LOCAL_FILE && onFileActions != null) {
-                            { onFileActions(entry.item) }
-                        } else null,
                         onContext = if (onContextItem != null &&
                             (entry.item.category == SpotlightCategory.APP ||
                                 entry.item.category == SpotlightCategory.RUNNING_WINDOW)
@@ -221,11 +217,9 @@ private fun SpotlightResultRow(
     onHover: () -> Unit,
     onClick: () -> Unit,
     onContext: ((Offset) -> Unit)? = null,
-    onFileActions: (() -> Unit)? = null,
 ) {
     val dragController = LocalSpotlightDrag.current
-    val isFile = item.category == SpotlightCategory.LOCAL_FILE
-    val draggable = dragController != null && (item.category == SpotlightCategory.APP || item.category == SpotlightCategory.RUNNING_WINDOW || isFile) && item.payload.isNotBlank()
+    val draggable = dragController != null && (item.category == SpotlightCategory.APP || item.category == SpotlightCategory.RUNNING_WINDOW) && item.payload.isNotBlank()
     val isDark = OpalPalette.isDark
     val rowShape = OpalShapes.control
     val bg = if (selected) {
@@ -244,7 +238,6 @@ private fun SpotlightResultRow(
         SpotlightCategory.DEX_ACTION -> OpalPalette.AccentCyan
         SpotlightCategory.CONSOLE_ACTION -> OpalPalette.AccentBlue
         SpotlightCategory.CONSOLE_SECTION -> OpalPalette.TextSecondary
-        SpotlightCategory.SHELF_FILE, SpotlightCategory.LOCAL_FILE -> OpalPalette.AccentCyan
         SpotlightCategory.WORKFLOW -> OpalPalette.AccentEmerald
     }
 
@@ -264,7 +257,7 @@ private fun SpotlightResultRow(
                     }
                 }
             }
-            .then(if (draggable && dragController != null) Modifier.spotlightDragGesture(item.payload, item.title, appIcon, dragController, file = item.takeIf { isFile }, onTap = onClick)
+            .then(if (draggable) Modifier.spotlightDragGesture(item.payload, item.title, appIcon, dragController, onTap = onClick)
             else if (onContext != null) Modifier.onTapOrContextAction(
                 item.id, onPrimaryTap = onClick, onContextAction = onContext,
             ) else Modifier.clickable(onClick = onClick))
@@ -319,10 +312,6 @@ private fun SpotlightResultRow(
             }
         }
 
-        if (onFileActions != null) {
-            OpalButton(label = if (androidx.compose.ui.platform.LocalContext.current.resources.configuration.locales[0].language == "zh") "操作" else "Actions",
-                compact = true, filled = false, onClick = onFileActions)
-        }
         if (item.badge.isNotBlank()) {
             Box(
                 modifier = Modifier
@@ -394,11 +383,6 @@ private fun SpotlightCategoryGlyph(
                 drawCircle(tint, w * 0.12f, Offset(w * 0.36f, h * 0.30f))
                 drawCircle(tint, w * 0.12f, Offset(w * 0.64f, h * 0.70f))
             }
-            SpotlightCategory.SHELF_FILE, SpotlightCategory.LOCAL_FILE -> {
-                drawRoundRect(tint, Offset(w * .20f, h * .08f), Size(w * .60f, h * .84f), CornerRadius(w * .08f), style = stroke)
-                drawLine(tint, Offset(w * .32f, h * .45f), Offset(w * .68f, h * .45f), sw)
-                drawLine(tint, Offset(w * .32f, h * .65f), Offset(w * .68f, h * .65f), sw)
-            }
         }
     }
 }
@@ -461,8 +445,6 @@ internal fun buildDisplayEntries(
                 SpotlightCategory.DEX_ACTION,
                 SpotlightCategory.CONSOLE_ACTION,
                 SpotlightCategory.CONSOLE_SECTION,
-                SpotlightCategory.SHELF_FILE,
-                SpotlightCategory.LOCAL_FILE,
                 SpotlightCategory.WORKFLOW,
                 SpotlightCategory.APP,
             )

@@ -440,7 +440,8 @@ object AdbBootstrap {
         val deadline = System.currentTimeMillis() + 12000
         while (System.currentTimeMillis() < deadline) {
             BridgeClient.requestBinder(appCtx)
-            if (BridgeClient.getStatus().connected &&
+            val status = BridgeClient.getStatus()
+            if (status.connected && !status.restartRequired &&
                 (rejectedPreviousBinder == null || BridgeClient.getService() !== rejectedPreviousBinder)) {
                 OpalLogStore.i("ADB", "Daemon Binder verified ready (source=$diagSource)")
                 cancelPairingNotification(appCtx); postResult(listener, true, successMsg); return

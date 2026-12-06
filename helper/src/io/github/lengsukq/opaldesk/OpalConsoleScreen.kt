@@ -184,8 +184,12 @@ internal fun OpalConsoleScreen(
         onDisarmAutoEnterDex()
     }
 
-    LaunchedEffect(autoEnterDexArmed, status.connected) {
+    LaunchedEffect(autoEnterDexArmed, status.connected, status.versionState) {
         if (!autoEnterDexArmed || !status.connected) return@LaunchedEffect
+        if (status.restartRequired) {
+            onDisarmAutoEnterDex()
+            return@LaunchedEffect
+        }
         val freshRemote = withContext(Dispatchers.IO) {
             BridgeClient.refreshRemoteStatus()
         }
@@ -378,8 +382,14 @@ internal fun OpalConsoleScreen(
             )
         }
 
+        io.github.lengsukq.opaldesk.ui.DaemonUpgradePrompt(
+            canShow = !showActivationModal && !showUpdateModal && !showGuideModal && !showFaqModal &&
+                !showExitConfirmModal && !exitingApp && !showSpotlight && floatingPickerTarget == null && pendingPairing == null,
+            onReactivate = { onDisarmAutoEnterDex(); showActivationModal = true },
+        )
+
         io.github.lengsukq.opaldesk.ui.StartupUpdatePrompt(
-            canShow = !autoEnterDexArmed && !showActivationModal && !showGuideModal && !showFaqModal &&
+            canShow = !status.restartRequired && !autoEnterDexArmed && !showActivationModal && !showGuideModal && !showFaqModal &&
                 !showExitConfirmModal && !exitingApp && !showSpotlight && floatingPickerTarget == null && pendingPairing == null,
             manualUpdateVisible = showUpdateModal,
         )

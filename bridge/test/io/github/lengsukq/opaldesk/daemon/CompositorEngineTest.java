@@ -219,6 +219,43 @@ public class CompositorEngineTest {
     }
 
     @Test
+    public void testWidgetActionAllocatesDisplayWithoutLaunchingHomeOrForceStopping() throws Exception {
+        DaemonConfig cfg = new DaemonConfig(new File(tmpDir.getRoot(), "c.conf"), new File(tmpDir.getRoot(), "p.conf"));
+        cfg.updateRuntimeConfig(BridgeProtocol.INPUT_BACKEND_AUTO, 4, 1920, 1200, 240);
+        RecordingDriver driver = new RecordingDriver();
+        FakeRuntime runtime = new FakeRuntime();
+        CompositorEngine engine = new CompositorEngine(cfg, new VirtualDisplayPool(driver, 4, false), runtime, null);
+        int wid = engine.prepareWidgetActionWindow("org.mozilla.firefox", 0);
+        assertTrue(wid > 0);
+        assertEquals(wid, engine.prepareWidgetActionWindow("org.mozilla.firefox", 0));
+        assertTrue(engine.attachWindowSurface(wid, new Object(), 0, 0, 0, 60f) > 0);
+        WindowSession pending = engine.getWindowSnapshot(wid);
+        assertTrue(pending.widgetActionOnly);
+        assertEquals(-1, pending.taskId);
+        assertEquals(0, runtime.launchCount);
+        assertTrue(runtime.forceStoppedPackages.isEmpty());
+        engine.reconcileWithSystemTasks(pending.widgetActionUntilMs - 1L);
+        assertNotNull(engine.getWindowSnapshot(wid));
+        assertTrue(engine.performWindowAction(wid, BridgeProtocol.WIN_ACTION_CLOSE, null));
+        assertTrue(runtime.forceStoppedPackages.isEmpty());
+    }
+
+    @Test
+    public void testUnattachedWidgetWindowExpiresWithoutAffectingOtherApps() throws Exception {
+        DaemonConfig cfg = new DaemonConfig(new File(tmpDir.getRoot(), "c.conf"), new File(tmpDir.getRoot(), "p.conf"));
+        cfg.updateRuntimeConfig(BridgeProtocol.INPUT_BACKEND_AUTO, 4, 1920, 1200, 240);
+        FakeRuntime runtime = new FakeRuntime();
+        CompositorEngine engine = new CompositorEngine(cfg, new VirtualDisplayPool(new RecordingDriver(), 4, false), runtime, null);
+        int normal = engine.openOrFocusWindow("com.example.normal", "", BridgeProtocol.PROFILE_DESKTOP, 0, 0, 0, 0);
+        int wid = engine.prepareWidgetActionWindow("org.mozilla.firefox", 0);
+        engine.reconcileWithSystemTasks(engine.getWindowSnapshot(wid).widgetActionUntilMs + 1L);
+        assertNull(engine.getWindowSnapshot(wid));
+        assertNotNull(engine.getWindowSnapshot(normal));
+        assertEquals(0, runtime.launchCount);
+        assertTrue(runtime.forceStoppedPackages.isEmpty());
+    }
+
+    @Test
     public void testFreshRejectedLaunchClosesOnlyItsWindowWithoutForceStop() throws Exception {
         DaemonConfig cfg = new DaemonConfig(new File(tmpDir.getRoot(), "c.conf"), new File(tmpDir.getRoot(), "p.conf"));
         cfg.updateRuntimeConfig(BridgeProtocol.INPUT_BACKEND_AUTO, 4, 1920, 1200, 240);

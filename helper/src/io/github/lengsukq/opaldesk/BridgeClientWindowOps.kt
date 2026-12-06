@@ -268,9 +268,12 @@ internal fun BridgeClient.injectWindowKeyAsyncImpl(
     deviceId: Int,
     scanCode: Int,
     repeatCount: Int,
+    expected: io.github.lengsukq.opaldesk.protocol.CompositorWindow? = null,
 ) {
+    val originalService = if (expected != null) currentBinderIdentity() ?: return else null
     inputExec.execute {
         val svc = getService() ?: return@execute
+        if (expected != null && svc !== originalService) return@execute
         transact(
             svc,
             BridgeProtocol.Tx.INJECT_WINDOW_KEY,
@@ -283,6 +286,11 @@ internal fun BridgeClient.injectWindowKeyAsyncImpl(
                 d.writeInt(deviceId)
                 d.writeInt(scanCode)
                 d.writeInt(repeatCount)
+                if (expected != null) {
+                    d.writeInt(expected.displayId)
+                    d.writeInt(expected.taskId)
+                    d.writeString(expected.displayUniqueId)
+                }
             },
             readReply = { Unit },
         )

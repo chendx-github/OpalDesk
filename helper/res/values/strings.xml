@@ -1227,4 +1227,16 @@
     <string name="stage_template_choose_profile">Choose app profile</string>
     <string name="stage_template_choose_profile_desc">Select the local identity for %1$s (source user %2$d). User IDs may differ across devices.</string>
     <string name="stage_template_primary">Primary profile</string>
+    <string name="input_rescue_start">Temporarily control phone</string>
+    <string name="input_rescue_restore">Restore desktop input</string>
+    <string name="input_rescue_hint">Wakes the phone and temporarily routes physical peripherals to it. Automatically restores the saved target after 2 minutes.</string>
+    <string name="input_rescue_unavailable">Input rescue unavailable. Check the connection.</string>
+    <string name="input_rescue_switching">Switching input…</string>
+    <string name="input_rescue_restoring">Restoring input…</string>
+    <string name="input_rescue_countdown">Restoring in %1$d s</string>
+    <string name="input_rescue_restored">Saved input route restored.</string>
+    <string name="engine_upgrade_title">Engine update required</string>
+    <string name="engine_upgrade_message">The running engine differs from the version bundled with this app. Some new features may not work until you reactivate the engine. Reactivation will interrupt open windows and cast sessions. Save your work first.</string>
+    <string name="engine_upgrade_reactivate">Reactivate engine</string>
+    <string name="engine_upgrade_later">Later</string>
 </resources>

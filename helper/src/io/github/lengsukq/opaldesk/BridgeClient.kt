@@ -80,6 +80,16 @@ object BridgeClient {
     internal val _statusFlow = MutableStateFlow(DaemonStatus())
     val statusFlow: StateFlow<DaemonStatus> = _statusFlow.asStateFlow()
 
+    @Volatile private var embeddedDaemonSha256: String? = null
+    private fun expectedDaemonSha256(): String {
+        embeddedDaemonSha256?.let { return it }
+        val ctx = appContext ?: return ""
+        return synchronized(this) {
+            embeddedDaemonSha256 ?: io.github.lengsukq.opaldesk.adb.DaemonBootstrapScripts.computeAssetJarSha256(ctx)
+                .also { if (it.isNotEmpty()) embeddedDaemonSha256 = it }
+        }
+    }
+
     internal val _sceneFlow = MutableStateFlow(CompositorScene())
     val sceneFlow: StateFlow<CompositorScene> = _sceneFlow.asStateFlow()
 
@@ -155,6 +165,16 @@ object BridgeClient {
     }
 
     fun isBinderAliveFast(): Boolean = binder?.isBinderAlive == true
+    internal fun currentBinderIdentity(): IBinder? = binder
+
+    internal fun releaseLocalInputAsync() {
+        val original = binder ?: return
+        inputExec.execute {
+            if (binder !== original) return@execute
+            transact(original, BridgeProtocol.Tx.RELEASE_LOCAL_INPUT, oneway = true, writeArgs = {}) { Unit }
+        }
+    }
+
 
     fun getService(): IBinder? {
         val b = binder
@@ -174,13 +194,16 @@ object BridgeClient {
         if (!IpcTrustVerifier.isValidDaemonBinder(candidate)) return
         val next = candidate ?: return
         if (binder === next) return
+        io.github.lengsukq.opaldesk.ui.WorkstationKeyDispatcher.clearKeyOwners()
         binder = next
+        _statusFlow.value = DaemonStatus()
         OpalLogStore.i("IPC", "Daemon Binder connected")
         DaemonPostmortemCollector.onDaemonBinderConnected()
         try {
             next.linkToDeath({
                 if (binder === next) {
                     binder = null
+                    io.github.lengsukq.opaldesk.ui.WorkstationKeyDispatcher.clearKeyOwners()
                     _statusFlow.value = DaemonStatus(connected = false)
                     _imeStateFlow.value = DexImeRuntimeState()
                     OpalLogStore.w("IPC", "Daemon Binder died (linkToDeath)")
@@ -403,8 +426,16 @@ object BridgeClient {
                 audioRouteMode = if (reply.dataAvail() >= 4) reply.readInt() else BridgeProtocol.AudioRoute.SPLIT_BY_APP,
                 windowSupersampleMode = if (reply.dataAvail() >= 4) reply.readInt() else BridgeProtocol.WindowSupersample.COMPAT,
                 forcePhoneSpeaker = if (reply.dataAvail() >= 4) reply.readInt() != 0 else false,
+                daemonJarSha256 = if (reply.dataAvail() >= 4) reply.readString().orEmpty() else null,
             )
+        }?.let { st ->
+            st.copy(versionState = io.github.lengsukq.opaldesk.protocol.DaemonVersionPolicy.evaluate(
+                st.connected, st.protocolVersion, expectedDaemonSha256(), st.daemonJarSha256))
         }?.also { st ->
+            if (binder !== svc) return _statusFlow.value
+            if (st.restartRequired && !_statusFlow.value.restartRequired) {
+                OpalLogStore.w("IPC", "Running daemon differs from bundled engine; reactivation required")
+            }
             _statusFlow.value = st
             if (st.connected && !st.rootEnhanced && io.github.lengsukq.opaldesk.prefs.AppPrefs.remoteCameraEnabledFlow.value) {
                 io.github.lengsukq.opaldesk.prefs.AppPrefs.setRemoteCameraEnabled(appContext, false)
@@ -555,6 +586,12 @@ object BridgeClient {
         onDone: ((Int) -> Unit)? = null,
     ) = setMouseTargetAsyncImpl(targetMode, externalDisplayId, onDone)
 
+    internal fun setTemporaryMouseTargetAsync(
+        targetMode: Int,
+        externalDisplayId: Int,
+        onDone: ((Int) -> Unit)? = null,
+    ) = setMouseTargetAsyncImpl(targetMode, externalDisplayId, onDone, persist = false)
+
     fun setLocalDesktopMousePinAsync(pinned: Boolean) = setLocalDesktopMousePinAsyncImpl(pinned)
     fun releaseExternalMouseRoutingAsync() = releaseExternalMouseRoutingAsyncImpl()
     fun onHostTaskRemoved(hasPhysicalExternal: Boolean) = onHostTaskRemovedImpl(hasPhysicalExternal)
@@ -675,6 +712,11 @@ object BridgeClient {
         repeatCount: Int = 0,
     ) = injectWindowKeyAsyncImpl(windowId, action, keyCode, metaState, deviceId, scanCode, repeatCount)
 
+    internal fun injectGuardedWindowKeyAsync(
+        window: io.github.lengsukq.opaldesk.protocol.CompositorWindow,
+        action: Int, keyCode: Int, metaState: Int, deviceId: Int, scanCode: Int, repeatCount: Int,
+    ) = injectWindowKeyAsyncImpl(window.windowId, action, keyCode, metaState, deviceId, scanCode, repeatCount, window)
+
     fun fetchWindowSnapshotBitmap(windowId: Int, snapshotVer: Long): Bitmap? =
         fetchWindowSnapshotBitmapImpl(windowId, snapshotVer)
 
@@ -751,6 +793,7 @@ object BridgeClient {
         }
         binder = null
         _statusFlow.value = DaemonStatus(connected = false)
+        io.github.lengsukq.opaldesk.ui.WorkstationKeyDispatcher.clearKeyOwners()
         _sceneFlow.value = CompositorScene()
         _remoteStatusFlow.value = RemoteStreamStatus()
         _pendingPairingFlow.value = null

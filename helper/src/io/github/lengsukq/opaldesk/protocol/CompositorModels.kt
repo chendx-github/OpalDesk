@@ -37,7 +37,10 @@ data class DaemonStatus(
     val audioRouteMode: Int = BridgeProtocol.AudioRoute.SPLIT_BY_APP,
     val windowSupersampleMode: Int = BridgeProtocol.WindowSupersample.COMPAT,
     val forcePhoneSpeaker: Boolean = false,
+    val daemonJarSha256: String? = null,
+    val versionState: DaemonVersionState = DaemonVersionState.UNKNOWN,
 ) {
+    val restartRequired: Boolean get() = connected && versionState == DaemonVersionState.RESTART_REQUIRED
     val injectBackendLabel: String
         get() = when {
             !connected -> "未连接"
@@ -378,6 +381,8 @@ data class CompositorWindow(
     val userId: Int = 0,
     val profileType: String = "",
     val taskVerified: Boolean = taskId > 0 && displayId > 0,
+    val displayUniqueId: String = "",
+    val widgetActionPending: Boolean = false,
 ) {
     val isLive: Boolean get() = state == BridgeProtocol.WinState.LIVE && displayId > 0
     val isHibernated: Boolean get() = state == BridgeProtocol.WinState.HIBERNATED
@@ -470,6 +475,8 @@ object CompositorSceneParser {
                             displayId = o.optInt("displayId", -1),
                             taskId = o.optInt("taskId", -1),
                             taskVerified = o.optBoolean("taskVerified", o.optInt("taskId", -1) > 0 && o.optInt("displayId", -1) > 0),
+                            displayUniqueId = o.optString("displayUniqueId", ""),
+                            widgetActionPending = o.optBoolean("widgetActionPending", false),
                             zOrder = o.optInt("zOrder", 0),
                             focused = o.optBoolean("focused", false),
                             snapshotVersion = o.optLong("snapshotVer", 0L),

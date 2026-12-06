@@ -108,6 +108,8 @@ object BridgeProtocol {
         const val SET_WIRED_DISPLAY_ROTATION = 59
         const val OPEN_INDEPENDENT_WINDOW = 60
         const val HOLD_RESOURCE_RECLAIM = 61
+        const val RELEASE_LOCAL_INPUT = 62
+        const val PREPARE_WIDGET_ACTION = 65
         const val SHUTDOWN = 99
     }
 

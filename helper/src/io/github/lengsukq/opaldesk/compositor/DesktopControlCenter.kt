@@ -129,6 +129,8 @@ fun MacControlCenterPopover(
     onSelectWallpaper: (Int) -> Unit = {},
     onPickCustomWallpaper: () -> Unit = {},
     onSelectMouseTarget: (Int) -> Unit = {},
+    inputRescueActive: Boolean = false,
+    onToggleInputRescue: (() -> Unit)? = null,
     onOpenDpiSettings: () -> Unit = {},
     onOpenResolutionSettings: (() -> Unit)? = null,
     onToggleExternalImeSync: (Boolean) -> Unit = {},
@@ -385,6 +387,8 @@ fun MacControlCenterPopover(
                     onToggleAutoBlackout = onToggleAutoBlackout,
                     onSelectUiScale = onSelectUiScale,
                     onSelectMouseTarget = onSelectMouseTarget,
+                    inputRescueActive = inputRescueActive,
+                    onToggleInputRescue = onToggleInputRescue,
                 )
 
                 else -> ControlCenterDesktopTab(

@@ -372,6 +372,10 @@ class DesktopActivity : ComponentActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus) {
+            WorkstationKeyDispatcher.clearKeyOwners()
+            BridgeClient.releaseLocalInputAsync()
+        }
         if (hasFocus) applyImmersiveFullscreen()
     }
 
