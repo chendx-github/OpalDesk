@@ -340,6 +340,8 @@ class DesktopActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        WorkstationKeyDispatcher.clearKeyOwners()
+        BridgeClient.releaseLocalInputAsync()
         BridgeClient.setLocalDesktopMousePinAsync(false)
         BridgeClient.setDexImeSessionActive("local_desktop", false)
         super.onStop()
@@ -365,7 +367,9 @@ class DesktopActivity : ComponentActivity() {
         super.onWindowFocusChanged(hasFocus)
         if (!hasFocus) {
             WorkstationKeyDispatcher.clearKeyOwners()
-            BridgeClient.releaseLocalInputAsync()
+            // A focused app on an isolated display can take WM focus while this
+            // desktop still receives touch. Do not cancel its in-flight gesture.
+            BridgeClient.releaseLocalInputAsync(keysOnly = true)
         }
         if (hasFocus) applyImmersiveFullscreen()
     }

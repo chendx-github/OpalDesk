@@ -137,7 +137,9 @@ public final class BridgeBinderService extends Binder {
                 return true;
             }
             case BridgeProtocol.TX_RELEASE_LOCAL_INPUT: {
-                inputRouter.releaseLocalInputSequences();
+                boolean keysOnly = data.dataAvail() >= 4 && data.readInt() != 0;
+                if (keysOnly) inputRouter.releaseAllHeldKeys();
+                else inputRouter.releaseLocalInputSequences();
                 if (reply != null) reply.writeInt(1);
                 return true;
             }

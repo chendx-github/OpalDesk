@@ -167,11 +167,12 @@ object BridgeClient {
     fun isBinderAliveFast(): Boolean = binder?.isBinderAlive == true
     internal fun currentBinderIdentity(): IBinder? = binder
 
-    internal fun releaseLocalInputAsync() {
+    internal fun releaseLocalInputAsync(keysOnly: Boolean = false) {
         val original = binder ?: return
         inputExec.execute {
             if (binder !== original) return@execute
-            transact(original, BridgeProtocol.Tx.RELEASE_LOCAL_INPUT, oneway = true, writeArgs = {}) { Unit }
+            transact(original, BridgeProtocol.Tx.RELEASE_LOCAL_INPUT, oneway = true,
+                writeArgs = { it.writeInt(if (keysOnly) 1 else 0) }) { Unit }
         }
     }
 

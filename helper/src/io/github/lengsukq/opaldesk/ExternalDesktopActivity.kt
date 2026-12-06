@@ -760,9 +760,17 @@ class ExternalDesktopActivity : ComponentActivity() {
         super.onWindowFocusChanged(hasFocus)
         if (!hasFocus && !runningInPresentationMode) {
             WorkstationKeyDispatcher.clearKeyOwners()
-            BridgeClient.releaseLocalInputAsync()
+            BridgeClient.releaseLocalInputAsync(keysOnly = true)
         }
         if (hasFocus && !runningInPresentationMode) applyImmersiveFullscreen(window)
+    }
+
+    override fun onStop() {
+        if (!runningInPresentationMode) {
+            WorkstationKeyDispatcher.clearKeyOwners()
+            BridgeClient.releaseLocalInputAsync()
+        }
+        super.onStop()
     }
 
     override fun onDestroy() {

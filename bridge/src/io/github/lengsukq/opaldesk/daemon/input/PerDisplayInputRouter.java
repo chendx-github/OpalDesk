@@ -36,19 +36,37 @@ public final class PerDisplayInputRouter {
     }
     private final Object motionLock = new Object();
     private final Map<Integer, MotionTarget> activeMotions = new HashMap<>();
+    private long lastMotionDropLogMs = 0L;
 
     private static final class MotionTarget {
         final KeyTarget target;
         final MotionEvent event;
+        final int width, height;
         MotionTarget(WindowSession ws, MotionEvent event) {
             this.target = new KeyTarget(ws);
             this.event = MotionEvent.obtain(event);
+            this.width = ws.contentWidth;
+            this.height = ws.contentHeight;
         }
     }
 
     public void releaseLocalInputSequences() {
         releaseGuardedKeys(-1);
         cancelLocalMotions(-1);
+    }
+
+    /** Resize invalidates only contacts in this display's old coordinate space. */
+    public void cancelMotionsForDisplay(int displayId) {
+        if (displayId > 0) cancelLocalMotions(displayId);
+    }
+
+    private void logMotionDrop(WindowSession ws, int action, String reason) {
+        long now = SystemClock.uptimeMillis();
+        if (lastMotionDropLogMs == 0 || now - lastMotionDropLogMs >= 1000L) {
+            lastMotionDropLogMs = now;
+            System.err.println("OPALDESK_MOTION_DROP wid=" + ws.windowId + " displayId="
+                    + ws.displayId + " action=" + action + " reason=" + reason);
+        }
     }
 
     private void cancelLocalMotions(int displayId) {
@@ -506,12 +524,26 @@ public final class PerDisplayInputRouter {
                 boolean continuation = masked == MotionEvent.ACTION_MOVE || masked == MotionEvent.ACTION_POINTER_DOWN ||
                         masked == MotionEvent.ACTION_POINTER_UP || masked == MotionEvent.ACTION_UP || masked == MotionEvent.ACTION_CANCEL;
                 // Do not forward an orphaned drag after route/focus teardown.
-                if (continuation && previous == null) return false;
+                if (continuation && previous == null) {
+                    logMotionDrop(ws, masked, "no-active-down");
+                    return false;
+                }
+                if (continuation && previous.event.getDownTime() != ev.getDownTime()) {
+                    // A delayed UP from an earlier gesture must not finish a new contact.
+                    logMotionDrop(ws, masked, "stale-gesture");
+                    return false;
+                }
                 if (previous != null && !previous.target.matches(ws)) {
                     cancelLocalMotions(ws.displayId);
                     if (continuation) return false;
                 }
+                if (continuation && (previous.width != ws.contentWidth || previous.height != ws.contentHeight)) {
+                    cancelLocalMotions(ws.displayId);
+                    logMotionDrop(ws, masked, "display-geometry-changed");
+                    return false;
+                }
                 ok = dispatchToDisplay(ev, ws.displayId, ws.vdUniqueId, ws.contentWidth, ws.contentHeight, !isPassiveHover);
+                if (!ok && !isPassiveHover) logMotionDrop(ws, masked, "injection-failed");
                 if (masked == MotionEvent.ACTION_UP || masked == MotionEvent.ACTION_CANCEL) {
                     MotionTarget removed = activeMotions.remove(ws.displayId);
                     if (removed != null) removed.event.recycle();

@@ -190,24 +190,30 @@ public final class OpalDeskDaemon implements Runnable {
             });
         }
         this.mouseRouter.setPhysicalKeyboardListener(connected -> bgExec.execute(() -> {
-            if (!connected) inputRouter.releaseLocalInputSequences();
+            if (!connected) inputRouter.releaseAllHeldKeys();
             syncWindowImePolicy();
             helperBridge.pushRemoteStateChanged();
         }));
-        this.mouseRouter.setExternalImeContextListener(() -> bgExec.execute(() -> {
-            if (!mouseRouter.hasPhysicalExternalDisplay()) inputRouter.releaseLocalInputSequences();
-            syncWindowImePolicy();
-            helperBridge.pushRemoteStateChanged();
-            if (services != null && !config.shuttingDown && config.isPreferLocalAudio()
-                    && !mouseRouter.hasPhysicalExternalDisplay()) {
-                services.restoreHostAudioRouteOnShutdown();
-            }
-            if (services != null && services.isHostScreenOff()
-                    && !mouseRouter.hasPhysicalExternalDisplay()
-                    && !remoteBridge.hasAnyActiveSession()) {
-                services.setPrimaryPhysicalDisplayPower(true);
-            }
-        }));
+        java.util.concurrent.atomic.AtomicBoolean hadPhysicalExternalDisplay =
+                new java.util.concurrent.atomic.AtomicBoolean(mouseRouter.hasPhysicalExternalDisplay());
+        this.mouseRouter.setExternalImeContextListener(() -> {
+            boolean hasDisplay = mouseRouter.hasPhysicalExternalDisplay();
+            boolean disconnected = hadPhysicalExternalDisplay.getAndSet(hasDisplay) && !hasDisplay;
+            bgExec.execute(() -> {
+                if (disconnected && !mouseRouter.hasPhysicalExternalDisplay()) inputRouter.releaseLocalInputSequences();
+                syncWindowImePolicy();
+                helperBridge.pushRemoteStateChanged();
+                if (services != null && !config.shuttingDown && config.isPreferLocalAudio()
+                        && !mouseRouter.hasPhysicalExternalDisplay()) {
+                    services.restoreHostAudioRouteOnShutdown();
+                }
+                if (services != null && services.isHostScreenOff()
+                        && !mouseRouter.hasPhysicalExternalDisplay()
+                        && !remoteBridge.hasAnyActiveSession()) {
+                    services.setPrimaryPhysicalDisplayPower(true);
+                }
+            });
+        });
         this.mouseRouter.setExternalDisplayAddedListener(() -> {
             if (services == null || !config.isForcePhoneSpeaker()) return;
             mainHandler.postDelayed(() -> bgExec.execute(() -> {
