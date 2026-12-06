@@ -224,7 +224,7 @@ final class OpalCastStandaloneSessionHandler {
         int hostDpi = (hostMetrics != null && hostMetrics.length >= 3 && hostMetrics[2] > 0)
                 ? hostMetrics[2] : config.getCanvasDpi();
         return DisplayGeometryUtil.resolveStandaloneStreamSpec(
-                reqW, reqH, requestedDpi, hostW, hostH, hostDpi, config.getWindowDpiScalePct());
+                reqW, reqH, requestedDpi, hostW, hostH, hostDpi, config.resolveEffectiveWindowScalePct(appPkg));
     }
 
     void setupSession(int sessionId, int sinkType, OpalCastProtocol.HelloMsg hello) {

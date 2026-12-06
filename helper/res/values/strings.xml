@@ -781,9 +781,6 @@
     <string name="launcher_empty">No matching apps found</string>
 
     <!-- Compositor, Desktop Taskbar, Notification Center, Spotlight & Guide -->
-    <string name="window_profile_portrait">Portrait</string>
-    <string name="window_profile_tablet">Tablet (Dual-Pane)</string>
-    <string name="window_profile_desktop">Desktop</string>
     <string name="window_action_close">Close</string>
     <string name="window_action_minimize">Minimize</string>
     <string name="window_header_back">Back</string>
@@ -858,7 +855,7 @@
     <string name="taskbar_cc_exit_dex">Exit DeX</string>
     <string name="taskbar_ctx_focus">Focus / Restore Window</string>
     <string name="taskbar_ctx_launch">Launch App</string>
-    <string name="taskbar_ctx_custom_dpi">Custom App DPI…</string>
+    <string name="taskbar_ctx_custom_dpi">App display settings…</string>
     <string name="taskbar_ctx_crop_top_on">Crop Top Bar (%1$ddp) ✓</string>
     <string name="taskbar_ctx_crop_top">Crop Top Bar</string>
     <string name="taskbar_ctx_crop_toast_on">Enabled top crop for \"%1$s\"</string>
@@ -1092,6 +1089,9 @@
     <string name="window_header_reload">Reload app</string>
     <string name="app_display_editor_title">App display settings</string>
     <string name="app_display_editor_density">App DPI</string>
+    <string name="app_display_editor_scale">Interface scale</string>
+    <string name="app_display_editor_scale_hint">Adjust text and controls without changing the window size. Larger scaling may switch an app to its compact layout. Release to apply.</string>
+    <string name="app_display_editor_done">Done</string>
     <string name="app_display_editor_follow_global">Follow global</string>
     <string name="app_display_editor_custom">Custom</string>
     <string name="app_display_editor_crop">Crop top space</string>

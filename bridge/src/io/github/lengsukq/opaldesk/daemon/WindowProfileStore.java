@@ -82,7 +82,7 @@ public final class WindowProfileStore {
                     String pkg = ln.substring(0, eq).trim();
                     WindowProfile p = WindowProfile.fromName(ln.substring(eq + 1).trim());
                     if (PackagePolicy.isValidPackageName(pkg) && p != null) {
-                        appProfiles.put(pkg, p);
+                        appProfiles.put(pkg, WindowProfile.RESPONSIVE);
                     }
                 }
             } catch (IOException e) {
@@ -163,7 +163,7 @@ public final class WindowProfileStore {
                     if (!PackagePolicy.isValidPackageName(pkg)) continue;
                     try {
                         int dpi = Integer.parseInt(ln.substring(eq + 1).trim());
-                        if (dpi >= DisplayGeometryUtil.MIN_DPI && dpi <= DisplayGeometryUtil.MAX_DPI) {
+                        if (io.github.lengsukq.opaldesk.input.DisplayTuningBounds.normalizeAppDisplayPreference(dpi) > 0) {
                             appCustomDpis.put(pkg, dpi);
                         }
                     } catch (NumberFormatException ignored) {
@@ -180,7 +180,7 @@ public final class WindowProfileStore {
             StringBuilder sb = new StringBuilder();
             synchronized (lock) {
                 for (Map.Entry<String, Integer> e : appCustomDpis.entrySet()) {
-                    if (e.getValue() != null && e.getValue() >= DisplayGeometryUtil.MIN_DPI) {
+                    if (e.getValue() != null && io.github.lengsukq.opaldesk.input.DisplayTuningBounds.normalizeAppDisplayPreference(e.getValue()) > 0) {
                         sb.append(e.getKey()).append('=').append(e.getValue()).append('\n');
                     }
                 }

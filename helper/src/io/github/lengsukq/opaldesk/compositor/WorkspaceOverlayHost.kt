@@ -755,28 +755,15 @@ private fun BoxScope.WorkspaceUtilityModalsHost(
                 pkg = pkg,
                 appLabel = appLabel,
                 currentCustomDpi = working.appCustomDpis[pkg] ?: 0,
-                globalCustomDpi = working.globalCustomDpi,
-                effectiveWindowDpi = scene.windows.firstOrNull { it.pkg == pkg && it.focused }?.contentDpi
-                    ?: scene.windows.firstOrNull { it.pkg == pkg }?.contentDpi ?: 0,
-                currentTopCropDp = working.appTopCropDps[pkg] ?: 0,
-                onPreviewTopCrop = { dp -> ui.previewAppTopCrop(pkg, dp) },
-                onApply = { nextDpi, nextCropDp ->
-                    if (ui.editingAppDpiTarget == dpiTarget && dpiTarget != null &&
-                        nextCropDp != (io.github.lengsukq.opaldesk.prefs.ProfileConfigStore.stateFlow.value.workingConfig.appTopCropDps[pkg] ?: 0)
-                    ) {
-                        io.github.lengsukq.opaldesk.prefs.ProfileConfigStore.setWorkingAppTopCropDp(pkg, nextCropDp)
-                    }
-                    // Re-applying the same override is a dismissal, not a display resize.
+                baseDpi = scene.canvasDpi,
+                globalScalePercent = if (working.globalCustomDpi > 0)
+                    io.github.lengsukq.opaldesk.prefs.ProfileConfigStore.appScalePercent(working.globalCustomDpi, scene.canvasDpi)
+                    else working.windowDpiScalePct,
+                onChange = { nextDpi ->
                     if (ui.editingAppDpiTarget == dpiTarget && dpiTarget != null &&
                         nextDpi != (io.github.lengsukq.opaldesk.prefs.ProfileConfigStore.stateFlow.value.workingConfig.appCustomDpis[pkg] ?: 0)
                     ) {
                         BridgeClient.setAppCustomDpiAsync(ctx, pkg, nextDpi)
-                        val tip = if (nextDpi > 0) {
-                            ctx.getString(R.string.workspace_app_dpi_applied, nextDpi, appLabel)
-                        } else {
-                            ctx.getString(R.string.display_dpi_reset_toast, appLabel)
-                        }
-                        Toast.makeText(ctx, tip, Toast.LENGTH_SHORT).show()
                     }
                 },
                 onDismiss = {

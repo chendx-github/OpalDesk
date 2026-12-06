@@ -86,7 +86,7 @@ public final class WindowSession {
         this.profileType = UserProfileAppPolicy.normalizeProfileType(profileType, this.userId);
         this.activityClass = activityClass != null ? activityClass : "";
         this.title = (title != null && !title.isEmpty()) ? title : this.pkg;
-        this.profile = (profile != null) ? profile : WindowProfile.DESKTOP;
+        this.profile = (profile != null) ? profile : WindowProfile.RESPONSIVE;
         // Start in LIVE so client mounts TextureView and calls attachWindowSurface() immediately;
         // isLive() remains false until displayId > 0 is assigned.
         this.state = BridgeProtocol.STATE_LIVE;

@@ -781,9 +781,6 @@
     <string name="launcher_empty">没有找到匹配的应用</string>
 
     <!-- Compositor, Desktop Taskbar, Notification Center, Spotlight & Guide -->
-    <string name="window_profile_portrait">竖屏</string>
-    <string name="window_profile_tablet">平板双栏</string>
-    <string name="window_profile_desktop">桌面</string>
     <string name="window_action_close">关闭</string>
     <string name="window_action_minimize">最小化</string>
     <string name="window_header_back">返回</string>
@@ -858,7 +855,7 @@
     <string name="taskbar_cc_exit_dex">退出 DeX</string>
     <string name="taskbar_ctx_focus">聚焦 / 恢复窗口</string>
     <string name="taskbar_ctx_launch">启动应用</string>
-    <string name="taskbar_ctx_custom_dpi">自定义此应用 DPI…</string>
+    <string name="taskbar_ctx_custom_dpi">应用显示设置…</string>
     <string name="taskbar_ctx_crop_top_on">裁切顶部留白 (%1$ddp) ✓</string>
     <string name="taskbar_ctx_crop_top">裁切顶部留白</string>
     <string name="taskbar_ctx_crop_toast_on">已为「%1$s」开启顶部裁切（可在实时 DPI 面板微调高度）</string>
@@ -1092,6 +1089,9 @@
     <string name="window_header_reload">重新加载应用</string>
     <string name="app_display_editor_title">应用显示设置</string>
     <string name="app_display_editor_density">应用 DPI</string>
+    <string name="app_display_editor_scale">界面缩放</string>
+    <string name="app_display_editor_scale_hint">调整文字和控件大小，不改变窗口尺寸。缩放过大时，应用可能切换为紧凑布局。松开即生效。</string>
+    <string name="app_display_editor_done">完成</string>
     <string name="app_display_editor_follow_global">跟随全局</string>
     <string name="app_display_editor_custom">自定义</string>
     <string name="app_display_editor_crop">顶部空间裁切</string>

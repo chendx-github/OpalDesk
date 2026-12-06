@@ -309,10 +309,9 @@ public final class CompositorEngine {
             int canvasW = config.getCanvasWidth();
             int canvasH = config.getCanvasHeight();
             int canvasDpi = config.getCanvasDpi();
-            WindowProfile saved = config.getSavedProfile(pkg);
-            WindowProfile profile = (requestedProfileCode == BridgeProtocol.PROFILE_AUTO)
-                    ? (saved != null ? saved : WindowProfile.DESKTOP)
-                    : WindowProfile.fromCode(requestedProfileCode, WindowProfile.DESKTOP);
+            // The current desktop uses one responsive layout. The old profile
+            // values in saved layouts and older clients no longer select a density policy.
+            WindowProfile profile = WindowProfile.RESPONSIVE;
 
             boolean hasSiblingSamePkg = hasAnyWindowForPackageLocked(pkg);
             IntRect initialFrame;
@@ -402,7 +401,8 @@ public final class CompositorEngine {
             boolean useCommittedGeometry = reqContentW <= 0 && reqContentH <= 0 && reqDpi <= 0;
             int dpi = (reqDpi > 0) ? DisplayGeometryUtil.clampDpi(reqDpi)
                     : (useCommittedGeometry && ws.contentDpi > 0 ? DisplayGeometryUtil.clampDpi(ws.contentDpi)
-                    : (customDpi > 0 ? customDpi : ws.profile.resolveContentDpi(cw, ch, config.getWindowDpiScalePct())));
+                    : (customDpi > 0 ? customDpi : io.github.lengsukq.opaldesk.input.DisplayTuningBounds.resolveResponsiveDpi(
+                            layoutManager.responsiveWorkspaceDpiLocked(), config.resolveEffectiveWindowScalePct(ws.pkg))));
             int cfgFps = config.getTargetFps();
             float effFps = DisplayGeometryUtil.clampFps(cfgFps > 0 ? cfgFps : fps, 60f);
 
@@ -568,7 +568,8 @@ public final class CompositorEngine {
             ch = DisplayGeometryUtil.alignEven(contentH, 200, DisplayGeometryUtil.MAX_WINDOW_EDGE_PX);
             int customDpi = config.resolveEffectiveCustomDpi(ws.pkg);
             dpi = (reqDpi > 0) ? DisplayGeometryUtil.clampDpi(reqDpi)
-                    : (customDpi > 0 ? customDpi : ws.profile.resolveContentDpi(cw, ch, config.getWindowDpiScalePct()));
+                    : (customDpi > 0 ? customDpi : io.github.lengsukq.opaldesk.input.DisplayTuningBounds.resolveResponsiveDpi(
+                            layoutManager.responsiveWorkspaceDpiLocked(), config.resolveEffectiveWindowScalePct(ws.pkg)));
             needResize = (cw != ws.contentWidth || ch != ws.contentHeight || dpi != ws.contentDpi);
             if (needResize || vdPool.hasUnconfirmedResize(windowId)) {
                 ws.contentWidth = cw;
@@ -670,11 +671,9 @@ public final class CompositorEngine {
                     break;
                 case BridgeProtocol.WIN_ACTION_SET_PROFILE_DESKTOP:
                 case BridgeProtocol.WIN_ACTION_SET_PROFILE_PORTRAIT:
+                case BridgeProtocol.WIN_ACTION_SET_PROFILE_RESPONSIVE:
                 case BridgeProtocol.WIN_ACTION_SET_PROFILE_TABLET: {
-                    WindowProfile nextProfile = (action == BridgeProtocol.WIN_ACTION_SET_PROFILE_TABLET)
-                            ? WindowProfile.TABLET
-                            : (action == BridgeProtocol.WIN_ACTION_SET_PROFILE_PORTRAIT
-                                    ? WindowProfile.PORTRAIT : WindowProfile.DESKTOP);
+                    WindowProfile nextProfile = WindowProfile.RESPONSIVE;
                     layoutManager.applyProfileChangeLocked(ws, nextProfile, now, pendingResizes);
                     layoutManager.focusWindowLocked(sessionsById.values(), ws, now);
                     stateSeq.incrementAndGet();

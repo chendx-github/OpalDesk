@@ -17,6 +17,22 @@ import org.junit.Test
 class ProfileConfigStoreTest {
 
     @Test
+    fun relativeAppScaleSurvivesSlotSerializationWithoutBecomingAbsoluteDpi() {
+        val scale = ProfileConfigStore.encodeAppScalePercent(125)
+        val slots = ProfileConfigStore.defaultSlots().toMutableList()
+        slots[0] = slots[0].copy(appCustomDpis = mapOf("com.example.app" to scale))
+        val parsed = ProfileConfigStore.fromJson(ProfileConfigStore.toJson(
+            ProfileStoreState(activeSlotId = 0, slots = slots, workingConfig = slots[0])
+        ))!!
+        val saved = parsed.activeSavedSlot
+        assertEquals(scale, saved.appCustomDpis["com.example.app"])
+        assertEquals(125, ProfileConfigStore.appScalePercent(scale, 240))
+        assertEquals(125, ProfileConfigStore.appScalePercent(scale, 400))
+        assertEquals("125%", ProfileConfigStore.appDisplayPreferenceLabel(scale))
+        assertTrue(saved.formatAppDpisForDaemon().contains("com.example.app=$scale"))
+    }
+
+    @Test
     fun fiveSlotsRoundTripJsonPreservingCustomDpiBoundsAndSavedLayout() {
         val base = ProfileConfigStore.defaultSlots().toMutableList()
         assertEquals(5, base.size)

@@ -88,7 +88,7 @@ data class WorkspaceProfileConfig(
 
     fun formatAppDpisForDaemon(): String =
         appCustomDpis.entries
-            .filter { it.key.isNotBlank() && it.value in ProfileConfigStore.MIN_DPI..ProfileConfigStore.MAX_DPI }
+            .filter { it.key.isNotBlank() && ProfileConfigStore.normalizeAppDisplayPreference(it.value) > 0 }
             .joinToString("\n") { "${it.key}=${it.value}" }
 
     fun formatAppBoundsForDaemon(): String =
@@ -153,6 +153,26 @@ object ProfileConfigStore {
     fun clampDpiOrAuto(dpi: Int): Int =
         if (dpi <= 0) 0 else dpi.coerceIn(MIN_DPI, MAX_DPI)
 
+    fun normalizeAppDisplayPreference(value: Int): Int =
+        io.github.lengsukq.opaldesk.input.DisplayTuningBounds.normalizeAppDisplayPreference(value)
+
+    fun encodeAppScalePercent(percent: Int): Int =
+        io.github.lengsukq.opaldesk.input.DisplayTuningBounds.encodeAppScalePercent(percent)
+
+    fun appScalePercent(value: Int, baseDpi: Int, defaultPercent: Int = 100): Int =
+        when {
+            io.github.lengsukq.opaldesk.input.DisplayTuningBounds.isAppScalePercent(value) ->
+                io.github.lengsukq.opaldesk.input.DisplayTuningBounds.decodeAppScalePercent(value)
+            value in MIN_DPI..MAX_DPI ->
+                io.github.lengsukq.opaldesk.input.DisplayTuningBounds.clampDpiScalePercent((value * 100f / baseDpi.coerceAtLeast(MIN_DPI)).toInt())
+            else -> defaultPercent
+        }
+
+    fun appDisplayPreferenceLabel(value: Int): String =
+        if (io.github.lengsukq.opaldesk.input.DisplayTuningBounds.isAppScalePercent(value))
+            "${io.github.lengsukq.opaldesk.input.DisplayTuningBounds.decodeAppScalePercent(value)}%"
+        else "$value DPI"
+
     /**
      * Builds a deterministic target key from the active output channel (Local DeX,
      * physical USB-C/HDMI external monitor, or remote cast receiver).
@@ -202,6 +222,26 @@ object ProfileConfigStore {
             )
         }
         return DisplayTargetIdentity(key = "local", label = "本机桌面", defaultSlotId = 0)
+    }
+
+    /** Persist only this display preference, not unrelated unsaved workspace changes. */
+    fun persistWorkingAppDisplayPreference(ctx: Context?, pkg: String, preference: Int): WorkspaceProfileConfig {
+        hydrate(ctx)
+        val key = pkg.trim()
+        if (key.isEmpty()) return workingConfig
+        val value = normalizeAppDisplayPreference(preference)
+        fun updated(profile: WorkspaceProfileConfig): WorkspaceProfileConfig {
+            val map = LinkedHashMap(profile.appCustomDpis)
+            if (value == 0) map.remove(key) else map[key] = value
+            return profile.copy(appCustomDpis = map)
+        }
+        return synchronized(lock) {
+            val cur = _stateFlow.value
+            val working = updated(cur.workingConfig)
+            val slots = cur.slots.map { if (it.id == cur.activeSlotId) updated(it) else it }
+            persistSlotsLocked(ctx, cur.copy(slots = slots, workingConfig = working))
+            working
+        }
     }
 
     /**
@@ -582,7 +622,7 @@ object ProfileConfigStore {
     fun setWorkingAppCustomDpi(pkg: String, dpi: Int): WorkspaceProfileConfig {
         val cleanPkg = pkg.trim()
         if (cleanPkg.isEmpty()) return workingConfig
-        val cleanDpi = clampDpiOrAuto(dpi)
+        val cleanDpi = normalizeAppDisplayPreference(dpi)
         return updateWorkingConfig { prof ->
             val nextMap = LinkedHashMap(prof.appCustomDpis)
             if (cleanDpi <= 0) nextMap.remove(cleanPkg) else nextMap[cleanPkg] = cleanDpi

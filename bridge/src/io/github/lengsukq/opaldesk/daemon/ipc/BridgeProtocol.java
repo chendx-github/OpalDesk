@@ -211,6 +211,7 @@ public final class BridgeProtocol {
     public static final int PROFILE_DESKTOP = 1;
     public static final int PROFILE_PORTRAIT = 2;
     public static final int PROFILE_TABLET = 3;
+    public static final int PROFILE_RESPONSIVE = 4;
 
     // ---- Window Lifecycle States ----
     public static final String STATE_LIVE = "LIVE";
@@ -244,6 +245,7 @@ public final class BridgeProtocol {
     public static final int WIN_ACTION_RELOAD_APP = 10;
     public static final int WIN_ACTION_TOGGLE_FULLSCREEN = 11;
     public static final int WIN_ACTION_TOGGLE_ORIENTATION = 12;
+    public static final int WIN_ACTION_SET_PROFILE_RESPONSIVE = 13;
 
     // ---- Input Backends & Status ----
     public static final int INPUT_BACKEND_AUTO = 0;

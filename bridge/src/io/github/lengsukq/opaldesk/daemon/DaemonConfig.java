@@ -100,6 +100,15 @@ public final class DaemonConfig {
         }
     }
 
+    public int resolveEffectiveWindowScalePct(String pkg) {
+        synchronized (lock) {
+            Integer perApp = appCustomDpis.get(pkg);
+            return perApp != null && io.github.lengsukq.opaldesk.input.DisplayTuningBounds.isAppScalePercent(perApp)
+                    ? io.github.lengsukq.opaldesk.input.DisplayTuningBounds.decodeAppScalePercent(perApp)
+                    : windowDpiScalePct;
+        }
+    }
+
     /** Universal AOSP package validation & system task protection rules. */
     public static final class PackagePolicy {
         private static final Pattern PKG_PATTERN = Pattern.compile("^[a-zA-Z0-9_]+(\\.[a-zA-Z0-9_]+)+$");
@@ -457,6 +466,7 @@ public final class DaemonConfig {
         synchronized (lock) {
             if (PackagePolicy.isValidPackageName(pkg)) {
                 Integer perApp = appCustomDpis.get(pkg);
+                if (perApp != null && io.github.lengsukq.opaldesk.input.DisplayTuningBounds.isAppScalePercent(perApp)) return 0;
                 if (perApp != null && perApp >= DisplayGeometryUtil.MIN_DPI && perApp <= DisplayGeometryUtil.MAX_DPI) {
                     return perApp;
                 }
@@ -468,11 +478,12 @@ public final class DaemonConfig {
 
     public void setAppCustomDpi(String pkg, int dpi) {
         if (!PackagePolicy.isValidPackageName(pkg)) return;
+        dpi = io.github.lengsukq.opaldesk.input.DisplayTuningBounds.normalizeAppDisplayPreference(dpi);
         synchronized (lock) {
             if (dpi <= 0) {
                 appCustomDpis.remove(pkg);
             } else if (appCustomDpis.size() < 512 || appCustomDpis.containsKey(pkg)) {
-                appCustomDpis.put(pkg, DisplayGeometryUtil.clampDpi(dpi));
+                appCustomDpis.put(pkg, dpi);
             }
         }
         profileStore.saveAppCustomDpis(appCustomDpis);
@@ -486,8 +497,9 @@ public final class DaemonConfig {
                     if (appCustomDpis.size() >= 512) break;
                     String pkg = e.getKey();
                     Integer v = e.getValue();
-                    if (PackagePolicy.isValidPackageName(pkg) && v != null && v > 0) {
-                        appCustomDpis.put(pkg, DisplayGeometryUtil.clampDpi(v));
+                    if (PackagePolicy.isValidPackageName(pkg) && v != null &&
+                            io.github.lengsukq.opaldesk.input.DisplayTuningBounds.normalizeAppDisplayPreference(v) > 0) {
+                        appCustomDpis.put(pkg, v);
                     }
                 }
             }

@@ -524,22 +524,6 @@ fun CompositorWindowFrameNode(
                                     armResizeBridge(shrinking = false)
                                     BridgeClient.sendWindowActionAsync(currentWin.windowId, BridgeProtocol.WinAction.TOGGLE_FULLSCREEN)
                                 })
-                                listOf(
-                                    Triple(BridgeProtocol.Profile.DESKTOP, BridgeProtocol.WinAction.SET_PROFILE_DESKTOP, io.github.lengsukq.opaldesk.R.string.window_profile_desktop),
-                                    Triple(BridgeProtocol.Profile.TABLET, BridgeProtocol.WinAction.SET_PROFILE_TABLET, io.github.lengsukq.opaldesk.R.string.window_profile_tablet),
-                                    Triple(BridgeProtocol.Profile.PORTRAIT, BridgeProtocol.WinAction.SET_PROFILE_PORTRAIT, io.github.lengsukq.opaldesk.R.string.window_profile_portrait),
-                                ).forEachIndexed { index, (profile, command, label) ->
-                                    add(WindowHeaderAction(ctx.getString(label), selected = window.profileCode == profile, dividerBefore = index == 0, icon = when (profile) {
-                                        BridgeProtocol.Profile.DESKTOP -> WindowMenuIcon.DESKTOP
-                                        BridgeProtocol.Profile.TABLET -> WindowMenuIcon.TABLET
-                                        else -> WindowMenuIcon.PHONE
-                                    }) {
-                                        if (currentWin.profileCode != profile) {
-                                            armResizeBridge(shrinking = true)
-                                            BridgeClient.sendWindowActionAsync(currentWin.windowId, command)
-                                        }
-                                    })
-                                }
                                 add(WindowHeaderAction(ctx.getString(io.github.lengsukq.opaldesk.R.string.window_header_reload), dividerBefore = true, icon = WindowMenuIcon.RELOAD) {
                                     BridgeClient.sendWindowActionAsync(currentWin.windowId, BridgeProtocol.WinAction.RELOAD_APP)
                                 })

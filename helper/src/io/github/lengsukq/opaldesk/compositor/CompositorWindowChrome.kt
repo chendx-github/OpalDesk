@@ -89,7 +89,7 @@ internal fun HeaderDpiButton(focused: Boolean, onClick: () -> Unit) {
             .desktopMotionClick(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        OpalText(text = "DPI", fontSize = 9.sp, fontWeight = FontWeight.SemiBold,
+        OpalText(text = "%", fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
             color = if (focused) OpalPalette.TextSecondary else OpalPalette.TextMuted, maxLines = 1)
     }
 }

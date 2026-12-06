@@ -247,13 +247,45 @@ public final class DisplayGeometryUtil {
             int hostDisplayDpi,
             int customDpiOverride,
             int supersampleMode) {
+        return resolveWindowBufferSpec(windowFrame, canvasDpi, fullscreen, profile, dpiScalePct,
+                hostDisplayDpi, customDpiOverride, supersampleMode, canvasDpi);
+    }
+
+    /**
+     * Use one density baseline for the entire workspace. A physically tablet-sized
+     * landscape display needs headroom for desktop chrome and moderate UI enlargement:
+     * 800dp at the default scale leaves 640dp at 125%. Small displays inherit native
+     * density and user absolute overrides retain their exact meaning.
+     */
+    public static int resolveResponsiveWorkspaceDpi(int canvasW, int canvasH, int canvasDpi,
+            IntRect maximizedFrame) {
+        int nativeDpi = clampDpi(canvasDpi);
+        if (maximizedFrame == null || canvasW <= canvasH
+                || Math.min(canvasW, canvasH) * 160L < 600L * nativeDpi) return nativeDpi;
+        int[] content = computeContentBufferSize(maximizedFrame, nativeDpi, false);
+        int shortPx = Math.min(content[0], content[1]);
+        // An unusually constrained workspace should not make every application tiny.
+        if (shortPx * 160L < 480L * nativeDpi) return nativeDpi;
+        return Math.min(nativeDpi, clampDpi((int) (shortPx * 160L / 800L)));
+    }
+
+    public static int[] resolveWindowBufferSpec(
+            IntRect windowFrame,
+            int canvasDpi,
+            boolean fullscreen,
+            WindowProfile profile,
+            int dpiScalePct,
+            int hostDisplayDpi,
+            int customDpiOverride,
+            int supersampleMode,
+            int responsiveWorkspaceDpi) {
         int[] raw = computeContentBufferSize(windowFrame, canvasDpi, fullscreen);
         int rawW = raw[0];
         int rawH = raw[1];
+        WindowProfile effProfile = (profile != null) ? profile : WindowProfile.RESPONSIVE;
         if (customDpiOverride >= MIN_DPI && customDpiOverride <= MAX_DPI) {
             return new int[]{rawW, rawH, clampDpi(customDpiOverride)};
         }
-        WindowProfile effProfile = (profile != null) ? profile : WindowProfile.DESKTOP;
         // For TABLET dual-pane / Activity Embedding, ensure buffer short edge is tall enough (>= 480px)
         // that even MIN_DPI (120) yields >= 600dp smallestScreenWidthDp while keeping exact aspect ratio.
         if (effProfile == WindowProfile.TABLET) {
@@ -264,7 +296,9 @@ public final class DisplayGeometryUtil {
                 rawH = alignEven(Math.round(rawH * upRatio), 200, MAX_WINDOW_EDGE_PX);
             }
         }
-        int baseDpi = effProfile.resolveContentDpi(rawW, rawH, dpiScalePct);
+        int baseDpi = effProfile == WindowProfile.RESPONSIVE
+                ? io.github.lengsukq.opaldesk.input.DisplayTuningBounds.resolveResponsiveDpi(responsiveWorkspaceDpi, dpiScalePct)
+                : effProfile.resolveContentDpi(rawW, rawH, dpiScalePct);
         int mode = clampWindowSupersampleMode(supersampleMode);
         if (mode == WINDOW_SUPERSAMPLE_NATIVE_1X) {
             return new int[]{rawW, rawH, baseDpi};
@@ -307,6 +341,9 @@ public final class DisplayGeometryUtil {
     public static int[] stabilizeResizeBufferSpec(
             int[] nextSpec, int prevDpi, int customDpiOverride, WindowProfile profile) {
         if (nextSpec == null || nextSpec.length < 3) return nextSpec;
+        // Responsive buffers already pair render scale and density. Reusing an old
+        // supersampled density with a newly sized buffer would change logical dp.
+        if (profile == WindowProfile.RESPONSIVE) return nextSpec;
         if (customDpiOverride >= MIN_DPI && customDpiOverride <= MAX_DPI) return nextSpec;
         if (prevDpi < MIN_DPI || prevDpi > MAX_DPI) return nextSpec;
         int nextW = nextSpec[0];
@@ -609,7 +646,8 @@ public final class DisplayGeometryUtil {
         if (t == null) return false;
         String msg = t.getMessage();
         if (msg == null) return false;
-        return (t instanceof IllegalStateException && msg.contains("Unknown pid"))
+        return (t instanceof IllegalStateException && (msg.contains("Unknown pid")
+                || msg.contains("ApplicationSharedMemory not initialized")))
                 || (t instanceof SecurityException && msg.contains("Failed to find PID"));
     }
 

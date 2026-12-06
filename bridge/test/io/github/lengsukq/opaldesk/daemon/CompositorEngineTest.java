@@ -396,7 +396,7 @@ public class CompositorEngineTest {
         int w2 = engine.openOrFocusWindow("com.Slack", "", BridgeProtocol.PROFILE_DESKTOP, 0, 0, 0, 0);
         int w3 = engine.openOrFocusWindow("org.telegram.messenger", "", BridgeProtocol.PROFILE_TABLET, 0, 0, 0, 0);
 
-        assertEquals(WindowProfile.PORTRAIT, cfg.getSavedProfile("com.tiktok.lite"));
+        assertEquals(WindowProfile.RESPONSIVE, cfg.getSavedProfile("com.tiktok.lite"));
         assertTrue(engine.attachWindowSurface(w1, "surf1", 540, 1080, 320, 60f) > 0);
         Thread.sleep(5L);
         assertTrue(engine.attachWindowSurface(w2, "surf2", 1200, 800, 200, 60f) > 0);
@@ -793,14 +793,14 @@ public class CompositorEngineTest {
         // Rotate landscape -> tall portrait (eliminates side letterboxing for vertical short-video apps)
         assertTrue(engine.performWindowAction(wid, BridgeProtocol.WIN_ACTION_TOGGLE_ORIENTATION, null));
         WindowSession portrait = engine.getWindowSnapshot(wid);
-        assertEquals(WindowProfile.PORTRAIT, portrait.profile);
+        assertEquals(WindowProfile.RESPONSIVE, portrait.profile);
         assertEquals(BridgeProtocol.PRES_FLOATING, portrait.presentation);
         assertTrue("Rotated portrait window must be taller than wide", portrait.contentHeight > portrait.contentWidth);
 
         // Rotate portrait -> landscape desktop
         assertTrue(engine.performWindowAction(wid, BridgeProtocol.WIN_ACTION_TOGGLE_ORIENTATION, null));
         WindowSession landscape = engine.getWindowSnapshot(wid);
-        assertEquals(WindowProfile.DESKTOP, landscape.profile);
+        assertEquals(WindowProfile.RESPONSIVE, landscape.profile);
         assertTrue("Second toggle restores landscape orientation", landscape.contentWidth > landscape.contentHeight);
     }
 
@@ -900,66 +900,65 @@ public class CompositorEngineTest {
     }
 
     @Test
-    public void testSwitchingToAndFromTabletProfileHotResizesOnSw600dpDisplayWithoutForceStop() throws Exception {
-        File confF = new File(tmpDir.getRoot(), "tablet_dual_main.conf");
-        File profF = new File(tmpDir.getRoot(), "tablet_dual_prof.conf");
+    public void responsiveLayoutResizesAndScalesWithoutForceStop() throws Exception {
+        File confF = new File(tmpDir.getRoot(), "responsive_main.conf");
+        File profF = new File(tmpDir.getRoot(), "responsive_prof.conf");
         DaemonConfig cfg = new DaemonConfig(confF, profF);
-        cfg.updateRuntimeConfig(BridgeProtocol.INPUT_BACKEND_AUTO, 4, 2560, 1600, 360);
-        cfg.updateDisplayPrefs(cfg.getTargetFps(), 130);
-        assertEquals(130, cfg.getWindowDpiScalePct());
-
+        cfg.updateRuntimeConfig(BridgeProtocol.INPUT_BACKEND_AUTO, 4, 2560, 1600, 240);
+        cfg.updateDisplayPrefs(cfg.getTargetFps(), 100, DisplayGeometryUtil.WINDOW_SUPERSAMPLE_NATIVE_1X);
         RecordingDriver driver = new RecordingDriver();
         VirtualDisplayPool pool = new VirtualDisplayPool(driver, 4, false);
         FakeRuntime runtime = new FakeRuntime(driver.events);
         CompositorEngine engine = new CompositorEngine(cfg, pool, runtime, null);
 
-        // 1. Third-party app starts in PORTRAIT -> switch to TABLET resizes live to sw600dp without force-stop
-        int w1 = engine.openOrFocusWindow("com.tencent.mm", "", BridgeProtocol.PROFILE_PORTRAIT, 0, 0, 0, 0);
-        int d1 = engine.attachWindowSurface(w1, new Object(), 720, 1440, 280, 60f);
-        int oldTid = engine.getWindowSnapshot(w1).taskId;
+        int w1 = engine.openOrFocusWindow("com.tencent.mm", "", BridgeProtocol.PROFILE_PORTRAIT,
+                100, 100, 700, 1000);
+        int d1 = engine.attachWindowSurface(w1, new Object(), 0, 0, 0, 60f);
+        WindowSession before = engine.getWindowSnapshot(w1);
+        int originalFrameWidth = before.frame.width();
+        int originalFrameHeight = before.frame.height();
+        int oldTid = before.taskId;
         int launchesBefore = runtime.launchCount;
-        driver.events.clear();
-        runtime.forceStoppedPackages.clear();
-
+        assertEquals(WindowProfile.RESPONSIVE, before.profile);
+        assertEquals(240, before.contentDpi);
+        // A removed profile command must not select a different layout or change window geometry.
         assertTrue(engine.performWindowAction(w1, BridgeProtocol.WIN_ACTION_SET_PROFILE_TABLET, null));
-        WindowSession tabletWs = engine.getWindowSnapshot(w1);
-        assertEquals(WindowProfile.TABLET, tabletWs.profile);
-        assertEquals("VirtualDisplay must stay alive across TABLET profile hot resize", d1, tabletWs.displayId);
-        float swDp = (Math.min(tabletWs.contentWidth, tabletWs.contentHeight) * 160f) / tabletWs.contentDpi;
-        assertTrue("TABLET profile must guarantee sw >= 600dp even at 130% DPI scale, got " + swDp, swDp >= 600f);
-        assertFalse("Entering TABLET profile must keep existing task alive (hot resize)",
-                runtime.removedTasks.contains(oldTid));
-        assertFalse("Entering TABLET profile must NOT force-stop so active chat/page stack is preserved",
-                runtime.forceStoppedPackages.contains("com.tencent.mm"));
-        assertEquals("Entering TABLET profile must NOT cold-relaunch by default",
-                launchesBefore, runtime.launchCount);
+        WindowSession afterLegacy = engine.getWindowSnapshot(w1);
+        assertEquals(WindowProfile.RESPONSIVE, afterLegacy.profile);
+        assertEquals(originalFrameWidth, afterLegacy.frame.width());
+        assertEquals(originalFrameHeight, afterLegacy.frame.height());
 
-        // 2. Switching away from TABLET to PORTRAIT also resizes live without force-stop
-        runtime.forceStoppedPackages.clear();
-        int launchesBeforePortrait = runtime.launchCount;
-        assertTrue(engine.performWindowAction(w1, BridgeProtocol.WIN_ACTION_SET_PROFILE_PORTRAIT, null));
-        assertEquals(WindowProfile.PORTRAIT, engine.getWindowSnapshot(w1).profile);
-        assertFalse("Leaving TABLET profile must NOT force-stop",
-                runtime.forceStoppedPackages.contains("com.tencent.mm"));
-        assertEquals(launchesBeforePortrait, runtime.launchCount);
+        cfg.setAppCustomDpi("com.tencent.mm",
+                io.github.lengsukq.opaldesk.input.DisplayTuningBounds.encodeAppScalePercent(125));
+        engine.reapplyAppDpi("com.tencent.mm");
+        WindowSession scaled = engine.getWindowSnapshot(w1);
+        assertEquals(300, scaled.contentDpi);
+        assertEquals(originalFrameWidth, scaled.frame.width());
+        assertEquals(originalFrameHeight, scaled.frame.height());
+        assertEquals(d1, scaled.displayId);
+        assertEquals(oldTid, scaled.taskId);
+        assertEquals(launchesBefore, runtime.launchCount);
+        assertFalse(runtime.removedTasks.contains(oldTid));
+        assertFalse(runtime.forceStoppedPackages.contains("com.tencent.mm"));
 
-        // 3. Switching PORTRAIT -> DESKTOP (non-TABLET) must NOT force-stop or cold-relaunch
-        runtime.forceStoppedPackages.clear();
-        int launchesBeforeDesktop = runtime.launchCount;
-        assertTrue(engine.performWindowAction(w1, BridgeProtocol.WIN_ACTION_SET_PROFILE_DESKTOP, null));
-        assertEquals(WindowProfile.DESKTOP, engine.getWindowSnapshot(w1).profile);
-        assertFalse("PORTRAIT -> DESKTOP should resize live without force-stop",
-                runtime.forceStoppedPackages.contains("com.tencent.mm"));
-        assertEquals(launchesBeforeDesktop, runtime.launchCount);
+        int scaledContentWidth = scaled.contentWidth;
+        assertTrue(engine.performWindowAction(w1, BridgeProtocol.WIN_ACTION_TOGGLE_MAXIMIZE, null));
+        WindowSession maximized = engine.getWindowSnapshot(w1);
+        assertEquals(300, maximized.contentDpi);
+        assertTrue(maximized.contentWidth > scaledContentWidth);
+        assertEquals(d1, maximized.displayId);
+        DaemonConfig reloaded = new DaemonConfig(confF, profF);
+        reloaded.loadAll();
+        assertEquals(125, reloaded.resolveEffectiveWindowScalePct("com.tencent.mm"));
+        assertEquals(0, reloaded.resolveEffectiveCustomDpi("com.tencent.mm"));
 
-        // 4. Protected system package (com.android.settings) must NOT be force-stopped when switching to TABLET
-        int wSettings = engine.openOrFocusWindow("com.android.settings", "", BridgeProtocol.PROFILE_DESKTOP, 0, 0, 0, 0);
-        engine.attachWindowSurface(wSettings, new Object(), 1200, 800, 240, 60f);
-        runtime.forceStoppedPackages.clear();
-        assertTrue(engine.performWindowAction(wSettings, BridgeProtocol.WIN_ACTION_SET_PROFILE_TABLET, null));
-        assertEquals(WindowProfile.TABLET, engine.getWindowSnapshot(wSettings).profile);
-        assertFalse("com.android.settings must never be force-stopped on TABLET profile switch",
-                runtime.forceStoppedPackages.contains("com.android.settings"));
+        int settings = engine.openOrFocusWindow("com.android.settings", "", BridgeProtocol.PROFILE_TABLET, 0, 0, 0, 0);
+        engine.attachWindowSurface(settings, new Object(), 0, 0, 0, 60f);
+        cfg.setAppCustomDpi("com.android.settings",
+                io.github.lengsukq.opaldesk.input.DisplayTuningBounds.encodeAppScalePercent(90));
+        engine.reapplyAppDpi("com.android.settings");
+        assertEquals(WindowProfile.RESPONSIVE, engine.getWindowSnapshot(settings).profile);
+        assertFalse(runtime.forceStoppedPackages.contains("com.android.settings"));
     }
 
     @Test

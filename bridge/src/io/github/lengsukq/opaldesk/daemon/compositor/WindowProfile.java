@@ -10,7 +10,8 @@ import io.github.lengsukq.opaldesk.daemon.ipc.BridgeProtocol;
 public enum WindowProfile {
     DESKTOP(BridgeProtocol.PROFILE_DESKTOP, 180),
     PORTRAIT(BridgeProtocol.PROFILE_PORTRAIT, 300),
-    TABLET(BridgeProtocol.PROFILE_TABLET, 210);
+    TABLET(BridgeProtocol.PROFILE_TABLET, 210),
+    RESPONSIVE(BridgeProtocol.PROFILE_RESPONSIVE, 180);
 
     /** Minimum Android {@code smallestScreenWidthDp} required to trigger tablet 2-pane / Activity Embedding. */
     public static final int TABLET_MIN_SMALLEST_WIDTH_DP = 600;
@@ -41,6 +42,9 @@ public enum WindowProfile {
         int shortEdge = Math.min(Math.max(240, contentW), Math.max(240, contentH));
         int baseDpi;
         switch (this) {
+            case RESPONSIVE:
+                baseDpi = recommendedDpi;
+                break;
             case PORTRAIT:
                 // Target ~412dp width so mobile apps render crisp native phone layouts
                 baseDpi = Math.round(shortEdge * 160f / 412f);
@@ -85,6 +89,7 @@ public enum WindowProfile {
             case BridgeProtocol.PROFILE_DESKTOP: return DESKTOP;
             case BridgeProtocol.PROFILE_PORTRAIT: return PORTRAIT;
             case BridgeProtocol.PROFILE_TABLET: return TABLET;
+            case BridgeProtocol.PROFILE_RESPONSIVE: return RESPONSIVE;
             default: return fallback != null ? fallback : DESKTOP;
         }
     }
@@ -95,6 +100,7 @@ public enum WindowProfile {
             case "DESKTOP": return DESKTOP;
             case "PORTRAIT": return PORTRAIT;
             case "TABLET": return TABLET;
+            case "RESPONSIVE": return RESPONSIVE;
             default: return null;
         }
     }

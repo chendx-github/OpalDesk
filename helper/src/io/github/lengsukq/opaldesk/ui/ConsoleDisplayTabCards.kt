@@ -347,7 +347,7 @@ internal fun ConsolePerAppDpiCard(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             OpalText(
-                                text = "$dpi DPI",
+                                text = ProfileConfigStore.appDisplayPreferenceLabel(dpi),
                                 fontSize = 11.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 fontFamily = FontFamily.Monospace,

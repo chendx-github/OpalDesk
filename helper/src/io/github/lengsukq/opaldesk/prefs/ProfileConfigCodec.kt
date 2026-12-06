@@ -204,7 +204,7 @@ internal object ProfileConfigCodec {
                     val dpisObj = po.obj("appCustomDpis")
                     if (dpisObj != null) {
                         for ((k, rawV) in dpisObj) {
-                            val v = ProfileConfigStore.clampDpiOrAuto((rawV as? Number)?.toInt() ?: 0)
+                            val v = ProfileConfigStore.normalizeAppDisplayPreference((rawV as? Number)?.toInt() ?: 0)
                             if (k.isNotBlank() && v > 0) dpisMap[k] = v
                         }
                     }

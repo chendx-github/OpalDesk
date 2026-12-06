@@ -176,8 +176,8 @@ internal fun BridgeClient.setGlobalCustomDpiAsyncImpl(ctx: Context?, globalCusto
 
 internal fun BridgeClient.setAppCustomDpiAsyncImpl(ctx: Context?, pkg: String, customDpi: Int) {
     bindAppContext(ctx)
-    val clamped = ProfileConfigStore.clampDpiOrAuto(customDpi)
-    ProfileConfigStore.setWorkingAppCustomDpi(pkg, clamped)
+    val clamped = ProfileConfigStore.normalizeAppDisplayPreference(customDpi)
+    ProfileConfigStore.persistWorkingAppDisplayPreference(ctx, pkg, clamped)
     val gen = globalDpiGen.incrementAndGet()
     appDpiGenByPkg[pkg] = gen
     dpiExec.execute {

@@ -48,10 +48,22 @@ final class CompositorLayoutManager {
                 config.getCanvasDpi(),
                 fullscreen,
                 profile,
-                config.getWindowDpiScalePct(),
+                config.resolveEffectiveWindowScalePct(pkg),
                 runtimeBridge.getHostDisplayDpi(),
                 config.resolveEffectiveCustomDpi(pkg),
-                config.getWindowSupersampleMode());
+                config.getWindowSupersampleMode(),
+                responsiveWorkspaceDpiLocked());
+    }
+
+    int responsiveWorkspaceDpiLocked() {
+        int w = config.getCanvasWidth();
+        int h = config.getCanvasHeight();
+        int dpi = config.getCanvasDpi();
+        IntRect max = WindowSnapGeometry.computeSnapFrame(
+                BridgeProtocol.PRES_MAXIMIZED, w, h, dpi,
+                config.getDockReservedBottomDp(), config.getTopBarReservedDp(),
+                config.getDockReservedLeftDp(), config.getDockReservedRightDp());
+        return DisplayGeometryUtil.resolveResponsiveWorkspaceDpi(w, h, dpi, max);
     }
 
     private int[] computeResizeWindowSpecLocked(
@@ -260,7 +272,8 @@ final class CompositorLayoutManager {
             Collection<WindowSession> sessions, WindowSession ws, long now, List<PendingDisplayResize> outResizes) {
         boolean currentlyPortrait = ws.contentHeight > ws.contentWidth;
         boolean toPortrait = !currentlyPortrait;
-        WindowProfile nextProfile = toPortrait ? WindowProfile.PORTRAIT : WindowProfile.DESKTOP;
+        WindowProfile nextProfile = ws.profile == WindowProfile.RESPONSIVE
+                ? WindowProfile.RESPONSIVE : (toPortrait ? WindowProfile.PORTRAIT : WindowProfile.DESKTOP);
         ws.profile = nextProfile;
         config.rememberProfile(ws.pkg, nextProfile);
         int canvasW = config.getCanvasWidth();
@@ -279,6 +292,13 @@ final class CompositorLayoutManager {
             WindowSession ws, WindowProfile nextProfile, long now, List<PendingDisplayResize> outResizes) {
         ws.profile = nextProfile;
         config.rememberProfile(ws.pkg, nextProfile);
+        if (nextProfile == WindowProfile.RESPONSIVE) {
+            boolean fullscreen = BridgeProtocol.PRES_FULLSCREEN.equals(ws.presentation);
+            int[] spec = computeWindowSpecLocked(ws.frame, fullscreen, nextProfile, ws.pkg);
+            recordDisplaySpecLocked(ws, spec, now, outResizes);
+            rememberWindowBoundsLocked(ws);
+            return;
+        }
         int canvasW = config.getCanvasWidth();
         int canvasH = config.getCanvasHeight();
         int canvasDpi = config.getCanvasDpi();

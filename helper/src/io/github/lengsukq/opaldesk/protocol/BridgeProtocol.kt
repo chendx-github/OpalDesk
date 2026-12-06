@@ -201,6 +201,7 @@ object BridgeProtocol {
         const val DESKTOP = 1
         const val PORTRAIT = 2
         const val TABLET = 3
+        const val RESPONSIVE = 4
     }
 
     object WinState {
@@ -236,6 +237,7 @@ object BridgeProtocol {
         const val RELOAD_APP = 10
         const val TOGGLE_FULLSCREEN = 11
         const val TOGGLE_ORIENTATION = 12
+        const val SET_PROFILE_RESPONSIVE = 13
     }
 
     object InputBackend {
