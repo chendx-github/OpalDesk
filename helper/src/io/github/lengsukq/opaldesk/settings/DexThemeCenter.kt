@@ -122,6 +122,7 @@ internal fun DexThemeWallpaperSection(isZh: Boolean, onPickCustomWallpaper: () -
     val themeMode by AppPrefs.themeModeFlow.collectAsState()
     val wallpaperPreset by AppPrefs.wallpaperPresetFlow.collectAsState()
     val customPath by AppPrefs.customWallpaperPathFlow.collectAsState()
+    val video by io.github.lengsukq.opaldesk.wallpaper.VideoWallpaperStore.observe(ctx).collectAsState()
     val dark = OpalPalette.isDark
     val custom by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, customPath) {
         value = withContext(Dispatchers.IO) { WallpaperStorage.loadCachedWallpaper(customPath) }
@@ -153,11 +154,11 @@ internal fun DexThemeWallpaperSection(isZh: Boolean, onPickCustomWallpaper: () -
                 }
             }
         }
-        DexSettingsActionRow(title = if (isZh) "自定义壁纸" else "Custom wallpaper", subtitle = if (isZh) "从相册选择图片" else "Choose an image from your gallery",
+        DexSettingsActionRow(title = if (isZh) "自定义壁纸" else "Custom wallpaper", subtitle = if (isZh) "选择图片或视频（60 秒 / 100 MB 内）" else "Choose an image or video (up to 60 s / 100 MB)",
             actionLabel = if (isZh) "选择" else "Choose", onClick = onPickCustomWallpaper)
         if (customPath.isNotBlank()) {
             custom?.let { Image(it, null, Modifier.fillMaxWidth().height(100.dp).clip(RoundedCornerShape(12.dp)), contentScale = ContentScale.Crop) }
-            DexSettingsActionRow(title = if (isZh) "自定义壁纸使用中" else "Custom wallpaper active", subtitle = "", actionLabel = if (isZh) "恢复默认" else "Clear",
+            DexSettingsActionRow(title = if (video != null) { if (isZh) "动态视频壁纸使用中" else "Video wallpaper active" } else { if (isZh) "自定义壁纸使用中" else "Custom wallpaper active" }, subtitle = "", actionLabel = if (isZh) "恢复默认" else "Clear",
                 accent = OpalPalette.AccentAmber, onClick = { AppPrefs.clearCustomWallpaper(ctx) })
         }
     }

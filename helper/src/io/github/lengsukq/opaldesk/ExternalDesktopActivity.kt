@@ -48,7 +48,7 @@ import io.github.lengsukq.opaldesk.external.HardwareMouseDetectingFrameLayout
 import io.github.lengsukq.opaldesk.external.WirelessDisplayHelper
 import io.github.lengsukq.opaldesk.prefs.AppPrefs
 import io.github.lengsukq.opaldesk.prefs.OpalLocalePolicy
-import io.github.lengsukq.opaldesk.prefs.WallpaperStorage
+import io.github.lengsukq.opaldesk.wallpaper.WallpaperPickerHandler
 import io.github.lengsukq.opaldesk.ui.NativeImeBridgeHost
 import io.github.lengsukq.opaldesk.ui.NativeImeHostController
 import io.github.lengsukq.opaldesk.ui.OpalImeFocusTracker
@@ -90,19 +90,10 @@ class ExternalDesktopActivity : ComponentActivity() {
     }
 
     private val handler = Handler(Looper.getMainLooper())
-    private val wallpaperPicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+    private val wallpaperPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         OpalLogStore.i(TAG, "External wallpaper picker result selected=${uri != null} targetDisplay=$targetDisplayId presentation=$runningInPresentationMode")
         if (uri == null) return@registerForActivityResult
-        Thread({
-            val saved = WallpaperStorage.importWallpaperFromUri(this, uri)
-            runOnUiThread {
-                Toast.makeText(
-                    this,
-                    getString(if (saved != null) R.string.toast_wallpaper_updated else R.string.toast_wallpaper_read_failed),
-                    Toast.LENGTH_SHORT,
-                ).show()
-            }
-        }, "OpalWallpaperImport").start()
+        WallpaperPickerHandler.handle(this, uri)
     }
     private var displayManager: DisplayManager? = null
     private var presentation: ExternalMonitorPresentation? = null
@@ -127,7 +118,7 @@ class ExternalDesktopActivity : ComponentActivity() {
     private fun launchExternalWallpaperPicker() {
         OpalLogStore.i(TAG, "External wallpaper picker launch targetDisplay=$targetDisplayId presentation=$runningInPresentationMode focused=${hasWindowFocus()}")
         try {
-            wallpaperPicker.launch("image/*")
+            wallpaperPicker.launch(arrayOf("image/*", "video/*"))
         } catch (e: RuntimeException) {
             OpalLogStore.w(TAG, "External wallpaper picker launch failed: ${e.javaClass.simpleName}")
             Toast.makeText(this, R.string.toast_wallpaper_read_failed, Toast.LENGTH_SHORT).show()

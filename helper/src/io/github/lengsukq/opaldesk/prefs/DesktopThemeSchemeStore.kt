@@ -2,6 +2,10 @@ package io.github.lengsukq.opaldesk.prefs
 
 import android.content.Context
 import android.net.Uri
+import io.github.lengsukq.opaldesk.bar.BarKind
+import io.github.lengsukq.opaldesk.bar.BarLayout
+import io.github.lengsukq.opaldesk.bar.BarLayoutStore
+import io.github.lengsukq.opaldesk.wallpaper.VideoWallpaperStore
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -13,6 +17,8 @@ data class DesktopThemeScheme(
     val id: String, val name: String, val themeMode: Int, val wallpaperPreset: Int,
     val customWallpaper: Boolean, val accent: DesktopAccent, val icons: DesktopIconStyle,
     val glassStyle: DockGlassStyle, val dockOpacity: Float,
+    val videoId: String? = null,
+    val barLayouts: Map<BarKind, BarLayout>? = null,
 )
 
 /** Independent theme snapshots. Wallpaper files are copied, not linked to the active wallpaper. */
@@ -35,7 +41,11 @@ object DesktopThemeSchemeStore {
                 DesktopThemeScheme(id, o.getString("name").take(60), o.getInt("theme").coerceIn(0,2),
                     o.getInt("preset").coerceIn(0,3), o.getBoolean("custom"), DesktopAccent.valueOf(o.getString("accent")),
                     DesktopIconStyle.valueOf(o.getString("icons")), DockGlassStyle.valueOf(o.getString("glass")),
-                    o.getDouble("opacity").toFloat().coerceIn(0f, 1f))
+                    o.getDouble("opacity").toFloat().coerceIn(0f, 1f),
+                    o.optString("videoId", "").takeIf { it.isNotBlank() },
+                    o.optJSONObject("barLayouts")?.let { layouts ->
+                        BarKind.entries.mapNotNull { kind -> layouts.optString(kind.name).takeIf { it.isNotBlank() }?.let { raw -> BarLayoutStore.decode(kind, raw) }?.let { kind to it } }.toMap()
+                    })
             }.getOrNull()
         }.distinctBy { it.id }.take(LIMIT)
         hydrated = true
@@ -45,7 +55,11 @@ object DesktopThemeSchemeStore {
         val array = JSONArray()
         next.forEach { s -> array.put(JSONObject().put("id", s.id).put("name", s.name)
             .put("theme", s.themeMode).put("preset", s.wallpaperPreset).put("custom", s.customWallpaper)
-            .put("accent", s.accent.name).put("icons", s.icons.name).put("glass", s.glassStyle.name).put("opacity", s.dockOpacity.toDouble())) }
+            .put("accent", s.accent.name).put("icons", s.icons.name).put("glass", s.glassStyle.name).put("opacity", s.dockOpacity.toDouble())
+            .apply {
+                s.videoId?.let { put("videoId", it) }
+                s.barLayouts?.let { layouts -> put("barLayouts", JSONObject().apply { layouts.forEach { (kind, layout) -> put(kind.name, BarLayoutStore.encode(layout)) } }) }
+            }) }
         if (!prefs(ctx).edit().putString("schemes", array.toString()).commit()) return false
         state.value = next
         return true
@@ -61,22 +75,28 @@ object DesktopThemeSchemeStore {
         val config = DesktopThemePrefs.observe(ctx).value
         val dock = DockCustomizationStore.observe(ctx).value
         val file = wallpaper(ctx, id)
-        if (path.isNotBlank()) {
+        val video = VideoWallpaperStore.observe(ctx).value
+        if (video != null) {
+            if (!VideoWallpaperStore.retain(ctx, id, video.id)) return@synchronized false
+        } else if (path.isNotBlank()) {
             if (!runCatching { File(path).copyTo(file, overwrite = false); file.length() > 0 }.getOrDefault(false)) {
                 file.delete()
                 return@synchronized false
             }
         }
         val scheme = DesktopThemeScheme(id, label, AppPrefs.themeModeFlow.value, AppPrefs.wallpaperPresetFlow.value,
-            path.isNotBlank(), config.accent, config.iconStyle, dock.glassStyle, AppPrefs.dockOpacityFlow.value)
-        if (!persist(ctx, state.value + scheme)) { file.delete(); return@synchronized false }
+            video != null || path.isNotBlank(), config.accent, config.iconStyle, dock.glassStyle, AppPrefs.dockOpacityFlow.value,
+            video?.id, BarLayoutStore.observe(ctx).value)
+        if (!persist(ctx, state.value + scheme)) { file.delete(); VideoWallpaperStore.release(ctx, id); return@synchronized false }
         true
     }
 
     fun apply(ctx: Context, id: String): Boolean = synchronized(lock) {
         hydrate(ctx)
         val s = state.value.firstOrNull { it.id == id } ?: return@synchronized false
-        if (s.customWallpaper) {
+        if (s.videoId != null) {
+            if (!VideoWallpaperStore.activate(ctx, s.videoId)) return@synchronized false
+        } else if (s.customWallpaper) {
             val file = wallpaper(ctx, s.id)
             if (!file.isFile || WallpaperStorage.importWallpaperFromUri(ctx, Uri.fromFile(file)) == null) return@synchronized false
         } else AppPrefs.clearCustomWallpaper(ctx)
@@ -85,6 +105,7 @@ object DesktopThemeSchemeStore {
         DesktopThemePrefs.update(ctx) { it.copy(accent = s.accent, iconStyle = s.icons) }
         DockCustomizationStore.update(ctx) { it.copy(glassStyle = s.glassStyle) }
         AppPrefs.setDockOpacity(ctx, s.dockOpacity)
+        s.barLayouts?.let { if (!BarLayoutStore.replaceAll(ctx, it)) return@synchronized false }
         true
     }
 
@@ -99,6 +120,7 @@ object DesktopThemeSchemeStore {
         hydrate(ctx)
         if (state.value.none { it.id == id } || !persist(ctx, state.value.filterNot { it.id == id })) return@synchronized false
         wallpaper(ctx, id).delete()
+        VideoWallpaperStore.release(ctx, id)
         true
     }
 }

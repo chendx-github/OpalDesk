@@ -92,6 +92,9 @@
 
     <!-- MainActivity & Shared Console Toasts / Dialogs -->
     <string name="toast_wallpaper_updated">Desktop wallpaper updated</string>
+    <string name="video_wallpaper_preview">Video wallpaper preview</string>
+    <string name="video_wallpaper_preview_hint">Loops silently; shows a still image during power saving or casting.</string>
+    <string name="video_wallpaper_apply">Apply wallpaper</string>
     <string name="toast_wallpaper_read_failed">Unable to read selected image</string>
     <string name="toast_cast_locks_local_desktop">Casting active; use phone trackpad or disconnect cast first</string>
     <string name="toast_not_in_external_or_cast">Not currently on external display or desktop cast</string>
@@ -323,7 +326,7 @@
     <string name="display_wallpaper_default_label">Desktop Wallpaper (Right-click / long-press to change)</string>
     <string name="display_wallpaper_restore_preset">Restore Preset</string>
     <string name="display_wallpaper_restored_toast">Restored preset wallpaper</string>
-    <string name="display_wallpaper_pick_gallery">Pick from Gallery</string>
+    <string name="display_wallpaper_pick_gallery">Choose Image or Video</string>
     <string name="display_wp_dark_0">Sequoia Deep</string>
     <string name="display_wp_dark_1">Sonoma Dusk</string>
     <string name="display_wp_dark_2">Arctic Glacier</string>
@@ -775,6 +778,7 @@
     <string name="window_profile_desktop">Desktop</string>
     <string name="window_action_close">Close</string>
     <string name="window_action_minimize">Minimize</string>
+    <string name="window_header_back">Back</string>
     <string name="taskbar_apps">Apps</string>
     <string name="taskbar_recents">Overview</string>
     <string name="taskbar_fullscreen">Fullscreen</string>
@@ -857,12 +861,12 @@
     <string name="taskbar_ctx_maximize">Maximize Window</string>
     <string name="taskbar_ctx_unpin_desktop">Remove from Desktop</string>
     <string name="taskbar_ctx_pin_desktop">Pin to Desktop</string>
-    <string name="taskbar_ctx_unpin_dock">Unpin from Dock (%1$d/%2$d)</string>
+    <string name="taskbar_ctx_unpin_dock">Unpin from Dock (%1$d)</string>
     <string name="taskbar_ctx_dock_full">Dock Full (%1$d/%2$d)</string>
-    <string name="taskbar_ctx_pin_dock">Pin to Dock (%1$d/%2$d)</string>
+    <string name="taskbar_ctx_pin_dock">Pin to Dock (%1$d)</string>
     <string name="taskbar_ctx_close_win">Close Window</string>
     <string name="taskbar_desktop_menu_title">Desktop &amp; Wallpaper</string>
-    <string name="taskbar_desktop_pick_wp">Choose Wallpaper from Gallery…</string>
+    <string name="taskbar_desktop_pick_wp">Choose Image or Video Wallpaper…</string>
     <string name="taskbar_desktop_reset_wp">Restore Preset Wallpaper</string>
     <string name="taskbar_desktop_tiling">Quick Tiling (2 / 3 / 4 Cols…)</string>
     <string name="taskbar_desktop_dock">Customize Bottom Dock…</string>

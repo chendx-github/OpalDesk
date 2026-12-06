@@ -92,6 +92,9 @@
 
     <!-- MainActivity & Shared Console Toasts / Dialogs -->
     <string name="toast_wallpaper_updated">已更换桌面壁纸</string>
+    <string name="video_wallpaper_preview">动态壁纸预览</string>
+    <string name="video_wallpaper_preview_hint">视频将静音循环播放，节能或投屏时显示静态封面。</string>
+    <string name="video_wallpaper_apply">应用壁纸</string>
     <string name="toast_wallpaper_read_failed">无法读取所选图片</string>
     <string name="toast_cast_locks_local_desktop">投屏进行中，无法进入本机桌面，请使用本机触控板或先断开投屏</string>
     <string name="toast_not_in_external_or_cast">当前未处于外接屏或桌面投屏状态</string>
@@ -323,7 +326,7 @@
     <string name="display_wallpaper_default_label">桌面壁纸（支持右键 / 长按更换）</string>
     <string name="display_wallpaper_restore_preset">恢复预设</string>
     <string name="display_wallpaper_restored_toast">已恢复预设壁纸</string>
-    <string name="display_wallpaper_pick_gallery">从相册选壁纸</string>
+    <string name="display_wallpaper_pick_gallery">选择图片或视频壁纸</string>
     <string name="display_wp_dark_0">红杉深海</string>
     <string name="display_wp_dark_1">索诺玛暮色</string>
     <string name="display_wp_dark_2">极地冰川</string>
@@ -775,6 +778,7 @@
     <string name="window_profile_desktop">桌面</string>
     <string name="window_action_close">关闭</string>
     <string name="window_action_minimize">最小化</string>
+    <string name="window_header_back">返回</string>
     <string name="taskbar_apps">应用</string>
     <string name="taskbar_recents">多任务</string>
     <string name="taskbar_fullscreen">全屏</string>
@@ -857,12 +861,12 @@
     <string name="taskbar_ctx_maximize">最大化窗口</string>
     <string name="taskbar_ctx_unpin_desktop">从桌面移除图标</string>
     <string name="taskbar_ctx_pin_desktop">添加到桌面</string>
-    <string name="taskbar_ctx_unpin_dock">从程序坞移除 (%1$d/%2$d)</string>
+    <string name="taskbar_ctx_unpin_dock">从程序坞移除 (%1$d)</string>
     <string name="taskbar_ctx_dock_full">程序坞已满 (%1$d/%2$d)</string>
-    <string name="taskbar_ctx_pin_dock">添加到底部程序坞 (%1$d/%2$d)</string>
+    <string name="taskbar_ctx_pin_dock">添加到底部程序坞 (%1$d)</string>
     <string name="taskbar_ctx_close_win">关闭窗口</string>
     <string name="taskbar_desktop_menu_title">桌面与壁纸</string>
-    <string name="taskbar_desktop_pick_wp">自由更换桌面壁纸（从相册选择）…</string>
+    <string name="taskbar_desktop_pick_wp">选择图片或动态视频壁纸…</string>
     <string name="taskbar_desktop_reset_wp">恢复默认预设壁纸</string>
     <string name="taskbar_desktop_tiling">快速分屏布局（二 / 三 / 四列…）</string>
     <string name="taskbar_desktop_dock">自定义底部 Dock 栏…</string>

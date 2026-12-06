@@ -24,6 +24,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import io.github.lengsukq.opaldesk.wallpaper.VideoWallpaperStore
+import io.github.lengsukq.opaldesk.wallpaper.VideoWallpaperLayer
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -68,10 +71,13 @@ fun OpalAmbientBackdrop(
     wallpaperPreset: Int = 0,
     suspendBackdrop: Boolean = false,
     consoleScrim: Boolean = false,
+    playVideoWallpaper: Boolean = false,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val isDark = OpalPalette.isDark
-    val customWallpaperPath by AppPrefs.customWallpaperPathFlow.collectAsState()
+    val storedPath by AppPrefs.customWallpaperPathFlow.collectAsState()
+    val video by VideoWallpaperStore.observe(LocalContext.current).collectAsState()
+    val customWallpaperPath = video?.poster?.absolutePath ?: storedPath
     var loadedWallpaper by remember(customWallpaperPath) {
         mutableStateOf(WallpaperStorage.getCachedWallpaperFast(customWallpaperPath))
     }
@@ -143,6 +149,7 @@ fun OpalAmbientBackdrop(
                     contentScale = ContentScale.Crop,
                     modifier = wallpaperModifier,
                 )
+                if (playVideoWallpaper && !consoleScrim) video?.let { VideoWallpaperLayer(it, Modifier.fillMaxSize()) }
                 val veilColor = when {
                     consoleScrim && isDark -> Color(0xBD0A101D)
                     consoleScrim -> Color(0xCCEEF3FA)

@@ -29,7 +29,7 @@ import io.github.lengsukq.opaldesk.external.ExternalTrackpadBridge
 import io.github.lengsukq.opaldesk.external.ExternalTrackpadLauncher
 import io.github.lengsukq.opaldesk.prefs.AppPrefs
 import io.github.lengsukq.opaldesk.prefs.OpalLocalePolicy
-import io.github.lengsukq.opaldesk.prefs.WallpaperStorage
+import io.github.lengsukq.opaldesk.wallpaper.WallpaperPickerHandler
 import io.github.lengsukq.opaldesk.ui.OpalPalette
 import io.github.lengsukq.opaldesk.ui.OpalSpotlightController
 import io.github.lengsukq.opaldesk.ui.OpalTheme
@@ -91,18 +91,9 @@ class MainActivity : ComponentActivity() {
             OpalPeerDiscovery.startBrowsing(this, r.lanIp)
         }
     }
-    private val wallpaperPicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+    private val wallpaperPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@registerForActivityResult
-        Thread({
-            val saved = WallpaperStorage.importWallpaperFromUri(this, uri)
-            runOnUiThread {
-                Toast.makeText(
-                    this,
-                    getString(if (saved != null) R.string.toast_wallpaper_updated else R.string.toast_wallpaper_read_failed),
-                    Toast.LENGTH_SHORT,
-                ).show()
-            }
-        }, "OpalWallpaperImport").start()
+        WallpaperPickerHandler.handle(this, uri)
     }
 
     override fun attachBaseContext(newBase: Context) {
@@ -161,7 +152,7 @@ class MainActivity : ComponentActivity() {
                     onProjectExternalOrTrackpad = ::launchExternalOrTrackpad,
                     onProjectSpecificDisplay = ::launchSpecificExternalDisplay,
                     onConnectPeerCast = ::launchPeerCastViewer,
-                    onPickCustomWallpaper = { wallpaperPicker.launch("image/*") },
+                        onPickCustomWallpaper = { wallpaperPicker.launch(arrayOf("image/*", "video/*")) },
                     onStopEngine = {
                         BridgeService.stopAllAndExit(this)
                     },

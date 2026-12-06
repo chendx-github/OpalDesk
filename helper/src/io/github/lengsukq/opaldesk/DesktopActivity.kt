@@ -41,7 +41,7 @@ import io.github.lengsukq.opaldesk.compositor.OpalCompositorWorkspace
 import io.github.lengsukq.opaldesk.diagnostics.OpalLogStore
 import io.github.lengsukq.opaldesk.external.ExternalDesktopMode
 import io.github.lengsukq.opaldesk.external.ExternalTrackpadBridge
-import io.github.lengsukq.opaldesk.prefs.WallpaperStorage
+import io.github.lengsukq.opaldesk.wallpaper.WallpaperPickerHandler
 import io.github.lengsukq.opaldesk.prefs.OpalLocalePolicy
 import io.github.lengsukq.opaldesk.protocol.BridgeProtocol
 import io.github.lengsukq.opaldesk.ui.NativeImeBridgeHost
@@ -75,18 +75,9 @@ class DesktopActivity : ComponentActivity() {
     private var activeImeController: io.github.lengsukq.opaldesk.ui.NativeImeHostController? = null
     private var composingText by mutableStateOf("")
 
-    private val wallpaperPicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+    private val wallpaperPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@registerForActivityResult
-        Thread({
-            val saved = WallpaperStorage.importWallpaperFromUri(this, uri)
-            runOnUiThread {
-                Toast.makeText(
-                    this,
-                    getString(if (saved != null) R.string.toast_wallpaper_updated else R.string.toast_wallpaper_read_failed),
-                    Toast.LENGTH_SHORT,
-                ).show()
-            }
-        }, "OpalWallpaperImport").start()
+        WallpaperPickerHandler.handle(this, uri)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -251,7 +242,7 @@ class DesktopActivity : ComponentActivity() {
                         imeActive = imeVisible,
                         onToggleSoftKeyboard = { imeController.toggleKeyboard(imeVisible) },
                         onLocalOverlayNeedsFocusChanged = { localOverlayNeedsFocus = it },
-                        onPickCustomWallpaper = { wallpaperPicker.launch("image/*") },
+                        onPickCustomWallpaper = { wallpaperPicker.launch(arrayOf("image/*", "video/*")) },
                         onOpenConsole = ::openConsole,
                         onOpenConsoleSection = { tab, sectionKey -> openConsoleSection(tab, sectionKey) },
                         onExitDesktop = { finish() },
