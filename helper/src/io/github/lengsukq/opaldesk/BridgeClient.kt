@@ -854,6 +854,12 @@ object BridgeClient {
         }
     }
 
+    internal fun prepareUninstallSync(keepConfig: Boolean): Boolean {
+        val svc = getService() ?: return false
+        return transact(svc, BridgeProtocol.Tx.PREPARE_UNINSTALL, oneway = false,
+            writeArgs = { it.writeInt(if (keepConfig) 1 else 0) }) { it.readInt() == 1 } == true
+    }
+
     fun shutdownDaemonAsync(closeWindows: Boolean = false, removeTasks: Boolean = false) {
         ioExec.execute {
             shutdownDaemonSync(closeWindows = closeWindows, removeTasks = removeTasks)

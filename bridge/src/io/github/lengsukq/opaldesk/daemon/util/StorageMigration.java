@@ -24,6 +24,69 @@ final class StorageMigration {
 
     private StorageMigration() {}
 
+    /** Runs only after an explicit uninstall request and normal daemon teardown. */
+    static void cleanForUninstall(Path legacy, Path root, boolean keepConfig,
+                                  Predicate<Path> trusted, Predicate<Path> trustedDirectory) throws IOException {
+        if (!Files.isDirectory(root, LinkOption.NOFOLLOW_LINKS)) throw new IOException("Unsafe storage root");
+        Path backup = root.resolve("backup");
+        if (Files.exists(backup, LinkOption.NOFOLLOW_LINKS)) {
+            if (!Files.isDirectory(backup, LinkOption.NOFOLLOW_LINKS)) throw new IOException("Unsafe recovery directory");
+            try (DirectoryStream<Path> entries = Files.newDirectoryStream(backup)) {
+                if (entries.iterator().hasNext()) throw new IOException("Recovery journal still present");
+            }
+        }
+        for (String name : BACKUP_FILES) {
+            if (Files.exists(legacy.resolve(name), LinkOption.NOFOLLOW_LINKS)) throw new IOException("Legacy recovery journal still present");
+        }
+        String[] legacyRuntimeDirs = {"opaldesk_cam", "opaldesk_apk_stage", "opaldesk_apk_work"};
+        for (String name : legacyRuntimeDirs) {
+            Path dir = legacy.resolve(name);
+            if (Files.exists(dir, LinkOption.NOFOLLOW_LINKS)
+                    && (!Files.isDirectory(dir, LinkOption.NOFOLLOW_LINKS) || !trustedDirectory.test(dir))) {
+                throw new IOException("Unsafe legacy directory: " + name);
+            }
+        }
+        for (String name : legacyRuntimeDirs) deleteTree(legacy.resolve(name));
+        for (String name : new String[]{"bin", "logs", "cache"}) deleteTree(root.resolve(name));
+        for (String name : new String[]{"opaldesk.jar", "opaldesk.log", "opaldesk.prev.log", "opaldesk.jar.new"}) {
+            deleteLegacyFile(legacy.resolve(name), trusted);
+        }
+        if (!keepConfig) {
+            for (String name : CONFIG_FILES) deleteLegacyFile(legacy.resolve(name), trusted);
+            deleteTree(root.resolve("config"));
+            Files.deleteIfExists(root.resolve(".layout-v1"));
+            Files.deleteIfExists(backup);
+        }
+        // Only exact activation-staging names are eligible; no broad opaldesk* glob.
+        try (DirectoryStream<Path> entries = Files.newDirectoryStream(legacy)) {
+            for (Path path : entries) {
+                if (path.getFileName().toString().matches("opd_[0-9a-f]{16}\\.jar|opaldesk\\.[A-Za-z0-9]{6}|opd_src\\.apk")) {
+                    deleteLegacyFile(path, trusted);
+                }
+            }
+        }
+        if (!keepConfig) Files.delete(root);
+    }
+
+    private static void deleteLegacyFile(Path path, Predicate<Path> trusted) throws IOException {
+        if (!Files.exists(path, LinkOption.NOFOLLOW_LINKS)) return;
+        if (!Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS) || !trusted.test(path)) {
+            throw new IOException("Unsafe legacy file: " + path.getFileName());
+        }
+        Files.delete(path);
+    }
+
+    private static void deleteTree(Path path) throws IOException {
+        if (!Files.exists(path, LinkOption.NOFOLLOW_LINKS)) return;
+        // Do not follow links, including links inside an owned runtime directory.
+        if (Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS)) {
+            try (DirectoryStream<Path> entries = Files.newDirectoryStream(path)) {
+                for (Path child : entries) deleteTree(child);
+            }
+        }
+        Files.delete(path);
+    }
+
     static void pruneStaleStaging(Path directory, long beforeMillis, Predicate<Path> trusted) throws IOException {
         try (DirectoryStream<Path> entries = Files.newDirectoryStream(directory)) {
             for (Path path : entries) {

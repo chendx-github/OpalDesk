@@ -110,6 +110,7 @@ object BridgeProtocol {
         const val HOLD_RESOURCE_RECLAIM = 61
         const val RELEASE_LOCAL_INPUT = 62
         const val PREPARE_WIDGET_ACTION = 65
+        const val PREPARE_UNINSTALL = 66
         const val SHUTDOWN = 99
     }
 

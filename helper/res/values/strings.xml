@@ -510,6 +510,13 @@
     <string name="settings_quota_label">Active VirtualDisplay Ceiling (older windows hibernate to snapshots)</string>
     <string name="settings_quota_unit">%1$d VD</string>
     <string name="settings_stop_engine">Stop Engine</string>
+    <string name="settings_clean_uninstall">Clean uninstall</string>
+    <string name="settings_clean_uninstall_desc">Stops the engine, restores system settings and removes its runtime files before opening Android\'s uninstall confirmation. App-private data is removed by Android. Cleanup cannot be undone even if you cancel the system uninstall.</string>
+    <string name="settings_uninstall_keep_config">Keep engine configuration</string>
+    <string name="settings_uninstall_keep_config_desc">Keep window preferences and trusted devices for a future reinstall. Turn off to erase these files too.</string>
+    <string name="settings_uninstall_cleanup_failed">Cleanup could not be verified. Reactivate the engine and retry before uninstalling.</string>
+    <string name="settings_uninstall_open_failed">Cleanup complete. Please uninstall OpalDesk in system settings.</string>
+    <string name="settings_uninstall_requires_engine">Activate the engine to clean shell-owned files before uninstalling.</string>
 
     <!-- Advanced Settings & Slots -->
     <string name="slot_loaded_toast">Loaded Slot %1$d \"%2$s\"</string>

@@ -311,6 +311,20 @@ class BridgeService : Service() {
             BridgeServiceLifecyclePolicy.IMPORTANCE_GONE
         }
 
+        fun prepareUninstall(ctx: Context, keepConfig: Boolean, onResult: (Boolean) -> Unit) {
+            val appCtx = ctx.applicationContext
+            sUserStopping = true
+            stopAuxiliaryServicesAndDiscovery(appCtx)
+            io.github.lengsukq.opaldesk.cast.PeerCastViewerActivity.stopAll()
+            ExternalTrackpadBridge.requestClosePhoneTrackpad()
+            ExternalTrackpadBridge.getDirectSink()?.closeExternalDesktop()
+            Thread({
+                val cleaned = runCatching { BridgeClient.prepareUninstallSync(keepConfig) }.getOrDefault(false)
+                runCatching { appCtx.stopService(Intent(appCtx, BridgeService::class.java)) }
+                Handler(Looper.getMainLooper()).post { onResult(cleaned) }
+            }, "OpalPrepareUninstall").start()
+        }
+
         fun stopAllAndExit(ctx: Context) {
             val appCtx = ctx.applicationContext
             sUserStopping = true

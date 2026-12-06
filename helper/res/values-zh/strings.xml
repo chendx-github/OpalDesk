@@ -510,6 +510,13 @@
     <string name="settings_quota_label">活跃虚拟屏并发上限（超出部分自动休眠为快照）</string>
     <string name="settings_quota_unit">%1$d 屏</string>
     <string name="settings_stop_engine">停止引擎</string>
+    <string name="settings_clean_uninstall">彻底卸载</string>
+    <string name="settings_clean_uninstall_desc">停止引擎、恢复系统设置并清理运行文件，然后打开 Android 卸载确认。应用私有数据由系统删除。即使取消系统卸载，已清理的文件也无法恢复。</string>
+    <string name="settings_uninstall_keep_config">保留引擎配置</string>
+    <string name="settings_uninstall_keep_config_desc">保留窗口配置及信任设备，供以后重新安装使用。关闭后同时清除这些文件。</string>
+    <string name="settings_uninstall_cleanup_failed">无法确认清理成功。请重新激活引擎并重试后再卸载。</string>
+    <string name="settings_uninstall_open_failed">清理完成，请前往系统设置卸载 OpalDesk。</string>
+    <string name="settings_uninstall_requires_engine">请先激活引擎，以便卸载前清理 Shell 权限目录。</string>
 
     <!-- Advanced Settings & Slots -->
     <string name="slot_loaded_toast">已载入槽位 %1$d「%2$s」</string>

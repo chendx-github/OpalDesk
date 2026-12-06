@@ -25,6 +25,28 @@ public final class DaemonStorage {
 
     private DaemonStorage() {}
 
+    public static boolean cleanForUninstall(boolean keepConfig) {
+        try {
+            StructStat stat = Os.lstat(ROOT);
+            if (!OsConstants.S_ISDIR(stat.st_mode) || stat.st_uid != 2000 || (stat.st_mode & 0022) != 0) return false;
+            StorageMigration.cleanForUninstall(new File(LEGACY_ROOT).toPath(), new File(ROOT).toPath(),
+                    keepConfig, DaemonStorage::trustedLegacyFile, DaemonStorage::trustedRuntimeDirectory);
+            return true;
+        } catch (IOException | android.system.ErrnoException | RuntimeException e) {
+            System.err.println("OPALDESK_UNINSTALL_CLEANUP_WARN " + e.getMessage());
+            return false;
+        }
+    }
+
+    private static boolean trustedRuntimeDirectory(Path path) {
+        try {
+            StructStat stat = Os.lstat(path.toString());
+            return OsConstants.S_ISDIR(stat.st_mode) && stat.st_uid == 2000 && (stat.st_mode & 0022) == 0;
+        } catch (android.system.ErrnoException e) {
+            return false;
+        }
+    }
+
     /** Called after dropping privileges and acquiring the daemon singleton lock. */
     public static void prepare() throws IOException {
         for (String dir : new String[]{ROOT, BIN, CONFIG, LOGS, CACHE, BACKUP}) {

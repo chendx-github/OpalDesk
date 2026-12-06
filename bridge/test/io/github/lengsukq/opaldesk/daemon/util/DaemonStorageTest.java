@@ -25,6 +25,60 @@ public class DaemonStorageTest {
         }
     }
 
+    @Test public void cleanUninstallRejectsLegacyDirectorySymlinkBeforeDeletingFiles() throws IOException {
+        Path outside = tmp.newFolder("outside").toPath();
+        write(outside.resolve("untouched"), "safe");
+        Files.createSymbolicLink(legacy.resolve("opaldesk_cam"), outside);
+        write(root.resolve("bin/opaldesk.jar"), "jar");
+        try {
+            StorageMigration.cleanForUninstall(legacy, root, false, path -> true, path -> true);
+            fail("Unsafe legacy directory must block cleanup");
+        } catch (IOException expected) {
+            assertTrue(Files.exists(root.resolve("bin/opaldesk.jar")));
+            assertEquals("safe", read(outside.resolve("untouched")));
+        }
+    }
+
+    @Test public void cleanUninstallCanKeepConfiguration() throws IOException {
+        write(root.resolve("config/opaldesk_v2.conf"), "dpi=240");
+        write(root.resolve("bin/opaldesk.jar"), "jar");
+        write(legacy.resolve("opaldesk.log"), "log");
+        write(legacy.resolve("other.log"), "other");
+        Path camera = Files.createDirectory(legacy.resolve("opaldesk_cam"));
+        write(camera.resolve("meta.json"), "{}");
+        StorageMigration.cleanForUninstall(legacy, root, true, path -> true, path -> true);
+        assertFalse(Files.exists(camera));
+        assertTrue(Files.exists(root.resolve("config/opaldesk_v2.conf")));
+        assertFalse(Files.exists(root.resolve("bin")));
+        assertFalse(Files.exists(legacy.resolve("opaldesk.log")));
+        assertTrue(Files.exists(legacy.resolve("other.log")));
+    }
+
+    @Test public void cleanUninstallRemovesConfigWithoutFollowingSymlinks() throws IOException {
+        Path outside = tmp.newFile("untouched").toPath();
+        write(outside, "safe");
+        write(root.resolve("config/opaldesk_v2.conf"), "dpi=240");
+        write(legacy.resolve("opaldesk_profiles.conf"), "old");
+        Files.createSymbolicLink(root.resolve("cache/link"), outside);
+        StorageMigration.cleanForUninstall(legacy, root, false, path -> true, path -> true);
+        assertFalse(Files.exists(root));
+        assertFalse(Files.exists(legacy.resolve("opaldesk_profiles.conf")));
+        assertEquals("safe", read(outside));
+    }
+
+    @Test public void cleanUninstallKeepsPendingRecoveryJournal() throws IOException {
+        Path journal = root.resolve("backup/opaldesk_ime_backup.conf");
+        write(journal, "restore=1");
+        write(root.resolve("config/opaldesk_v2.conf"), "dpi=240");
+        try {
+            StorageMigration.cleanForUninstall(legacy, root, false, path -> true, path -> true);
+            fail("Pending recovery must block cleanup");
+        } catch (IOException expected) {
+            assertTrue(Files.exists(journal));
+            assertTrue(Files.exists(root.resolve("config/opaldesk_v2.conf")));
+        }
+    }
+
     @Test public void legacyPreviousLogCanArriveAfterConfigMigration() throws IOException {
         StorageMigration.migrate(legacy, root, path -> true);
         Path old = legacy.resolve("opaldesk.prev.log");

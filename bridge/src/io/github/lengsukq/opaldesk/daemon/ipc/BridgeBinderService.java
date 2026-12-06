@@ -897,6 +897,18 @@ public final class BridgeBinderService extends Binder {
                 if (reply != null) reply.writeInt(ok ? 1 : 0);
                 return true;
             }
+            case BridgeProtocol.TX_PREPARE_UNINSTALL: {
+                if (data.dataAvail() < 4) return false;
+                boolean keepConfig = data.readInt() != 0;
+                shutdownTrigger.run();
+                boolean cleaned = io.github.lengsukq.opaldesk.daemon.util.DaemonStorage.cleanForUninstall(keepConfig);
+                if (reply != null) reply.writeInt(cleaned ? 1 : 0);
+                new Thread(() -> {
+                    SystemClock.sleep(150L);
+                    System.exit(0);
+                }, "OpalUninstallExit").start();
+                return true;
+            }
             case BridgeProtocol.TX_SHUTDOWN: {
                 System.out.println("OPALDESK_SHUTDOWN_REQUESTED");
                 shutdownTrigger.run();
