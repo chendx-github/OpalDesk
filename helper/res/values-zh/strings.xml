@@ -825,6 +825,9 @@
     <string name="taskbar_cc_play_pause">⏯ 播放 / 暂停</string>
     <string name="taskbar_cc_shot_window">截当前窗口</string>
     <string name="taskbar_cc_shot_desktop">截桌面整屏</string>
+    <string name="screenshot_saved">截图已保存至手机相册（Pictures/OpalDesk）。</string>
+    <string name="screenshot_saved_copied">截图已保存至手机相册（Pictures/OpalDesk）并复制。</string>
+    <string name="screenshot_save_failed">无法保存截图至手机相册，请重试。</string>
     <string name="taskbar_cc_remote_opts">跨端音视频与触控板选项</string>
     <string name="taskbar_cc_auto_trackpad_sub">关闭后仅在此手动打开</string>
     <string name="taskbar_cc_tiling_label">分屏布局</string>

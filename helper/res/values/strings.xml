@@ -825,6 +825,9 @@
     <string name="taskbar_cc_play_pause">⏯ Play / Pause</string>
     <string name="taskbar_cc_shot_window">Window Shot</string>
     <string name="taskbar_cc_shot_desktop">Desktop Shot</string>
+    <string name="screenshot_saved">Screenshot saved on your phone in Pictures/OpalDesk.</string>
+    <string name="screenshot_saved_copied">Screenshot saved on your phone in Pictures/OpalDesk and copied.</string>
+    <string name="screenshot_save_failed">Could not save screenshot to your phone’s gallery.</string>
     <string name="taskbar_cc_remote_opts">Cross-Device Media &amp; Trackpad</string>
     <string name="taskbar_cc_auto_trackpad_sub">Manual toggle only when disabled</string>
     <string name="taskbar_cc_tiling_label">Window Tiling</string>

@@ -218,6 +218,7 @@ internal fun handleWorkspaceSpotlightSelection(
     onPickCustomWallpaper: () -> Unit,
     onOpenConsole: () -> Unit,
     onOpenConsoleSection: ((tabIndex: Int, sectionKey: String) -> Unit)?,
+    desktopCaptureWindow: android.view.Window? = null,
 ) {
     AppPrefs.recordSpotlightRecent(ctx, chosen.id)
     ui.showSpotlight = false
@@ -289,7 +290,7 @@ internal fun handleWorkspaceSpotlightSelection(
                 DexCommandIds.SCREENSHOT_DESKTOP -> {
                     scope.launch {
                         delay(120L)
-                        ControlCenterActions.captureDesktopScreenshot(ctx)
+                        ControlCenterActions.captureDesktopScreenshot(ctx, desktopCaptureWindow)
                     }
                 }
                 DexCommandIds.TOGGLE_BLACKOUT -> toggleHostScreenPowerAction(ctx, status.hostScreenOff)

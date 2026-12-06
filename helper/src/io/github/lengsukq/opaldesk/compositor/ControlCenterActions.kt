@@ -20,7 +20,10 @@ import android.provider.Settings
 import android.view.KeyEvent
 import android.view.PixelCopy
 import android.view.WindowManager
+import android.view.Window
 import android.widget.Toast
+import androidx.compose.runtime.staticCompositionLocalOf
+import io.github.lengsukq.opaldesk.R
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -33,6 +36,8 @@ import java.util.Locale
  * - Full-screen ([PixelCopy]) & focused-window ([LiveWindowPreviewRegistry]) screenshots saved to
  *   MediaStore Gallery (`Pictures/OpalDesk`) and copied to clipboard.
  */
+internal val LocalDesktopCaptureWindow = staticCompositionLocalOf<Window?> { null }
+
 object ControlCenterActions {
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -110,9 +115,8 @@ object ControlCenterActions {
         saveBitmapAsync(ctx.applicationContext, copy, prefix = "OpalDesk_Win")
     }
 
-    fun captureDesktopScreenshot(ctx: Context) {
-        val act = findActivity(ctx)
-        val win = act?.window
+    fun captureDesktopScreenshot(ctx: Context, desktopWindow: Window? = null) {
+        val win = desktopWindow ?: findActivity(ctx)?.window
         val decor = win?.decorView
         if (win == null || decor == null || decor.width <= 0 || decor.height <= 0) {
             Toast.makeText(ctx, "当前桌面画布尚未就绪", Toast.LENGTH_SHORT).show()
@@ -156,39 +160,45 @@ object ControlCenterActions {
             }
             mainHandler.post {
                 if (uri != null) {
-                    runCatching {
+                    val copied = runCatching {
                         val cm = appCtx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                         cm?.setPrimaryClip(ClipData.newUri(appCtx.contentResolver, "OpalDesk Screenshot", uri))
-                    }
-                    Toast.makeText(appCtx, "截图已保存到相册 (Pictures/OpalDesk) 并复制", Toast.LENGTH_SHORT).show()
+                        cm != null
+                    }.getOrDefault(false)
+                    Toast.makeText(appCtx, appCtx.getString(if (copied) R.string.screenshot_saved_copied else R.string.screenshot_saved), Toast.LENGTH_LONG).show()
                 } else {
-                    Toast.makeText(appCtx, "保存截图到相册失败", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(appCtx, R.string.screenshot_save_failed, Toast.LENGTH_LONG).show()
                 }
             }
         }, "OpalScreenshotSave").start()
     }
 
     private fun saveToGallery(appCtx: Context, bmp: Bitmap, prefix: String): Uri? {
-        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(Date())
         val fileName = "${prefix}_$stamp.png"
         val values = ContentValues().apply {
             put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
             put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+            put(MediaStore.Images.Media.DATE_TAKEN, System.currentTimeMillis())
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/OpalDesk")
                 put(MediaStore.Images.Media.IS_PENDING, 1)
             }
         }
         val resolver = appCtx.contentResolver
-        val uri = runCatching { resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) }.getOrNull()
+        val uri = runCatching {
+            resolver.insert(MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), values)
+        }.getOrNull()
             ?: return null
         return try {
-            resolver.openOutputStream(uri)?.use { out ->
-                bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
-            }
+            check(resolver.openOutputStream(uri)?.use { out ->
+                val written = bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+                out.flush()
+                written
+            } == true) { "Screenshot PNG write failed" }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 val done = ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }
-                resolver.update(uri, done, null, null)
+                check(resolver.update(uri, done, null, null) > 0) { "Screenshot publish failed" }
             }
             uri
         } catch (_: Throwable) {

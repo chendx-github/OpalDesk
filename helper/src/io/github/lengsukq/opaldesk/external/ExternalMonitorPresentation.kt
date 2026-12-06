@@ -250,7 +250,10 @@ class ExternalMonitorPresentation(
                         density = io.github.lengsukq.opaldesk.prefs.DesktopScalePolicy.density(baseDensity.density, uiScale, external = true),
                         fontScale = baseDensity.fontScale,
                     )
-                    CompositionLocalProvider(LocalDensity provides effDensity) {
+                    CompositionLocalProvider(
+                        LocalDensity provides effDensity,
+                        io.github.lengsukq.opaldesk.compositor.LocalDesktopCaptureWindow provides window,
+                    ) {
                         Box(modifier = Modifier.fillMaxSize()) {
                             NativeImeBridgeHost(
                                 controller = controller,

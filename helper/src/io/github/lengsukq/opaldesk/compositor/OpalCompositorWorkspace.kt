@@ -531,6 +531,7 @@ private fun WorkspaceSpotlightHost(
     onOpenConsoleSection: ((tabIndex: Int, sectionKey: String) -> Unit)?,
 ) {
     val ctx = LocalContext.current
+    val desktopCaptureWindow = LocalDesktopCaptureWindow.current
     val scope = rememberCoroutineScope()
 
     val status by BridgeClient.statusFlow.collectAsState()
@@ -743,6 +744,7 @@ private fun WorkspaceSpotlightHost(
                 onPickCustomWallpaper = onPickCustomWallpaper,
                 onOpenConsole = onOpenConsole,
                 onOpenConsoleSection = onOpenConsoleSection,
+                desktopCaptureWindow = desktopCaptureWindow,
             )
         },
         onDismiss = { ui.dismissSpotlightLayer() },

@@ -106,6 +106,7 @@ internal fun ControlCenterQuickTab(
     onDismissPopover: () -> Unit,
 ) {
     val ctx = LocalContext.current
+    val desktopCaptureWindow = LocalDesktopCaptureWindow.current
     val btEnabled = remember(ctx, selectedTabKey) {
         try {
             val bm = ctx.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
@@ -474,7 +475,7 @@ internal fun ControlCenterQuickTab(
             onClick = {
                 onDismissPopover()
                 Handler(Looper.getMainLooper()).postDelayed({
-                    ControlCenterActions.captureDesktopScreenshot(ctx)
+                    ControlCenterActions.captureDesktopScreenshot(ctx, desktopCaptureWindow)
                 }, 140L)
             },
             modifier = Modifier.weight(1f),
