@@ -60,7 +60,7 @@ android {
         minSdk = 30
         targetSdk = 37
         versionCode = 10034
-        versionName = "1.0.34-r7"
+        versionName = "1.0.34-r9"
         buildConfigField("String", "SENTRY_DSN", escapeBuildConfigString(resolvedSentryDsn))
         buildConfigField("String", "SENTRY_TUNNEL_URL", escapeBuildConfigString(resolvedSentryTunnelUrl))
         buildConfigField("String", "FEEDBACK_STATUS_URL", escapeBuildConfigString(resolvedFeedbackStatusUrl))
