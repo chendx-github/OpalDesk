@@ -6,6 +6,20 @@ All notable changes to **OpalDesk** will be documented in this file.
 
 ---
 
+## [1.0.34] - 2026-12-06
+
+- **Adaptive app display:** unified automatic layout, independent percentage-based app scaling, remembered display settings, and improved managed-task status-bar inset handling.
+- **Desktop personalization:** configurable menu bar and Dock layouts, video wallpapers, theme schemes, native widget previews and resizing.
+- **Workspace tools:** permission-scoped file shelf, file search, portable task-group templates, and linked tiled-window resizing.
+- **Window and input stability:** adaptive resource scheduling, verified resize and restore, touch sequence ownership, and safer engine cleanup.
+- **Cross-device connectivity:** direct IPv6 pairing, optional DDNS, and OpalCast branding across receiver platforms.
+
+Some apps require reopening to switch between compact and expanded layouts. Device-specific display and input behavior remains subject to validation.
+
+See the [bilingual release notes](scripts/v1.0.34-notes.md) for details.
+
+---
+
 ## [1.0.33] - 2026-12-05
 
 - **Stage workspace:** independent task groups, responsive rail, layout memory, split-vacancy assistance, app catalog drag and drop, and profile-slot restoration.

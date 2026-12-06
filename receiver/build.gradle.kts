@@ -117,7 +117,7 @@ android {
         minSdk = 21
         targetSdk = 37
         versionCode = 10034
-        versionName = "1.0.34-r1"
+        versionName = "1.0.34"
         buildConfigField("String", "RECEIVER_CERT_SHA256", "\"$receiverCertSha256\"")
     }
 
