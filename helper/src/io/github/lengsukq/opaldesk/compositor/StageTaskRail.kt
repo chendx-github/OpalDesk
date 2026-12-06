@@ -219,10 +219,10 @@ internal fun StageTaskRail(ui: WorkspaceUiState, scene: CompositorScene, connect
                 .onGloballyPositioned { if (!collapsed) ui.stage.dropTargets[StageTaskGroups.NEW_GROUP_TARGET] = it.boundsInRoot() }
                 .clip(RoundedCornerShape(11.dp))
                 .background(if (ui.stage.hoverId == StageTaskGroups.NEW_GROUP_TARGET) OpalPalette.ChipActiveFill else OpalPalette.GlassSurface)
-                .semantics { contentDescription = label("添加并打开应用", "Add and open app") }
+                .semantics { contentDescription = label("新建任务组", "New task group") }
                 .pointerHoverIcon(PointerIcon.Hand)
                 .onTapOrContextAction(onPrimaryTap = {
-                    ui.openStageAppPicker()
+                    ui.openStageAppPicker(newGroup = true)
                 }, onContextAction = { ui.stage.railRevealed = false }),
                 contentAlignment = Alignment.Center) {
                 OpalText("+", fontSize = 22.sp, color = OpalPalette.TextSecondary)

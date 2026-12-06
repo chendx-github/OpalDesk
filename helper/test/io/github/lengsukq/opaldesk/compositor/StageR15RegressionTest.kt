@@ -5,6 +5,22 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class StageR15RegressionTest {
+    @Test fun railPickerTargetsNewGroupAndNormalPickerTargetsActiveGroup() {
+        val ui = WorkspaceUiState(0L)
+        ui.stageRequested = true
+        ui.stage.groups = StageTaskGroups.start("A", setOf(1))
+        ui.openStageAppPicker(newGroup = true)
+        assertTrue(ui.showAppDrawer)
+        assertEquals(StageTaskGroups.NEW_GROUP_TARGET, ui.stage.pickerTargetGroupId())
+        assertEquals(1, ui.stage.groups!!.groups.size)
+        ui.showAppDrawer = false
+        assertFalse(ui.stage.newGroupPicker)
+        ui.openStageAppPicker()
+        assertEquals(1, ui.stage.pickerTargetGroupId())
+        ui.dismissAllPopovers()
+        assertFalse(ui.stage.newGroupPicker)
+    }
+
     @Test fun overlayPolicyKeepsRailAndVacanciesForCatalogOnly() {
         val normal = StageOverlayPolicy.resolve(true,true,false,false,false,false,false)
         assertTrue(normal.visible && normal.interactive && !normal.catalogDrag)

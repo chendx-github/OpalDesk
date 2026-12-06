@@ -1149,6 +1149,8 @@
     <string name="workspace_switch_to_stage">Switch to Stage</string>
     <string name="workspace_quick_overview">All windows</string>
     <string name="stage_add_app_title">Add and open an app</string>
+    <string name="stage_new_group_title">New task group</string>
+    <string name="stage_new_group_hint">Select an app to create a new group, or drag it to an existing group.</string>
     <string name="stage_add_app_hint">Choose an app to open its stage group.</string>
     <string name="stage_add_app_failed">Could not open app. Please try again.</string>
     <string name="stage_minimize_group">Minimize group</string>

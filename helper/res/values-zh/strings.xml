@@ -1149,6 +1149,8 @@
     <string name="workspace_switch_to_stage">切换至台前调度</string>
     <string name="workspace_quick_overview">全部窗口</string>
     <string name="stage_add_app_title">添加并打开应用</string>
+    <string name="stage_new_group_title">新建任务组</string>
+    <string name="stage_new_group_hint">点击应用创建新任务组，或拖动应用至已有任务组。</string>
     <string name="stage_add_app_hint">选择应用，即可启动或切换到对应的任务组。</string>
     <string name="stage_add_app_failed">应用打开失败，请重试。</string>
     <string name="stage_minimize_group">最小化当前组</string>

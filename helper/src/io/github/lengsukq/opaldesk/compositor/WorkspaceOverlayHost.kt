@@ -262,14 +262,15 @@ internal fun BoxScope.WorkspaceOverlayHost(
             dockPinnedPkgs = dockPinnedPkgs,
             maxHeight = drawerMaxH,
             stageAddMode = ui.stageRequested && ui.stage.addAppPicker,
+            stageNewGroupMode = ui.stageRequested && ui.stage.newGroupPicker,
             stageDragEnabled = stageDragEnabled,
             onLaunch = { entry, profileCode ->
-                val stageGroup = ui.stage.groups?.activeId?.takeIf { ui.stageRequested }
+                val stageGroup = ui.stage.pickerTargetGroupId()?.takeIf { ui.stageRequested }
                 val assist = ui.stage.pickerSplitAssist ?: ui.stage.splitAssist
                 if (ui.stageRequested) {
                     if (stageGroup == null || !StageOverlayPolicy.from(ui, status.connected, hasFullscreenWindow).catalogDrag) return@DexAppDrawerPopover
                     ui.showAppDrawer = false
-                    if (assist != null && assist.groupId == stageGroup) {
+                    if (stageGroup != StageTaskGroups.NEW_GROUP_TARGET && assist != null && assist.groupId == stageGroup) {
                         ui.stage.splitAssist = assist
                         if (WorkspaceWindowActions.selectSplitCompanion(ui, entry.appKey, scene)) return@DexAppDrawerPopover
                     }

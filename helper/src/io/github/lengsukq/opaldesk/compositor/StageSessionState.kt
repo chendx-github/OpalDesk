@@ -16,6 +16,10 @@ internal class StageSessionState {
     var workArea by mutableStateOf<io.github.lengsukq.opaldesk.protocol.WindowRect?>(null)
     var busy by mutableStateOf(false)
     var addAppPicker by mutableStateOf(false)
+    var newGroupPicker by mutableStateOf(false)
+    fun pickerTargetGroupId(): Int? = groups?.let {
+        if (newGroupPicker) StageTaskGroups.NEW_GROUP_TARGET else it.activeId
+    }
     var pickerSplitAssist by mutableStateOf<StageSplitAssist?>(null)
     var moveRequest by mutableStateOf<Pair<Int, Int>?>(null)
     var switchRequest by mutableStateOf<StageGroupSwitchRequest?>(null)
@@ -47,6 +51,7 @@ internal class StageSessionState {
 
     fun clearTransientRequests() {
         addAppPicker = false
+        newGroupPicker = false
         pickerSplitAssist = null
         moveRequest = null
         switchRequest = null

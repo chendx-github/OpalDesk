@@ -57,6 +57,7 @@ class WorkspaceUiState(initialSpotlightPulse: Long) {
                 if (stageRequested && stage.splitAssist == null && assist?.groupId == stage.groups?.activeId)
                     stage.splitAssist = assist
                 stage.addAppPicker = false
+                stage.newGroupPicker = false
                 stage.pickerSplitAssist = null
             }
         }
@@ -70,12 +71,13 @@ class WorkspaceUiState(initialSpotlightPulse: Long) {
     }
 
     /** Reuse the app center, without creating an empty group before selection. */
-    internal fun openStageAppPicker() {
+    internal fun openStageAppPicker(newGroup: Boolean = false) {
         if (!stageRequested || stage.busy) return
         val assist = stage.splitAssist
         dismissAllPopovers()
         stage.pickerSplitAssist = assist
         stage.addAppPicker = true
+        stage.newGroupPicker = newGroup
         showAppDrawer = true
     }
     internal val exposeMotion = ExposeMotionState()
