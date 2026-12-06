@@ -202,6 +202,7 @@
     <string name="interconnect_manual_ip_placeholder">Peer IP:Port (e.g. 192.168.1.8:%1$d)</string>
     <string name="interconnect_share_switch_title">Allow LAN Devices to Connect</string>
     <string name="interconnect_share_sub_receiving">Receiving from another device; sharing temporarily locked</string>
+    <string name="interconnect_stop_receiving">End all incoming casts</string>
     <string name="interconnect_share_sub_active">TLS encrypted · PIN-free real-time consent prompt</string>
     <string name="interconnect_share_sub_usb_only">USB-only mode active; enabling also opens LAN Wi-Fi</string>
     <string name="interconnect_share_sub_idle">Not needed for USB Mac cast; enable for wireless cast</string>
@@ -1017,6 +1018,7 @@
     <string name="peercast_screen_on">Wake</string>
     <string name="peercast_screen_off">Sleep</string>
     <string name="peercast_disconnect">Disconnect</string>
+    <string name="peercast_low_fps">30 FPS</string>
     <string name="peercast_mute_mic">Mute Mic</string>
     <string name="peercast_stop_cam">Stop Camera</string>
     <string name="peercast_cam_back">Back</string>

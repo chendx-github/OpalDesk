@@ -64,6 +64,7 @@ internal fun PeerCastViewerContent(
     remoteBlackout: Boolean,
     remoteFullscreenTitle: String,
     selectedBitrateKbps: Int,
+    lowFpsMode: Boolean,
     micEnabled: Boolean,
     cameraEnabled: Boolean,
     cameraFacing: String,
@@ -90,6 +91,7 @@ internal fun PeerCastViewerContent(
     onPopOutMirrorFloating: () -> Unit,
     onToggleBlackout: () -> Unit,
     onSelectBitrateKbps: (Int) -> Unit,
+    onToggleLowFps: () -> Unit,
     onDisconnect: () -> Unit,
 ) {
     val ratio = (videoW.toFloat() / videoH.coerceAtLeast(1).toFloat()).coerceIn(0.38f, 3.0f)
@@ -275,6 +277,12 @@ internal fun PeerCastViewerContent(
                         active = bitrateMenuOpen || selectedBitrateKbps > 0,
                         activeColor = OpalPalette.AccentBlue,
                         onClick = { bitrateMenuOpen = !bitrateMenuOpen },
+                    )
+                    OpalTopPillChip(
+                        label = stringResource(R.string.peercast_low_fps),
+                        active = lowFpsMode,
+                        activeColor = OpalPalette.AccentBlue,
+                        onClick = onToggleLowFps,
                     )
                     OpalTopPillChip(
                         label = stringResource(if (remoteBlackout) R.string.peercast_screen_on else R.string.peercast_screen_off),

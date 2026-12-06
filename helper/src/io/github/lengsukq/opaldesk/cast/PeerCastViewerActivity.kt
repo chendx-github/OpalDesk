@@ -43,6 +43,14 @@ import io.github.lengsukq.opaldesk.ui.rememberNativeImeHostController
 class PeerCastViewerActivity : ComponentActivity() {
     companion object {
         private const val MUTEX_TAG = "desktop_viewer"
+        private val activeViewers = java.util.Collections.newSetFromMap(
+            java.util.WeakHashMap<PeerCastViewerActivity, Boolean>()
+        )
+
+        /** Called from the console main thread; each viewer owns its normal teardown. */
+        fun stopAll() {
+            activeViewers.toList().forEach { it.finish() }
+        }
         const val EXTRA_HOST = "peer_host"
         const val EXTRA_PORT = "peer_port"
         const val EXTRA_LABEL = "peer_label"
@@ -74,6 +82,7 @@ class PeerCastViewerActivity : ComponentActivity() {
     private var remoteBlackout by mutableStateOf(false)
     private var remoteFullscreenTitle by mutableStateOf("")
     private var selectedBitrateKbps by mutableIntStateOf(0)
+    private var lowFpsMode by mutableStateOf(false)
     private var toolbarInteractTick by mutableIntStateOf(0)
     private var micEnabled by mutableStateOf(false)
     private var cameraEnabled by mutableStateOf(false)
@@ -149,6 +158,7 @@ class PeerCastViewerActivity : ComponentActivity() {
             finish()
             return
         }
+        activeViewers.add(this)
 
         // Auto-pause local Wi-Fi sender & mDNS broadcast so mutual simultaneous casting is impossible
         OpalPeerDiscovery.stopAdvertise()
@@ -239,6 +249,7 @@ class PeerCastViewerActivity : ComponentActivity() {
                         remoteBlackout = remoteBlackout,
                         remoteFullscreenTitle = remoteFullscreenTitle,
                         selectedBitrateKbps = selectedBitrateKbps,
+                        lowFpsMode = lowFpsMode,
                         micEnabled = micEnabled,
                         cameraEnabled = cameraEnabled,
                         cameraFacing = cameraFacing,
@@ -348,7 +359,12 @@ class PeerCastViewerActivity : ComponentActivity() {
                             toolbarInteractTick += 1
                             selectedBitrateKbps = kbps
                             AppPrefs.setCastBitrateKbps(this@PeerCastViewerActivity, kbps)
-                            client?.sendResizeConfig(videoW, videoH, reqDpi, videoFps, kbps)
+                            client?.sendResizeConfig(videoW, videoH, reqDpi, if (lowFpsMode) 30 else videoFps, kbps)
+                        },
+                        onToggleLowFps = {
+                            toolbarInteractTick += 1
+                            lowFpsMode = !lowFpsMode
+                            client?.sendResizeConfig(videoW, videoH, reqDpi, if (lowFpsMode) 30 else reqFps, selectedBitrateKbps)
                         },
                         onDisconnect = { finish() },
                     )
@@ -400,7 +416,7 @@ class PeerCastViewerActivity : ComponentActivity() {
             reqWidth = reqWidth,
             reqHeight = reqHeight,
             reqDpi = reqDpi,
-            reqFps = reqFps,
+            reqFps = if (lowFpsMode) 30 else reqFps,
             sessionRole = OpalCastPeerClient.SESSION_ROLE_DESKTOP,
             audioEnabled = true,
             initialDisplayMode = initialDisplayMode,
@@ -726,6 +742,7 @@ class PeerCastViewerActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        val wasRegistered = activeViewers.remove(this)
         activeImeController?.hideKeyboard()
         stopLocalMicCaptureOnly()
         stopLocalCameraCaptureOnly()
@@ -733,7 +750,7 @@ class PeerCastViewerActivity : ComponentActivity() {
         client = null
         wifiLowLatencyLock?.release()
         wifiLowLatencyLock = null
-        OpalPeerCastMutex.endReceiving(MUTEX_TAG)
+        if (wasRegistered && activeViewers.isEmpty()) OpalPeerCastMutex.endReceiving(MUTEX_TAG)
         super.onDestroy()
     }
 

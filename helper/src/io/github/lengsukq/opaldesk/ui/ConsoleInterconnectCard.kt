@@ -154,6 +154,21 @@ internal fun ConsoleInterconnectCard(
             ActiveFloatingPeerBanner(ctx = ctx, activeFloating = activeFloating)
         }
 
+        if (peerRole.isReceiving || activeFloating != null) {
+            Spacer(Modifier.height(10.dp))
+            OpalButton(
+                label = stringResource(R.string.interconnect_stop_receiving),
+                accent = OpalPalette.AccentDanger,
+                filled = false,
+                compact = true,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = {
+                    io.github.lengsukq.opaldesk.cast.PeerCastViewerActivity.stopAll()
+                    PeerFloatingAppService.stop(ctx)
+                },
+            )
+        }
+
         Spacer(Modifier.height(10.dp))
         OpalSegmentedRow(
             options = listOf(

@@ -202,6 +202,7 @@
     <string name="interconnect_manual_ip_placeholder">输入对方 IP:端口 (如 192.168.1.8:%1$d)</string>
     <string name="interconnect_share_switch_title">允许局域网设备连接本机</string>
     <string name="interconnect_share_sub_receiving">正在接收其他设备画面，已暂时锁定共享</string>
+    <string name="interconnect_stop_receiving">结束全部接收投屏</string>
     <string name="interconnect_share_sub_active">TLS 加密服务运行中 · 免 PIN 实时弹窗确认授权</string>
     <string name="interconnect_share_sub_usb_only">当前处于仅 USB 共享监听模式；开启此项将同时开放局域网 Wi-Fi</string>
     <string name="interconnect_share_sub_idle">有线 USB 连接 Mac 无需开启；无线连接时打开此开关</string>
@@ -1017,6 +1018,7 @@
     <string name="peercast_screen_on">亮屏</string>
     <string name="peercast_screen_off">熄屏</string>
     <string name="peercast_disconnect">断开</string>
+    <string name="peercast_low_fps">30 帧</string>
     <string name="peercast_mute_mic">关闭麦克风</string>
     <string name="peercast_stop_cam">关闭摄像头</string>
     <string name="peercast_cam_back">后</string>
