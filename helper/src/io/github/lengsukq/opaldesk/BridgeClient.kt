@@ -686,8 +686,16 @@ object BridgeClient {
         canvasDpi: Int = -1,
         dockInsetDp: Int = -1, topBarInsetDp: Int = -1,
         leftDockInsetDp: Int = -1, rightDockInsetDp: Int = -1,
+        resourceMode: Int = -1,
     ) = updateCompositorConfigAsyncImpl(inputBackendMode, maxVdCount, canvasW, canvasH, canvasDpi, dockInsetDp, topBarInsetDp,
-        leftDockInsetDp, rightDockInsetDp)
+        leftDockInsetDp, rightDockInsetDp, resourceMode)
+
+    /** Best-effort compatibility with older daemons; bounded, renewable protection lease. */
+    fun holdResourceReclaim(durationMs: Int) {
+        val svc = getService() ?: return
+        runCatching { transact(svc, BridgeProtocol.Tx.HOLD_RESOURCE_RECLAIM, oneway = false,
+            writeArgs = { it.writeInt(durationMs.coerceIn(0, 60_000)) }) { it.readInt() } }
+    }
 
     fun closeAllWindowsAsync(removeTasks: Boolean) = closeAllWindowsAsyncImpl(removeTasks)
 

@@ -104,6 +104,63 @@ public final class VirtualDisplayPool {
     private int configuredMaxDisplays;
     private int dynamicRuntimeCeiling;
     private boolean allowSecureFlag;
+    private final ResourcePressurePolicy pressurePolicy = new ResourcePressurePolicy();
+
+    private long lastSoftEvictionNanos;
+    private long lastQuotaProbeNanos;
+    private long reclaimedCount;
+    private long quotaRecoveryCount;
+    private boolean protectedActivity;
+    private long activityHoldUntilNanos;
+
+    public synchronized void holdProtectedActivity(int durationMs) {
+        long deadline = System.nanoTime() + Math.max(0, Math.min(60_000, durationMs)) * 1_000_000L;
+        activityHoldUntilNanos = Math.max(activityHoldUntilNanos, deadline);
+    }
+
+    public synchronized long getReclaimedCount() { return reclaimedCount; }
+    public synchronized long getQuotaRecoveryCount() { return quotaRecoveryCount; }
+    public synchronized boolean isProtectedActivity() {
+        return protectedActivity || (activityHoldUntilNanos != 0 && System.nanoTime() - activityHoldUntilNanos < 0);
+    }
+    public synchronized void setProtectedActivity(boolean active) { protectedActivity = active; }
+
+    /** One bounded reclaim per tick/cooldown; minimized leases only. Caller owns scene lock. */
+    public synchronized boolean reclaimUnderPressure(Collection<WindowSession> sessions, EvictionListener listener) {
+        return reclaimSoftLocked(-1, sessions, listener, false);
+    }
+
+    private boolean reclaimSoftLocked(int protectedId, Collection<WindowSession> sessions,
+            EvictionListener listener, boolean admission) {
+        if (isProtectedActivity() || getResourceMode() == 1 || getSoftBudget() >= getEffectiveMaxDisplays()) return false;
+        int count = activeLeases.size();
+        if (admission ? count < getSoftBudget() : count <= getSoftBudget()) return false;
+        long now = System.nanoTime();
+        if (lastSoftEvictionNanos != 0 && now - lastSoftEvictionNanos < 10_000_000_000L) return false;
+        long nowMs = System.currentTimeMillis();
+        java.util.List<WindowSession> candidates = new java.util.ArrayList<>();
+        if (sessions != null) for (WindowSession ws : sessions) {
+            if (ws != null && ws.isMinimized() && !ws.focused && ws.minimizedAtMs > 0
+                    && nowMs - ws.minimizedAtMs >= 30_000L) candidates.add(ws);
+        }
+        if (!evictOldestBackgroundLocked(protectedId, candidates, listener)) return false;
+        lastSoftEvictionNanos = now;
+        reclaimedCount++;
+        return true;
+    }
+    public synchronized boolean updateMemoryPressure(long availableKb, long totalKb) {
+        int previous = pressurePolicy.getLevel();
+        pressurePolicy.update(availableKb, totalKb);
+        return previous != pressurePolicy.getLevel();
+    }
+
+    public synchronized void setResourceMode(int mode) { pressurePolicy.setMode(mode); }
+    public synchronized int getResourceMode() { return pressurePolicy.getMode(); }
+    public synchronized int getMemoryPressureLevel() { return pressurePolicy.getLevel(); }
+
+    public synchronized int getSoftBudget() {
+        return pressurePolicy.softBudget(getEffectiveMaxDisplays());
+    }
 
     public VirtualDisplayPool(DisplayDriver driver, int initialMaxDisplays, boolean allowSecureFlag) {
         this.driver = driver;
@@ -121,8 +178,10 @@ public final class VirtualDisplayPool {
     }
 
     public synchronized void setConfiguredMaxDisplays(int maxDisplays) {
-        this.configuredMaxDisplays = Math.max(2, Math.min(16, maxDisplays));
-        this.dynamicRuntimeCeiling = this.configuredMaxDisplays;
+        int next = Math.max(2, Math.min(16, maxDisplays));
+        if (next == configuredMaxDisplays) return;
+        this.configuredMaxDisplays = next;
+        this.dynamicRuntimeCeiling = next;
     }
 
     public synchronized void setAllowSecureFlag(boolean allowSecure) {
@@ -161,7 +220,14 @@ public final class VirtualDisplayPool {
             }
         }
 
-        while (activeLeases.size() >= getEffectiveMaxDisplays()) {
+        reclaimSoftLocked(target.windowId, allSessions, evictionListener, true);
+        long nowNanos = System.nanoTime();
+        boolean probe = !isProtectedActivity() && getMemoryPressureLevel() == 0
+                && dynamicRuntimeCeiling < configuredMaxDisplays
+                && activeLeases.size() == getEffectiveMaxDisplays()
+                && (lastQuotaProbeNanos == 0 || nowNanos - lastQuotaProbeNanos >= 120_000_000_000L);
+        if (probe) lastQuotaProbeNanos = nowNanos;
+        while (!probe && activeLeases.size() >= getEffectiveMaxDisplays()) {
             if (!evictOldestBackgroundLocked(target.windowId, allSessions, evictionListener)) {
                 break;
             }
@@ -173,8 +239,13 @@ public final class VirtualDisplayPool {
 
         // Dynamic OEM quota adaptation: if creation failed while >= 2 displays are active,
         // tighten dynamicRuntimeCeiling, hibernate one more LRU window, and retry once.
+        if (created != null && created.displayId > 0 && probe) {
+            dynamicRuntimeCeiling = Math.min(configuredMaxDisplays, activeLeases.size() + 1);
+            quotaRecoveryCount++;
+        }
         if (created == null && activeLeases.size() >= 2) {
             dynamicRuntimeCeiling = activeLeases.size();
+            lastQuotaProbeNanos = System.nanoTime();
             System.err.println("OPALDESK_VD_QUOTA_ADAPT wid=" + target.windowId
                     + " newCeiling=" + dynamicRuntimeCeiling
                     + " active=" + activeLeases.size());

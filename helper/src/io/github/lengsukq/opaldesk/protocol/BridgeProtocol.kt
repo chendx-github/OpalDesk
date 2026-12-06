@@ -107,6 +107,7 @@ object BridgeProtocol {
         const val SET_FORCE_PHONE_SPEAKER = 58
         const val SET_WIRED_DISPLAY_ROTATION = 59
         const val OPEN_INDEPENDENT_WINDOW = 60
+        const val HOLD_RESOURCE_RECLAIM = 61
         const val SHUTDOWN = 99
     }
 

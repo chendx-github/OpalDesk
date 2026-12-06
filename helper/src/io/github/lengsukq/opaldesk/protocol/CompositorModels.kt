@@ -377,6 +377,7 @@ data class CompositorWindow(
     val hasSnapshot: Boolean,
     val userId: Int = 0,
     val profileType: String = "",
+    val taskVerified: Boolean = taskId > 0 && displayId > 0,
 ) {
     val isLive: Boolean get() = state == BridgeProtocol.WinState.LIVE && displayId > 0
     val isHibernated: Boolean get() = state == BridgeProtocol.WinState.HIBERNATED
@@ -397,6 +398,12 @@ data class CompositorScene(
     val maxVdCount: Int = 6,
     val comboKeyboardOnOuterDisplay: Boolean = false,
     val windows: List<CompositorWindow> = emptyList(),
+    val softVdBudget: Int = maxVdCount,
+    val resourceMode: Int = 0,
+    val memoryPressure: Int = 0,
+    val resourceProtected: Boolean = false,
+    val reclaimedCount: Long = 0,
+    val quotaRecoveryCount: Long = 0,
 ) {
     val visibleWindows: List<CompositorWindow>
         get() = windows.filter { !it.isMinimized }.sortedBy { it.zOrder }
@@ -462,6 +469,7 @@ object CompositorSceneParser {
                             contentDpi = o.optInt("contentDpi", 200),
                             displayId = o.optInt("displayId", -1),
                             taskId = o.optInt("taskId", -1),
+                            taskVerified = o.optBoolean("taskVerified", o.optInt("taskId", -1) > 0 && o.optInt("displayId", -1) > 0),
                             zOrder = o.optInt("zOrder", 0),
                             focused = o.optBoolean("focused", false),
                             snapshotVersion = o.optLong("snapshotVer", 0L),
@@ -485,6 +493,12 @@ object CompositorSceneParser {
                 maxVdCount = root.optInt("maxVdCount", 6),
                 comboKeyboardOnOuterDisplay = root.optBoolean("comboKbdOuter", false),
                 windows = list,
+                softVdBudget = root.optInt("softVdBudget", root.optInt("maxVdCount", 6)),
+                resourceMode = root.optInt("resourceMode", 0).coerceIn(0, 2),
+                memoryPressure = root.optInt("memoryPressure", 0).coerceIn(0, 2),
+                resourceProtected = root.optBoolean("resourceProtected", false),
+                reclaimedCount = root.optLong("reclaimedCount", 0),
+                quotaRecoveryCount = root.optLong("quotaRecoveryCount", 0),
             )
         } catch (_: Throwable) {
             CompositorScene()

@@ -71,6 +71,7 @@ final class CompositorTaskReconciler {
                 if (ws == null || !ws.isLive() || surf == null) continue;
                 rebind = vdPool.recreateLease(ws, surf, ws.contentWidth, ws.contentHeight, ws.contentDpi, effFps);
                 if (rebind == null || rebind.newLease == null) continue;
+                ws.taskConfirmedDisplayId = -1;
                 ws.displayId = rebind.newLease.displayId;
                 ws.vdUniqueId = rebind.newLease.uniqueId;
                 ws.lastLaunchAtMs = System.currentTimeMillis();
@@ -131,8 +132,9 @@ final class CompositorTaskReconciler {
                 if (ws != null && ws.displayId == displayId && !claimedBySiblingLocked(windowId, visibleTid)) {
                     ws.emptyDisplayTicks = 0;
                     ws.emptySinceMs = 0L;
-                    if (ws.taskId != visibleTid) {
+                    if (ws.taskId != visibleTid || ws.taskConfirmedDisplayId != displayId) {
                         ws.taskId = visibleTid;
+                        ws.taskConfirmedDisplayId = displayId;
                         dispatcher.markDirtyAndNotifyLocked();
                     }
                 }
@@ -199,8 +201,9 @@ final class CompositorTaskReconciler {
                         && !claimedBySiblingLocked(ws.windowId, liveTid)) {
                     ws.emptyDisplayTicks = 0;
                     ws.emptySinceMs = 0L;
-                    if (ws.taskId != liveTid) {
+                    if (ws.taskId != liveTid || ws.taskConfirmedDisplayId != ws.displayId) {
                         ws.taskId = liveTid;
+                        ws.taskConfirmedDisplayId = ws.displayId;
                         dirty = true;
                     }
                 } else if (ws.lastResizeAtMs > 0L
@@ -253,6 +256,7 @@ final class CompositorTaskReconciler {
                     }
                     vdPool.releaseLease(ws.windowId);
                     ws.displayId = -1;
+                    ws.taskConfirmedDisplayId = -1;
                     ws.vdUniqueId = "";
                     dirty = true;
                     System.out.println("OPALDESK_VD_MINIMIZED_IDLE_RELEASE wid=" + ws.windowId

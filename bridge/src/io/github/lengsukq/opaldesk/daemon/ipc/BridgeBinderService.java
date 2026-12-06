@@ -315,6 +315,11 @@ public final class BridgeBinderService extends Binder {
                 int topBarInsetDp = (data.dataAvail() >= 4) ? data.readInt() : -1;
                 int leftDockInsetDp = (data.dataAvail() >= 4) ? data.readInt() : -1;
                 int rightDockInsetDp = (data.dataAvail() >= 4) ? data.readInt() : -1;
+                int resourceMode = (data.dataAvail() >= 4) ? data.readInt() : -1;
+                if (resourceMode >= 0 && resourceMode <= 2) {
+                    config.setResourceMode(resourceMode);
+                    compositor.setResourceMode(resourceMode);
+                }
                 int prevInputMode = config.getInputBackendMode();
                 int prevMaxVd = config.getMaxActiveDisplays();
                 config.updateRuntimeConfig(inputMode, maxVd, canvasW, canvasH, canvasDpi, dockInsetDp, topBarInsetDp,
@@ -334,6 +339,12 @@ public final class BridgeBinderService extends Binder {
                             + " injectStatus=" + status + " maxVd=" + prevMaxVd + "->" + nextMaxVd);
                 }
                 if (reply != null) reply.writeInt(status);
+                return true;
+            }
+            case BridgeProtocol.TX_HOLD_RESOURCE_RECLAIM: {
+                int durationMs = data.readInt();
+                compositor.holdResourceReclaim(durationMs);
+                if (reply != null) reply.writeInt(1);
                 return true;
             }
             case BridgeProtocol.TX_CLOSE_ALL_WINDOWS: {

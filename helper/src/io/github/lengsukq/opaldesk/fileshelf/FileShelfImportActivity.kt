@@ -82,6 +82,12 @@ class FileShelfImportActivity : Activity() {
             show()
         }
         importJob = scope.launch {
+            val protection = launch(Dispatchers.IO) {
+                while (true) {
+                    io.github.lengsukq.opaldesk.BridgeClient.holdResourceReclaim(20_000)
+                    kotlinx.coroutines.delay(10_000)
+                }
+            }
             try {
                 val added = try {
                     FileShelfStore.add(this@FileShelfImportActivity, uris, persistable) { index, bytes ->
@@ -96,6 +102,7 @@ class FileShelfImportActivity : Activity() {
                     getString(R.string.file_shelf_import_result, added, uris.size), Toast.LENGTH_LONG).show()
                 finish()
             } finally {
+                protection.cancel()
                 if (progress.isShowing) progress.dismiss()
             }
         }

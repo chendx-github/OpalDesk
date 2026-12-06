@@ -37,6 +37,7 @@ public final class WindowSession {
     public int displayId = -1;
     public String vdUniqueId = "";
     public int taskId = -1;
+    public int taskConfirmedDisplayId = -1;
     public int zOrder = 0;
     public boolean focused = false;
     public long lastActiveAtMs = 0L;
@@ -146,6 +147,7 @@ public final class WindowSession {
                 .put("contentDpi", contentDpi)
                 .put("displayId", displayId)
                 .put("taskId", taskId)
+                .put("taskVerified", displayId > 0 && taskId > 0 && taskConfirmedDisplayId == displayId)
                 .put("zOrder", zOrder)
                 .put("focused", focused)
                 .put("snapshotVer", snapshotVersion)

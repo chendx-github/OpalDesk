@@ -175,6 +175,7 @@ public final class DaemonConfig {
     private int dockReservedRightDp;
     private int topBarReservedDp = DisplayGeometryUtil.TOP_BAR_HEIGHT_DP;
     private int maxActiveDisplays = DEFAULT_ROOTLESS_MAX_VD;
+    private int resourceMode = 0;
     private int inputBackendMode = BridgeProtocol.INPUT_BACKEND_AUTO;
     private int targetFps = 0; // 0 = auto match display refresh rate
     private int windowDpiScalePct = 100; // 85=compact, 100=standard/auto, 115=large
@@ -399,6 +400,14 @@ public final class DaemonConfig {
 
     public int getMaxActiveDisplays() {
         synchronized (lock) { return maxActiveDisplays; }
+    }
+
+    public int getResourceMode() { synchronized (lock) { return resourceMode; } }
+
+    public void setResourceMode(int mode) {
+        if (mode < 0 || mode > 2) return;
+        synchronized (lock) { resourceMode = mode; }
+        saveMainConf();
     }
 
     public int getInputBackendMode() {
@@ -790,6 +799,10 @@ public final class DaemonConfig {
                 if (parts.length >= 15) {
                     preferLocalAudio = Integer.parseInt(parts[14].trim()) != 0;
                 }
+                if (parts.length >= 16) {
+                    int mode = Integer.parseInt(parts[15].trim());
+                    if (mode >= 0 && mode <= 2) resourceMode = mode;
+                }
             }
         } catch (IOException | NumberFormatException e) {
             System.err.println("OPALDESK_CONF_LOAD_WARN: " + e.getMessage());
@@ -808,7 +821,8 @@ public final class DaemonConfig {
                         + (remoteCameraEnabled ? 1 : 0) + ","
                         + audioRouteMode + ","
                         + windowSupersampleMode + ","
-                        + (forcePhoneSpeaker ? 1 : 0) + "," + (preferLocalAudio ? 1 : 0) + "\n";
+                        + (forcePhoneSpeaker ? 1 : 0) + "," + (preferLocalAudio ? 1 : 0) + ","
+                        + resourceMode + "\n";
             }
             try {
                 AtomicFiles.writeAtomicUtf8(confFile, content, AtomicFiles.MODE_OWNER_RW);

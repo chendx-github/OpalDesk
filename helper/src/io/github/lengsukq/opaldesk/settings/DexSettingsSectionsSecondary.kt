@@ -339,6 +339,7 @@ internal fun DexWindowsSettingsSection(
 
     val working = profileState.workingConfig
     val effectiveQuota = status.maxVdCount.takeIf { it > 0 } ?: working.maxVdCount
+    val scene by bridge.sceneFlow.collectAsState()
 
     // 1. Multitasking & Layout Memory
     DexSettingsGroupCard(
@@ -395,6 +396,25 @@ internal fun DexWindowsSettingsSection(
                 bridge.updateCompositorConfigAsync(maxVdCount = nextQuota)
             },
         )
+        OpalText(text = if (isZh) "智能资源调度" else "Smart resource management", fontSize = 12.5.sp, color = OpalPalette.TextSecondary)
+        OpalSegmentedRow(
+            options = if (isZh) listOf("自动", "性能优先", "省内存") else listOf("Auto", "Performance", "Memory"),
+            selectedIndex = scene.resourceMode,
+            onSelect = { mode -> if (status.connected) bridge.updateCompositorConfigAsync(resourceMode = mode) },
+        )
+        val pressureLabel = if (isZh) listOf("充足", "偏紧", "紧张")[scene.memoryPressure]
+            else listOf("Normal", "Elevated", "High")[scene.memoryPressure]
+        OpalText(text = if (isZh) "内存 · $pressureLabel    活跃窗口 ${scene.activeVdCount} / ${scene.softVdBudget}（软预算）"
+            else "Memory · $pressureLabel    Active ${scene.activeVdCount} / ${scene.softVdBudget} (soft budget)",
+            fontSize = 11.sp, color = OpalPalette.TextSecondary)
+        val sleeping = scene.windows.count { it.isMinimized && it.displayId <= 0 || it.isHibernated }
+        OpalText(if (isZh) "深度休眠 $sleeping · 已回收 ${scene.reclaimedCount} 次 · 配额恢复 ${scene.quotaRecoveryCount} 次"
+            else "Sleeping $sleeping · Reclaimed ${scene.reclaimedCount} · Quota recovery ${scene.quotaRecoveryCount}",
+            fontSize = 11.sp, color = OpalPalette.TextSecondary)
+        if (scene.resourceProtected) OpalText(if (isZh) "重要业务运行中，已暂停额外回收" else "Active media/session protected; extra reclamation paused",
+            fontSize = 11.sp, color = OpalPalette.TextSecondary)
+        OpalText(text = if (isZh) "仅对长时间最小化的窗口进行额外回收；性能优先关闭软预算。" else "Extra reclamation applies only to long-minimized windows. Performance disables the soft budget.",
+            fontSize = 11.sp, color = OpalPalette.TextSecondary)
         OpalText(text = if (isZh) "窗口输入注入后端" else "Window Input Backend", fontSize = 12.5.sp, color = OpalPalette.TextSecondary)
         val backendIdx = when (if (status.connected) status.inputBackendMode else working.inputBackendMode) {
             BridgeProtocol.InputBackend.SYSTEM -> 1

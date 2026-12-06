@@ -148,6 +148,35 @@ public final class CompositorEngine {
     public int getActiveDisplayCount() { return vdPool.getActiveCount(); }
     public int getEffectiveMaxDisplays() { return vdPool.getEffectiveMaxDisplays(); }
     public void setConfiguredMaxDisplays(int maxDisplays) { vdPool.setConfiguredMaxDisplays(maxDisplays); }
+    private boolean lastReportedProtection;
+    public void updateMemoryPressure(long availableKb, long totalKb, boolean protectActivity) {
+        synchronized (lock) {
+            vdPool.setProtectedActivity(protectActivity);
+            boolean currentProtection = vdPool.isProtectedActivity();
+            boolean changed = currentProtection != lastReportedProtection;
+            lastReportedProtection = currentProtection;
+            changed |= vdPool.updateMemoryPressure(availableKb, totalKb);
+            if (availableKb >= 0 && totalKb > 0)
+                changed |= vdPool.reclaimUnderPressure(sessionsById.values(), this::handleWindowEvictedLocked);
+            if (changed) markDirtyAndNotifyLocked();
+        }
+    }
+    public void holdResourceReclaim(int durationMs) {
+        synchronized (lock) {
+            vdPool.holdProtectedActivity(durationMs);
+            boolean protectedNow = vdPool.isProtectedActivity();
+            if (lastReportedProtection != protectedNow) {
+                lastReportedProtection = protectedNow;
+                markDirtyAndNotifyLocked();
+            }
+        }
+    }
+    public void setResourceMode(int mode) {
+        synchronized (lock) {
+            vdPool.setResourceMode(mode);
+            markDirtyAndNotifyLocked();
+        }
+    }
 
     public void reapplyWindowDpiScale() {
         List<CompositorLayoutManager.PendingDisplayResize> pending = new ArrayList<>();
@@ -370,6 +399,7 @@ public final class CompositorEngine {
             ws.contentWidth = cw;
             ws.contentHeight = ch;
             ws.contentDpi = dpi;
+            if (ws.displayId != lease.displayId) ws.taskConfirmedDisplayId = -1;
             ws.displayId = lease.displayId;
             ws.vdUniqueId = lease.uniqueId;
             ws.state = BridgeProtocol.STATE_LIVE;
@@ -417,9 +447,14 @@ public final class CompositorEngine {
         if (launchedTid > 0) {
             synchronized (lock) {
                 WindowSession ws = sessionsById.get(windowId);
-                if (ws != null && ws.displayId == assignedDisplayId && ws.taskId != launchedTid) {
+                if (ws != null && ws.displayId == assignedDisplayId) {
+                    boolean changed = ws.taskId != launchedTid;
                     ws.taskId = launchedTid;
-                    markDirtyAndNotifyLocked();
+                    if (existingTopTid == launchedTid && ws.taskConfirmedDisplayId != assignedDisplayId) {
+                        ws.taskConfirmedDisplayId = assignedDisplayId;
+                        changed = true;
+                    }
+                    if (changed) markDirtyAndNotifyLocked();
                 }
             }
         } else if (launchedTid == LAUNCH_REJECTED && prevTaskId <= 0 && !reusedExistingLease) {
@@ -451,6 +486,7 @@ public final class CompositorEngine {
                 releasedDisplayId = ws.displayId;
                 vdPool.releaseLease(windowId);
                 ws.displayId = -1;
+                ws.taskConfirmedDisplayId = -1;
                 ws.vdUniqueId = "";
                 if (!ws.isMinimized()) ws.state = BridgeProtocol.STATE_HIBERNATED;
             } else {
@@ -635,7 +671,7 @@ public final class CompositorEngine {
                     }
                     pkgToReload = ws.pkg; reloadUserId = ws.userId; reloadCls = ws.activityClass;
                     reloadDisplayId = ws.displayId; reloadOldTaskId = ws.taskId;
-                    ws.taskId = -1; ws.lastLaunchAtMs = now; ws.lastActiveAtMs = now;
+                    ws.taskId = -1; ws.taskConfirmedDisplayId = -1; ws.lastLaunchAtMs = now; ws.lastActiveAtMs = now;
                     ws.emptyDisplayTicks = 0; ws.emptySinceMs = 0L;
                     layoutManager.focusWindowLocked(sessionsById.values(), ws, now);
                     markDirtyAndNotifyLocked();
@@ -844,6 +880,7 @@ public final class CompositorEngine {
     private void handleWindowEvictedLocked(WindowSession victim, byte[] snapshotBytes) {
         int oldDisplayId = victim.displayId;
         victim.displayId = -1;
+        victim.taskConfirmedDisplayId = -1;
         victim.vdUniqueId = "";
         if (!victim.isMinimized()) victim.state = BridgeProtocol.STATE_HIBERNATED;
         victim.focused = false;

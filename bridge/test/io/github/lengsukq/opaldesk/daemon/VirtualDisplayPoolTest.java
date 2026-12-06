@@ -22,6 +22,40 @@ import static org.junit.Assert.assertTrue;
 
 public class VirtualDisplayPoolTest {
 
+    @Test
+    public void proactivePressureReclaimProtectsVisibleRecentAndActiveBusiness() {
+        FakeDisplayDriver driver = new FakeDisplayDriver();
+        VirtualDisplayPool pool = new VirtualDisplayPool(driver, 4, false);
+        WindowSession visible = makeSession(1, 501, 1L, BridgeProtocol.STATE_LIVE, true);
+        WindowSession old = makeSession(2, 502, 2L, BridgeProtocol.STATE_MINIMIZED, false);
+        WindowSession recent = makeSession(3, 503, 3L, BridgeProtocol.STATE_MINIMIZED, false);
+        old.minimizedAtMs = System.currentTimeMillis() - 60_000;
+        recent.minimizedAtMs = System.currentTimeMillis();
+        List<WindowSession> all = Arrays.asList(visible, old, recent);
+        for (WindowSession w : all)
+            assertNotNull(pool.acquireOrBind(w, "surface", 800, 600, 200, 60f, all, null));
+        pool.updateMemoryPressure(100000, 4000000);
+        pool.setProtectedActivity(true);
+        assertTrue(!pool.reclaimUnderPressure(all, null));
+        assertEquals(3, pool.getActiveCount());
+        pool.setProtectedActivity(false);
+        assertTrue(pool.reclaimUnderPressure(all, null));
+        assertNull(pool.getLease(old.windowId));
+        assertNotNull(pool.getLease(visible.windowId));
+        assertNotNull(pool.getLease(recent.windowId));
+        assertEquals(1L, pool.getReclaimedCount());
+        assertTrue(!pool.reclaimUnderPressure(all, null));
+    }
+
+    @Test
+    public void temporaryBusinessLeaseBlocksExtraReclaim() {
+        VirtualDisplayPool pool = new VirtualDisplayPool(new FakeDisplayDriver(), 4, false);
+        pool.holdProtectedActivity(20000);
+        assertTrue(pool.isProtectedActivity());
+        pool.setProtectedActivity(false);
+        assertTrue(pool.isProtectedActivity());
+    }
+
     private static final class FakeDisplayDriver implements VirtualDisplayPool.DisplayDriver {
         final AtomicInteger nextDisplayId = new AtomicInteger(100);
         final List<Integer> releasedDisplayIds = new ArrayList<>();

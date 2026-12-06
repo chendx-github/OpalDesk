@@ -79,6 +79,16 @@ fun WindowSurfaceHost(
 
     var hibernateBitmap by remember(window.windowId) { mutableStateOf<Bitmap?>(null) }
     var hasRenderedLiveFrame by remember(window.windowId) { mutableStateOf(false) }
+    var surfaceEpoch by remember(window.windowId) { mutableLongStateOf(0L) }
+    var restoreTimedOut by remember(window.windowId) { mutableStateOf(false) }
+    val restoreReady = window.displayId > 0 && window.taskVerified && hasRenderedLiveFrame
+    LaunchedEffect(window.windowId, surfaceEpoch, window.isHibernated, occludedByFullscreen, restoreReady) {
+        restoreTimedOut = false
+        if (!restoreReady && !window.isHibernated && !occludedByFullscreen) {
+            delay(8_000)
+            restoreTimedOut = true
+        }
+    }
     var surfaceContainer by remember(window.windowId) { mutableStateOf<WindowSurfaceContainerView?>(null) }
     var resizeBridgeGen by remember(window.windowId) { mutableLongStateOf(0L) }
     var resizeBridgeSettleMs by remember(window.windowId) { mutableLongStateOf(ResizeBridgePolicy.SHRINK_MIN_SETTLE_MS) }
@@ -230,6 +240,8 @@ fun WindowSurfaceHost(
                         LiveWindowPreviewRegistry.register(window.windowId, tv)
                         tv.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
                             override fun onSurfaceTextureAvailable(st: SurfaceTexture, width: Int, height: Int) {
+                                surfaceEpoch++
+                                hasRenderedLiveFrame = false
                                 LiveWindowPreviewRegistry.register(currentWin.windowId, tv)
                                 val w = currentWin.contentWidth.coerceAtLeast(240)
                                 val h = currentWin.contentHeight.coerceAtLeast(200)
@@ -277,6 +289,7 @@ fun WindowSurfaceHost(
                             }
 
                             override fun onSurfaceTextureUpdated(st: SurfaceTexture) {
+                                if (tv.surfaceTexture !== st || !holderState.isCurrentTexture(st)) return
                                 liveFrameCounter.incrementAndGet()
                                 if (!hasRenderedLiveFrame) {
                                     LiveWindowPreviewRegistry.markRendered(currentWin.windowId, tv)
@@ -348,8 +361,10 @@ fun WindowSurfaceHost(
             )
 
             // Seamless wake bridge: keep showing frozen snapshot until the live VirtualDisplay draws frame 1
-            if (!hasRenderedLiveFrame) {
-                WindowWakeSnapshotOverlay(window = window, hibernateBitmap = hibernateBitmap)
+            val readiness = WindowRestoreReadiness.evaluate(window.displayId, if (window.taskVerified) window.taskId else -1, hasRenderedLiveFrame, restoreTimedOut)
+            if (readiness != WindowRestoreReadiness.READY && readiness != WindowRestoreReadiness.FRAME_UNVERIFIED) {
+                WindowWakeSnapshotOverlay(window = window, hibernateBitmap = hibernateBitmap, readiness = readiness,
+                    showSnapshot = !hasRenderedLiveFrame || window.displayId <= 0)
             }
         } else if (occludedByFullscreen && !window.isHibernated) {
             // Completely covered by a fullscreen window: Surface is detached so SurfaceFlinger halts
@@ -675,6 +690,8 @@ private class SurfaceBindHolder(private val windowId: Int) {
         surfaceTexture = st
         WindowSurfaceCoordinator.attachAsync(windowId, holderToken, st, fps)
     }
+
+    fun isCurrentTexture(st: SurfaceTexture): Boolean = surfaceTexture === st
 
     fun updateBufferSize(w: Int, h: Int) {
         try {

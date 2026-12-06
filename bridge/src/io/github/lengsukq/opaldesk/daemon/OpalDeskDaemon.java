@@ -136,6 +136,7 @@ public final class OpalDeskDaemon implements Runnable {
                 displayDriver,
                 config.getMaxActiveDisplays(),
                 config.isSecureCaptureEnabled());
+        this.vdPool.setResourceMode(config.getResourceMode());
         this.compositor = new CompositorEngine(
                 config,
                 vdPool,
@@ -437,6 +438,28 @@ public final class OpalDeskDaemon implements Runnable {
             helperBridge.maybePushBinderOnTick(now);
             vdPool.setConfiguredMaxDisplays(config.getMaxActiveDisplays());
             int tick = ++reconcileTickCounter;
+            if (tick % TASK_RECONCILE_EVERY_N_TICKS == 0) {
+                bgExec.execute(() -> {
+                    long total = -1, available = -1;
+                    try (java.io.BufferedReader reader = new java.io.BufferedReader(new java.io.FileReader("/proc/meminfo"))) {
+                        String line;
+                        while ((line = reader.readLine()) != null) {
+                            if (line.startsWith("MemTotal:")) total = Long.parseLong(line.split("\\s+")[1]);
+                            if (line.startsWith("MemAvailable:")) available = Long.parseLong(line.split("\\s+")[1]);
+                            if (total > 0 && available >= 0) break;
+                        }
+                        // Remote sessions and active device media are protected conservatively.
+                        boolean protect = remoteBridge.hasAnyActiveSession();
+                        try {
+                            android.media.AudioManager am = (android.media.AudioManager) services.context.getSystemService(android.content.Context.AUDIO_SERVICE);
+                            protect |= am == null || am.isMusicActive() || am.getMode() != android.media.AudioManager.MODE_NORMAL;
+                        } catch (Exception ignored) { protect = true; }
+                        compositor.updateMemoryPressure(available, total, protect);
+                    } catch (Exception ignored) {
+                        // Unavailable telemetry must not alter the existing hard-quota policy.
+                    }
+                });
+            }
             if (compositor.getWindowCount() > 0 && (tick % TASK_RECONCILE_EVERY_N_TICKS == 0)) {
                 bgExec.execute(compositor::reconcileWithSystemTasks);
             }
