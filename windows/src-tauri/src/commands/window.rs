@@ -13,6 +13,8 @@ use tauri::{LogicalSize, Manager, WebviewUrl, WebviewWindowBuilder};
 
 const WINDOW_DESTROY_POLL_INTERVAL: Duration = Duration::from_millis(20);
 const WINDOW_DESTROY_TIMEOUT: Duration = Duration::from_millis(1500);
+const STANDALONE_MIN_WIDTH: f64 = 360.0;
+const STANDALONE_MIN_HEIGHT: f64 = 280.0;
 
 pub(crate) fn sanitize_standalone_label(pkg: &str) -> String {
     let sanitized: String = pkg
@@ -164,15 +166,15 @@ pub async fn open_standalone_window(
         format!("index.html?{clean_query}")
     };
 
-    let win_w = width.unwrap_or(440.0).clamp(360.0, 1920.0);
-    let win_h = height.unwrap_or(880.0).clamp(540.0, 1440.0);
+    let win_w = width.unwrap_or(440.0).clamp(STANDALONE_MIN_WIDTH, 1920.0);
+    let win_h = height.unwrap_or(880.0).clamp(STANDALONE_MIN_HEIGHT, 1440.0);
     let win_title = format!("OpalDesk · {display_title}");
 
     let cascade_idx = current_live.len() as f64;
     let mut builder = WebviewWindowBuilder::new(&app, &label, WebviewUrl::App(target_url.into()))
         .title(win_title)
         .inner_size(win_w, win_h)
-        .min_inner_size(360.0, 540.0)
+        .min_inner_size(STANDALONE_MIN_WIDTH, STANDALONE_MIN_HEIGHT)
         .resizable(true)
         .always_on_top(pinned)
         .disable_drag_drop_handler()

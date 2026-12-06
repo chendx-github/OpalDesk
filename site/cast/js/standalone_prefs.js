@@ -63,9 +63,9 @@ export const COMPAT_RESOLUTION_SPEC = Object.freeze({
 
 export const POPOUT_DPI_CHOICES = Object.freeze([0, 200, 240, 280, 320, 360, 400, 440, 480]);
 
-const MIN_WIN_WIDTH = 340;
+export const MIN_WIN_WIDTH = 340;
 const MAX_WIN_WIDTH = 1920;
-const MIN_WIN_HEIGHT = 420;
+export const MIN_WIN_HEIGHT = 280;
 const MAX_WIN_HEIGHT = 1280;
 const MIN_STREAM_DIM = 480;
 const MAX_STREAM_DIM = 2560;

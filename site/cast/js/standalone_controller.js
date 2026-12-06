@@ -26,6 +26,8 @@ import {
 } from './standalone_history.js';
 import {
   STORAGE_STANDALONE_PREFS,
+  MIN_WIN_WIDTH,
+  MIN_WIN_HEIGHT,
   POPOUT_ASPECT_PRESETS,
   createStandalonePrefsStore,
   resolvePopoutLaunchGeometry,
@@ -153,7 +155,7 @@ export class OpalStandaloneController {
       this.windowSizeSaveTimer = setTimeout(() => {
         const w = Math.round(window.outerWidth || window.innerWidth || 0);
         const h = Math.round(window.outerHeight || window.innerHeight || 0);
-        if (w >= 340 && h >= 420) {
+        if (w >= MIN_WIN_WIDTH && h >= MIN_WIN_HEIGHT) {
           this.prefsStore.updatePref(this.app.standaloneDeviceKey, this.getCurrentStandaloneAppKey(), {
             customWidth: w,
             customHeight: h,
