@@ -18,10 +18,18 @@ import org.junit.Test
 class DesktopWidgetModelsTest {
 
     @Test
-    fun nativeWidgetSizingHonorsResizableAxesAndPhysicalLimits() {
-        assertEquals(Triple(2, 4, 6), NativeWidgetSizePolicy.spans(90, 190, 300, 50f, 12, true))
-        assertEquals(Triple(4, 4, 4), NativeWidgetSizePolicy.spans(90, 190, 300, 50f, 12, false))
-        assertEquals(Triple(7, 7, 7), NativeWidgetSizePolicy.spans(5000, 9000, 10000, 60f, 7, true))
+    fun nativeWidgetSizingHonorsMinimumAndHostGridLimits() {
+        assertEquals(Triple(2, 4, 12), NativeWidgetSizePolicy.hostSpans(90, 190, 50f, 12, true))
+        assertEquals(Triple(4, 4, 12), NativeWidgetSizePolicy.hostSpans(90, 190, 50f, 12, false))
+        assertEquals(Triple(7, 7, 7), NativeWidgetSizePolicy.hostSpans(5000, 9000, 60f, 7, true))
+    }
+
+    @Test
+    fun nativeHostAllowsExtraHeightEvenWhenProviderDeclaresFixedSize() {
+        val fixed = NativeWidgetSizePolicy.hostSpans(48, 60, 84f, 7, false)
+        assertEquals(Triple(1, 1, 7), fixed)
+        assertEquals(Triple(1, 2, 7), NativeWidgetSizePolicy.hostSpans(74, 80, 84f, 7, true))
+        assertEquals(Triple(7, 7, 7), NativeWidgetSizePolicy.hostSpans(5000, 9000, 84f, 7, false))
     }
 
     @Test

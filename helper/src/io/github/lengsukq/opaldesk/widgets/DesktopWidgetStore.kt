@@ -130,15 +130,11 @@ object DesktopWidgetStore {
     fun moveWidget(context: Context, id: String, col: Int, row: Int) {
         hydrate(context)
         synchronized(lock) {
-            val next = _instancesFlow.value.map { item ->
-                if (item.id == id) {
-                    val candidate = DesktopWidgetGridMath.clampInstance(item.copy(col = col, row = row),
-                        gridRows = maxOf(DesktopWidgetGridMath.DEFAULT_GRID_ROWS, row + item.rowSpan))
-                    if (DesktopWidgetGridMath.canPlace(candidate, _instancesFlow.value)) candidate else item
-                } else {
-                    item
-                }
-            }
+            val current = _instancesFlow.value
+            val item = current.firstOrNull { it.id == id } ?: return
+            val candidate = DesktopWidgetGridMath.clampInstance(item.copy(col = col, row = row),
+                gridRows = maxOf(DesktopWidgetGridMath.DEFAULT_GRID_ROWS, row + item.rowSpan))
+            val next = DesktopWidgetGridMath.avoidWidgetCollisions(candidate, current)
             persistLocked(context, next)
         }
     }
@@ -146,15 +142,11 @@ object DesktopWidgetStore {
     fun resizeWidget(context: Context, id: String, colSpan: Int, rowSpan: Int) {
         hydrate(context)
         synchronized(lock) {
-            val next = _instancesFlow.value.map { item ->
-                if (item.id == id) {
-                    val candidate = DesktopWidgetGridMath.clampInstance(item.copy(colSpan = colSpan, rowSpan = rowSpan),
-                        gridRows = maxOf(DesktopWidgetGridMath.DEFAULT_GRID_ROWS, item.row + rowSpan))
-                    if (DesktopWidgetGridMath.canPlace(candidate, _instancesFlow.value)) candidate else item
-                } else {
-                    item
-                }
-            }
+            val current = _instancesFlow.value
+            val item = current.firstOrNull { it.id == id } ?: return
+            val candidate = DesktopWidgetGridMath.clampInstance(item.copy(colSpan = colSpan, rowSpan = rowSpan),
+                gridRows = maxOf(DesktopWidgetGridMath.DEFAULT_GRID_ROWS, item.row + rowSpan))
+            val next = DesktopWidgetGridMath.avoidWidgetCollisions(candidate, current)
             persistLocked(context, next)
         }
     }
