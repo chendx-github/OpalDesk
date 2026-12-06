@@ -79,6 +79,20 @@ case "$MODE" in
     echo "=== DAEMON ==="
     "$ADB" -s "$TARGET" shell "pgrep -af 'app_process.*OpalDeskDaemon' || ps -ef | grep -i OpalDeskDaemon | grep -v grep" || true
     ;;
+  diag-window)
+    ensure_connected
+    OUT="$PWD/build/diag-window.txt"
+    mkdir -p "$(dirname "$OUT")"
+    {
+      echo "=== DISPLAYS ==="
+      "$ADB" -s "$TARGET" shell dumpsys display
+      echo "=== ACTIVITIES ==="
+      "$ADB" -s "$TARGET" shell dumpsys activity activities
+      echo "=== WINDOW DISPLAYS ==="
+      "$ADB" -s "$TARGET" shell dumpsys window displays
+    } > "$OUT" 2>&1
+    echo "WROTE $OUT ($(wc -l < "$OUT") lines)"
+    ;;
   diag-ime)
     ensure_connected
     OUT="/Volumes/Su-SSD/Code/OpalDesk/build/diag-ime.txt"
@@ -100,7 +114,7 @@ case "$MODE" in
     echo "WROTE $OUT ($(wc -l < "$OUT") lines)"
     ;;
   *)
-    echo "Usage: $0 {pair|status|screenshot|install-main|install-ime|start-daemon|diag-ime} [target]" >&2
+    echo "Usage: $0 {pair|status|screenshot|install-main|install-ime|start-daemon|diag-window|diag-ime} [target]" >&2
     exit 1
     ;;
 esac
