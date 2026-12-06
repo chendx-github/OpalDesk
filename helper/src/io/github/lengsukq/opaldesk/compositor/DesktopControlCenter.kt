@@ -249,7 +249,7 @@ fun MacControlCenterPopover(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                val batLabel = if (tray.charging) "⚡${tray.batteryPct}%" else "${tray.batteryPct}%"
+                val batLabel = if (tray.batteryPct !in 0..100) "—" else if (tray.charging) "⚡${tray.batteryPct}%" else "${tray.batteryPct}%"
                 val summaryText = if (displaySummary.isNotBlank()) "$displaySummary · $batLabel" else "$inputBackendLabel · $batLabel"
                 OpalText(
                     text = summaryText,

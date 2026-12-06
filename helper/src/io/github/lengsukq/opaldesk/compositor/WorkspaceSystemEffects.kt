@@ -29,7 +29,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.text.SimpleDateFormat
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.rememberUpdatedState
+import io.github.lengsukq.opaldesk.bar.TopBarAppearanceStore
+import io.github.lengsukq.opaldesk.bar.TopBarClockFormatter
 import java.util.Date
 import java.util.Locale
 
@@ -41,12 +44,22 @@ import java.util.Locale
 internal fun rememberWorkspaceSystemTrayInfo(ctx: Context): SystemTrayInfo {
     val scope = rememberCoroutineScope()
     var trayInfo by remember { mutableStateOf(SystemTrayInfo()) }
-    val timeFmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
-    val dateFmt = remember { SimpleDateFormat("M/d E", Locale.getDefault()) }
+    val appearance by TopBarAppearanceStore.observe(ctx).collectAsState()
+    val currentAppearance by rememberUpdatedState(appearance)
+    fun clock() = TopBarClockFormatter.format(currentAppearance, Date(), ctx.resources.configuration.locales[0] ?: Locale.getDefault(), android.text.format.DateFormat.is24HourFormat(ctx))
 
     fun refreshNow() {
-        val now = Date()
-        trayInfo = querySystemTrayStatus(ctx, timeFmt.format(now), dateFmt.format(now))
+        val (time, date) = clock()
+        trayInfo = querySystemTrayStatus(ctx, time, date)
+    }
+
+    LaunchedEffect(ctx, appearance) {
+        while (true) {
+            val (time, date) = clock()
+            trayInfo = trayInfo.copy(clockText = time, dateText = date)
+            val interval = if (appearance.showSeconds) 1_000L else 60_000L
+            delay(interval - System.currentTimeMillis() % interval)
+        }
     }
 
     LaunchedEffect(ctx) {
