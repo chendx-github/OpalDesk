@@ -61,6 +61,7 @@ public final class AndroidServices {
     public final Method setShouldShowImeMethod;
     public final Method shouldShowImeMethod;
     public final Method shouldShowSystemDecorsMethod;
+    public final Method getShouldShowSystemDecorsMethod;
     public final Method setIgnoreOrientationRequestMethod;
     public final Method setRemoveContentModeMethod;
     public final Method setForcedDisplaySizeMethod;
@@ -120,6 +121,8 @@ public final class AndroidServices {
                 ? findMethodOrNull(iWindowManager.getClass(), "shouldShowIme", int.class) : null;
         this.shouldShowSystemDecorsMethod = (iWindowManager != null)
                 ? findMethodOrNull(iWindowManager.getClass(), "setShouldShowSystemDecors", int.class, boolean.class) : null;
+        this.getShouldShowSystemDecorsMethod = (iWindowManager != null)
+                ? findMethodOrNull(iWindowManager.getClass(), "shouldShowSystemDecors", int.class) : null;
         this.setIgnoreOrientationRequestMethod = (iWindowManager != null)
                 ? findMethodOrNull(iWindowManager.getClass(), "setIgnoreOrientationRequest", int.class, boolean.class) : null;
         this.setRemoveContentModeMethod = (iWindowManager != null)
@@ -219,6 +222,7 @@ public final class AndroidServices {
     public int getDisplayImePolicy(int displayId) { return imePolicyHelper.getDisplayImePolicy(displayId); }
     public boolean setDisplayImePolicy(int displayId, int imePolicy) { return imePolicyHelper.setDisplayImePolicy(displayId, imePolicy); }
     public void configureVirtualDisplayWindowing(int displayId, int imePolicy) { imePolicyHelper.configureVirtualDisplayWindowing(displayId, imePolicy); }
+    public void verifyVirtualDisplayDecorPolicy(int displayId) { imePolicyHelper.verifyVirtualDisplayDecorPolicy(displayId); }
     static int resolveRemoveContentModeDestroy() { return AndroidImePolicyHelper.resolveRemoveContentModeDestroy(); }
     public void focusDisplay(int displayId) { imePolicyHelper.focusDisplay(displayId); }
     public void restoreDefaultDisplayTopFocus() { imePolicyHelper.restoreDefaultDisplayTopFocus(); }

@@ -43,6 +43,8 @@ public final class AndroidDisplayDriver
     private final AndroidServices services;
     private final TaskApiAdapter taskApi;
     private final VirtualDisplayStatusBarInset statusBarInset;
+    private final TaskLocalStatusInset taskLocalStatusInset;
+    private final Map<Integer, Integer> ownedDisplayWidths = new ConcurrentHashMap<>();
     private final AppOrientationCompatHelper orientationCompat;
     private final Map<Integer, Boolean> trustedByDisplayId = new ConcurrentHashMap<>();
     private volatile int desiredWindowImePolicy = BridgeProtocol.DISPLAY_IME_POLICY_FALLBACK_DISPLAY;
@@ -58,6 +60,7 @@ public final class AndroidDisplayDriver
         this.services = services;
         this.taskApi = taskApi;
         this.statusBarInset = new VirtualDisplayStatusBarInset(services.context, null);
+        this.taskLocalStatusInset = new TaskLocalStatusInset(taskApi);
         this.orientationCompat = new AppOrientationCompatHelper(compatBackupFile);
     }
 
@@ -120,6 +123,8 @@ public final class AndroidDisplayDriver
     }
 
     public void shutdown() {
+        taskLocalStatusInset.detachAll();
+        ownedDisplayWidths.clear();
         trustedByDisplayId.clear();
         statusBarInset.detachAll();
         orientationCompat.resetAllApplied(Build.VERSION.SDK_INT);
@@ -202,6 +207,7 @@ public final class AndroidDisplayDriver
                 ? desiredWindowImePolicy
                 : BridgeProtocol.DISPLAY_IME_POLICY_FALLBACK_DISPLAY;
         trustedByDisplayId.put(displayId, isTrusted);
+        ownedDisplayWidths.put(displayId, width);
         System.out.println("OPALDESK_VD_CREATED name=" + name
                 + " displayId=" + displayId
                 + " size=" + width + "x" + height + "@" + dpi + "dpi"
@@ -229,6 +235,10 @@ public final class AndroidDisplayDriver
         Surface savedSurface = vd.getSurface();
         int displayId = (disp != null) ? disp.getDisplayId() : -1;
         try {
+            PerDisplayInputRouter router = inputRouter;
+            if (router != null && !displayMatchesSpec(disp, width, height, dpi)) {
+                router.cancelMotionsForDisplay(displayId);
+            }
             VirtualDisplayResizeCoordinator.ResizeOutcome outcome =
                     VirtualDisplayResizeCoordinator.performResize(
                             Build.VERSION.SDK_INT,
@@ -290,7 +300,13 @@ public final class AndroidDisplayDriver
             while (!displayMatchesSpec(disp, width, height, dpi) && SystemClock.uptimeMillis() < deadline) {
                 SystemClock.sleep(4L);
             }
-            return displayMatchesSpec(disp, width, height, dpi);
+            boolean verified = displayMatchesSpec(disp, width, height, dpi);
+            if (verified && trustedByDisplayId.containsKey(displayId)) {
+                services.verifyVirtualDisplayDecorPolicy(displayId);
+                ownedDisplayWidths.put(displayId, width);
+                taskLocalStatusInset.resize(displayId, width);
+            }
+            return verified;
         } catch (RuntimeException e) {
             System.err.println("OPALDESK_VD_RESIZE_WARN: " + e.getMessage());
             return false;
@@ -340,6 +356,8 @@ public final class AndroidDisplayDriver
 
     @Override
     public void releaseVirtualDisplay(Object handle, int displayId) {
+        ownedDisplayWidths.remove(displayId);
+        taskLocalStatusInset.detach(displayId);
         trustedByDisplayId.remove(displayId);
         statusBarInset.detach(displayId);
         if (!(handle instanceof VirtualDisplay)) return;
@@ -444,6 +462,7 @@ public final class AndroidDisplayDriver
                 services.focusDisplay(displayId);
                 System.out.println("OPALDESK_LAUNCH_FOCUS_OK pkg=" + pkg + " user=" + safeUserId
                         + " displayId=" + displayId + " tid=" + existingOnTarget);
+                reconcileTaskLocalInset(displayId, existingOnTarget);
                 return existingOnTarget;
             }
         }
@@ -533,6 +552,7 @@ public final class AndroidDisplayDriver
                 : (existingOnTarget > 0 ? existingOnTarget : taskApi.findRunningOrRecentTaskForPackage(pkg, safeUserId));
         System.out.println("OPALDESK_LAUNCH_START_OK pkg=" + pkg + " user=" + safeUserId
                 + " displayId=" + displayId + " tid=" + resolvedTid);
+        reconcileTaskLocalInset(displayId, resolvedTid);
         return resolvedTid;
     }
 
@@ -568,6 +588,7 @@ public final class AndroidDisplayDriver
         int resolvedTid = (topTid > 0) ? topTid : taskApi.findRunningOrRecentTaskForPackage(pkg, safeUserId);
         System.out.println("OPALDESK_RELOAD_FRESH_OK pkg=" + pkg + " user=" + safeUserId
                 + " displayId=" + displayId + " tid=" + resolvedTid);
+        reconcileTaskLocalInset(displayId, resolvedTid);
         return resolvedTid;
     }
 
@@ -603,7 +624,16 @@ public final class AndroidDisplayDriver
         int resolvedTid = (topTid > 0) ? topTid : taskApi.findRunningOrRecentTaskForPackage(pkg, safeUserId);
         System.out.println("OPALDESK_LAUNCH_EXPLICIT_OK pkg=" + pkg + " user=" + safeUserId
                 + " cls=" + cls + " displayId=" + displayId + " tid=" + resolvedTid);
+        reconcileTaskLocalInset(displayId, resolvedTid);
         return resolvedTid;
+    }
+
+    private void reconcileTaskLocalInset(int displayId, int taskId) {
+        Integer width = ownedDisplayWidths.get(displayId);
+        if (width != null && statusBarInset.requiresTaskLocalFallback()
+                && Boolean.TRUE.equals(trustedByDisplayId.get(displayId))) {
+            taskLocalStatusInset.reconcile(displayId, taskId, width);
+        }
     }
 
     /**
