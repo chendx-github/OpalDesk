@@ -10,6 +10,21 @@ import org.junit.Test
 class OpalSpotlightEngineTest {
 
     @Test
+    fun fileSearchMatchesPathAndTypeAndPreservesSelectionAfterInsertion() {
+        val file = SpotlightItem("file:1", SpotlightCategory.LOCAL_FILE, "proposal.pdf",
+            subtitle = "Documents/Projects · application/pdf", keywords = listOf("Documents/Projects", "application/pdf"))
+        val app = SpotlightItem("app:1", SpotlightCategory.APP, "Proposal")
+        assertEquals(file.id, OpalSpotlightEngine.search(listOf(file, app), "projects pdf").first().item.id)
+        val controller = io.github.lengsukq.opaldesk.ui.OpalSpotlightController()
+        controller.replaceSelectableItems(listOf(app, file))
+        controller.selectIndex(1)
+        controller.replaceSelectableItems(listOf(file, app))
+        assertEquals(0, controller.selectedIndex)
+        controller.replaceSelectableItems(listOf(app))
+        assertEquals(0, controller.selectedIndex)
+    }
+
+    @Test
     fun `matches colloquial Chinese synonyms across Host Console catalog`() {
         val items = ConsoleSearchCatalog.buildItems(ConsoleSpotlightState(connected = true))
 

@@ -339,6 +339,23 @@ internal fun handleWorkspaceSpotlightSelection(
             openConsoleSectionAction(ctx, isExternalMonitor, onOpenConsoleSection, tab, section)
         }
         SpotlightCategory.CONSOLE_ACTION -> onOpenConsole()
+        SpotlightCategory.LOCAL_FILE -> scope.launch {
+            if (!io.github.lengsukq.opaldesk.search.SpotlightDocuments.openInWorkspace(ctx, chosen, scene.windows))
+                android.widget.Toast.makeText(ctx, if (ctx.resources.configuration.locales[0].language == "zh") "文件无法打开或授权已失效" else "File unavailable or access revoked", android.widget.Toast.LENGTH_SHORT).show()
+        }
+        SpotlightCategory.WORKFLOW -> {
+            val store = io.github.lengsukq.opaldesk.prefs.ProfileConfigStore
+            val snapshot = store.stateFlow.value.slots.firstOrNull { it.id == chosen.payload.toIntOrNull() }?.stageWorkspace
+            if (snapshot != null && snapshot.groups.isNotEmpty()) {
+                runCatching {
+                    android.app.AlertDialog.Builder(ctx)
+                        .setTitle(chosen.title)
+                        .setMessage(if (ctx.resources.configuration.locales[0].language == "zh") "恢复此工作台布局？当前工作台可能发生变化。" else "Restore this workspace layout? The current workspace may change.")
+                        .setPositiveButton(android.R.string.ok) { _, _ -> store.requestStageTemplateRestore(snapshot) }
+                        .setNegativeButton(android.R.string.cancel, null).show()
+                }
+            }
+        }
         SpotlightCategory.SHELF_FILE -> {
             ui.shelfSelection = chosen.payload
             ui.showFileShelf = true

@@ -52,7 +52,27 @@ internal object FileShelfDelivery {
         }
     }
 
+    suspend fun openTo(ctx: Context, target: CompositorWindow, item: ShelfFile): Result {
+        if (!readable(ctx, listOf(item))) return Result.UNAVAILABLE
+        val snapshot = withContext(Dispatchers.IO) { BridgeClient.refreshSceneSnapshot() }
+        val live = snapshot.windows.firstOrNull { it.windowId == target.windowId } ?: return Result.TARGET_CHANGED
+        if (!BridgeClient.statusFlow.value.connected || !sameTarget(live, target)) return Result.TARGET_CHANGED
+        val request = Intent(Intent.ACTION_VIEW).setDataAndType(item.uri, item.mime).setPackage(live.pkg)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        request.clipData = ClipData.newRawUri(item.name, item.uri)
+        val dispatched = runCatching {
+            val manager = ctx.getSystemService(ActivityManager::class.java) ?: return Result.NOT_ALLOWED
+            if (!manager.isActivityStartAllowedOnDisplay(ctx, live.displayId, request)) return Result.NOT_ALLOWED
+            ctx.startActivity(request, ActivityOptions.makeBasic().setLaunchDisplayId(live.displayId).toBundle())
+            true
+        }.getOrDefault(false)
+        if (!dispatched) return Result.NOT_ALLOWED
+        val after = withContext(Dispatchers.IO) { BridgeClient.refreshSceneSnapshot() }
+        return if (after.windows.any { sameTarget(it, target) }) Result.REQUESTED else Result.UNVERIFIED
+    }
+
     suspend fun shareTo(ctx: Context, target: CompositorWindow, items: List<ShelfFile>): Result {
+        withContext(Dispatchers.IO) { BridgeClient.holdResourceReclaim(20_000) }
         if (!readable(ctx, items)) return Result.UNAVAILABLE
         val snapshot = withContext(Dispatchers.IO) { BridgeClient.refreshSceneSnapshot() }
         val live = snapshot.windows.firstOrNull { it.windowId == target.windowId }

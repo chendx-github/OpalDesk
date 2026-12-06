@@ -15,7 +15,7 @@ internal enum class BuiltinDesktopShortcut(val placementKey: String) {
     DEX_SETTINGS("builtin_dex_settings"), GUIDE("builtin_guide")
 }
 
-internal data class SpotlightDragItem(val appKey: String, val title: String, val icon: ImageBitmap?, val start: Offset, val position: Offset, val builtin: BuiltinDesktopShortcut? = null)
+internal data class SpotlightDragItem(val appKey: String, val title: String, val icon: ImageBitmap?, val start: Offset, val position: Offset, val builtin: BuiltinDesktopShortcut? = null, val file: io.github.lengsukq.opaldesk.search.SpotlightItem? = null)
 @Stable
 internal class SpotlightDragController {
     var item by mutableStateOf<SpotlightDragItem?>(null)
@@ -25,9 +25,9 @@ internal class SpotlightDragController {
     var onDrop: (SpotlightDragItem) -> Unit = {}
     var settlingBuiltin by mutableStateOf(false)
     val isTransferActive: Boolean get() = item?.let { it.builtin == null } ?: (settling && !settlingBuiltin)
-    fun start(key: String, title: String, icon: ImageBitmap?, position: Offset, builtin: BuiltinDesktopShortcut? = null) {
+    fun start(key: String, title: String, icon: ImageBitmap?, position: Offset, builtin: BuiltinDesktopShortcut? = null, file: io.github.lengsukq.opaldesk.search.SpotlightItem? = null) {
         if (settling) return
-        item = SpotlightDragItem(key, title, icon, position, position, builtin)
+        item = SpotlightDragItem(key, title, icon, position, position, builtin, file)
     }
     fun move(position: Offset) { item = item?.copy(position = position) }
     fun end(position: Offset) {
@@ -56,13 +56,13 @@ internal object ShortcutPressPolicy {
 
 /** Tap launches, a held primary pointer lifts a shortcut; secondary click is optional. */
 @Composable
-internal fun Modifier.spotlightDragGesture(key: String, title: String, icon: ImageBitmap?, controller: SpotlightDragController, onSecondaryTap: ((Offset) -> Unit)? = null, immediateDrag: Boolean = false, builtin: BuiltinDesktopShortcut? = null, onTap: () -> Unit): Modifier {
+internal fun Modifier.spotlightDragGesture(key: String, title: String, icon: ImageBitmap?, controller: SpotlightDragController, onSecondaryTap: ((Offset) -> Unit)? = null, immediateDrag: Boolean = false, builtin: BuiltinDesktopShortcut? = null, file: io.github.lengsukq.opaldesk.search.SpotlightItem? = null, onTap: () -> Unit): Modifier {
     val origin = remember { mutableStateOf(Offset.Zero) }
     val latestIcon by rememberUpdatedState(icon)
     val latestTap by rememberUpdatedState(onTap)
     val latestSecondaryTap by rememberUpdatedState(onSecondaryTap)
     val latestTitle by rememberUpdatedState(title)
-    return this.onGloballyPositioned { origin.value = it.positionInRoot() }.pointerInput(key, controller, immediateDrag, builtin) {
+    return this.onGloballyPositioned { origin.value = it.positionInRoot() }.pointerInput(key, controller, immediateDrag, builtin, file) {
         awaitEachGesture {
             // Claim the press in Main before ancestor panel/background tap detectors can
             // also claim it and consume the eventual release. This is essential for
@@ -108,7 +108,7 @@ internal fun Modifier.spotlightDragGesture(key: String, title: String, icon: Ima
             else if (decision == null || decision == ShortcutPressDecision.DRAG) {
                 val held = currentEvent.changes.firstOrNull { it.id == down.id && it.pressed } ?: return@awaitEachGesture
                 held.consume()
-                controller.start(key, latestTitle, latestIcon, origin.value + first, builtin)
+                controller.start(key, latestTitle, latestIcon, origin.value + first, builtin, file)
                 controller.move(origin.value + last)
                 try {
                     while (true) {
