@@ -23,8 +23,8 @@ export const SHOTS = [
     device: 'Xiaomi Pad 8 Pro · 曜石暗色主题',
     zhTitle: '曜石深色主题 + 桌面控制中心',
     enTitle: 'Obsidian Dark Theme & Desktop Control Center',
-    zhDesc: '可选择设备提供的显示刷新模式、调整窗口内容 DPI、切换浅色/跟随/深色主题，并使用分屏模板与自定义壁纸。',
-    enDesc: 'Choose an available display refresh mode, adjust window DPI, switch themes, and use split layouts or custom wallpapers.'
+    zhDesc: '可选择设备提供的显示刷新模式、调整应用界面缩放、切换浅色/跟随/深色主题，并使用分屏模板与自定义壁纸。实拍界面可能与当前版本不同。',
+    enDesc: 'Choose an available display refresh mode, adjust app interface scaling, switch themes, and use split layouts or custom wallpapers. Captured UI may differ from the current interface.'
   },
   {
     id: 'dex-dark',
@@ -310,7 +310,7 @@ export const I18N = {
     cmp_r6_d: '权限与安全模型', cmp_r6_o: '<strong>免 Root 优先</strong>，shell 守护进程校验调用方 APK 签名', cmp_r6_old: '权限要求取决于具体实现', cmp_r6_oem: '由设备厂商提供系统级实现',
     feat_eyebrow: 'UNIVERSAL COMPOSITOR ARCHITECTURE', feat_title: '桌面、窗口与跨设备能力',
     feat_desc: '产品页面展示主要功能；受设备、Android 版本、ROM、网络和接收端影响的部分以实际连接结果为准。',
-    f1_t: '每应用分辨率与 DPI 配置', f1_d: '可为应用调整虚拟显示屏分辨率和 DPI，以改善窗口中的布局与文字大小。应用兼容性和清晰度仍取决于目标应用及设备。',
+    f1_t: '自适应窗口与独立应用缩放', f1_d: '无需选择手机或平板模式。自由调整窗口大小，以百分比独立缩放应用界面并记忆设置。支持响应式布局的应用可利用大屏空间；部分应用需要重新加载才能切换布局。',
     f2_t: 'VirtualDisplayPool 快照休眠', f2_d: '活动窗口使用实时显示屏；非活动窗口可保存 TaskSnapshot 并释放槽位。Android 版本、ROM、内存和任务状态会影响可用槽位与恢复时间。',
     f3_t: 'Android、桌面端与 Web 接收', f3_d: '通过授权和加密连接共享桌面或单个应用。可选 Android、macOS、Windows 或 <a href="./cast/" style="color:var(--accent-text);text-decoration:underline">Web 接收端</a>；编解码、剪贴板和输入能力因接收端而异。',
     f4_t: '触控板、键鼠路由与屏幕控制', f4_d: '投屏时可将主机用作触控板，并切换实体鼠标的输入目标。可用动作和刷新率由设备与会话模式决定。',
@@ -359,7 +359,7 @@ export const I18N = {
     cmp_r6_d: 'Security & Perms', cmp_r6_o: '<strong>Rootless-first</strong>; the shell daemon verifies the host APK signature', cmp_r6_old: 'Permission requirements depend on the implementation', cmp_r6_oem: 'System implementation is provided by the device vendor',
     feat_eyebrow: 'UNIVERSAL COMPOSITOR ARCHITECTURE', feat_title: 'Desktop, window, and cross-device features',
     feat_desc: 'These are the main product capabilities. Actual support depends on the device, Android version, ROM, network, and receiver.',
-    f1_t: 'Per-App Resolution and DPI Controls', f1_d: 'Adjust virtual display resolution and DPI for individual apps to improve window layout and text sizing. Results still depend on the app and device.',
+    f1_t: 'Adaptive Windows and Per-App Scaling', f1_d: 'Resize windows freely without choosing phone or tablet presets. Adjust and remember each app’s interface scale as a percentage. Responsive apps can use more space; some need to reload to switch layouts.',
     f2_t: 'VirtualDisplayPool Snapshot Hibernation', f2_d: 'Active windows use live displays; inactive windows can keep TaskSnapshots and release slots. Android version, ROM, memory, and task state affect capacity and restore time.',
     f3_t: 'Android, Desktop, and Web Receivers', f3_d: 'Share a desktop or app through an approved encrypted session. Choose Android, macOS, Windows, or the <a href="./cast/" style="color:var(--accent-text);text-decoration:underline">Web receiver</a>; codec, clipboard, and input support varies by client.',
     f4_t: 'Trackpad, Mouse Routing, and Display Controls', f4_d: 'Use the host as a trackpad during casting and switch the target for a physical mouse. Available actions and refresh rate depend on the device and session.',

@@ -231,7 +231,7 @@
           <div class="index-num mono" data-i18n="s1_eyebrow">01 / 05 · WAYLAND-STYLE COMPOSITOR</div>
           <h2 class="section-display" data-i18n="s1_title">一种引擎，<br/>两种工作方式。</h2>
           <p class="body-prose" data-i18n="s1_desc">
-            在自由桌面与台前调度之间切换。独立窗口引擎负责应用运行，工作模式决定窗口如何组织。
+            在自由桌面与台前调度之间切换。独立窗口引擎统一管理应用显示，窗口自由调整，界面大小按应用独立设置。
           </p>
           <div class="workspace-selector" role="group" aria-label="工作模式演示">
             <button type="button" data-workspace-mode="desktop" aria-pressed="false"><span class="mode-symbol">▦</span><span data-i18n="mode_desktop">自由桌面</span></button>
@@ -246,8 +246,8 @@
               <dd data-i18n="s1_m1">窗口移动主要更新客户端几何</dd>
             </div>
             <div class="metric-tile">
-              <dt class="mono">DPI</dt>
-              <dd data-i18n="s1_m2">宿主超采样，根治小窗字体裁切</dd>
+              <dt class="mono">App scale</dt>
+              <dd data-i18n="s1_m2">自动布局 · 独立百分比缩放</dd>
             </div>
             <div class="metric-tile">
               <dt class="mono">Layouts</dt>

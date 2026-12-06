@@ -44,7 +44,9 @@ These captures are from the Xiaomi Pad 8 Pro (Android 17) and Xiaomi 14 Pro (And
 ## What it does
 
 - **Multi-window workstation**: Runs apps on separate virtual displays and composes window chrome, the Dock, menu bar, task switcher, and workspace in the client. Supports moving, resizing, snapping, maximizing, window layouts, and saved task layouts.
-- **Window profiles**: Remembers app window sizes and positions, with resolution, DPI, orientation, and workspace spacing controls. Background windows can keep a TaskSnapshot and reacquire a virtual display when used; restore time varies by device and app.
+- **Adaptive app display**: One automatic layout policy replaces manual phone, tablet, and desktop display presets. Window dimensions and interface scaling are managed separately, with logical display headroom on large workspaces. Responsive apps can use single- or multi-pane layouts according to the available space.
+- **Per-app interface scaling**: Open app display settings from the window title bar or menu, adjust text and controls using a percentage, and apply on slider release. Preferences are remembered and can be reset to defaults. Window size, position, and display preferences are stored separately.
+- **Window resource management**: Background windows can keep a TaskSnapshot and reacquire a virtual display when used; restore time varies by device and app.
 - **Touch and input**: Routes touch, keyboard, mouse, scroll, and stylus input. Includes IME display policies, shortcuts, and custom key/mouse bindings. Some ROMs restrict cross-display events, and fallback availability depends on device permissions.
 - **External displays**: A USB-C dock or monitor with DisplayPort Alt Mode can host a separate workstation. Available resolution, rotation, and refresh-rate modes are determined by the device and monitor. Wired-display compatibility mode is off by default.
 - **Cross-device sessions**: Share a desktop or one app between Android devices. OpalCast controllers are available for Android, macOS, Windows, and the Web. Audio, clipboard, files, notifications, media, camera, and microphone features vary by client and enabled permissions.
@@ -59,6 +61,8 @@ These captures are from the Xiaomi Pad 8 Pro (Android 17) and Xiaomi 14 Pro (And
 1. Install the Android host APK from [GitHub Releases](https://github.com/lengsukq/OpalDesk/releases/latest).
 2. Open OpalDesk and use the activation guide to start the engine. On-device Wireless Debugging is the usual first choice; Shizuku/Sui and computer ADB are also supported. The daemon usually needs activation again after a device reboot.
 3. Open the desktop workstation from the OpalDesk console, launch apps, and manage windows from the Dock, window menus, or keyboard shortcuts.
+   - Freely resize, snap, maximize, or fullscreen a window. Use the percentage control in its title bar to adjust interface size.
+   - If an app does not update its layout after resizing, use Reload app in the window menu or close and reopen it. Dynamic single- or multi-pane transitions depend on the app.
 4. For another receiver, put both devices on the same local network, select the receiver from the interconnect screen, and approve pairing. A desktop browser can open the [Web receiver](https://lengsukq.github.io/OpalDesk/cast/) directly.
 5. Before using a USB-C display, confirm that the phone or tablet supports wired video output. A port or dock without DisplayPort Alt Mode cannot provide a separate video signal.
 
@@ -69,6 +73,8 @@ See the [User Guide](docs/USER_GUIDE.md) for detailed setup and troubleshooting.
 The core workstation does not require Accessibility Service and does not use overlay titlebars to assemble windows. Android may request notification, local network, Bluetooth, notification access, microphone, camera, or other permissions when the related feature is enabled. Standalone app windows in the Android receiver require overlay permission on that receiver. Call control, notification sync, and media uplink also have their own optional permissions.
 
 VirtualDisplays, task launch, external displays, refresh rates, and input injection vary across Android devices. Protected content, apps that refuse secondary displays, background restrictions, or ROM limits on platform APIs can result in black screens, failed launches, or incomplete input. Compatibility options are off by default; enable them only to address a specific device issue. Task launch on some OEM ROMs and Windows companion fullscreen behavior still require further validation.
+
+Responsive layouts depend on Android configuration and the app's implementation. Higher interface scaling can reduce available logical space; some apps need to reload to switch layouts. The window engine provides managed-task compatibility handling for unexpected system decorations and status-bar insets without forcibly cropping app content. Results vary by system and app.
 
 The website's multi-window simulator and 3D stage are interactive product illustrations. They do not create real Android VirtualDisplays and do not measure a device's frame rate, wake time, or compatibility. Screenshots in the gallery are from the devices identified on the page.
 
