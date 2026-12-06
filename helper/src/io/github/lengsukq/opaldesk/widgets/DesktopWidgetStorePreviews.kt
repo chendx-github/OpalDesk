@@ -133,6 +133,9 @@ internal fun WidgetBadgeIcon(type: DesktopWidgetType, accent: Color) {
                     drawLine(Color.White, Offset(w * 0.66f, h * 0.12f), Offset(w * 0.66f, h * 0.28f), sw, StrokeCap.Round)
                     drawCircle(Color.White, radius = w * 0.09f, center = Offset(w * 0.50f, h * 0.64f))
                 }
+                DesktopWidgetType.SYSTEM_APP_WIDGET -> {
+                    drawRoundRect(Color.White, Offset(w * .14f, h * .14f), Size(w * .72f, h * .72f), CornerRadius(3.dp.toPx()), style = Stroke(sw))
+                }
                 DesktopWidgetType.QUICK_ACTION_TILES -> {
                     val r = CornerRadius(2.2.dp.toPx())
                     drawRoundRect(Color.White, Offset(w * 0.12f, h * 0.12f), Size(w * 0.33f, h * 0.33f), r)
@@ -419,6 +422,7 @@ internal fun WidgetMiniPreview(type: DesktopWidgetType, accent: Color) {
                     }
                 }
             }
+            DesktopWidgetType.SYSTEM_APP_WIDGET -> OpalText("Android", fontSize = 13.sp, color = OpalPalette.TextSecondary)
             DesktopWidgetType.QUICK_ACTION_TILES -> Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,

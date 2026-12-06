@@ -25,6 +25,7 @@ enum class DesktopWidgetType {
     SYSTEM_MONITOR,
     CALENDAR_MONTH,
     QUICK_ACTION_TILES,
+    SYSTEM_APP_WIDGET,
 }
 
 enum class WidgetSizeClass {
@@ -313,10 +314,34 @@ object DesktopWidgetCatalog {
         ),
     )
 
-    private val specMap: Map<DesktopWidgetType, DesktopWidgetSpec> = specs.associateBy { it.type }
+    private val systemSpec = DesktopWidgetSpec(
+        type = DesktopWidgetType.SYSTEM_APP_WIDGET, category = DesktopWidgetCategory.SYSTEM,
+        titleZh = "系统小组件", titleEn = "System widget", subtitleZh = "来自已安装的 Android 应用",
+        subtitleEn = "From installed Android apps", defaultColSpan = 4, defaultRowSpan = 3,
+        minColSpan = 2, minRowSpan = 2, maxColSpan = 12, maxRowSpan = 7,
+        accentColorHex = 0xFF32ADE6L,
+    )
+    private val specMap: Map<DesktopWidgetType, DesktopWidgetSpec> = (specs + systemSpec).associateBy { it.type }
 
     fun specOf(type: DesktopWidgetType): DesktopWidgetSpec =
         specMap[type] ?: specs.first()
+
+    fun specOf(instance: DesktopWidgetInstance): DesktopWidgetSpec = specOf(instance.type, instance.configJson)
+
+    fun specOf(type: DesktopWidgetType, configJson: String): DesktopWidgetSpec {
+        val base = specOf(type)
+        if (type != DesktopWidgetType.SYSTEM_APP_WIDGET) return base
+        return runCatching {
+            val json = org.json.JSONObject(configJson)
+            val minC = json.optInt("nativeMinCols", base.minColSpan).coerceIn(1, 12)
+            val maxC = json.optInt("nativeMaxCols", base.maxColSpan).coerceIn(minC, 12)
+            val minR = json.optInt("nativeMinRows", base.minRowSpan).coerceIn(1, 7)
+            val maxR = json.optInt("nativeMaxRows", base.maxRowSpan).coerceIn(minR, 7)
+            base.copy(minColSpan = minC, maxColSpan = maxC, minRowSpan = minR, maxRowSpan = maxR,
+                defaultColSpan = json.optInt("nativeDefaultCols", base.defaultColSpan).coerceIn(minC, maxC),
+                defaultRowSpan = json.optInt("nativeDefaultRows", base.defaultRowSpan).coerceIn(minR, maxR))
+        }.getOrDefault(base)
+    }
 
     fun byCategory(category: DesktopWidgetCategory?): List<DesktopWidgetSpec> =
         if (category == null) specs else specs.filter { it.category == category }
@@ -336,7 +361,7 @@ object DesktopWidgetGridMath {
     ): DesktopWidgetInstance {
         val safeCols = gridCols.coerceAtLeast(1)
         val safeRows = gridRows.coerceAtLeast(1)
-        val spec = DesktopWidgetCatalog.specOf(instance.type)
+        val spec = DesktopWidgetCatalog.specOf(instance)
         val minC = spec.minColSpan.coerceIn(1, safeCols)
         val maxC = spec.maxColSpan.coerceIn(minC, safeCols)
         val minR = spec.minRowSpan.coerceIn(1, safeRows)
@@ -467,13 +492,16 @@ object DesktopWidgetGridMath {
     /** Store adaptive width as a fraction of a 12-unit grid, independent of the desktop layout. */
     fun withAdaptiveSize(instance: DesktopWidgetInstance, cols: Int, rows: Int, gridCols: Int): DesktopWidgetInstance {
         val safeCols = gridCols.coerceAtLeast(1)
-        val minCols = minOf(2, safeCols)
-        val spec = DesktopWidgetCatalog.specOf(instance.type)
+        val spec = DesktopWidgetCatalog.specOf(instance)
+        val minCols = if (instance.type == DesktopWidgetType.SYSTEM_APP_WIDGET) ceilNativeSpan(spec.minColSpan, safeCols) else minOf(2, safeCols)
+        val maxCols = if (instance.type == DesktopWidgetType.SYSTEM_APP_WIDGET) ceilNativeSpan(spec.maxColSpan, safeCols).coerceAtLeast(minCols) else safeCols
         return instance.copy(
-            adaptiveWidthUnits = (cols.coerceIn(minCols, safeCols) * 12f / safeCols).roundToInt().coerceIn(1, 12),
+            adaptiveWidthUnits = (cols.coerceIn(minCols, maxCols) * 12f / safeCols).roundToInt().coerceIn(1, 12),
             adaptiveRowSpan = rows.coerceIn(spec.minRowSpan, spec.maxRowSpan),
         )
     }
+
+    private fun ceilNativeSpan(span: Int, safeCols: Int) = kotlin.math.ceil(span * safeCols / 12.0).toInt().coerceIn(1, safeCols)
 
     fun computePortraitLayout(
         instances: List<DesktopWidgetInstance>,
@@ -492,11 +520,17 @@ object DesktopWidgetGridMath {
         val result = ArrayList<DesktopWidgetInstance>(ordered.size)
         for (item in ordered) {
             val (defaultC, defaultR) = portraitSpanFor(item.type, safeCols)
-            val spec = DesktopWidgetCatalog.specOf(item.type)
-            val spanC = if (item.adaptiveWidthUnits > 0) {
+            val spec = DesktopWidgetCatalog.specOf(item)
+            val native = item.type == DesktopWidgetType.SYSTEM_APP_WIDGET
+            val spanC = if (native) {
+                val minimum = ceilNativeSpan(spec.minColSpan, safeCols)
+                val maximum = ceilNativeSpan(spec.maxColSpan, safeCols).coerceAtLeast(minimum)
+                val desired = if (item.adaptiveWidthUnits > 0) item.adaptiveWidthUnits else spec.defaultColSpan
+                ceilNativeSpan(desired, safeCols).coerceIn(minimum, maximum)
+            } else if (item.adaptiveWidthUnits > 0) {
                 (item.adaptiveWidthUnits * safeCols / 12f).roundToInt().coerceIn(minOf(2, safeCols), safeCols)
             } else defaultC.coerceIn(1, safeCols)
-            val spanR = if (item.adaptiveRowSpan > 0) item.adaptiveRowSpan.coerceIn(spec.minRowSpan, spec.maxRowSpan) else defaultR
+            val spanR = if (item.adaptiveRowSpan > 0) item.adaptiveRowSpan.coerceIn(spec.minRowSpan, spec.maxRowSpan) else if (native) spec.defaultRowSpan else defaultR
             var placedCol = 0
             var placedRow = 0
             var found = false

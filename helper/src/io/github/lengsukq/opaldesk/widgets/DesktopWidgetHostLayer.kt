@@ -115,6 +115,7 @@ fun DesktopWidgetHostLayer(
         }.getOrNull() ?: Locale.getDefault().language
         lang.equals("zh", ignoreCase = true)
     }
+    androidx.compose.runtime.LaunchedEffect(ctx) { DesktopWidgetStore.reconcileNativeIds(ctx) }
     val desktopDrag = io.github.lengsukq.opaldesk.ui.LocalDesktopShortcutDrag.current
     val externalDragging by remember(desktopDrag) { androidx.compose.runtime.derivedStateOf { desktopDrag?.item != null } }
     var activeGhost by remember(isEditMode) { mutableStateOf<WidgetGhostPreview?>(null) }
@@ -386,7 +387,18 @@ private fun DesktopWidgetCardSlot(
 ) {
     val density = LocalDensity.current
     val colors = LocalOpalColors.current
-    val spec = DesktopWidgetCatalog.specOf(instance.type)
+    val spec = DesktopWidgetCatalog.specOf(instance)
+    val addedId by SystemWidgetHost.added.collectAsState()
+    val newlyAdded = addedId == instance.id
+    var highlight by remember(instance.id) { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(newlyAdded) {
+        if (newlyAdded) {
+            highlight = true
+            kotlinx.coroutines.delay(2300)
+            highlight = false
+            if (SystemWidgetHost.added.value == instance.id) SystemWidgetHost.added.value = null
+        }
+    }
     val accent = Color(spec.accentColorHex)
 
     var dragDx by remember(instance.id, instance.col, instance.row, isEditMode) { mutableFloatStateOf(0f) }
@@ -404,7 +416,7 @@ private fun DesktopWidgetCardSlot(
     val renderY = (baseY + dragDy).roundToInt()
     val renderW = (baseW + resizeDw).coerceAtLeast(96f)
     val renderH = (baseH + resizeDh).coerceAtLeast(80f)
-    val liftScale by animateFloatAsState(if (isDragging) 1.025f else 1f, tween(140), label = "widgetLift")
+    val liftScale by animateFloatAsState(if (isDragging || highlight) 1.025f else 1f, tween(180), label = "widgetLift")
 
     val widthDp = with(density) { renderW.toDp() }
     val heightDp = with(density) { renderH.toDp() }
@@ -436,7 +448,8 @@ private fun DesktopWidgetCardSlot(
                 height = with(density) { renderH.toDp() },
             )
             .zIndex(if (isDragging) 30f else 10f)
-            .graphicsLayer { scaleX = liftScale; scaleY = liftScale },
+            .graphicsLayer { scaleX = liftScale; scaleY = liftScale }
+            .then(if (highlight) Modifier.border(2.dp, OpalPalette.AccentBlue, cardShape) else Modifier),
     ) {
         Box(
             modifier = Modifier
@@ -460,6 +473,7 @@ private fun DesktopWidgetCardSlot(
                 .padding(contentPadding),
         ) {
             when (instance.type) {
+                DesktopWidgetType.SYSTEM_APP_WIDGET -> SystemWidgetContent(instance, isEditMode, isZh)
                 DesktopWidgetType.DESKTOP_HUB -> DesktopHubCarouselWidgetContent(
                     instance = instance,
                     sizeClass = sizeClass,

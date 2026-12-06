@@ -76,6 +76,13 @@ internal fun WidgetConfigEditor(
                 OpalSegmentedRow(listOf(tr("通透", "Glass"), tr("标准", "Default"), tr("实色", "Solid")),
                     config.optInt("cardOpacity", 1).coerceIn(0, 2), { number("cardOpacity", it) })
                 when (instance.type) {
+                    DesktopWidgetType.SYSTEM_APP_WIDGET -> {
+                        OpalText(tr("组件内容由原应用管理", "Content is managed by the original app"), fontSize = 12.sp)
+                        val id = SystemWidgetHost.id(instance)
+                        if (id != null) OpalButton(label = tr("重新配置组件", "Configure widget"), onClick = {
+                            if (SystemWidgetPickerActivity.reconfigure(ctx, id)) onDismiss()
+                        }, compact = true, filled = false)
+                    }
                     DesktopWidgetType.WEATHER_FORECAST -> {
                         OpalSegmentedRow(listOf("°C", "°F"), if (config.optBoolean("fahrenheit")) 1 else 0, { bool("fahrenheit", it == 1) })
                         OpalSegmentedRow(listOf(tr("逐时", "Hourly"), tr("四天", "4 days")), if (config.optBoolean("daily")) 1 else 0, { bool("daily", it == 1) })

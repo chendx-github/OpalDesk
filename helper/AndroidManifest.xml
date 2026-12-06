@@ -168,6 +168,7 @@
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|touchscreen|colorMode|density|uiMode" />
 
         <activity android:name=".search.SpotlightDirectoryActivity" android:exported="false" />
+        <activity android:name=".widgets.SystemWidgetPickerActivity" android:exported="false" />
         <service
             android:name=".BridgeService"
             android:exported="true"

@@ -18,8 +18,15 @@ import org.junit.Test
 class DesktopWidgetModelsTest {
 
     @Test
+    fun nativeWidgetSizingHonorsResizableAxesAndPhysicalLimits() {
+        assertEquals(Triple(2, 4, 6), NativeWidgetSizePolicy.spans(90, 190, 300, 50f, 12, true))
+        assertEquals(Triple(4, 4, 4), NativeWidgetSizePolicy.spans(90, 190, 300, 50f, 12, false))
+        assertEquals(Triple(7, 7, 7), NativeWidgetSizePolicy.spans(5000, 9000, 10000, 60f, 7, true))
+    }
+
+    @Test
     fun catalogCoversAllTwelveWidgetTypesWithValidSpansAndBilingualCopy() {
-        assertEquals(12, DesktopWidgetType.entries.size)
+        assertEquals(13, DesktopWidgetType.entries.size)
         assertEquals(12, DesktopWidgetCatalog.specs.size)
         assertEquals(12, DesktopWidgetCatalog.specs.map { it.type }.toSet().size)
 
