@@ -253,7 +253,7 @@ export function resolveAutoCodecPreference({ hevcSupported = false, savedCodec =
 }
 
 export function encodeHello({
-  clientName = 'OpalDesk Web',
+  clientName = 'OpalCast Web',
   clientId = '',
   preferredCodec = 'h264',
   width = 1920,

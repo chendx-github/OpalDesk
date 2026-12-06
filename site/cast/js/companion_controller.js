@@ -340,7 +340,7 @@ export class OpalCompanionController {
       ws.onopen = () => {
         this.connected = true;
         const hello = encodeHello({
-          clientName: this.desktop.enabled ? 'OpalDesk Windows' : 'OpalDesk Web',
+          clientName: this.desktop.enabled ? 'OpalCast Windows' : 'OpalCast Web',
           clientId: this.app.clientId,
           width: 720,
           height: 1280,

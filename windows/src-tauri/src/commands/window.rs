@@ -422,7 +422,7 @@ pub async fn send_native_notification(
     tray_notify::send_native_notification(
         &title,
         &body,
-        app_label.as_deref().unwrap_or("OpalDesk"),
+        app_label.as_deref().unwrap_or("OpalCast"),
         tag.as_deref().unwrap_or(""),
     )
     .await

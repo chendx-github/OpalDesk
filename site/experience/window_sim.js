@@ -424,7 +424,7 @@ export function buildStageEntities(THREE, { scene, renderer, state, themeBlend }
   );
   root.add(floatAppCard.grp);
 
-  /* 3. External 2K / OpalDeskMac Monitor */
+  /* 3. External 2K / OpalCast macOS Monitor */
   const macRig = new THREE.Group();
   root.add(macRig);
   const macScrH = 2.28;
@@ -442,7 +442,7 @@ export function buildStageEntities(THREE, { scene, renderer, state, themeBlend }
   const macScreenMat = new THREE.MeshBasicMaterial({ map: SHOTS.dexDark, transparent: true, opacity: 0 });
   const macScreen = new THREE.Mesh(makeRoundedPlaneGeo(THREE, macScrW, macScrH, 0.10), macScreenMat);
   macScreen.position.z = 0.072;
-  macScreen.userData = { label: 'OpalDeskMac (Swift 6) · External display example' };
+  macScreen.userData = { label: 'OpalCast macOS (Swift 6) · External display example' };
   raycastTargets.push(macScreen);
   macRig.add(macScreen);
   const standMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.88, roughness: 0.22, transparent: true, opacity: 0 });

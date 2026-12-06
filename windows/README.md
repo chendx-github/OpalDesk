@@ -1,4 +1,4 @@
-# OpalDesk Windows 伴侣端
+# OpalCast Windows 控制端
 
 Windows 客户端面向 Windows 10/11 x64，基于 Tauri v2 与 WebView2。它复用 `site/cast/` 的 Web 接收界面，并通过 Rust 原生层增加局域网发现、证书信任、USB ADB 转发、文件与剪贴板等桌面集成。
 

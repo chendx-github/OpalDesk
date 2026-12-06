@@ -20,11 +20,11 @@ Switch modes through Control Center, Settings or the Dock. Stage Manager has ind
 
 | Component | Runtime | Purpose |
 | --- | --- | --- |
-| OpalDesk host | Android 11–17 (API 30–37) | Local workstation, external displays, window and input management, casting sender |
-| OpalCast receiver | Android 5.0+ (API 21+) | Standalone Android receiver; does not require the OpalDesk daemon |
-| macOS companion | macOS 14+ | Native desktop receiver with USB ADB and LAN connections |
-| Windows companion | Windows 10/11 x64 | Tauri v2 desktop receiver using WebView2 |
-| Web receiver | Modern browser with the required WebCodecs support | No desktop installation; connects to OpalDesk over the local network |
+| **OpalDesk Android core host (controlled device)** | Android 11–17 (API 30–37) | Local workstation, external displays, window and input management, casting sender |
+| **OpalCast Android controller** | Android 5.0+ (API 21+) | Standalone Android receiver; does not require the OpalDesk daemon |
+| OpalCast macOS controller | macOS 14+ | Native desktop receiver with USB ADB and LAN connections |
+| OpalCast Windows controller | Windows 10/11 x64 | Tauri v2 desktop receiver using WebView2 |
+| OpalCast Web controller | Modern browser with the required WebCodecs support | No desktop installation; connects to OpalDesk over the local network |
 | Linux / tablet browser | Modern browser with the required WebCodecs support | Uses the Web receiver; codec availability depends on browser and device |
 
 The host and standalone OpalCast receiver have different Android minimum versions. External displays, wireless display, high refresh rates, codecs, and cross-display input depend on the device, ROM, connection, and target app.
@@ -47,12 +47,14 @@ These captures are from the Xiaomi Pad 8 Pro (Android 17) and Xiaomi 14 Pro (And
 - **Window profiles**: Remembers app window sizes and positions, with resolution, DPI, orientation, and workspace spacing controls. Background windows can keep a TaskSnapshot and reacquire a virtual display when used; restore time varies by device and app.
 - **Touch and input**: Routes touch, keyboard, mouse, scroll, and stylus input. Includes IME display policies, shortcuts, and custom key/mouse bindings. Some ROMs restrict cross-display events, and fallback availability depends on device permissions.
 - **External displays**: A USB-C dock or monitor with DisplayPort Alt Mode can host a separate workstation. Available resolution, rotation, and refresh-rate modes are determined by the device and monitor. Wired-display compatibility mode is off by default.
-- **Cross-device sessions**: Share a desktop or one app between Android devices. Receivers include OpalCast, macOS, Windows, and the Web. Audio, clipboard, files, notifications, media, camera, and microphone features vary by client and enabled permissions.
+- **Cross-device sessions**: Share a desktop or one app between Android devices. OpalCast controllers are available for Android, macOS, Windows, and the Web. Audio, clipboard, files, notifications, media, camera, and microphone features vary by client and enabled permissions.
 - **Personalization and settings**: Theme center, accent colors, icon styles, saved themes, separate local and external UI scaling, searchable settings and optional three-finger gestures.
 - **Desktop tools**: Unified app search, Dock and desktop shortcuts, saved workspace layouts, desktop widgets, Notification Center, Control Center, and light/dark themes.
 - **Rootless-first activation**: Activate with on-device Wireless Debugging, Shizuku/Sui, or computer ADB. When started through Root, the daemon attempts to drop to the Android shell identity before registering services; optional root enhancement is separate.
 
 ## Get started
+
+**Control phone A from phone B:** install `OpalDesk_v<version>.apk` on A and `OpalCast_v<version>.apk` on B. For computers, use `OpalCast_v<version>-macos.zip` or `OpalCast_v<version>-windows-x64-setup.exe` / `.msi`, or open [OpalCast Web](https://lengsukq.github.io/OpalDesk/cast/). Older desktop packages used the OpalDesk name; both Android package names remain unchanged.
 
 1. Install the Android host APK from [GitHub Releases](https://github.com/lengsukq/OpalDesk/releases/latest).
 2. Open OpalDesk and use the activation guide to start the engine. On-device Wireless Debugging is the usual first choice; Shizuku/Sui and computer ADB are also supported. The daemon usually needs activation again after a device reboot.

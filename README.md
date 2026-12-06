@@ -20,11 +20,11 @@ OpalDesk 是面向 Android 手机、平板和外接屏的桌面工作站。它�
 
 | 组件 | 运行环境 | 用途 |
 | --- | --- | --- |
-| OpalDesk 主机端 | Android 11–17（API 30–37） | 本机工作站、外接显示器、窗口和输入管理、跨设备发送端 |
-| OpalCast 接收端 | Android 5.0+（API 21+） | 独立 Android 接收 App；不需要启动 OpalDesk 守护进程 |
-| macOS 伴侣端 | macOS 14+ | 原生桌面接收端，支持 USB ADB 与局域网连接 |
-| Windows 伴侣端 | Windows 10/11 x64 | Tauri v2 桌面接收端，使用 WebView2 |
-| Web 接收端 | 支持所需 WebCodecs 的现代浏览器 | 无需安装桌面客户端；通过局域网连接 OpalDesk |
+| **OpalDesk Android 核心主机（被控端）** | Android 11–17（API 30–37） | 本机工作站、外接显示器、窗口和输入管理、跨设备发送端 |
+| **OpalCast Android 控制端** | Android 5.0+（API 21+） | 独立 Android 接收 App；不需要启动 OpalDesk 守护进程 |
+| OpalCast macOS 控制端 | macOS 14+ | 原生桌面接收端，支持 USB ADB 与局域网连接 |
+| OpalCast Windows 控制端 | Windows 10/11 x64 | Tauri v2 桌面接收端，使用 WebView2 |
+| OpalCast Web 控制端 | 支持所需 WebCodecs 的现代浏览器 | 无需安装桌面客户端；通过局域网连接 OpalDesk |
 | Linux / 平板浏览器 | 支持所需 WebCodecs 的现代浏览器 | 使用 Web 接收端；具体编解码能力取决于浏览器和设备 |
 
 主机端 Android 版本与 OpalCast 接收端的 Android 版本要求不同。外接显示器、无线显示、高刷新率、编码器和跨屏输入支持均取决于设备、ROM、连接方式与目标应用。
@@ -47,12 +47,14 @@ OpalDesk 是面向 Android 手机、平板和外接屏的桌面工作站。它�
 - **窗口配置**：为应用记忆窗口大小和位置，调整分辨率、DPI、方向和工作区留白。后台窗口可保存 TaskSnapshot 并在使用时重新取得虚拟显示屏；恢复耗时会随设备和应用而变。
 - **触控与输入**：转发触摸、键鼠、滚轮与手写笔输入；提供输入法显示策略、快捷键和自定义键鼠映射。特定 ROM 可能限制跨显示器事件，兼容回退是否可用也取决于设备权限。
 - **外接显示器**：连接支持 DisplayPort Alt Mode 的 USB-C 扩展坞或显示器后，可使用独立外屏工作区。分辨率、方向和刷新率列表由设备及显示器决定；有线显示兼容模式默认关闭，按需开启。
-- **跨设备连接**：手机与平板之间可共享桌面或单个应用。接收端可选 OpalCast、macOS、Windows 或 Web。支持的音频、剪贴板、文件、通知、媒体和摄像头/麦克风功能依各端和已授权选项而定。
+- **跨设备连接**：手机与平板之间可共享桌面或单个应用。控制端统一为 OpalCast（Android、macOS、Windows、Web）。支持的音频、剪贴板、文件、通知、媒体和摄像头/麦克风功能依各端和已授权选项而定。
 - **个性化与设置**：主题中心、全局配色、图标风格、主题方案保存、本机与外屏界面缩放、设置搜索定位，以及可选三指手势。
 - **桌面工具**：包括统一应用搜索、Dock 与桌面快捷方式、窗口布局保存、桌面小组件、通知中心、控制中心及深浅主题。
 - **免 Root 优先**：可通过设备内 Wireless Debugging、Shizuku/Sui 或电脑 ADB 激活。通过 Root 启动时，守护进程会在注册服务前尝试降权至 Android shell 身份；Root 增强设置为可选项。
 
 ## 快速开始
+
+**手机 A 被控制，手机 B 控制 A：** A 安装 `OpalDesk_v<版本>.apk`，B 安装 `OpalCast_v<版本>.apk`。电脑控制 A 时安装 `OpalCast_v<版本>-macos.zip` 或 `OpalCast_v<版本>-windows-x64-setup.exe` / `.msi`，也可打开 [OpalCast Web](https://lengsukq.github.io/OpalDesk/cast/)。旧版电脑客户端曾使用 OpalDesk 名称；Android 两个包的名称不变。
 
 1. 从 [GitHub Releases](https://github.com/lengsukq/OpalDesk/releases/latest) 下载 Android 主机 APK 并安装。
 2. 打开 OpalDesk，按激活引导启动引擎。首次使用可选设备内 Wireless Debugging；也可用 Shizuku/Sui 或电脑 ADB。设备重启后通常需要重新激活。

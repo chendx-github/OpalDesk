@@ -1,6 +1,6 @@
 # OpalDesk 跨端国际化规范
 
-适用于当前源码版本 **1.0.31**。本文维护 Android 主机端、独立 Android OpalCast、macOS、Windows 和 Web Cast 客户端的语言策略；3D/2D 产品展示页使用自己的双语文案数据。
+适用于当前源码版本 **1.0.31**。本文维护 OpalDesk Android 核心主机、OpalCast Android、macOS、Windows 和 Web 控制客户端的语言策略；3D/2D 产品展示页使用自己的双语文案数据。
 
 ## 1. 支持语言与默认策略
 

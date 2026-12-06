@@ -61,12 +61,12 @@
 "menu.rotate_cw" = "顺时针旋转 90°";
 "menu.request_idr" = "强制刷新关键帧 (IDR)";
 "menu.disconnect_home" = "断开并返回列表";
-"menu.quit_opaldesk" = "退出 OpalDesk";
+"menu.quit_opaldesk" = "退出 OpalCast";
 
 /* Device Hub & Sections */
 "hub.tab.devices" = "设备连接";
 "hub.tab.logs" = "诊断日志";
-"hub.title" = "OpalDesk 控制台";
+"hub.title" = "OpalCast 控制台";
 "hub.subtitle" = "连接 Android 设备，体验 DeX 多窗口、独立小窗与后台随行联动";
 "hub.picker.view" = "视图";
 "hub.default_mode" = "默认模式";
@@ -174,7 +174,7 @@
 "menubar.stop_rec_fmt" = "停录 %@";
 "menubar.rec_mp4" = "录制 MP4";
 "menubar.companion_ready" = "后台随行已连接 · 通知/剪贴板/文件就绪";
-"menubar.ready_title" = "OpalDesk 就绪";
+"menubar.ready_title" = "OpalCast 就绪";
 "menubar.ready_subtitle" = "选择下方设备或打开控制台开始连接";
 "menubar.section.adb" = "ADB 设备（USB / 无线调试）";
 "menubar.section.lan" = "无线局域网设备";
@@ -248,7 +248,7 @@
 "settings.ble.toggle" = "启用蓝牙靠近发现与一键拉起手机热点";
 "settings.ble.ready" = "蓝牙权限已就绪，正在低功耗扫描附近已信任的 Android 手机。";
 "settings.ble.off" = "当前 Mac 蓝牙处于关闭状态，开启蓝牙后即可使用蓝牙靠近发现与一键开热点。";
-"settings.ble.unauthorized" = "尚未获得蓝牙权限，请前往「系统设置 → 隐私与安全性 → 蓝牙」允许 OpalDesk。";
+"settings.ble.unauthorized" = "尚未获得蓝牙权限，请前往「系统设置 → 隐私与安全性 → 蓝牙」允许 OpalCast。";
 "settings.ble.unsupported" = "当前 Mac 硬件不支持低功耗蓝牙 (BLE)。";
 "settings.ble.unknown" = "正在检测蓝牙权限与硬件状态…";
 "settings.section.gestures" = "触控板边缘导航手势与双指旋转";
@@ -317,10 +317,10 @@
 "display.disconnect" = "断开";
 "display.disconnect_help" = "断开连接并返回控制台 (⌘⇧W)";
 "display.quit" = "退出";
-"display.quit_help" = "退出 OpalDesk (⌘⌥Q)";
+"display.quit_help" = "退出 OpalCast (⌘⌥Q)";
 "display.reason_fmt" = "原因：%@";
 "display.disconnect_return" = "断开并返回";
-"display.force_quit" = "退出 OpalDesk";
+"display.force_quit" = "退出 OpalCast";
 "display.status.connecting" = "正在建立低延迟连接…";
 "display.status.reconnecting_fmt" = "投屏连接已中断，正在尝试第 %d/5 次重连…";
 "display.status.waiting_frame" = "正在等待 Android 首个关键帧…";
@@ -597,7 +597,7 @@
 "shortcut.badge_count_fmt" = "%d 个已创建";
 "shortcut.clear_alert.title" = "移除当前目录全部快捷方式？";
 "shortcut.clear_alert.confirm" = "全部移除";
-"shortcut.clear_alert.msg_fmt" = "仅移除由 OpalDesk 生成的 .app 快捷方式（共 %d 项），不会影响目录内的其他文件。";
+"shortcut.clear_alert.msg_fmt" = "仅移除由 OpalCast 生成的 .app 快捷方式（共 %d 项），不会影响目录内的其他文件。";
 "shortcut.picker.dir" = "目标目录";
 "shortcut.dir.spotlight_short" = "Spotlight 目录";
 "shortcut.dir.desktop_short" = "桌面";
@@ -620,7 +620,7 @@
 "shortcut.footer.clear_dir" = "清空当前目录";
 "shortcut.footer.create_fmt" = "批量创建 (%d)";
 "shortcut.status.deleted_fmt" = "已删除快捷方式「%@」";
-"shortcut.status.removed_all_fmt" = "已移除 %d 个 OpalDesk 快捷方式";
+"shortcut.status.removed_all_fmt" = "已移除 %d 个 OpalCast 快捷方式";
 "shortcut.status.created_fmt" = "已在 %@ 创建 %d 个快捷方式";
 "shortcut.panel.prompt" = "选择目录";
 
@@ -791,7 +791,7 @@
 "app.ble.enabled_fmt" = "已为「%@」开启个人热点";
 "app.ble.ssid_fmt" = "热点名称：%@";
 "app.ble.addr_fmt" = "服务地址：%@:%d";
-"app.ble.join_hint" = "请在 Mac 顶部 Wi-Fi 菜单连入该热点，OpalDesk 正在 20 秒内自动探测并连接。";
+"app.ble.join_hint" = "请在 Mac 顶部 Wi-Fi 菜单连入该热点，OpalCast 正在 20 秒内自动探测并连接。";
 "app.ble.confirm_default" = "手机 ROM 限制后台自动开热点，已尝试在手机端唤起热点开关，请在手机确认开启后连入热点。";
 "app.ble.confirm_title" = "需要在手机端确认开启热点";
 "app.ble.confirm_toast" = "请在手机端确认开启个人热点";
@@ -819,16 +819,16 @@
 "app.controls.reloading_dpi_fmt" = "正在重载「%@」的显示 DPI…";
 "app.controls.input_switched_fmt" = "输入引擎已切换为：%@";
 "app.controls.mic_wait_connect" = "请等待投屏连接完成后再开启麦克风";
-"app.controls.mic_perm" = "请在系统设置 → 隐私与安全性 → 麦克风 中允许 OpalDesk";
+"app.controls.mic_perm" = "请在系统设置 → 隐私与安全性 → 麦克风 中允许 OpalCast";
 "app.controls.mic_err_fmt" = "无法开启麦克风：%@";
 "app.controls.cam_wait_connect" = "请等待投屏连接完成后再开启摄像头映射";
-"app.controls.cam_perm" = "请在系统设置 → 隐私与安全性 → 摄像头 中允许 OpalDesk";
+"app.controls.cam_perm" = "请在系统设置 → 隐私与安全性 → 摄像头 中允许 OpalCast";
 "app.controls.cam_err_fmt" = "无法开启摄像头：%@";
 "app.controls.file_disconnected" = "未连接到 Android 设备，无法发送文件";
 "app.feedback.connected_fmt" = "已连接 (%@)";
 "app.feedback.connecting_fmt" = "连接中 (%@)";
 "app.feedback.copied_report" = "已复制完整诊断日志报告";
-"app.feedback.export_title" = "导出 OpalDesk macOS 诊断日志";
+"app.feedback.export_title" = "导出 OpalCast macOS 诊断日志";
 "app.feedback.exported_fmt" = "已导出诊断日志：%@";
 "app.feedback.export_failed_fmt" = "导出诊断日志失败：%@";
 "app.feedback.cleared_logs" = "已清空本地客户端日志";

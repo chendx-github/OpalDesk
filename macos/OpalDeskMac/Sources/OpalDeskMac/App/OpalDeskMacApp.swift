@@ -68,7 +68,7 @@ struct OpalDeskMacApp: App {
 
     var body: some Scene {
         let resolvedLocale = model.preferences.resolvedLocale
-        WindowGroup("OpalDesk", id: WindowID.main) {
+        WindowGroup("OpalCast", id: WindowID.main) {
             MainWindowRootView(model: model, appDelegate: appDelegate)
                 .environment(\.locale, resolvedLocale)
         }
@@ -189,7 +189,7 @@ private struct MainWindowRootView: View {
                     .navigationTitle(windowTitle)
             } else {
                 DeviceHubView(model: model)
-                    .navigationTitle("OpalDesk")
+                    .navigationTitle("OpalCast")
                     .modifier(OpalTitleFreeToolbar())
             }
         }
@@ -216,7 +216,7 @@ private struct MainWindowRootView: View {
     }
 
     private var windowTitle: String {
-        guard let conn = model.activeConnection else { return "OpalDesk" }
+        guard let conn = model.activeConnection else { return "OpalCast" }
         let appLabel = model.deviceState.topAppLabel.trimmingCharacters(in: .whitespacesAndNewlines)
         return appLabel.isEmpty ? conn.deviceName : "\(conn.deviceName) · \(appLabel)"
     }

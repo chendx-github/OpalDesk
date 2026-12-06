@@ -41,8 +41,8 @@ export const TOPO_PRESETS = {
   mac: {
     zhQuote: '“USB-C / HDMI 视频输出取决于设备、扩展坞与显示器；也可通过 Swift 6 Mac 伴侣端或 Web 浏览器接收桌面与声音。”',
     enQuote: '"USB-C / HDMI output depends on the device, dock, and monitor. The Swift 6 Mac companion or Web receiver can also receive desktop video and audio."',
-    zhMeta: 'ExternalMonitor · OpalDeskMac Swift 6 · GitHub Pages WebCodecs 接收端',
-    enMeta: 'ExternalMonitor · OpalDeskMac Swift 6 · GitHub Pages WebCodecs Receiver'
+    zhMeta: 'ExternalMonitor · OpalCast macOS Swift 6 · GitHub Pages WebCodecs 接收端',
+    enMeta: 'ExternalMonitor · OpalCast macOS Swift 6 · GitHub Pages WebCodecs Receiver'
   }
 };
 
@@ -52,8 +52,8 @@ export const WAFER_SPECS = [
     y: 1.56,
     z: 0.30,
     accent: '#D99B43',
-    zh: 'LAYER 04 · OpalDeskMac (Swift 6) / Web 浏览器端 & 2K/4K 外接屏',
-    en: 'LAYER 04 · OpalDeskMac (Swift 6) / Web Receiver & 2K/4K Monitor',
+    zh: 'LAYER 04 · OpalCast macOS (Swift 6) / Web 浏览器端 & 2K/4K 外接屏',
+    en: 'LAYER 04 · OpalCast macOS (Swift 6) / Web Receiver & 2K/4K Monitor',
     tag: '04 · OUTPUT',
     title: 'Mac · Web 接收端 · 2K/4K 外接屏',
     sub: 'Swift 6 原生端 · GitHub Pages WebCodecs + WSS · 双向剪贴板',

@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "OpalDesk",
+  "productName": "OpalCast",
   "version": "1.0.34-r1",
   "identifier": "io.github.lengsukq.opaldesk.desktop",
   "build": {
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "OpalDesk",
+        "title": "OpalCast",
         "width": 1240,
         "height": 820,
         "minWidth": 900,

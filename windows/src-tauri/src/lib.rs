@@ -280,7 +280,7 @@ pub fn run() {
             log_store.info(
                 "App",
                 &format!(
-                    "OpalDesk Desktop v{} initialized ({}/{}) mica={}",
+                    "OpalCast Windows v{} initialized ({}/{}) mica={}",
                     env!("CARGO_PKG_VERSION"),
                     std::env::consts::OS,
                     std::env::consts::ARCH,

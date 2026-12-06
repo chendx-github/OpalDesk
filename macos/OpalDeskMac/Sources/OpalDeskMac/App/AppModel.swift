@@ -271,7 +271,7 @@ public final class AppModel {
             guard let self else { return }
             self.companionManager.updateDiscoveredDevices(self.discovery.bonjourDevices)
         }
-        OpalDeskLog.info("app", "OpalDesk macOS v\(fbConfig.appVersion) initialized")
+        OpalDeskLog.info("app", "OpalCast macOS v\(fbConfig.appVersion) initialized")
         Task.detached(priority: .utility) { [finderMountMgr, adbMgr = discoveryCoord.adbManager] in
             await finderMountMgr.recoverOrphanedMounts()
             await adbMgr.recoverOrphanedForwardsOnStartup()

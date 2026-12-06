@@ -312,7 +312,7 @@ export function fetchAppCatalogOverWs(ctrl, wsUrl, isUsb, authToken) {
         : t('standalone.modalStatusReading');
     }
     const hello = encodeHello({
-      clientName: 'OpalDesk Desktop',
+      clientName: 'OpalCast Desktop',
       clientId: ctrl.app.clientId,
       width: 720,
       height: 1280,

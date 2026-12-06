@@ -8,13 +8,15 @@
 
 ## 1. 先确认设备与连接方式
 
-- **OpalDesk 主机端**：Android 11–17。主机端负责工作站、窗口、显示器和投屏发送。
-- **OpalCast 接收端**：Android 5.0 及以上。适合备用手机、平板或电视盒；接收时不需要在该设备上激活 OpalDesk 守护进程。
-- **macOS 接收端**：macOS 14 及以上。
-- **Windows 接收端**：Windows 10/11 x64，需要 Microsoft Edge WebView2 Runtime。
-- **Web 接收端**：使用现代浏览器；可用视频/音频编解码器由浏览器和设备决定。
+- **OpalDesk Android 核心主机（被控端）**：Android 11–17。主机端负责工作站、窗口、显示器和投屏发送。
+- **OpalCast Android 控制端**：Android 5.0 及以上。适合备用手机、平板或电视盒；接收时不需要在该设备上激活 OpalDesk 守护进程。
+- **OpalCast macOS 控制端**：macOS 14 及以上。
+- **OpalCast Windows 控制端**：Windows 10/11 x64，需要 Microsoft Edge WebView2 Runtime。
+- **OpalCast Web 控制端**：使用现代浏览器；可用视频/音频编解码器由浏览器和设备决定。
 
 有线外接显示器需要手机/平板支持 DisplayPort Alt Mode，并且扩展坞、线材和显示器支持对应的显示模式。无线显示和多屏输入能力也会因厂商系统而不同。
+
+**下载选择：** 被控手机安装 `OpalDesk_v<版本>.apk`；控制手机安装 `OpalCast_v<版本>.apk`。电脑控制端选择 OpalCast macOS/Windows 或 Web。
 
 ## 2. 安装与首次打开
 
@@ -80,8 +82,8 @@ Root 只是另一种启动方式，不是运行工作站的必要条件。若通
 
 ### 6.1 Android 到 Android
 
-1. 两台设备连接到同一局域网并打开 OpalDesk 的互联页面。
-2. 在接收设备启动 OpalDesk 或安装并打开 OpalCast。
+1. 两台设备连接到同一局域网，在被控设备打开 OpalDesk 的互联页面。
+2. 在控制设备安装并打开 OpalCast；若该设备也需要核心工作站，可使用 OpalDesk 内置接收能力。
 3. 从发送设备选择桌面投屏或单应用窗口。若设备发现没有自动出现，使用界面提供的手动地址连接方式。
 4. 按接收设备上的提示确认首次配对/信任，再选择画质或音频等可用设置。
 5. 需要软键盘输入时，先点击接收画面中的输入区域；输入法行为受主机、接收端和目标应用影响。

@@ -65,7 +65,7 @@
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.5 3.5 7.25v9.5L12 21.5l8.5-4.75v-9.5L12 2.5Z"/><path d="M3.5 7.25 12 12l8.5-4.75"/><path d="M12 21.5V12"/></svg>
           <span data-i18n="nav_3d">3D 舞台</span>
         </a>
-        <a href="./cast/" class="pill-btn nav-web-pill" title="打开 OpalDesk Web 被投屏端与局域网激活中心">
+        <a href="./cast/" class="pill-btn nav-web-pill" title="打开 OpalCast Web 控制端与局域网激活中心">
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="18" x2="12" y2="21"/></svg>
           <span data-i18n="nav_web">Web 投屏端</span>
         </a>
@@ -456,15 +456,15 @@
                   <span class="mono">Android API 21+ · Receiver APK</span>
                 </button>
                 <button type="button" class="arch-node" data-arch="macos">
-                  <strong>OpalDeskMac (Swift 6)</strong>
+                  <strong>OpalCast macOS (Swift 6)</strong>
                   <span class="mono">macOS 14+ · USB / LAN</span>
                 </button>
                 <button type="button" class="arch-node" data-arch="windows">
-                  <strong>OpalDesk Windows</strong>
+                  <strong>OpalCast Windows</strong>
                   <span class="mono">Tauri v2 · WebView2</span>
                 </button>
                 <button type="button" class="arch-node" data-arch="web">
-                  <strong>OpalDesk Web Cast &amp; LAN Hub</strong>
+                  <strong>OpalCast Web &amp; LAN Hub</strong>
                   <span class="mono">WebCodecs · WSS/USB · 扫码局域网激活</span>
                 </button>
               </div>
@@ -488,7 +488,7 @@
       <div class="container">
         <div class="section-head">
           <span class="section-eyebrow mono" data-i18n="dl_eyebrow">MIT OPEN SOURCE</span>
-          <h2 class="section-title" data-i18n="dl_title">选择 Android 主机或接收端</h2>
+          <h2 class="section-title" data-i18n="dl_title">被控设备选 OpalDesk，控制设备选 OpalCast</h2>
           <p class="section-desc" data-i18n="dl_desc">
             主机端支持 Android 11–17；另有 Android、macOS、Windows 和 Web 接收端。请查看各客户端的系统要求。
           </p>
@@ -512,7 +512,7 @@
               <span class="dl-platform mono">ANDROID 5.0+ · RECEIVER</span>
               <span class="dl-size mono">APK · Releases</span>
             </div>
-            <h3 data-i18n="dl_cast_t">OpalCast Android 接收端 (APK)</h3>
+            <h3 data-i18n="dl_cast_t">OpalCast Android 控制端 (APK)</h3>
             <p data-i18n="dl_cast_d">独立 Android 接收应用，Android 5.0 及以上；接收设备无需激活 OpalDesk daemon。</p>
             <a href="https://github.com/lengsukq/OpalDesk/releases/latest" target="_blank" rel="noopener noreferrer" class="btn-hero-secondary dl-btn">
               <span data-i18n="dl_cast_btn">前往 Releases 下载 OpalCast</span>
@@ -524,7 +524,7 @@
               <span class="dl-platform mono">MACOS 14+ · SWIFT 6</span>
               <span class="dl-size mono">Native · Releases</span>
             </div>
-            <h3 data-i18n="dl_mac_t">OpalDesk macOS 伴侣端 (ZIP)</h3>
+            <h3 data-i18n="dl_mac_t">OpalCast macOS 控制端 (ZIP)</h3>
             <p data-i18n="dl_mac_d">纯原生 Swift 6 macOS 接收伴侣端，支持 USB / Wi-Fi TLS 低延迟 HEVC 视频与 AAC 音频串流、双向剪贴板与快捷映射。</p>
             <a href="https://github.com/lengsukq/OpalDesk/releases/latest" target="_blank" rel="noopener noreferrer" class="btn-hero-secondary dl-btn">
               <span data-i18n="dl_mac_btn">前往 Releases 下载 macOS 伴侣端</span>
@@ -536,7 +536,7 @@
               <span class="dl-platform mono">WINDOWS 10/11 · X64</span>
               <span class="dl-size mono">Tauri · WebView2</span>
             </div>
-            <h3 data-i18n="dl_windows_t">OpalDesk Windows 伴侣端</h3>
+            <h3 data-i18n="dl_windows_t">OpalCast Windows 控制端</h3>
             <p data-i18n="dl_windows_d">Windows 10/11 x64 桌面客户端，使用 Tauri v2 与 WebView2。</p>
             <a href="https://github.com/lengsukq/OpalDesk/releases/latest" target="_blank" rel="noopener noreferrer" class="btn-hero-secondary dl-btn">
               <span data-i18n="dl_windows_btn">前往 Releases 下载 Windows 客户端</span>
@@ -548,7 +548,7 @@
               <span class="dl-platform mono">WEB · GITHUB PAGES</span>
               <span class="dl-size mono">Zero Install · WebCodecs</span>
             </div>
-            <h3 data-i18n="dl_web_t">OpalDesk Web 被投屏端 &amp; 局域网激活</h3>
+            <h3 data-i18n="dl_web_t">OpalCast Web 控制端 &amp; 局域网激活</h3>
             <p data-i18n="dl_web_d">Windows / Linux / macOS / 平板浏览器打开即用：支持 H.264/HEVC 硬件直解、AAC 音频、键鼠触控与中文输入法，以及免数据线扫码远程激活引擎。</p>
             <a href="./cast/" class="btn-hero-primary dl-btn">
               <span data-i18n="dl_web_btn">立即打开 Web 投屏端 →</span>
