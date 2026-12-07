@@ -422,6 +422,8 @@ public final class ExternalMouseRouter {
 
     public boolean isLocalDesktopPinned() { return localDesktopPinned; }
 
+    public int getObservedExternalDisplayId() { return observedExternalDisplayId; }
+
     public int getBoundMouseCount() {
         synchronized (lock) {
             int extCount = 0;

@@ -35,6 +35,20 @@ class ExternalMouseEventSynthesizer {
         }
     }
 
+    boolean supportsDescriptorAssociation() {
+        if (services == null) return false;
+        return supportsMethod(services.iInputManager, "addUniqueIdAssociationByDescriptor", String.class, String.class)
+                && supportsMethod(services.iInputManager, "removeUniqueIdAssociationByDescriptor", String.class)
+                || supportsMethod(services.inputManager, "addUniqueIdAssociationByDescriptor", String.class, String.class)
+                && supportsMethod(services.inputManager, "removeUniqueIdAssociationByDescriptor", String.class);
+    }
+
+    private static boolean supportsMethod(Object target, String name, Class<?>... types) {
+        if (target == null) return false;
+        try { return target.getClass().getMethod(name, types) != null; }
+        catch (ReflectiveOperationException | RuntimeException e) { return false; }
+    }
+
     static final class CandidateDevice {
         String name;
         final String descriptor;
@@ -283,6 +297,11 @@ class ExternalMouseEventSynthesizer {
             default:
                 break;
         }
+    }
+
+    boolean unbindDescriptor(String descriptor) {
+        return invokeInputMethod("removeUniqueIdAssociationByDescriptor",
+                new Class<?>[]{String.class}, descriptor);
     }
 
     private boolean invokeInputMethod(String name, Class<?>[] paramTypes, Object... args) {
