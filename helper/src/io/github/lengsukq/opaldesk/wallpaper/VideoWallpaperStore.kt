@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import io.github.lengsukq.opaldesk.prefs.AppPrefs
+import io.github.lengsukq.opaldesk.diagnostics.OpalLogStore
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -34,7 +35,9 @@ object VideoWallpaperStore {
     @Synchronized
     fun observe(ctx: Context): kotlinx.coroutines.flow.StateFlow<VideoWallpaperAsset?> {
         if (!hydrated) {
-            state.value = prefs(ctx).getString("active", null)?.let { asset(ctx, it) }
+            val active = prefs(ctx).getString("active", null)
+            state.value = active?.let { asset(ctx, it) }
+            if (active != null) OpalLogStore.i("VideoWallpaper", "hydrate active=true available=${state.value != null}")
             hydrated = true
             cleanup(ctx)
         }
@@ -46,10 +49,13 @@ object VideoWallpaperStore {
         val id = UUID.randomUUID().toString()
         synchronized(this) { observe(ctx); pending.add(id) }
         val dir = File(root(ctx), id)
+        var stage = "create_dir"
+        val logId = id.take(8)
         return runCatching {
             check(dir.mkdirs())
             val video = File(dir, "video.mp4")
             val poster = File(dir, "poster.jpg")
+            stage = "copy_video"
             ctx.contentResolver.openInputStream(uri)?.use { input ->
                 video.outputStream().use { out ->
                     val buf = ByteArray(64 * 1024)
@@ -64,13 +70,16 @@ object VideoWallpaperStore {
                     require(total > 0)
                 }
             } ?: error("Unreadable video")
+            stage = "metadata"
             val retriever = MediaMetadataRetriever()
             try {
                 retriever.setDataSource(video.absolutePath)
                 val duration = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
                 val w = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
                 val h = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
+                OpalLogStore.i("VideoWallpaper", "import asset=$logId bytes=${video.length()} durationMs=$duration size=${w}x$h")
                 require(duration in 1..MAX_DURATION_MS && w in 1..4096 && h in 1..4096)
+                stage = "poster"
                 val scale = minOf(1f, 1920f / maxOf(w, h))
                 val frame = retriever.getScaledFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
                     (w * scale).toInt().coerceAtLeast(1), (h * scale).toInt().coerceAtLeast(1))
@@ -78,8 +87,12 @@ object VideoWallpaperStore {
                 try { poster.outputStream().use { check(frame.compress(Bitmap.CompressFormat.JPEG, 88, it)) } }
                 finally { frame.recycle() }
             } finally { retriever.release() }
-            asset(ctx, id) ?: error("Incomplete asset")
+            stage = "validate_asset"
+            (asset(ctx, id) ?: error("Incomplete asset")).also {
+                OpalLogStore.i("VideoWallpaper", "import_ok asset=$logId")
+            }
         }.getOrElse {
+            OpalLogStore.w("VideoWallpaper", "import_failed asset=$logId stage=$stage exception=${it.javaClass.simpleName}")
             discard(ctx, id)
             null
         }
@@ -88,12 +101,19 @@ object VideoWallpaperStore {
     @Synchronized
     fun activate(ctx: Context, id: String): Boolean {
         observe(ctx)
-        val next = asset(ctx, id) ?: return false
-        if (!prefs(ctx).edit().putString("active", id).commit()) return false
+        val next = asset(ctx, id) ?: run {
+            OpalLogStore.w("VideoWallpaper", "activate_failed reason=missing_asset")
+            return false
+        }
+        if (!prefs(ctx).edit().putString("active", id).commit()) {
+            OpalLogStore.w("VideoWallpaper", "activate_failed reason=persist")
+            return false
+        }
         AppPrefs.setCustomWallpaperPath(ctx, next.poster.absolutePath)
         state.value = next
         pending.remove(id)
         cleanup(ctx)
+        OpalLogStore.i("VideoWallpaper", "activated asset=${id.take(8)}")
         return true
     }
 

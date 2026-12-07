@@ -13,6 +13,7 @@ import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
 import io.github.lengsukq.opaldesk.BridgeClient
+import io.github.lengsukq.opaldesk.diagnostics.OpalLogStore
 
 object WallpaperPlaybackPolicy {
     fun allows(fullscreen: Boolean, casting: Boolean, memoryPressure: Int, powerSave: Boolean, hot: Boolean): Boolean =
@@ -38,6 +39,13 @@ class VideoWallpaperView(context: Context, private val asset: VideoWallpaperAsse
     private var player: MediaPlayer? = null
     private var surface: Surface? = null
     private var failed = false
+    private var lastState: String? = null
+    private val logContext get() = "asset=${asset.id.take(8)} preview=$preview display=${display?.displayId ?: -1}"
+    private fun stateLog(state: String) {
+        if (lastState == state) return
+        lastState = state
+        OpalLogStore.i("VideoWallpaper", "$logContext $state")
+    }
     private val power = context.getSystemService(PowerManager::class.java)
     private val retry = Runnable { refresh() }
 
@@ -51,31 +59,51 @@ class VideoWallpaperView(context: Context, private val asset: VideoWallpaperAsse
     }
     private fun refresh() {
         removeCallbacks(retry)
-        if (!isAttachedToWindow || windowVisibility != VISIBLE || !isAvailable || failed) { stop(); return }
-        val allowed = WallpaperPlaybackPolicy.allows(false, BridgeClient.remoteStatusFlow.value.connected,
-            BridgeClient.sceneFlow.value.memoryPressure,
-            power?.isPowerSaveMode == true,
-            (power?.currentThermalStatus ?: 0) >= PowerManager.THERMAL_STATUS_SEVERE)
-        if (!allowed) stop()
+        if (!isAttachedToWindow || windowVisibility != VISIBLE || !isAvailable || failed) {
+            if (!failed) stateLog("waiting attached=$isAttachedToWindow visibility=$windowVisibility surface=$isAvailable")
+            stop(); return
+        }
+        val casting = BridgeClient.remoteStatusFlow.value.connected
+        val memory = BridgeClient.sceneFlow.value.memoryPressure
+        val powerSave = power?.isPowerSaveMode == true
+        val thermal = power?.currentThermalStatus ?: 0
+        val allowed = WallpaperPlaybackPolicy.allows(false, casting, memory, powerSave,
+            thermal >= PowerManager.THERMAL_STATUS_SEVERE)
+        if (!allowed) {
+            stateLog("policy_paused cast=$casting memory=$memory powerSave=$powerSave thermal=$thermal")
+            stop()
+        }
         else if (player == null && DecoderLease.acquire(this)) {
+            var stage = "surface"
             try {
+                stateLog("prepare bytes=${asset.video.length()} view=${width}x$height")
                 val texture = surfaceTexture ?: error("No texture")
                 val output = Surface(texture)
                 surface = output
+                stage = "create_player"
                 val mp = MediaPlayer()
                 player = mp
+                stage = "data_source"
                 mp.setDataSource(asset.video.absolutePath)
+                stage = "set_surface"
                 mp.setSurface(output)
+                stage = "configure"
                 mp.isLooping = true
                 mp.setVolume(0f, 0f)
                 mp.setOnVideoSizeChangedListener { p, w, h -> if (player === p) crop(w, h) }
                 mp.setOnPreparedListener { p ->
-                    if (player === p) runCatching { crop(p.videoWidth, p.videoHeight); p.start() }.onFailure { fail() }
+                    if (player === p) runCatching {
+                        stateLog("prepared video=${p.videoWidth}x${p.videoHeight}")
+                        crop(p.videoWidth, p.videoHeight)
+                        p.start()
+                        stateLog("started")
+                    }.onFailure { fail("start exception=${it.javaClass.simpleName}") }
                 }
-                mp.setOnErrorListener { p, _, _ -> if (player === p) fail(); true }
+                mp.setOnErrorListener { p, what, extra -> if (player === p) fail("player_error what=$what extra=$extra"); true }
+                stage = "prepare_async"
                 mp.prepareAsync()
-            } catch (_: Exception) { fail() }
-        }
+            } catch (e: Exception) { fail("$stage exception=${e.javaClass.simpleName}") }
+        } else if (player == null) stateLog("decoder_lease_busy")
         if (!failed) postDelayed(retry, 2000)
     }
     private fun crop(w: Int, h: Int) {
@@ -83,8 +111,13 @@ class VideoWallpaperView(context: Context, private val asset: VideoWallpaperAsse
         val scale = maxOf(width.toFloat() / w, height.toFloat() / h)
         setTransform(Matrix().apply { setScale(w * scale / width, h * scale / height, width / 2f, height / 2f) })
     }
-    private fun fail() { failed = true; stop() }
+    private fun fail(reason: String) {
+        OpalLogStore.w("VideoWallpaper", "$logContext failed $reason")
+        failed = true
+        stop()
+    }
     internal fun yieldDecoder() {
+        stateLog("decoder_yield")
         stop()
         if (isAttachedToWindow && windowVisibility == VISIBLE) postDelayed(retry, 2000)
     }
@@ -93,23 +126,27 @@ class VideoWallpaperView(context: Context, private val asset: VideoWallpaperAsse
         alpha = 0f
         val old = player
         player = null
-        runCatching { old?.release() }
+        runCatching { old?.release() }.onFailure {
+            OpalLogStore.w("VideoWallpaper", "$logContext release_failed exception=${it.javaClass.simpleName}")
+        }
         surface?.release()
         surface = null
         DecoderLease.release(this)
     }
     override fun onAttachedToWindow() { super.onAttachedToWindow(); post(retry) }
-    override fun onDetachedFromWindow() { stop(); super.onDetachedFromWindow() }
+    override fun onDetachedFromWindow() { stateLog("detached"); stop(); super.onDetachedFromWindow() }
     override fun onWindowVisibilityChanged(visibility: Int) {
         super.onWindowVisibilityChanged(visibility)
-        if (visibility == VISIBLE) post(retry) else stop()
+        if (visibility == VISIBLE) post(retry) else { stateLog("hidden visibility=$visibility"); stop() }
     }
     override fun onSurfaceTextureAvailable(texture: SurfaceTexture, width: Int, height: Int) { refresh() }
     override fun onSurfaceTextureSizeChanged(texture: SurfaceTexture, width: Int, height: Int) {
         player?.let { runCatching { crop(it.videoWidth, it.videoHeight) } }
     }
-    override fun onSurfaceTextureDestroyed(texture: SurfaceTexture): Boolean { stop(); return true }
-    override fun onSurfaceTextureUpdated(texture: SurfaceTexture) { if (player != null && alpha == 0f) alpha = 1f }
+    override fun onSurfaceTextureDestroyed(texture: SurfaceTexture): Boolean { stateLog("surface_destroyed"); stop(); return true }
+    override fun onSurfaceTextureUpdated(texture: SurfaceTexture) {
+        if (player != null && alpha == 0f) { alpha = 1f; stateLog("first_frame") }
+    }
 }
 
 @Composable

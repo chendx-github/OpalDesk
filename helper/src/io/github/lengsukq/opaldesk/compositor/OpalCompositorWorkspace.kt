@@ -207,6 +207,13 @@ fun OpalCompositorWorkspace(
 
         val hasFullscreenWindow = scene.visibleWindows.any { it.isFullscreen }
         val wallpaperRemote by BridgeClient.remoteStatusFlow.collectAsState()
+        val videoWallpaper by io.github.lengsukq.opaldesk.wallpaper.VideoWallpaperStore.observe(ctx).collectAsState()
+        LaunchedEffect(videoWallpaper?.id, wallpaperRemote.connected, scene.memoryPressure, hasFullscreenWindow) {
+            if (videoWallpaper != null) {
+                io.github.lengsukq.opaldesk.diagnostics.OpalLogStore.i("VideoWallpaper",
+                    "workspace_policy ext=$isExternalMonitor cast=${wallpaperRemote.connected} memory=${scene.memoryPressure} fullscreen=$hasFullscreenWindow")
+            }
+        }
         io.github.lengsukq.opaldesk.ui.DaemonUpgradePrompt(
             canShow = !hasFullscreenWindow && !ui.hasAnyOpenOverlay() && pendingPairing == null,
             onReactivate = {

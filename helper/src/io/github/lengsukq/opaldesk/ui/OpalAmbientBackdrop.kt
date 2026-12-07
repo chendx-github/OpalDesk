@@ -93,6 +93,12 @@ fun OpalAmbientBackdrop(
         }
     }
     val customBitmap = if (suspendBackdrop) null else loadedWallpaper
+    LaunchedEffect(video?.id, suspendBackdrop, consoleScrim, playVideoWallpaper, customBitmap != null) {
+        if (video != null && !consoleScrim) {
+            io.github.lengsukq.opaldesk.diagnostics.OpalLogStore.i("VideoWallpaper",
+                "backdrop enabled=$playVideoWallpaper suspended=$suspendBackdrop posterReady=${customBitmap != null}")
+        }
+    }
     val spec = resolveWallpaperGradientSpec(wallpaperPreset, isDark)
     var blurredWallpaper by remember(customBitmap) { mutableStateOf<ImageBitmap?>(null) }
     var rootSize by remember { mutableStateOf(IntSize.Zero) }
