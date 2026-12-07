@@ -656,6 +656,7 @@ internal fun BridgeClient.setDexImeSessionActiveImpl(tag: String, active: Boolea
         activeDexSessionTags.remove(tag)
     }
     val nowActive = activeDexSessionTags.isNotEmpty()
+    io.github.lengsukq.opaldesk.input.BetaPeripheralLockClient.onSessionChanged()
     if (wasActive == nowActive) return
     ioExec.execute {
         val svc = getService() ?: return@execute

@@ -315,6 +315,31 @@ internal fun DexInputImeSettingsSection(
             selectedIndex = mouseTarget.coerceIn(AppPrefs.MOUSE_TARGET_LOCAL, AppPrefs.MOUSE_TARGET_EXTERNAL),
             onSelect = { AppPrefs.setMouseTarget(ctx, it) },
         )
+        val betaPeripheral by io.github.lengsukq.opaldesk.input.BetaPeripheralLockClient.state.collectAsState()
+        val daemonStatus by bridge.statusFlow.collectAsState()
+        LaunchedEffect(daemonStatus.connected, betaPeripheral.enabled, betaPeripheral.transitioning, betaPeripheral.recovery) {
+            if (daemonStatus.connected) {
+                io.github.lengsukq.opaldesk.input.BetaPeripheralLockClient.refreshStatus()
+                while (betaPeripheral.enabled || betaPeripheral.transitioning > 0 || betaPeripheral.recovery > 0) {
+                    kotlinx.coroutines.delay(1500L)
+                    io.github.lengsukq.opaldesk.input.BetaPeripheralLockClient.refreshStatus()
+                }
+            }
+        }
+        OpalSwitchRow(
+            title = if (isZh) "数位板与手柄锁定（Beta）" else "Tablet & Gamepad Lock (Beta)",
+            subtitle = when {
+                betaPeripheral.recovery > 0 -> if (isZh) "存在未确认恢复的外设关联，请重启引擎或重新开关实验功能" else "Unverified restoration; restart the engine or retry the experiment."
+                betaPeripheral.failed -> if (isZh) "系统未能完成绑定或恢复，请检查系统支持或重启引擎" else "Binding or restoration failed. Check system support or restart the engine."
+                betaPeripheral.transitioning > 0 -> if (isZh) "正在切换或解除关联 · 已验证 ${betaPeripheral.bound} 个" else "Changing associations · ${betaPeripheral.bound} verified"
+                betaPeripheral.enabled -> if (isZh) "已验证锁定 ${betaPeripheral.bound} 个 · 失败或待重试 ${betaPeripheral.unsupported} 个" else "${betaPeripheral.bound} verified · ${betaPeripheral.unsupported} failed or retrying"
+                else -> if (isZh) "尝试原生绑定外接数位板和手柄；退出 DeX 时解除绑定，重启引擎后默认关闭"
+                    else "Try native binding for external tablets and gamepads. Released on DeX exit; off after engine restart."
+            },
+            checked = betaPeripheral.enabled,
+            enabled = daemonStatus.connected && !betaPeripheral.pending,
+            onCheckedChange = { io.github.lengsukq.opaldesk.input.BetaPeripheralLockClient.setEnabled(it) },
+        )
         OpalSwitchRow(
             title = if (isZh) "全局快捷键" else "Global Shortcuts",
             subtitle = "",

@@ -195,6 +195,7 @@ object BridgeClient {
         if (!IpcTrustVerifier.isValidDaemonBinder(candidate)) return
         val next = candidate ?: return
         if (binder === next) return
+        io.github.lengsukq.opaldesk.input.BetaPeripheralLockClient.reset()
         io.github.lengsukq.opaldesk.ui.WorkstationKeyDispatcher.clearKeyOwners()
         binder = next
         _statusFlow.value = DaemonStatus()
@@ -204,6 +205,7 @@ object BridgeClient {
             next.linkToDeath({
                 if (binder === next) {
                     binder = null
+                    io.github.lengsukq.opaldesk.input.BetaPeripheralLockClient.reset()
                     io.github.lengsukq.opaldesk.ui.WorkstationKeyDispatcher.clearKeyOwners()
                     _statusFlow.value = DaemonStatus(connected = false)
                     _imeStateFlow.value = DexImeRuntimeState()
@@ -801,6 +803,7 @@ object BridgeClient {
         _trustedPeersFlow.value = emptyList()
         _imeStateFlow.value = DexImeRuntimeState()
         activeDexSessionTags.clear()
+        io.github.lengsukq.opaldesk.input.BetaPeripheralLockClient.reset()
         io.github.lengsukq.opaldesk.service.BaseOpalTileService.requestAllTilesUpdate(appContext)
     }
 

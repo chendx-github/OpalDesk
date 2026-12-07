@@ -102,6 +102,8 @@ public final class BridgeProtocol {
     public static final int TX_GET_ADVANCED_CONFIG_STATE = 42;
     public static final int TX_SET_REMOTE_MEDIA_CONFIG = 43;
     public static final int TX_SET_AUDIO_ROUTE_MODE = 44;
+    public static final int TX_SET_BETA_PERIPHERAL_LOCK = 83;
+    public static final int TX_GET_BETA_PERIPHERAL_STATE = 84;
     public static final int TX_LAUNCH_EXTERNAL_DESKTOP = 45;
     public static final int TX_SET_DEX_IME_CONFIG = 46;
     public static final int TX_SET_DEX_IME_SESSION_ACTIVE = 47;

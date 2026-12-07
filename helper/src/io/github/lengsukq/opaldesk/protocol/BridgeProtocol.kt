@@ -91,6 +91,8 @@ object BridgeProtocol {
         const val GET_ADVANCED_CONFIG_STATE = 42
         const val SET_REMOTE_MEDIA_CONFIG = 43
         const val SET_AUDIO_ROUTE_MODE = 44
+        const val SET_BETA_PERIPHERAL_LOCK = 83
+        const val GET_BETA_PERIPHERAL_STATE = 84
         const val LAUNCH_EXTERNAL_DESKTOP = 45
         const val SET_DEX_IME_CONFIG = 46
         const val SET_DEX_IME_SESSION_ACTIVE = 47

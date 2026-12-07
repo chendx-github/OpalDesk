@@ -14,6 +14,7 @@ import io.github.lengsukq.opaldesk.daemon.WindowProfileStore;
 import io.github.lengsukq.opaldesk.daemon.compositor.CompositorEngine;
 import io.github.lengsukq.opaldesk.daemon.compositor.WindowSession;
 import io.github.lengsukq.opaldesk.daemon.input.DexImeManager;
+import io.github.lengsukq.opaldesk.daemon.input.BetaPeripheralRouter;
 import io.github.lengsukq.opaldesk.daemon.input.ExternalMouseRouter;
 import io.github.lengsukq.opaldesk.daemon.input.PerDisplayInputRouter;
 import io.github.lengsukq.opaldesk.daemon.platform.AndroidDisplayDriver;
@@ -55,6 +56,11 @@ public final class BridgeBinderService extends Binder {
     private volatile AndroidDisplayDriver displayDriver;
     private volatile DexImeManager imeManager;
     private volatile Runnable imePolicySyncTrigger;
+    private volatile BetaPeripheralRouter betaPeripheralRouter;
+
+    public void bindBetaPeripheralRouter(BetaPeripheralRouter router) {
+        this.betaPeripheralRouter = router;
+    }
 
     public BridgeBinderService(
             AndroidServices services,
@@ -527,6 +533,29 @@ public final class BridgeBinderService extends Binder {
                 if (reply != null) reply.writeInt(1);
                 return true;
             }
+            case BridgeProtocol.TX_SET_BETA_PERIPHERAL_LOCK: {
+                boolean enabled = data.readInt() != 0;
+                boolean active = data.readInt() != 0;
+                long generation = data.readLong();
+                BetaPeripheralRouter beta = this.betaPeripheralRouter;
+                long identity = Binder.clearCallingIdentity();
+                boolean ok;
+                try {
+                    ok = beta != null && beta.applySnapshot(generation, enabled, active);
+                } finally {
+                    Binder.restoreCallingIdentity(identity);
+                }
+                if (reply != null) {
+                    reply.writeInt(ok ? 1 : 0);
+                    reply.writeString(beta != null ? beta.status() : "");
+                }
+                return true;
+            }
+            case BridgeProtocol.TX_GET_BETA_PERIPHERAL_STATE: {
+                BetaPeripheralRouter beta = this.betaPeripheralRouter;
+                if (reply != null) reply.writeString(beta != null ? beta.status() : "");
+                return true;
+            }
             case BridgeProtocol.TX_SET_MOUSE_TARGET: {
                 int targetMode = data.readInt();
                 int externalDisplayId = data.readInt();
@@ -540,6 +569,8 @@ public final class BridgeBinderService extends Binder {
                 int boundCount = (mouseRouter != null)
                         ? mouseRouter.setMouseTarget(targetMode, externalDisplayId, persist)
                         : 0;
+                BetaPeripheralRouter beta = this.betaPeripheralRouter;
+                if (beta != null) beta.requestRefresh();
                 if (reply != null) {
                     reply.writeInt(1);
                     reply.writeInt(boundCount);
