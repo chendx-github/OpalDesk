@@ -265,6 +265,10 @@ extension AppModel {
 
     public func rotateClockwise() { streamBridge.sendSystemAction(.rotateCW, isAuthenticated: isAuthenticated) }
     public func sendAndroidHome() { streamBridge.sendSystemAction(.home, isAuthenticated: isAuthenticated) }
+    public func exitAndroidAppFullscreen() {
+        guard displayMode == .dex, !deviceState.fullscreenWindowTitle.isEmpty else { return }
+        streamBridge.sendSystemAction(.home, arg: 1, isAuthenticated: isAuthenticated)
+    }
     public func sendAndroidBack() { streamBridge.sendSystemAction(.back, isAuthenticated: isAuthenticated) }
     public func sendAndroidRecents() { streamBridge.sendSystemAction(.recents, isAuthenticated: isAuthenticated) }
     public func requestIDR() { streamBridge.sendRequestIDR() }

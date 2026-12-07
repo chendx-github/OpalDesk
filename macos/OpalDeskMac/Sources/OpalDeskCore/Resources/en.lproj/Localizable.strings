@@ -297,7 +297,9 @@
 "display.rec.stop_a11y" = "Stop Recording";
 "display.rec.start_a11y" = "Start Recording";
 "display.rec.pill_help" = "Click to stop recording and save MP4";
-"display.exit_fullscreen" = "Exit Fullscreen";
+"display.exit_fullscreen" = "Exit App Fullscreen";
+"display.toolbar_drag" = "Drag controls";
+"display.app_back" = "Back in app";
 "display.exit_fullscreen_help_fmt" = "Exit remote fullscreen (%@)";
 "display.popout_count_fmt" = "Windows %d/%d";
 "display.popout_help" = "Launch apps or open Standalone Windows (up to 3)";

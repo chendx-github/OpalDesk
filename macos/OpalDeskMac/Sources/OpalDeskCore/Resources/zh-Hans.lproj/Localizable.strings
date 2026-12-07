@@ -297,7 +297,9 @@
 "display.rec.stop_a11y" = "停止录屏";
 "display.rec.start_a11y" = "开始录屏";
 "display.rec.pill_help" = "点击停止录制并保存 MP4";
-"display.exit_fullscreen" = "退出全屏";
+"display.exit_fullscreen" = "退出应用全屏";
+"display.toolbar_drag" = "拖动工具栏";
+"display.app_back" = "应用返回";
 "display.exit_fullscreen_help_fmt" = "退出远程应用全屏（%@）";
 "display.popout_count_fmt" = "小窗 %d/%d";
 "display.popout_help" = "打开手机应用或弹出独立小窗（最多 3 个）";

@@ -31,6 +31,9 @@ public struct DisplayWindowView: View {
         clearZoneHideDelaySeconds: ToolbarLayout.clearZoneHideDelaySeconds
     )
     @State private var canvasFocusGeneration: Int = 0
+    @State private var toolbarFraction = CGPoint(x: 0.5, y: 0)
+    @State private var toolbarSize: CGSize = .zero
+    @State private var toolbarDragOrigin: CGPoint?
 
     public init(model: AppModel) {
         self.model = model
@@ -199,9 +202,40 @@ public struct DisplayWindowView: View {
     // MARK: - Liquid Glass Floating Top Control Bar
 
     private var topHoverControlBar: some View {
-        VStack(spacing: 0) {
+        GeometryReader { geometry in
+            let safeTop = model.isWindowFullscreen ? ToolbarLayout.fullscreenTopPadding : ToolbarLayout.windowedTopPadding
+            let travelX = max(0, geometry.size.width - toolbarSize.width)
+            let travelY = max(0, geometry.size.height - toolbarSize.height - safeTop)
             if shouldShowToolbar {
                 HStack(spacing: 5) {
+                    Image(systemName: "line.3.horizontal")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.7))
+                        .frame(width: 24, height: 28)
+                        .contentShape(Rectangle())
+                        .help(OpalL10n.text("display.toolbar_drag"))
+                        .gesture(DragGesture(minimumDistance: 2, coordinateSpace: .global)
+                            .onChanged { value in
+                                if toolbarDragOrigin == nil {
+                                    toolbarDragOrigin = toolbarFraction
+                                    toolbar.setLockedOpen(true)
+                                }
+                                let origin = toolbarDragOrigin ?? toolbarFraction
+                                toolbarFraction = CGPoint(
+                                    x: travelX > 0 ? min(1, max(0, origin.x + value.translation.width / travelX)) : origin.x,
+                                    y: travelY > 0 ? min(1, max(0, origin.y + value.translation.height / travelY)) : origin.y
+                                )
+                            }
+                            .onEnded { _ in
+                                toolbarDragOrigin = nil
+                                toolbar.setLockedOpen(false)
+                            })
+                    OpalGlassIconButton(
+                        systemName: "chevron.left",
+                        tint: .white,
+                        helpText: OpalL10n.text("display.app_back")
+                    ) { model.sendAndroidBack() }
+                    .disabled(!model.isAuthenticated)
                     if let conn = model.activeConnection {
                         HStack(spacing: 6) {
                             Circle()
@@ -225,9 +259,9 @@ public struct DisplayWindowView: View {
                 .padding(.horizontal, 10)
                 .padding(.vertical, 5)
                 .opalFloatingGlassCapsule()
-                // Clear macOS's sliding menu bar & fullscreen titlebar so controls stay clickable in fullscreen.
-                .padding(.top, model.isWindowFullscreen ? ToolbarLayout.fullscreenTopPadding : ToolbarLayout.windowedTopPadding)
                 .padding(.horizontal, OpalSpacing.md)
+                .onGeometryChange(for: CGSize.self) { $0.size } action: { toolbarSize = $0 }
+                .offset(x: travelX * toolbarFraction.x, y: safeTop + travelY * toolbarFraction.y)
                 .transition(.move(edge: .top).combined(with: .opacity))
                 .onHover { toolbar.handleToolbarHover($0) }
             } else {
@@ -238,14 +272,19 @@ public struct DisplayWindowView: View {
                         width: ToolbarLayout.collapsedGrabberWidth,
                         height: ToolbarLayout.collapsedGrabberHeight
                     )
-                    .padding(.top, ToolbarLayout.collapsedGrabberTopPadding)
+                    .offset(
+                        x: max(0, geometry.size.width - ToolbarLayout.collapsedGrabberWidth) * toolbarFraction.x,
+                        y: safeTop + max(0, geometry.size.height - safeTop - ToolbarLayout.collapsedGrabberHeight) * toolbarFraction.y
+                    )
+                    .contentShape(Rectangle())
+                    .onTapGesture { toolbar.revealTemporarily() }
                     .transition(.opacity)
             }
-
-            Spacer(minLength: 0)
         }
-        .frame(maxWidth: .infinity)
-        .allowsHitTesting(shouldShowToolbar)
+        .onDisappear {
+            toolbarDragOrigin = nil
+            toolbar.setLockedOpen(false)
+        }
     }
 
     @ViewBuilder
@@ -311,7 +350,7 @@ public struct DisplayWindowView: View {
     private var workspaceAndDisplayControls: some View {
         if model.displayMode == .dex && !model.deviceState.fullscreenWindowTitle.isEmpty {
             Button {
-                model.sendAndroidHome()
+                model.exitAndroidAppFullscreen()
             } label: {
                 Label(OpalL10n.text("display.exit_fullscreen"), systemImage: "arrow.down.right.and.arrow.up.left")
             }
