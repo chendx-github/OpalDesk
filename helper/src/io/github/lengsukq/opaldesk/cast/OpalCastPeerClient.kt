@@ -60,7 +60,7 @@ class OpalCastPeerClient(
     private val appPackage: String = "",
     private val appActivity: String = "",
     private val appUserId: Int = 0,
-    private val audioEnabled: Boolean = (sessionRole == SESSION_ROLE_DESKTOP),
+    private val audioEnabled: Boolean = defaultAudioEnabled(sessionRole),
     private val initialDisplayMode: Int = DISPLAY_MODE_DEX,
     private val targetNetwork: Network? = null,
     private val isUsbTether: Boolean = (targetNetwork != null),
@@ -107,6 +107,9 @@ class OpalCastPeerClient(
         const val SESSION_ROLE_DESKTOP = "desktop"
         const val SESSION_ROLE_STANDALONE_APP = "standalone_app"
         const val SESSION_ROLE_APP_CATALOG = "app_catalog"
+
+        internal fun defaultAudioEnabled(sessionRole: String): Boolean =
+            sessionRole == SESSION_ROLE_DESKTOP || sessionRole == SESSION_ROLE_STANDALONE_APP
 
         private const val TYPE_VIDEO_CONFIG = 0x01
         private const val TYPE_VIDEO_FRAME = 0x02
