@@ -632,6 +632,8 @@ class BridgeService : Service() {
     }
 
     override fun onDestroy() {
+        OpalLogStore.i("Service", "onDestroy ext=${ExternalTrackpadBridge.sessionFlow.value.isPhysicalActive} cast=${BridgeClient.remoteStatusFlow.value.connected} hostOff=${BridgeClient.statusFlow.value.hostScreenOff} foreground=$foregroundPromoted")
+        io.github.lengsukq.opaldesk.automation.LocalMcpRuntime.stop()
         foregroundPromoted = false
         foregroundStartGate.finish()
         if (activeInstance === this) activeInstance = null

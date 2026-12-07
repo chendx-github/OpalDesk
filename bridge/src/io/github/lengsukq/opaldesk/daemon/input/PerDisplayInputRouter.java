@@ -280,6 +280,53 @@ public final class PerDisplayInputRouter {
         return dispatcher.onInputBackendConfigChanged(mode, this::releaseAllDisplays);
     }
 
+    /** Automation uses the ordinary per-display route, with a stricter target/idle gate. */
+    public boolean injectAutomationTap(WindowSession ws, int displayId, int taskId, String uniqueId,
+            int width, int height, float x, float y) {
+        if (!automationTapTargetMatches(ws, displayId, taskId, uniqueId, width, height) ||
+                !Float.isFinite(x) || !Float.isFinite(y) || x < 0 || y < 0 || x >= width || y >= height) return false;
+        synchronized (motionLock) {
+            if (!activeMotions.isEmpty()) return false;
+        }
+        long down = SystemClock.uptimeMillis();
+        int[] ids = new int[]{0};
+        int[] tools = new int[]{MotionEvent.TOOL_TYPE_FINGER};
+        float[] xs = new float[]{x}, ys = new float[]{y};
+        AutomationTapTarget target = new AutomationTapTarget(displayId, taskId, uniqueId, width, height);
+        boolean accepted = injectWindowMotion(ws, MotionEvent.ACTION_DOWN, down, down,
+                InputDevice.SOURCE_TOUCHSCREEN, 0, 0, 0, 0, ids, tools, xs, ys, new float[]{1f}, 0, null, null, target);
+        if (!accepted) return false;
+        boolean completed = injectWindowMotion(ws, MotionEvent.ACTION_UP, down, SystemClock.uptimeMillis(),
+                InputDevice.SOURCE_TOUCHSCREEN, 0, 0, 0, 0, ids, tools, xs, ys, new float[]{0f}, 0, null, null, target);
+        if (!completed) {
+            synchronized (motionLock) {
+                MotionTarget current = activeMotions.get(displayId);
+                if (current != null && current.target.matches(ws) && current.event.getDownTime() == down) {
+                    cancelLocalMotions(displayId);
+                }
+            }
+        }
+        return completed;
+    }
+
+    private static boolean automationTapTargetMatches(WindowSession ws, int displayId, int taskId,
+            String uniqueId, int width, int height) {
+        return ws != null && ws.isLive() && ws.focused && taskId > 0 && uniqueId != null && !uniqueId.isEmpty()
+                && ws.displayId == displayId && ws.taskId == taskId && ws.taskConfirmedDisplayId == displayId
+                && uniqueId.equals(ws.vdUniqueId) && ws.contentWidth == width && ws.contentHeight == height;
+    }
+
+    private static final class AutomationTapTarget {
+        final int display, task, width, height;
+        final String unique;
+        AutomationTapTarget(int display, int task, String unique, int width, int height) {
+            this.display = display; this.task = task; this.unique = unique; this.width = width; this.height = height;
+        }
+        boolean matches(WindowSession ws) {
+            return automationTapTargetMatches(ws, display, task, unique, width, height);
+        }
+    }
+
     public boolean injectWindowMotion(
             WindowSession ws,
             int action,
@@ -318,11 +365,24 @@ public final class PerDisplayInputRouter {
             int motionFlags,
             float[] touchMajors,
             float[] touchMinors) {
+        return injectWindowMotion(ws, action, downTime, eventTime, source, buttonState, actionButton,
+                hScroll, vScroll, pointerIds, toolTypes, xs, ys, pressures, motionFlags, touchMajors, touchMinors, null);
+    }
+
+    private boolean injectWindowMotion(WindowSession ws, int action, long downTime, long eventTime,
+            int source, int buttonState, int actionButton, float hScroll, float vScroll,
+            int[] pointerIds, int[] toolTypes, float[] xs, float[] ys, float[] pressures,
+            int motionFlags, float[] touchMajors, float[] touchMinors, AutomationTapTarget automation) {
         if (ws == null || !ws.isLive() || ws.displayId <= 0 || pointerIds == null || pointerIds.length == 0) {
             return false;
         }
         int masked = action & MotionEvent.ACTION_MASK;
-        if (masked == MotionEvent.ACTION_DOWN) cancelLocalMotions(ws.displayId);
+        if (automation != null) {
+            if (!automation.matches(ws)) return false;
+            synchronized (motionLock) {
+                if (masked == MotionEvent.ACTION_DOWN && !activeMotions.isEmpty()) return false;
+            }
+        } else if (masked == MotionEvent.ACTION_DOWN) cancelLocalMotions(ws.displayId);
         if (masked == MotionEvent.ACTION_BUTTON_PRESS || masked == MotionEvent.ACTION_BUTTON_RELEASE) {
             if (masked == MotionEvent.ACTION_BUTTON_PRESS && actionButton == MotionEvent.BUTTON_BACK) {
                 return sendBackToWindow(ws);
@@ -520,6 +580,8 @@ public final class PerDisplayInputRouter {
         try {
             boolean ok;
             synchronized (motionLock) {
+                if (automation != null && (!automation.matches(ws)
+                        || (masked == MotionEvent.ACTION_DOWN && !activeMotions.isEmpty()))) return false;
                 MotionTarget previous = activeMotions.get(ws.displayId);
                 boolean continuation = masked == MotionEvent.ACTION_MOVE || masked == MotionEvent.ACTION_POINTER_DOWN ||
                         masked == MotionEvent.ACTION_POINTER_UP || masked == MotionEvent.ACTION_UP || masked == MotionEvent.ACTION_CANCEL;

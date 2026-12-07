@@ -223,6 +223,8 @@ fun ConsoleEngineSettingsTab(
             )
         }
 
+        AutomationMcpCard(daemonConnected = status.connected)
+
         // 1. High-Frequency Card: DeX & Cross-Device Notification Sync (+ Wave 2 Companion Hook)
         ConsoleNotificationAndCompanionCard(
             notifAccessGranted = notifAccessGranted,

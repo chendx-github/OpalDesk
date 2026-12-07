@@ -86,7 +86,9 @@ fun OpalCompositorWorkspace(
         onDispose { WorkspaceStageInputRouter.detach(ui) }
     }
     DisposableEffect(ui) {
+        io.github.lengsukq.opaldesk.automation.McpWorkspaceRegistry.attach(ui, ctx)
         onDispose {
+            io.github.lengsukq.opaldesk.automation.McpWorkspaceRegistry.detach(ui)
             ui.exposeMotion.clear()
             ui.stage.ghosts = emptyList()
         }

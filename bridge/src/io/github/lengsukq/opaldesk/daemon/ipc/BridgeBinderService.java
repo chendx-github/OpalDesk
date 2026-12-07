@@ -278,6 +278,20 @@ public final class BridgeBinderService extends Binder {
                 if (reply != null) reply.writeInt(ok ? 1 : 0);
                 return true;
             }
+            case BridgeProtocol.TX_AUTOMATION_TAP: {
+                int windowId = data.readInt();
+                int displayId = data.readInt();
+                int taskId = data.readInt();
+                String uniqueId = data.readString();
+                int width = data.readInt();
+                int height = data.readInt();
+                float x = data.readFloat();
+                float y = data.readFloat();
+                boolean ok = inputRouter.injectAutomationTap(compositor.getWindowSnapshot(windowId),
+                        displayId, taskId, uniqueId, width, height, x, y);
+                if (reply != null) reply.writeInt(ok ? 1 : 0);
+                return true;
+            }
             case BridgeProtocol.TX_INJECT_WINDOW_MOTION: {
                 int winId = data.readInt();
                 int action = data.readInt();

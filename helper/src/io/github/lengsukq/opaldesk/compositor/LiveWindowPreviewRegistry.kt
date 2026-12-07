@@ -30,12 +30,20 @@ object LiveWindowPreviewRegistry {
         if (current == null || current === view) {
             liveViews.remove(windowId)
         }
-        if (renderedTextures[windowId]?.get() === view) renderedTextures.remove(windowId)
+        if (renderedTextures[windowId]?.get() === view) {
+            renderedTextures.remove(windowId)
+            io.github.lengsukq.opaldesk.automation.McpTraceHooks.surface(windowId, "detached")
+        }
     }
 
     /** Updated only after a real buffer arrives, not merely when a Surface is attached. */
     fun markRendered(windowId: Int, view: TextureView) {
-        if (liveViews[windowId]?.get() === view) renderedTextures[windowId] = WeakReference(view)
+        if (liveViews[windowId]?.get() === view) {
+            val first = io.github.lengsukq.opaldesk.automation.McpTraceHooks.enabled() &&
+                renderedTextures[windowId]?.get() !== view
+            renderedTextures[windowId] = WeakReference(view)
+            if (first) io.github.lengsukq.opaldesk.automation.McpTraceHooks.surface(windowId, "first_frame")
+        }
     }
 
     fun hasRenderedSurface(windowId: Int): Boolean {
@@ -90,6 +98,9 @@ object LiveWindowPreviewRegistry {
     }
 
     /** User screenshots are not stored in the thumbnail LRU. */
+    internal fun captureFreshAutomationFrame(windowId: Int, maxLongEdge: Int): Bitmap? =
+        if (hasRenderedSurface(windowId)) captureFresh(windowId, maxLongEdge) else null
+
     fun captureScreenshot(windowId: Int, maxLongEdge: Int): Bitmap? =
         captureFresh(windowId, maxLongEdge) ?: frozenFrame(windowId) ?: getCachedPreview(windowId)
 
