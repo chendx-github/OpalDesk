@@ -227,6 +227,7 @@ internal fun createDirectTrackpadSink(
     override fun moveCursorBy(dxPx: Float, dyPx: Float) = dispatchIfCurrent { dispatcher.moveCursorBy(dxPx, dyPx) }
     override fun setPrimaryButton(pressed: Boolean) = dispatchIfCurrent { dispatcher.setPrimaryButton(pressed) }
     override fun tapPrimary() = dispatchIfCurrent { dispatcher.tapPrimary() }
+    override fun tapAirSecondary() = dispatchIfCurrent { dispatcher.tapAirSecondary() }
     override fun scrollAtCursor(hScroll: Float, vScroll: Float) = dispatchIfCurrent { dispatcher.scrollAtCursor(hScroll, vScroll) }
     override fun hideCursor() = dispatchIfCurrent { dispatcher.hideCursor() }
     override fun closeExternalDesktop() = dispatchIfCurrent {

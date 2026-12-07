@@ -368,6 +368,8 @@ class ExternalMonitorPresentation(
 
     fun tapPrimary() = pointerDispatcher.tapPrimary()
 
+    fun tapAirSecondary() = pointerDispatcher.tapAirSecondary()
+
     fun scrollAtCursor(hScroll: Float, vScroll: Float) = pointerDispatcher.scrollAtCursor(hScroll, vScroll)
 
     fun hideCursor() = pointerDispatcher.hideCursor()

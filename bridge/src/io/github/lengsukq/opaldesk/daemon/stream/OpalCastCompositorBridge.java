@@ -196,6 +196,7 @@ public final class OpalCastCompositorBridge implements RemoteStreamServer.Sessio
         volatile int mouseButtons = 0;
         // One synthesized mouse stream per display. An active drag owns it until release.
         int mouseOwner = 0;
+        long airMouseOwnerToken = 0L;
         volatile float lastMouseX = 0f;
         volatile float lastMouseY = 0f;
         volatile int mouseTargetDisplayId = -1;
@@ -758,6 +759,11 @@ public final class OpalCastCompositorBridge implements RemoteStreamServer.Sessio
     public boolean injectHostTrackpadEvent(
             int action, float x, float y, float hScroll, float vScroll, int buttonState) {
         return inputAdapter.injectHostTrackpadEvent(action, x, y, hScroll, vScroll, buttonState);
+    }
+
+    public boolean injectHostTrackpadEvent(
+            int action, float x, float y, float hScroll, float vScroll, int buttonState, int expectedDisplayId, long airToken) {
+        return inputAdapter.injectHostTrackpadEvent(action, x, y, hScroll, vScroll, buttonState, expectedDisplayId, airToken);
     }
 
     public InputBindingEngine getInputBindingEngine() {

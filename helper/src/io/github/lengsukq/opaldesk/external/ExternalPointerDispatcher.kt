@@ -118,6 +118,26 @@ class ExternalPointerDispatcher(
         primaryDownTimeMs = 0L
     }
 
+    /** Only the air mouse requests a real secondary click; legacy trackpad Back is untouched. */
+    fun tapAirSecondary() {
+        val target = targetViewProvider() ?: return
+        if (isPrimaryPressed) return
+        showVirtualCursorState.value = true
+        val pos = cursorPosState.value
+        val now = SystemClock.uptimeMillis()
+        val props = arrayOf(MotionEvent.PointerProperties().apply { id = 0; toolType = MotionEvent.TOOL_TYPE_MOUSE })
+        val coords = arrayOf(MotionEvent.PointerCoords().apply { x = pos.x; y = pos.y })
+        AirMouseDispatchScope.run(secondary = true) {
+            for (action in intArrayOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+                coords[0].pressure = if (action == MotionEvent.ACTION_DOWN) 1f else 0f
+                val event = MotionEvent.obtain(now, now, action, 1, props, coords, 0,
+                    if (action == MotionEvent.ACTION_DOWN) MotionEvent.BUTTON_SECONDARY else 0,
+                    1f, 1f, 0, 0, InputDevice.SOURCE_MOUSE, 0)
+                try { target.dispatchTouchEvent(event) } finally { event.recycle() }
+            }
+        }
+    }
+
     private fun cancelPrimaryGesture() {
         if (isPrimaryPressed) {
             isPrimaryPressed = false
@@ -186,6 +206,7 @@ class ExternalPointerDispatcher(
         }
     }
 }
+
 
 /**
  * Container detecting native hardware Bluetooth/USB mouse events (`deviceId > 0`) on an external

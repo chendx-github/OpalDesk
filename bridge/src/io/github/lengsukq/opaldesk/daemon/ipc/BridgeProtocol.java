@@ -9,6 +9,7 @@ package io.github.lengsukq.opaldesk.daemon.ipc;
  */
 public final class BridgeProtocol {
     public static final int PROTOCOL_VERSION = 2;
+    public static final int TRACKPAD_TOUCH_SWIPE = 0x40000000;
 
     // ---- Binder, LocalSocket & Helper IPC identifiers ----
     public static final String BINDER_DESC = "io.github.lengsukq.opaldesk.daemon.IBridgeControl";

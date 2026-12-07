@@ -10,6 +10,8 @@ import android.util.Log
  */
 object BridgeProtocol {
     const val PROTOCOL_VERSION = 2
+    // Only used in token-scoped host trackpad gesture packets; never sent as a mouse button.
+    const val TRACKPAD_TOUCH_SWIPE = 0x40000000
     const val BINDER_DESC = "io.github.lengsukq.opaldesk.daemon.IBridgeControl"
     const val CTL_SOCKET_NAME = "io.github.lengsukq.opaldesk.daemon.ctl"
     const val ACTION_NEED_BINDER = "io.github.lengsukq.opaldesk.daemon.NEED_BINDER"

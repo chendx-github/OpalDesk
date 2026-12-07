@@ -165,6 +165,11 @@ object BridgeClient {
     }
 
     fun isBinderAliveFast(): Boolean = binder?.isBinderAlive == true
+
+    internal fun isCurrentBinderFast(candidate: IBinder?): Boolean =
+        candidate != null && binder === candidate && candidate.isBinderAlive
+
+    internal fun currentBinderFast(): IBinder? = binder?.takeIf { it.isBinderAlive }
     internal fun currentBinderIdentity(): IBinder? = binder
 
     internal fun releaseLocalInputAsync(keysOnly: Boolean = false) {

@@ -332,7 +332,7 @@ internal fun forwardMotionEventToWindow(
             return false
         }
     }
-    if (isMouseMotionEvent(ev)) {
+    if (isMouseMotionEvent(ev) && !io.github.lengsukq.opaldesk.external.AirMouseDispatchScope.secondary) {
         val nonPrimaryButtons = ev.buttonState and MotionEvent.BUTTON_PRIMARY.inv()
         if (nonPrimaryButtons != 0 &&
             (masked == MotionEvent.ACTION_DOWN || masked == MotionEvent.ACTION_POINTER_DOWN)

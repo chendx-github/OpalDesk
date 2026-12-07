@@ -656,7 +656,9 @@ public final class BridgeBinderService extends Binder {
                 float vScroll = data.readFloat();
                 int buttonState = data.readInt();
                 boolean ok = remoteBridge != null
-                        && remoteBridge.injectHostTrackpadEvent(action, x, y, hScroll, vScroll, buttonState);
+                        && (data.dataAvail() >= 12
+                        ? remoteBridge.injectHostTrackpadEvent(action, x, y, hScroll, vScroll, buttonState, data.readInt(), data.readLong())
+                        : remoteBridge.injectHostTrackpadEvent(action, x, y, hScroll, vScroll, buttonState));
                 if (reply != null) reply.writeInt(ok ? 1 : 0);
                 return true;
             }

@@ -3,10 +3,22 @@ package io.github.lengsukq.opaldesk
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.view.Surface
+import android.view.MotionEvent
+import io.github.lengsukq.opaldesk.external.AirMouseDispatchScope
+import io.github.lengsukq.opaldesk.external.AirMouseWindowQueue
 import io.github.lengsukq.opaldesk.diagnostics.OpalLogStore
 import io.github.lengsukq.opaldesk.protocol.BridgeProtocol
 import io.github.lengsukq.opaldesk.protocol.CompositorScene
 import io.github.lengsukq.opaldesk.protocol.CompositorSceneParser
+
+@Volatile private var airMouseQueueUsed = false
+private val airMouseWindowQueue by lazy { AirMouseWindowQueue { BridgeClient.inputExec.execute(it) } }
+private data class AirMoveKey(val service: android.os.IBinder?, val window: Int, val action: Int,
+    val downTime: Long, val buttons: Int)
+
+internal fun discardAirMousePendingWindowMoves() {
+    if (airMouseQueueUsed) airMouseWindowQueue.discardPendingMoves()
+}
 
 internal fun BridgeClient.refreshSceneSnapshotImpl(): CompositorScene {
     val svc = getService() ?: return _sceneFlow.value
@@ -221,14 +233,16 @@ internal fun BridgeClient.injectWindowMotionOnewayImpl(
     touchMajors: FloatArray? = null,
     touchMinors: FloatArray? = null,
 ) {
-    inputExec.execute {
-        val svc = getService() ?: return@execute
+    val airMouse = AirMouseDispatchScope.active
+    val expectedBinder = if (airMouse) currentBinderFast() else null
+    val send: () -> Unit = send@ {
+        val svc = (if (airMouse) expectedBinder?.takeIf { isCurrentBinderFast(it) } else getService()) ?: return@send
         val count = pointerIds.size
-        if (count <= 0) return@execute
+        if (count <= 0) return@send
         transact(
             svc,
             BridgeProtocol.Tx.INJECT_WINDOW_MOTION,
-            oneway = true,
+            oneway = !airMouse,
             writeArgs = { d ->
                 d.writeInt(windowId)
                 d.writeInt(action)
@@ -257,6 +271,18 @@ internal fun BridgeClient.injectWindowMotionOnewayImpl(
             },
             readReply = { Unit },
         )
+    }
+    if (airMouse) {
+        airMouseQueueUsed = true
+        val masked = action and MotionEvent.ACTION_MASK
+        val key = if (masked == MotionEvent.ACTION_MOVE || masked == MotionEvent.ACTION_HOVER_MOVE)
+            AirMoveKey(expectedBinder, windowId, masked, if (masked == MotionEvent.ACTION_MOVE) downTime else 0L, buttonState)
+        else null
+        airMouseWindowQueue.submit(key, send)
+    } else {
+        // Preserve the existing oneway path for ordinary mouse/trackpad input.
+        if (airMouseQueueUsed) airMouseWindowQueue.breakBatch()
+        inputExec.execute(send)
     }
 }
 

@@ -54,7 +54,6 @@ import io.github.lengsukq.opaldesk.ui.OpalText
 import io.github.lengsukq.opaldesk.ui.OpalTheme
 import io.github.lengsukq.opaldesk.ui.WorkstationKeyDispatcher
 import io.github.lengsukq.opaldesk.ui.liquidGlassSurface
-import kotlin.math.roundToInt
 
 internal fun dispatchExternalDesktopKeyEvent(
     event: KeyEvent,
@@ -308,12 +307,10 @@ internal fun bindPresentationTrackpadContent(
             }
             val isWireless = getActiveIsWirelessDisplay()
             if (trackpadState.visible) {
-                val cursor = pres.cursorPosState.value
                 DexTrackpadScreen(
                     monitorSummary = getPresentationSummary(),
                     externalDisplayId = getTargetDisplayId(),
-                    cursorX = cursor.x.roundToInt(),
-                    cursorY = cursor.y.roundToInt(),
+                    sessionReady = pres.isShowing,
                     badgePrefix = if (isWireless) "无线电视" else "独立满屏",
                     showOverscanControl = true,
                     isWirelessDisplay = isWireless,
@@ -336,6 +333,25 @@ internal fun bindPresentationTrackpadContent(
                     onOpenConsole = { openConsoleOnPrimaryDisplay(activity) },
                     onExitExternal = { exitExternalDesktopByUser(activity, getTargetDisplayId()) },
                     onImeBarVisibilityChanged = { trackpadImeBarVisible = it },
+                    airMouseSessionKey = pres,
+                    createAirMouseTarget = {
+                        val expected = getTargetDisplayId()
+                        io.github.lengsukq.opaldesk.external.LocalAirMouseTarget(
+                            valid = { pres.isShowing && getTargetDisplayId() == expected && expected > 0 },
+                            moveCursor = pres::moveCursorBy,
+                            button = pres::setPrimaryButton,
+                            rightClick = pres::tapAirSecondary,
+                            wheel = pres::scrollAtCursor,
+                            release = pres::hideCursor,
+                        )
+                    },
+                    onCancelTrackpad = pres::hideCursor,
+                    onMouseSecondary = pres::tapAirSecondary,
+                    onTouchSwipeStart = {
+                        if (pres.isShowing) { pres.setPrimaryButton(true); true } else false
+                    },
+                    onTouchSwipeMove = pres::moveCursorBy,
+                    onTouchSwipeEnd = { cancelled -> if (cancelled) pres.hideCursor() else pres.setPrimaryButton(false) },
                 )
             } else {
                 PresentationStandbyScreen(
