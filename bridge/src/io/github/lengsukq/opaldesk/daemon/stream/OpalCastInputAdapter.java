@@ -885,6 +885,13 @@ final class OpalCastInputAdapter {
                 }
                 break;
             case OpalCastProtocol.SYS_HOME:
+                if (msg.arg == OpalCastProtocol.SYS_HOME_EXIT_FULLSCREEN_ONLY) {
+                    if (!s.closed && !s.isMirror() && !s.standalone
+                            && desktopSessionIdSupplier.getAsInt() == sessionId) {
+                        compositor.exitFullscreenIfActive();
+                    }
+                    break;
+                }
                 if (s.isMirror()) {
                     injectKeyClick(Display.DEFAULT_DISPLAY, s.mirrorTargetUniqueId,
                             s.inputTargetWidth(), s.inputTargetHeight(), KeyEvent.KEYCODE_HOME);

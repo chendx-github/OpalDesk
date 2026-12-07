@@ -6,6 +6,7 @@ import android.graphics.Typeface
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -83,6 +84,15 @@ internal object CastViewerToolbarHelper {
             visibility = View.GONE
             setOnClickListener { callbacks.onExpandToolbar() }
         }
+
+        val dragGrip = TextView(activity).apply {
+            text = "⠿"
+            setTextColor(0xFFE6FFFA.toInt())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
+            gravity = Gravity.CENTER
+            contentDescription = activity.getString(R.string.viewer_drag_toolbar)
+            setPadding(dp(8), dp(4), dp(8), dp(4))
+        }
         rootFrame.addView(
             collapsedHandle,
             FrameLayout.LayoutParams(
@@ -98,6 +108,7 @@ internal object CastViewerToolbarHelper {
             background = OpalCastTheme.roundedDrawable(activity, 0xE60B1D26.toInt(), 18, 0x552DD4BF, 1f)
             setPadding(dp(10), dp(7), dp(10), dp(7))
         }
+        barInner.addView(dragGrip)
 
         val statusLabel = TextView(activity).apply {
             text = initialPeerName
@@ -139,6 +150,8 @@ internal object CastViewerToolbarHelper {
         }
 
         addToolChip(activity.getString(R.string.common_back), onClick = callbacks.onBack)
+        val fullscreenExitChip = addToolChip(activity.getString(R.string.viewer_exit_fullscreen),
+            tintBg = 0xD90D9488.toInt(), onClick = callbacks.onExitFullscreen).apply { visibility = View.GONE }
         addToolChip(activity.getString(R.string.common_home), onClick = callbacks.onHome)
         val modeBtn = addToolChip(activity.getString(R.string.viewer_chip_to_mirror), onClick = callbacks.onToggleDisplayMode)
         val floatMirrorBtn = addToolChip(activity.getString(R.string.viewer_chip_float_window), onClick = callbacks.onPopOutMirror)
@@ -221,27 +234,67 @@ internal object CastViewerToolbarHelper {
             ).apply { topMargin = dp(56); leftMargin = dp(12); rightMargin = dp(12) },
         )
 
-        val fullscreenExitChip = TextView(activity).apply {
-            text = activity.getString(R.string.viewer_exit_fullscreen)
-            setTextColor(0xFFF0FDF9.toInt())
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            typeface = Typeface.DEFAULT_BOLD
-            background = OpalCastTheme.roundedDrawable(activity, 0xD90D9488.toInt(), 99, 0x66FFFFFF, 1f)
-            setPadding(dp(14), dp(7), dp(14), dp(7))
-            visibility = View.GONE
-            setOnClickListener { callbacks.onExitFullscreen() }
+        var relativeX = .5f
+        var relativeY = 0f
+        var safeTop = dp(14)
+        fun applyPosition() {
+            fun place(view: View) {
+                if (view.width <= 0 || view.height <= 0) return
+                val travelX = (rootFrame.width - view.width - dp(16)).coerceAtLeast(0)
+                val travelY = (rootFrame.height - view.height - safeTop - dp(8)).coerceAtLeast(0)
+                view.translationX = dp(8) + travelX * relativeX - view.left
+                view.translationY = safeTop + travelY * relativeY - view.top
+            }
+            place(expandedToolbar)
+            place(collapsedHandle)
+            if (bitratePickerBar.width > 0 && bitratePickerBar.height > 0) {
+                val x = (expandedToolbar.x + (expandedToolbar.width - bitratePickerBar.width) / 2f)
+                    .coerceIn(0f, (rootFrame.width - bitratePickerBar.width).coerceAtLeast(0).toFloat())
+                val below = expandedToolbar.y + expandedToolbar.height + dp(6)
+                val y = (if (below + bitratePickerBar.height <= rootFrame.height) below
+                    else expandedToolbar.y - bitratePickerBar.height - dp(6))
+                    .coerceIn(0f, (rootFrame.height - bitratePickerBar.height).coerceAtLeast(0).toFloat())
+                bitratePickerBar.translationX = x - bitratePickerBar.left
+                bitratePickerBar.translationY = y - bitratePickerBar.top
+            }
         }
-        rootFrame.addView(
-            fullscreenExitChip,
-            FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.TOP or Gravity.END,
-            ).apply {
-                topMargin = dp(60)
-                rightMargin = dp(14)
-            },
-        )
+        listOf(rootFrame, expandedToolbar, collapsedHandle, bitratePickerBar).forEach { view ->
+            view.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> applyPosition() }
+        }
+        var lastX = 0f
+        var lastY = 0f
+        var pointerId = -1
+        dragGrip.setOnTouchListener { view, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    pointerId = event.getPointerId(0)
+                    lastX = event.rawX
+                    lastY = event.rawY
+                    view.parent.requestDisallowInterceptTouchEvent(true)
+                    callbacks.onScheduleAutoCollapse(60_000L)
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (event.getPointerId(0) == pointerId) {
+                        val travelX = rootFrame.width - expandedToolbar.width - dp(16)
+                        val travelY = rootFrame.height - expandedToolbar.height - safeTop - dp(8)
+                        if (travelX > 0) relativeX = (relativeX + (event.rawX - lastX) / travelX).coerceIn(0f, 1f)
+                        if (travelY > 0) relativeY = (relativeY + (event.rawY - lastY) / travelY).coerceIn(0f, 1f)
+                        lastX = event.rawX; lastY = event.rawY
+                        applyPosition()
+                        callbacks.onScheduleAutoCollapse(60_000L)
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_UP -> {
+                    pointerId = -1
+                    view.parent.requestDisallowInterceptTouchEvent(false)
+                    callbacks.onScheduleAutoCollapse(5_000L)
+                    true
+                }
+                else -> true
+            }
+        }
 
         val composingPill = TextView(activity).apply {
             setTextColor(Color.WHITE)
@@ -319,6 +372,7 @@ internal object CastViewerToolbarHelper {
 
         AndroidApiCompat.observeTopCutoutInset(rootFrame) { cutoutTop ->
             val topMargin = maxOf(dp(14), cutoutTop + dp(8))
+            safeTop = topMargin
             (collapsedHandle.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
                 if (lp.topMargin != topMargin) {
                     lp.topMargin = topMargin
@@ -338,13 +392,7 @@ internal object CastViewerToolbarHelper {
                     bitratePickerBar.layoutParams = lp
                 }
             }
-            (fullscreenExitChip.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
-                val chipTop = topMargin + dp(48)
-                if (lp.topMargin != chipTop) {
-                    lp.topMargin = chipTop
-                    fullscreenExitChip.layoutParams = lp
-                }
-            }
+            applyPosition()
         }
 
         return CastViewerChromeViews(

@@ -84,6 +84,7 @@ class PeerCastViewerActivity : ComponentActivity() {
     private var selectedBitrateKbps by mutableIntStateOf(0)
     private var lowFpsMode by mutableStateOf(false)
     private var toolbarInteractTick by mutableIntStateOf(0)
+    private var toolbarDragging by mutableStateOf(false)
     private var micEnabled by mutableStateOf(false)
     private var cameraEnabled by mutableStateOf(false)
     private var cameraFacing by mutableStateOf("front")
@@ -205,8 +206,8 @@ class PeerCastViewerActivity : ComponentActivity() {
             OpalTheme {
                 val imeController = rememberNativeImeHostController()
                 activeImeController = imeController
-                LaunchedEffect(connected, toolbarExpanded, toolbarInteractTick, showAppPicker) {
-                    if (connected && toolbarExpanded && !showAppPicker) {
+                LaunchedEffect(connected, toolbarExpanded, toolbarInteractTick, showAppPicker, toolbarDragging) {
+                    if (connected && toolbarExpanded && !showAppPicker && !toolbarDragging) {
                         kotlinx.coroutines.delay(if (toolbarInteractTick == 0) 2_200L else 5_000L)
                         toolbarExpanded = false
                     }
@@ -322,10 +323,18 @@ class PeerCastViewerActivity : ComponentActivity() {
                             showAppPicker = true
                         },
                         onRetryConnect = { startPeerSession() },
+                        onRemoteBack = {
+                            toolbarInteractTick += 1
+                            client?.sendSystemAction(OpalCastPeerClient.SYS_BACK)
+                        },
+                        onToolbarDrag = { dragging ->
+                            toolbarDragging = dragging
+                            toolbarInteractTick += 1
+                        },
                         onExitRemoteFullscreen = {
                             toolbarInteractTick += 1
                             remoteFullscreenTitle = ""
-                            client?.sendSystemAction(OpalCastPeerClient.SYS_HOME)
+                            client?.sendSystemAction(OpalCastPeerClient.SYS_HOME, OpalCastPeerClient.SYS_HOME_EXIT_FULLSCREEN_ONLY)
                         },
                         onToggleDisplayMode = {
                             toolbarInteractTick += 1

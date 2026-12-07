@@ -308,7 +308,7 @@ class CastViewerActivity : Activity() {
                 onExitFullscreen = {
                     remoteFullscreenTitle = ""
                     chrome.fullscreenExitChip.visibility = View.GONE
-                    client?.sendSystemAction(OpalCastClient.SYS_HOME)
+                    client?.sendSystemAction(OpalCastClient.SYS_HOME, OpalCastClient.SYS_HOME_EXIT_FULLSCREEN_ONLY)
                 },
                 onRetryConnect = ::startPeerSession,
             ),
@@ -471,10 +471,13 @@ class CastViewerActivity : Activity() {
 
                 override fun onRemoteFullscreenChanged(windowTitle: String) {
                     runOnUiThread {
+                        val entered = remoteFullscreenTitle.isEmpty() && windowTitle.isNotEmpty()
                         remoteFullscreenTitle = windowTitle
                         if (windowTitle.isNotEmpty()) {
-                            chrome.fullscreenExitChip.text = getString(R.string.viewer_exit_fullscreen_fmt, windowTitle)
+                            chrome.fullscreenExitChip.text = getString(R.string.viewer_exit_fullscreen)
+                            chrome.fullscreenExitChip.contentDescription = getString(R.string.viewer_exit_fullscreen_fmt, windowTitle)
                             chrome.fullscreenExitChip.visibility = View.VISIBLE
+                            if (entered && connected) setToolbarExpanded(true)
                         } else {
                             chrome.fullscreenExitChip.visibility = View.GONE
                         }

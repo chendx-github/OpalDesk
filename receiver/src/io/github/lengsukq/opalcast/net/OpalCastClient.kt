@@ -115,6 +115,7 @@ class OpalCastClient(
         const val DISPLAY_MODE_MIRROR = 1
 
         const val SYS_HOME = 1
+        const val SYS_HOME_EXIT_FULLSCREEN_ONLY = 1
         const val SYS_BACK = 2
         const val SYS_RECENTS = 3
         const val SYS_TOGGLE_DISPLAY_MODE = 4

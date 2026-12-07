@@ -390,6 +390,10 @@ internal fun BoxScope.WorkspaceWindowLayer(
                     BridgeProtocol.WinAction.TOGGLE_FULLSCREEN,
                 )
             },
+            onBack = {
+                ui.dismissAllPopovers()
+                BridgeClient.sendWindowActionAsync(fullscreenWin.windowId, BridgeProtocol.WinAction.SEND_BACK)
+            },
             onToggleOrientation = {
                 ui.dismissAllPopovers()
                 BridgeClient.sendWindowActionAsync(

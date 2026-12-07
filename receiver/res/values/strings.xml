@@ -119,8 +119,8 @@
     <string name="viewer_chip_app_window">Apps</string>
     <string name="viewer_chip_collapse">Hide</string>
     <string name="viewer_chip_disconnect">Disconnect</string>
-    <string name="viewer_exit_fullscreen">Exit Fullscreen</string>
-    <string name="viewer_exit_fullscreen_fmt">Exit Fullscreen · %1$s</string>
+    <string name="viewer_exit_fullscreen">Exit App Fullscreen</string>
+    <string name="viewer_exit_fullscreen_fmt">Exit App Fullscreen · %1$s</string>
     <string name="viewer_connecting_tls">Establishing encrypted TLS connection…</string>
     <string name="viewer_back_home">Home</string>
     <string name="viewer_waiting_approval">Waiting for host approval…</string>

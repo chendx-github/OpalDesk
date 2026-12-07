@@ -119,8 +119,8 @@
     <string name="viewer_chip_app_window">应用小窗</string>
     <string name="viewer_chip_collapse">收起</string>
     <string name="viewer_chip_disconnect">断开</string>
-    <string name="viewer_exit_fullscreen">退出全屏</string>
-    <string name="viewer_exit_fullscreen_fmt">退出全屏 · %1$s</string>
+    <string name="viewer_exit_fullscreen">退出应用全屏</string>
+    <string name="viewer_exit_fullscreen_fmt">退出应用全屏 · %1$s</string>
     <string name="viewer_connecting_tls">正在建立 TLS 加密连接…</string>
     <string name="viewer_back_home">返回主页</string>
     <string name="viewer_waiting_approval">等待对方设备点击「允许」…</string>
