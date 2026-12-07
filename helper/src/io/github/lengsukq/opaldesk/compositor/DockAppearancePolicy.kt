@@ -181,6 +181,11 @@ object DockAppearancePolicy {
         DockSizePreset.LARGE -> 1.18f
     }
 
+    // Numeric custom sizing selects STANDARD. Named presets own their scale, including
+    // older persisted values that already contain a preset multiplier.
+    fun effectiveScale(scale: Float, preset: DockSizePreset): Float =
+        clampScale(if (preset == DockSizePreset.STANDARD) scale else sizePresetScale(preset))
+
     fun effectiveGlassOpacity(baseOpacity: Float, glassStyle: DockGlassStyle): Float {
         val op = clampOpacity(baseOpacity)
         return when (glassStyle) {
@@ -248,7 +253,7 @@ object DockAppearancePolicy {
         if (!reservesBottomSpace(visible = visible, autoHide = autoHide, orbMode = orbMode)) {
             return DockEdgeInsetsDp()
         }
-        val combinedScale = clampScale(scale * sizePresetScale(sizePreset))
+        val combinedScale = effectiveScale(scale, sizePreset)
         val metrics = computeMetrics(combinedScale, isCompactWidth)
         val marginAdj = if (floatingStyle) 0f else metrics.bottomMarginDp
         val thickness = (metrics.estimatedTotalHeightDp - marginAdj + 2f).coerceAtLeast(44f)

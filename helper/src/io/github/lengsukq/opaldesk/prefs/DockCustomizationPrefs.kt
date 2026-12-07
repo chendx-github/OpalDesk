@@ -2,6 +2,7 @@ package io.github.lengsukq.opaldesk.prefs
 
 import android.content.Context
 import android.content.SharedPreferences
+import io.github.lengsukq.opaldesk.compositor.DockAppearancePolicy
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -46,12 +47,6 @@ data class DockCustomizationConfig(
     val orbVerticalFraction: Float = 0.72f,
     val orbOpacity: Float = 0.86f,
 ) {
-    fun toDockScale(): Float = when (sizePreset) {
-        DockSizePreset.COMPACT -> 0.84f
-        DockSizePreset.STANDARD -> 1.00f
-        DockSizePreset.LARGE -> 1.20f
-    }
-
     fun toDockOpacity(): Float = when (glassStyle) {
         DockGlassStyle.CLEAR -> 0.35f
         DockGlassStyle.BALANCED -> 0.65f
@@ -124,6 +119,16 @@ object DockCustomizationStore {
             _stateFlow.value = next
             writeToPrefs(prefs(context), next)
         }
+    }
+
+    fun selectSizePreset(context: Context, preset: DockSizePreset) {
+        AppPrefs.setDockScale(context, DockAppearancePolicy.DEFAULT_SCALE)
+        update(context) { it.copy(sizePreset = preset) }
+    }
+
+    fun setCustomScale(context: Context, scale: Float) {
+        AppPrefs.setDockScale(context, scale)
+        update(context) { it.copy(sizePreset = DockSizePreset.STANDARD) }
     }
 
     fun updateOrbPosition(

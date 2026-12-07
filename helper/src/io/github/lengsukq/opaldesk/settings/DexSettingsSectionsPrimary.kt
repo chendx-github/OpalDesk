@@ -28,6 +28,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.lengsukq.opaldesk.BridgeClient
 import io.github.lengsukq.opaldesk.compositor.WorkspaceUiState
+import io.github.lengsukq.opaldesk.compositor.DockAppearancePolicy
+import io.github.lengsukq.opaldesk.ui.OpalNumericControl
 import io.github.lengsukq.opaldesk.external.SlotResolutionPolicy
 import io.github.lengsukq.opaldesk.prefs.AppPrefs
 import io.github.lengsukq.opaldesk.prefs.DockCustomizationStore
@@ -366,25 +368,19 @@ internal fun DexDockSettingsSection(isZh: Boolean) {
         )
         OpalSegmentedRow(
             options = if (isZh) listOf("紧凑", "标准", "大号") else listOf("Compact", "Standard", "Large"),
-            selectedIndex = DockSizePreset.entries.indexOf(config.sizePreset).coerceAtLeast(1),
+            selectedIndex = DockSizePreset.entries.indexOf(config.sizePreset),
             onSelect = { idx ->
                 val preset = DockSizePreset.entries.getOrElse(idx) { DockSizePreset.STANDARD }
-                DockCustomizationStore.update(ctx) { it.copy(sizePreset = preset) }
-                AppPrefs.setDockScale(ctx, config.copy(sizePreset = preset).toDockScale())
+                DockCustomizationStore.selectSizePreset(ctx, preset)
             },
         )
         val dockScale by AppPrefs.dockScaleFlow.collectAsState()
-        val effectiveScale = io.github.lengsukq.opaldesk.compositor.DockAppearancePolicy.clampScale(
-            dockScale * io.github.lengsukq.opaldesk.compositor.DockAppearancePolicy.sizePresetScale(config.sizePreset))
-        io.github.lengsukq.opaldesk.ui.OpalNumericControl(
+        val effectiveScale = DockAppearancePolicy.effectiveScale(dockScale, config.sizePreset)
+        OpalNumericControl(
             value = effectiveScale,
-            range = io.github.lengsukq.opaldesk.compositor.DockAppearancePolicy.MIN_SCALE..
-                io.github.lengsukq.opaldesk.compositor.DockAppearancePolicy.MAX_SCALE,
-            defaultValue = 1f, suffix = "%", displayFactor = 100f, decimals = 1,
-            onCommit = {
-                DockCustomizationStore.update(ctx) { current -> current.copy(sizePreset = DockSizePreset.STANDARD) }
-                AppPrefs.setDockScale(ctx, it)
-            },
+            range = DockAppearancePolicy.MIN_SCALE..DockAppearancePolicy.MAX_SCALE,
+            defaultValue = DockAppearancePolicy.DEFAULT_SCALE, suffix = "%", displayFactor = 100f, decimals = 1,
+            onCommit = { DockCustomizationStore.setCustomScale(ctx, it) },
         )
         Spacer(Modifier.height(4.dp))
         OpalText(

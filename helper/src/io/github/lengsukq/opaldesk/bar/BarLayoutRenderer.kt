@@ -16,7 +16,13 @@ import androidx.compose.ui.unit.dp
 
 /** Keep regions bounded and independently scrollable, leaving room for protected trailing actions. */
 @Composable
-internal fun BarLayoutRenderer(layout: BarLayout, modifier: Modifier = Modifier, scrollable: Boolean = true, render: @Composable (String) -> Unit) {
+internal fun BarLayoutRenderer(
+    layout: BarLayout,
+    modifier: Modifier = Modifier,
+    scrollable: Boolean = true,
+    limitSideWidth: Boolean = true,
+    render: @Composable (String) -> Unit,
+) {
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val left = layout.visibleItems(BarRegion.LEFT)
         val center = layout.visibleItems(BarRegion.CENTER)
@@ -28,7 +34,7 @@ internal fun BarLayoutRenderer(layout: BarLayout, modifier: Modifier = Modifier,
         val centerScroll = rememberScrollState()
         val rightScroll = rememberScrollState()
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.widthIn(max = if (right.isEmpty() && center.isEmpty()) availableWidth else sideWidth).then(if (scrollable) Modifier.horizontalScroll(leftScroll) else Modifier.clipToBounds()),
+            Row(Modifier.widthIn(max = if (!limitSideWidth || (right.isEmpty() && center.isEmpty())) availableWidth else sideWidth).then(if (scrollable) Modifier.horizontalScroll(leftScroll) else Modifier.clipToBounds()),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 left.forEach { id -> key(id) { render(id) } }
             }
@@ -36,7 +42,7 @@ internal fun BarLayoutRenderer(layout: BarLayout, modifier: Modifier = Modifier,
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)) {
                 center.forEach { id -> key(id) { render(id) } }
             }
-            Row(Modifier.widthIn(max = if (left.isEmpty() && center.isEmpty()) availableWidth else sideWidth).then(if (scrollable) Modifier.horizontalScroll(rightScroll) else Modifier.clipToBounds()),
+            Row(Modifier.widthIn(max = if (!limitSideWidth || (left.isEmpty() && center.isEmpty())) availableWidth else sideWidth).then(if (scrollable) Modifier.horizontalScroll(rightScroll) else Modifier.clipToBounds()),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 right.forEach { id -> key(id) { render(id) } }
             }

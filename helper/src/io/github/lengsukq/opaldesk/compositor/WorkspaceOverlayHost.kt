@@ -171,7 +171,7 @@ internal fun BoxScope.WorkspaceOverlayHost(
         dockPosition = effectiveDockPos,
         dockInsets = dockEdgeInsets,
         dockPopoverReserveDp = DockAppearancePolicy.computeMetrics(
-            DockAppearancePolicy.clampScale(dockScale * DockAppearancePolicy.sizePresetScale(dockCustom.sizePreset)),
+            DockAppearancePolicy.effectiveScale(dockScale, dockCustom.sizePreset),
             isCompactWidth,
         ).estimatedTotalHeightDp + 8f,
     )

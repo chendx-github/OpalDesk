@@ -156,8 +156,7 @@ internal fun WorkspaceControlCenterHost(
             else DockCustomizationStore.update(ctx) { it.copy(autoHide = enabled) }
         },
         onSelectDockSizePreset = { preset ->
-            DockCustomizationStore.update(ctx) { it.copy(sizePreset = preset) }
-            AppPrefs.setDockScale(ctx, dockCustom.copy(sizePreset = preset).toDockScale())
+            DockCustomizationStore.selectSizePreset(ctx, preset)
         },
         onSelectDockGlassStyle = { style ->
             DockCustomizationStore.update(ctx) { it.copy(glassStyle = style) }

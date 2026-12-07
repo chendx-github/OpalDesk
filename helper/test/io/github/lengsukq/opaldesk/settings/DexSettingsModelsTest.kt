@@ -104,12 +104,12 @@ class DexSettingsModelsTest {
             listOf(DockSizePreset.COMPACT, DockSizePreset.STANDARD, DockSizePreset.LARGE),
             DockSizePreset.entries,
         )
-        val compactScale = DockCustomizationConfig(sizePreset = DockSizePreset.COMPACT).toDockScale()
-        val standardScale = DockCustomizationConfig(sizePreset = DockSizePreset.STANDARD).toDockScale()
-        val largeScale = DockCustomizationConfig(sizePreset = DockSizePreset.LARGE).toDockScale()
-        assertEquals(0.84f, compactScale, 0.0001f)
+        val compactScale = io.github.lengsukq.opaldesk.compositor.DockAppearancePolicy.sizePresetScale(DockSizePreset.COMPACT)
+        val standardScale = io.github.lengsukq.opaldesk.compositor.DockAppearancePolicy.sizePresetScale(DockSizePreset.STANDARD)
+        val largeScale = io.github.lengsukq.opaldesk.compositor.DockAppearancePolicy.sizePresetScale(DockSizePreset.LARGE)
+        assertEquals(0.85f, compactScale, 0.0001f)
         assertEquals(1.00f, standardScale, 0.0001f)
-        assertEquals(1.20f, largeScale, 0.0001f)
+        assertEquals(1.18f, largeScale, 0.0001f)
         assertTrue(compactScale < standardScale && standardScale < largeScale)
 
         assertEquals(

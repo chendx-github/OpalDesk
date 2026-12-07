@@ -197,7 +197,6 @@ fun CompositorWindowFrameNode(
     val frameWidthDp = with(density) { activeFrame.width.coerceAtLeast(220).toDp() }
     val frameHeightDp = with(density) { activeFrame.height.coerceAtLeast(220).toDp() }
     val headerHeightPx = if (isFullscreen) 0 else with(density) { CompositorGeometry.HEADER_HEIGHT_DP.dp.roundToPx() }
-    val showInlineDpi = WindowHeaderPolicy.showInlineDpi(frameWidthDp.value)
     val swapHeaderButtons by AppPrefs.swapWindowHeaderButtonsFlow.collectAsState()
     val barLayouts by BarLayoutStore.observe(ctx).collectAsState()
     val customHeader = barLayouts[BarKind.WINDOW] ?: BarComponentRegistry.default(BarKind.WINDOW, swapHeaderButtons)
@@ -467,7 +466,7 @@ fun CompositorWindowFrameNode(
                             }
                         }
                     }
-                    .padding(horizontal = 10.dp),
+                    .padding(horizontal = WindowHeaderPolicy.HORIZONTAL_PADDING_DP.dp),
             ) {
                 val pinnedIds by io.github.lengsukq.opaldesk.protocol.OpalWindowPinStore.pinnedIdsFlow.collectAsState()
                 val isPinned = pinnedIds.contains(window.windowId)
@@ -487,15 +486,21 @@ fun CompositorWindowFrameNode(
                 val backAction: () -> Unit = {
                     BridgeClient.sendWindowActionAsync(window.windowId, BridgeProtocol.WinAction.SEND_BACK)
                 }
+                val headerPlan = remember(customHeader, frameWidthDp, onOpenAppDpi != null, appIcon != null) {
+                    WindowHeaderPolicy.resolve(customHeader, frameWidthDp.value, onOpenAppDpi != null, appIcon != null)
+                }
                 val renderMore: @Composable () -> Unit = {
                     HeaderMoreButton(focused = window.focused) { anchor ->
                             val actions = buildList {
-                                    add(WindowHeaderAction(ctx.getString(io.github.lengsukq.opaldesk.R.string.window_action_close), icon = WindowMenuIcon.CLOSE, run = closeAction))
-                                    add(WindowHeaderAction(ctx.getString(io.github.lengsukq.opaldesk.R.string.window_action_minimize), icon = WindowMenuIcon.MINIMIZE, run = minimizeAction))
-                                    add(WindowHeaderAction(ctx.getString(io.github.lengsukq.opaldesk.R.string.taskbar_fullscreen), icon = WindowMenuIcon.MAXIMIZE, run = fullscreenAction))
-                                    add(WindowHeaderAction(ctx.getString(io.github.lengsukq.opaldesk.R.string.window_header_back), icon = WindowMenuIcon.BACK, run = backAction))
-                                if (onOpenAppDpi != null) {
-                                    add(WindowHeaderAction(ctx.getString(io.github.lengsukq.opaldesk.R.string.taskbar_ctx_custom_dpi), icon = WindowMenuIcon.DPI, run = onOpenAppDpi))
+                                val callbacks = buildMap<WindowHeaderCommand, () -> Unit> {
+                                    put(WindowHeaderCommand.CLOSE, closeAction)
+                                    put(WindowHeaderCommand.MINIMIZE, minimizeAction)
+                                    put(WindowHeaderCommand.FULLSCREEN, fullscreenAction)
+                                    put(WindowHeaderCommand.BACK, backAction)
+                                    if (onOpenAppDpi != null) put(WindowHeaderCommand.DPI, onOpenAppDpi)
+                                }
+                                headerPlan.overflowCommands(callbacks.keys).forEach { command ->
+                                    add(WindowHeaderAction(ctx.getString(command.labelRes), icon = command.icon, run = callbacks.getValue(command)))
                                 }
                                 add(WindowHeaderAction(ctx.getString(io.github.lengsukq.opaldesk.R.string.window_header_pin), selected = isPinned, icon = WindowMenuIcon.PIN) {
                                     io.github.lengsukq.opaldesk.protocol.OpalWindowPinStore.toggle(currentWin.windowId)
@@ -533,18 +538,17 @@ fun CompositorWindowFrameNode(
                         }
                 }
                 Box(Modifier.weight(1f)) {
-                    BarLayoutRenderer(customHeader, scrollable = false) { id ->
+                    BarLayoutRenderer(headerPlan.layout, scrollable = false, limitSideWidth = false) { id ->
                         when (id) {
-                            "close" -> MacTrafficLightButton(TrafficLightType.CLOSE, window.focused, onClick = closeAction)
-                            "minimize" -> MacTrafficLightButton(TrafficLightType.MINIMIZE, window.focused, onClick = minimizeAction)
-                            "fullscreen" -> MacTrafficLightButton(TrafficLightType.FULLSCREEN, window.focused, onClick = fullscreenAction)
-                            "back" -> HeaderSubtleIconButton(ChromeGlyph.BACK, window.focused, backAction)
-                            "icon" -> if (appIcon != null) io.github.lengsukq.opaldesk.ui.DesktopStyledAppIcon(
+                            BarComponentId.CLOSE -> MacTrafficLightButton(TrafficLightType.CLOSE, window.focused, onClick = closeAction)
+                            BarComponentId.MINIMIZE -> MacTrafficLightButton(TrafficLightType.MINIMIZE, window.focused, onClick = minimizeAction)
+                            BarComponentId.FULLSCREEN -> MacTrafficLightButton(TrafficLightType.FULLSCREEN, window.focused, onClick = fullscreenAction)
+                            BarComponentId.BACK -> HeaderSubtleIconButton(ChromeGlyph.BACK, window.focused, backAction)
+                            BarComponentId.ICON -> if (appIcon != null) io.github.lengsukq.opaldesk.ui.DesktopStyledAppIcon(
                                 bitmap = appIcon, preserveProfileBadge = window.isSecondaryProfile, contentDescription = window.title,
                                 modifier = Modifier.size(16.dp).clip(RoundedCornerShape(4.dp)),
                             )
-                            "title" -> Row(verticalAlignment = Alignment.CenterVertically) {
-                if (WindowHeaderPolicy.showTitle(frameWidthDp.value)) {
+                            BarComponentId.TITLE -> Row(Modifier.widthIn(max = headerPlan.titleWidthDp.dp), verticalAlignment = Alignment.CenterVertically) {
                     OpalText(
                         text = window.title,
                         fontSize = 12.5.sp,
@@ -576,15 +580,12 @@ fun CompositorWindowFrameNode(
                             )
                         }
                     }
-                }
                             }
-                            "dpi" -> if (onOpenAppDpi != null && showInlineDpi) HeaderDpiButton(window.focused, onOpenAppDpi)
-                            "more" -> Unit // Protected recovery menu is rendered outside the clipped region.
+                            BarComponentId.DPI -> if (onOpenAppDpi != null) HeaderDpiButton(window.focused, onOpenAppDpi)
+                            BarComponentId.MORE -> renderMore()
                         }
                     }
                 }
-                Spacer(Modifier.width(18.dp))
-                renderMore()
 
             }
 

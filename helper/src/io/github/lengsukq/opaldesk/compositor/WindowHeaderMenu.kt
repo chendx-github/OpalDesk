@@ -51,6 +51,13 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.lengsukq.opaldesk.R
+import io.github.lengsukq.opaldesk.bar.BarComponentId
+import io.github.lengsukq.opaldesk.bar.BarComponentRegistry
+import io.github.lengsukq.opaldesk.bar.BarKind
+import io.github.lengsukq.opaldesk.bar.BarLayout
+import io.github.lengsukq.opaldesk.bar.BarItem
+import io.github.lengsukq.opaldesk.bar.BarRegion
+import io.github.lengsukq.opaldesk.bar.BarZone
 import io.github.lengsukq.opaldesk.ui.OpalPalette
 import io.github.lengsukq.opaldesk.ui.ChromeGlyph
 import io.github.lengsukq.opaldesk.ui.OpalGlyphIcon
@@ -76,9 +83,76 @@ data class WindowHeaderMenuRequest(
     val actions: List<WindowHeaderAction>,
 )
 
+internal enum class WindowHeaderCommand(val id: String, val labelRes: Int, val icon: WindowMenuIcon, val widthDp: Float) {
+    CLOSE(BarComponentId.CLOSE, R.string.window_action_close, WindowMenuIcon.CLOSE, 22f),
+    MINIMIZE(BarComponentId.MINIMIZE, R.string.window_action_minimize, WindowMenuIcon.MINIMIZE, 22f),
+    FULLSCREEN(BarComponentId.FULLSCREEN, R.string.taskbar_fullscreen, WindowMenuIcon.MAXIMIZE, 22f),
+    BACK(BarComponentId.BACK, R.string.window_header_back, WindowMenuIcon.BACK, 24f),
+    DPI(BarComponentId.DPI, R.string.taskbar_ctx_custom_dpi, WindowMenuIcon.DPI, 28f);
+}
+
+internal data class WindowHeaderLayoutPlan(
+    val layout: BarLayout,
+    val titleWidthDp: Float,
+) {
+    fun overflowCommands(available: Set<WindowHeaderCommand>): List<WindowHeaderCommand> {
+        val visible = layout.visibleItems().toSet()
+        return WindowHeaderCommand.entries.filter { it in available && it.id !in visible }
+    }
+}
+
 internal object WindowHeaderPolicy {
+    const val HORIZONTAL_PADDING_DP = 10f
+    private const val DRAG_RESERVE_DP = 18f
+    private const val ITEM_SPACING_DP = 4f
+    private const val MORE_WIDTH_DP = 26f
+    private const val ICON_WIDTH_DP = 16f
+    private const val MIN_TITLE_WIDTH_DP = 32f
+
     fun showInlineDpi(widthDp: Float): Boolean = widthDp >= 300f
     fun showTitle(widthDp: Float): Boolean = widthDp >= 250f
+
+    fun resolve(
+        layout: BarLayout,
+        widthDp: Float,
+        dpiAvailable: Boolean,
+        iconAvailable: Boolean,
+    ): WindowHeaderLayoutPlan {
+        val clean = BarComponentRegistry.sanitize(BarKind.WINDOW, layout)
+        val visible = clean.visibleItems()
+        // Reserve the menu first, then admit fixed-size buttons. Keep space for dragging.
+        var remaining = (widthDp - HORIZONTAL_PADDING_DP * 2 - DRAG_RESERVE_DP -
+            MORE_WIDTH_DP - ITEM_SPACING_DP).coerceAtLeast(0f)
+        val admitted = mutableSetOf(BarComponentId.MORE)
+        val commands = WindowHeaderCommand.entries.associateBy { it.id }
+        visible.forEach { id ->
+            val width = when (id) {
+                BarComponentId.DPI -> if (dpiAvailable && showInlineDpi(widthDp)) commands.getValue(id).widthDp else null
+                BarComponentId.ICON -> if (iconAvailable) ICON_WIDTH_DP else null
+                else -> commands[id]?.widthDp
+            } ?: return@forEach
+            val required = width + ITEM_SPACING_DP
+            if (required <= remaining) {
+                admitted.add(id)
+                remaining -= required
+            }
+        }
+        val titleWidth = if (BarComponentId.TITLE in visible && showTitle(widthDp) &&
+            remaining >= MIN_TITLE_WIDTH_DP + ITEM_SPACING_DP) {
+            admitted.add(BarComponentId.TITLE)
+            remaining - ITEM_SPACING_DP
+        } else 0f
+        val zones = BarRegion.entries.associateWith { region ->
+            BarZone(items = clean.visibleItems(region).filter { it in admitted }.map(::BarItem))
+        }
+        var resolved = BarLayout(zones)
+        if (BarComponentId.MORE !in visible) {
+            resolved = resolved.changeZone(BarRegion.RIGHT) { zone ->
+                zone.copy(items = zone.items + BarItem(BarComponentId.MORE))
+            }
+        }
+        return WindowHeaderLayoutPlan(resolved, titleWidth)
+    }
 }
 
 /** The anchor is measured in the same root canvas coordinates used by other desktop menus. */

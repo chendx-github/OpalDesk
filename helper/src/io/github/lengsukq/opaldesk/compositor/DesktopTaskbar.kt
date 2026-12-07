@@ -198,8 +198,7 @@ fun DexMacTaskbar(
         }
     }
 
-    val presetScale = DockAppearancePolicy.sizePresetScale(dockCustom.sizePreset)
-    val requestedScale = DockAppearancePolicy.clampScale(dockScale * presetScale)
+    val requestedScale = DockAppearancePolicy.effectiveScale(dockScale, dockCustom.sizePreset)
     val screen = androidx.compose.ui.platform.LocalConfiguration.current
     val axisLength = if (dockCustom.position.isVertical && onCollapseToOrb == null)
         minOf(screen.screenHeightDp.toFloat(), 560f) else minOf(screen.screenWidthDp.toFloat(), 780f * maxOf(1f, requestedScale))
@@ -443,33 +442,28 @@ fun DexMacTaskbar(
                 }
 
             // Optional tools share bounded, lazy regions with app entries; keep recovery outside scrolling.
-            val required = buildList {
-                add("settings")
-                if (onCollapseToOrb != null) add("collapse")
-                if (stageMode) add("apps")
-                if (stageMode) add("expose")
-            }
-            fun available(id: String): Boolean = when (id) {
-                "shelf" -> onToggleFileShelf != null
-                "keyboard" -> onToggleSoftKeyboard != null
-                "tile" -> stageMode
-                "desktop" -> !stageMode
-                "collapse" -> onCollapseToOrb != null
-                "widgets" -> activeDockWidgets.isNotEmpty()
-                else -> true
+            val capabilities = DockCapabilities(
+                shelf = onToggleFileShelf != null,
+                keyboard = onToggleSoftKeyboard != null,
+                widgets = activeDockWidgets.isNotEmpty(),
+                canCollapse = onCollapseToOrb != null,
+                stageMode = stageMode,
+            )
+            val componentPlan = remember(customLayout, capabilities) {
+                DockComponentPolicy.resolve(customLayout, capabilities)
             }
             val explicit = BarComponentRegistry.explicitDockApps(customLayout)
             val pinnedKeys = dockPinnedPkgs.toSet()
             val appKeys = taskbarEntries.map { it.appKey }
             val appIndices = appKeys.withIndex().associate { it.value to it.index }
-            val regions = BarRegion.entries.map { region ->
-                customLayout.visibleItems(region).filter { it !in required && available(it) }.flatMap { id ->
-                    if (id == "pinned" || BarComponentRegistry.dockAppKey(id) != null) {
+            val regions = componentPlan.regions.map { ids ->
+                ids.flatMap { id ->
+                    if (id == BarComponentId.PINNED || BarComponentRegistry.dockAppKey(id) != null) {
                         BarComponentRegistry.dockAppsForItem(id, explicit, pinnedKeys, appKeys).map { key ->
                             DockLayoutEntry(BarComponentRegistry.dockAppId(key), id, metrics.appTileDp, appIndices.getValue(key))
                         }
                     } else listOf(DockLayoutEntry("component:$id", id,
-                        if (id == "widgets") {
+                        if (id == BarComponentId.WIDGETS) {
                             if (isVertical) (metrics.appTileDp*2.35f+10f).coerceIn(102f,136f)
                             else (metrics.appTileDp*2.75f+12f).coerceIn(124f,156f)
                         } else maxOf(metrics.leadBtnDp, metrics.navBtnDp, metrics.searchBtnDp)))
@@ -477,18 +471,18 @@ fun DexMacTaskbar(
             }
             val renderTool: @Composable (String) -> Unit = { id ->
                 when (id) {
-                    "apps" -> GlassDockButton(ChromeGlyph.APPS_GRID, showAppDrawer, leadBtnSize, onClick = onToggleAppDrawer)
-                    "search" -> GlassDockButton(ChromeGlyph.SEARCH, showSpotlight, searchBtnSize, onClick = onOpenSearch)
-                    "control" -> GlassDockSettingButton(showControlCenter, searchBtnSize, onClick = onToggleControlCenter)
-                    "settings" -> GlassDockButton(ChromeGlyph.CONSOLE, dexSettingsActive, navBtnSize, onClick = onToggleDexSettings)
-                    "shelf" -> if (onToggleFileShelf != null) GlassDockButton(ChromeGlyph.FILE_SHELF, showFileShelf, navBtnSize, onClick = onToggleFileShelf)
-                    "keyboard" -> if (onToggleSoftKeyboard != null) GlassDockButton(ChromeGlyph.KEYBOARD, imeActive, navBtnSize, onClick = onToggleSoftKeyboard)
-                    "notification" -> GlassDockNotificationButton(showNotificationCenter, unreadNotificationCount, navBtnSize, onClick = onToggleNotificationCenter)
-                    "tile" -> GlassDockButton(ChromeGlyph.TILE_LEFT, showTiling, navBtnSize, onClick = onToggleTiling)
-                    "desktop" -> GlassDockButton(ChromeGlyph.HOME_DESKTOP, false, navBtnSize, onClick = onShowDesktopToggle)
-                    "expose" -> GlassDockButton(if (stageMode) ChromeGlyph.HOME_DESKTOP else ChromeGlyph.EXPOSE, !stageMode && showExpose, navBtnSize, onClick = onToggleExpose)
-                    "collapse" -> if (onCollapseToOrb != null) GlassDockButton(ChromeGlyph.CHEVRON_DOWN, false, navBtnSize, onClick = onCollapseToOrb)
-                    "widgets" -> DockWidgetsStripHost(activeDockWidgets, isVertical, metrics.appTileDp, metrics.itemSpacingDp, onToggleControlCenter)
+                    BarComponentId.APPS -> GlassDockButton(ChromeGlyph.APPS_GRID, showAppDrawer, leadBtnSize, onClick = onToggleAppDrawer)
+                    BarComponentId.SEARCH -> GlassDockButton(ChromeGlyph.SEARCH, showSpotlight, searchBtnSize, onClick = onOpenSearch)
+                    BarComponentId.CONTROL -> GlassDockSettingButton(showControlCenter, searchBtnSize, onClick = onToggleControlCenter)
+                    BarComponentId.SETTINGS -> GlassDockButton(ChromeGlyph.CONSOLE, dexSettingsActive, navBtnSize, onClick = onToggleDexSettings)
+                    BarComponentId.SHELF -> if (onToggleFileShelf != null) GlassDockButton(ChromeGlyph.FILE_SHELF, showFileShelf, navBtnSize, onClick = onToggleFileShelf)
+                    BarComponentId.KEYBOARD -> if (onToggleSoftKeyboard != null) GlassDockButton(ChromeGlyph.KEYBOARD, imeActive, navBtnSize, onClick = onToggleSoftKeyboard)
+                    BarComponentId.NOTIFICATION -> GlassDockNotificationButton(showNotificationCenter, unreadNotificationCount, navBtnSize, onClick = onToggleNotificationCenter)
+                    BarComponentId.TILE -> GlassDockButton(ChromeGlyph.TILE_LEFT, showTiling, navBtnSize, onClick = onToggleTiling)
+                    BarComponentId.DESKTOP -> GlassDockButton(ChromeGlyph.HOME_DESKTOP, false, navBtnSize, onClick = onShowDesktopToggle)
+                    BarComponentId.EXPOSE -> GlassDockButton(if (stageMode) ChromeGlyph.HOME_DESKTOP else ChromeGlyph.EXPOSE, !stageMode && showExpose, navBtnSize, onClick = onToggleExpose)
+                    BarComponentId.COLLAPSE -> if (onCollapseToOrb != null) GlassDockButton(ChromeGlyph.CHEVRON_DOWN, false, navBtnSize, onClick = onCollapseToOrb)
+                    BarComponentId.WIDGETS -> DockWidgetsStripHost(activeDockWidgets, isVertical, metrics.appTileDp, metrics.itemSpacingDp, onToggleControlCenter)
                 }
             }
             val renderEntry: @Composable (DockLayoutEntry, Modifier) -> Unit = { entry, animation ->
@@ -503,14 +497,14 @@ fun DexMacTaskbar(
                     .then(dockSurfaceModifier).padding(horizontal = vPadDp, vertical = hPadDp),
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(metrics.itemSpacingDp.dp)) {
                     DockLayoutRenderer(regions, true, metrics.itemSpacingDp.dp, Modifier.weight(1f, fill = false), renderEntry)
-                    required.forEach { renderTool(it) }
+                    componentPlan.recovery.forEach { renderTool(it) }
                 }
             } else {
                 Row(Modifier.then(if (isFloating) Modifier.widthIn(max = metrics.maxWidthDp.dp) else Modifier.fillMaxWidth())
                     .then(dockSurfaceModifier).padding(horizontal = hPadDp, vertical = vPadDp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(metrics.itemSpacingDp.dp)) {
                     DockLayoutRenderer(regions, false, metrics.itemSpacingDp.dp, Modifier.weight(1f, fill = false), renderEntry)
-                    required.forEach { renderTool(it) }
+                    componentPlan.recovery.forEach { renderTool(it) }
                 }
             }
         }

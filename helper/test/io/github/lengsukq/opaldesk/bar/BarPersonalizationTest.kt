@@ -9,7 +9,31 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class BarPersonalizationTest {
+    @Test fun dockRecoveryDoesNotOverrideVisibleComponentPlacement() {
+        val dock = BarComponentRegistry.default(BarKind.DOCK)
+        val stage = DockCapabilities(true, true, true, true, true)
+        val desktop = stage.copy(canCollapse = false, stageMode = false)
+        assertTrue(DockComponentPolicy.resolve(dock, stage).recovery.isEmpty())
+        val withoutSettings = dock.remove("settings")
+        assertTrue(DockComponentPolicy.resolve(withoutSettings, desktop).recovery.isEmpty())
+        assertEquals(listOf("settings"), DockComponentPolicy.resolve(withoutSettings.remove("control"), desktop).recovery)
+        assertEquals(listOf("collapse", "apps", "expose"),
+            DockComponentPolicy.resolve(dock.remove("collapse").remove("apps").remove("expose"), stage).recovery)
+    }
+
     @Test fun hiddenItemsAndRegionsRetainTheirOrder() {
+        val dock = BarComponentRegistry.default(BarKind.DOCK)
+            .move("tile", BarRegion.LEFT, 0)
+            .setItemVisible("notification", false)
+            .changeZone(BarRegion.CENTER) { it.copy(visible = false) }
+        val desktop = DockCapabilities(shelf = false, keyboard = false, widgets = false, canCollapse = false, stageMode = false)
+        val plan = DockComponentPolicy.resolve(dock, desktop)
+        assertEquals("tile", plan.regions.first().first())
+        assertTrue(plan.regions[BarRegion.CENTER.ordinal].isEmpty())
+        assertTrue(plan.orderedItems.none { it in setOf("notification", "shelf", "keyboard", "widgets", "collapse") })
+        assertEquals(plan.orderedItems.distinct(), plan.orderedItems)
+        assertFalse("desktop" in DockComponentPolicy.resolve(dock, desktop.copy(stageMode = true)).orderedItems)
+
         val original = BarComponentRegistry.default(BarKind.TOP)
         val hidden = original.setItemVisible("brand", false).move("brand", BarRegion.RIGHT, 1)
         assertFalse("brand" in hidden.visibleItems())
