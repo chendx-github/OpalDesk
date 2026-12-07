@@ -65,6 +65,7 @@ class QuickActionActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (io.github.lengsukq.opaldesk.UnsupportedPlatformGuard.stopIfUnsupported(this)) return
         OpalLogStore.init(applicationContext)
         BridgeClient.bindAppContext(applicationContext)
 

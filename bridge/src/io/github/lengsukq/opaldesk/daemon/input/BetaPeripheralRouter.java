@@ -87,6 +87,7 @@ public final class BetaPeripheralRouter {
     private boolean displayListening;
     private boolean journalBlocked;
     private long lastGeneration = -1L;
+    private String lastDiagnostic = "";
 
     private final InputManager.InputDeviceListener inputListener = new InputManager.InputDeviceListener() {
         @Override public void onInputDeviceAdded(int id) { requestRefresh(); }
@@ -138,6 +139,7 @@ public final class BetaPeripheralRouter {
         sessionActive = active;
         if (!requested) {
             enabled = false;
+            lastDiagnostic = "";
             failures.clear();
             beginReleaseAll();
             retryCleanup();
@@ -148,6 +150,9 @@ public final class BetaPeripheralRouter {
             if (!bindings.isEmpty()) retryCleanup();
             if (journalBlocked || !bindings.isEmpty() || !association.isReady()
                     || journal == null || !hasVerificationApi() || !association.supportsDescriptorAssociation()) {
+                System.out.println("OPALDESK_BETA_PERIPHERAL_UNAVAILABLE journalBlocked=" + journalBlocked
+                        + " pending=" + bindings.size() + " nativeReady=" + association.isReady()
+                        + " verification=" + hasVerificationApi() + " descriptorApi=" + association.supportsDescriptorAssociation());
                 publishStatus();
                 return false;
             }
@@ -304,6 +309,21 @@ public final class BetaPeripheralRouter {
             if (devices.conflicts.contains(entry.getKey())) continue;
             int target = BetaPeripheralPolicy.target(kind(entry.getValue()), true, outerId, focusedId);
             if (target > 0) targets.put(entry.getKey(), target);
+        }
+        // Log only changed observations while opted in; no raw coordinates, serials or descriptors.
+        StringBuilder diagnostic = new StringBuilder("outer=").append(outerId).append(" focus=").append(focusedId);
+        devices.all.values().stream().filter(d -> d.isExternal() && !d.isVirtual())
+                .sorted(java.util.Comparator.comparingInt(InputDevice::getId)).forEach(d -> {
+                    diagnostic.append(" [id=").append(d.getId()).append(" src=0x")
+                            .append(Integer.toHexString(d.getSources())).append(" type=").append(kind(d))
+                            .append(" associated=").append(associatedDisplay(d)).append(" desired=")
+                            .append(targets.get(d.getDescriptor())).append(" duplicate=")
+                            .append(devices.conflicts.contains(d.getDescriptor())).append("]");
+                });
+        String snapshot = diagnostic.toString();
+        if (!snapshot.equals(lastDiagnostic)) {
+            lastDiagnostic = snapshot;
+            System.out.println("OPALDESK_BETA_PERIPHERAL_SCAN " + snapshot);
         }
         return targets;
     }

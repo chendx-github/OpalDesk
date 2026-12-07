@@ -64,6 +64,7 @@ internal object DexSettingsSearchIndex {
         DexSettingResult(DexSettingsCategory.INPUT_IME, "键鼠映射", "Key & Mouse Bindings"),
         DexSettingResult(DexSettingsCategory.INPUT_IME, "触控板与指针灵敏度", "Trackpad & Pointer Speed"),
         DexSettingResult(DexSettingsCategory.INPUT_IME, "外接鼠标默认目标屏", "Default Mouse Target"),
+        DexSettingResult(DexSettingsCategory.INPUT_IME, "数位板与手柄锁定（Beta）", "Tablet & Gamepad Lock (Beta)"),
         DexSettingResult(DexSettingsCategory.INPUT_IME, "全局快捷键", "Global Shortcuts"),
         DexSettingResult(DexSettingsCategory.INPUT_IME, "桌面触控手势", "Desktop touch gestures"),
         DexSettingResult(DexSettingsCategory.INPUT_IME, "启用多指手势", "Enable multi-touch gestures"),

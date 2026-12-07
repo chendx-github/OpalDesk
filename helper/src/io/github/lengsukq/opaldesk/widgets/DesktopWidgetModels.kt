@@ -356,6 +356,12 @@ object DesktopWidgetGridMath {
     const val PORTRAIT_MIN_GRID_ROWS = 7
     const val PORTRAIT_DEFAULT_GRID_ROWS = 8
 
+    /** Maintain space for shortcut icon, caption and padding after a short viewport resize. */
+    fun landscapeCellHeight(availableHeight: Float, minimumShortcutHeight: Float, hasShortcuts: Boolean): Float {
+        val naturalHeight = availableHeight.coerceAtLeast(1f) / DEFAULT_GRID_ROWS
+        return if (hasShortcuts) maxOf(naturalHeight, minimumShortcutHeight) else naturalHeight
+    }
+
     fun clampInstance(
         instance: DesktopWidgetInstance,
         gridCols: Int = DEFAULT_GRID_COLS,

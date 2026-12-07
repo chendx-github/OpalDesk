@@ -192,9 +192,11 @@ fun DesktopWidgetHostLayer(
             val maxCellH = with(density) { 104.dp.toPx() }
             (cellW * 1.04f).coerceIn(minCellH, maxCellH)
         } else {
-            availableGridHeightPx / DesktopWidgetGridMath.DEFAULT_GRID_ROWS.toFloat()
+            val minimumShortcutHeight = with(density) { 84.dp.toPx() + (10.5.sp.toPx() - 10.5.dp.toPx()).coerceAtLeast(0f) }
+            DesktopWidgetGridMath.landscapeCellHeight(availableGridHeightPx, minimumShortcutHeight, desktopShortcuts.isNotEmpty())
         }
-        val hasLandscapeOverflow = !isPortraitCompact && contentRows > baseGridRows
+        val hasLandscapeOverflow = !isPortraitCompact && (contentRows > baseGridRows ||
+            contentRows * cellH > availableGridHeightPx + 1f)
         androidx.compose.runtime.SideEffect {
             SystemWidgetHost.recordGridMetrics(ctx, with(density) { cellW.toDp().value }, with(density) { cellH.toDp().value }, gridCols)
         }

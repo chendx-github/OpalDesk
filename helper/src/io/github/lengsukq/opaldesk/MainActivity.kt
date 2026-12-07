@@ -102,6 +102,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (UnsupportedPlatformGuard.stopIfUnsupported(this)) return
         OpalLogStore.init(applicationContext)
         io.github.lengsukq.opaldesk.prefs.ProfileConfigStore.hydrate(applicationContext)
         BridgeClient.bindAppContext(applicationContext)
@@ -195,6 +196,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (!UnsupportedPlatformGuard.isSupported(Build.VERSION.SDK_INT)) return
         BridgeClient.requestBinder(this)
         io.github.lengsukq.opaldesk.notifications.OpalNotificationStore.refreshAccessState(this)
         io.github.lengsukq.opaldesk.notifications.OpalCallControlBridge.syncEnabledState(this)
