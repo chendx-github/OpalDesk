@@ -64,6 +64,40 @@ internal fun BridgeClient.refreshRemoteStatusImpl(requireFresh: Boolean = false)
     } ?: if (requireFresh) RemoteStreamStatus() else _remoteStatusFlow.value
 }
 
+internal fun BridgeClient.notifyHostBlackoutDismissedAsyncImpl(token: String) {
+    ioExec.execute {
+        val svc = getService() ?: return@execute
+        transact(svc, BridgeProtocol.Tx.HOST_BLACKOUT_DISMISSED, oneway = false, writeArgs = { d ->
+            d.writeString(token)
+        }) { it.readInt() }
+        refreshStatus()
+    }
+}
+
+internal fun BridgeClient.setPseudoBlackoutModeAsyncImpl(ctx: Context?, enabled: Boolean) {
+    bindAppContext(ctx)
+    io.github.lengsukq.opaldesk.prefs.CastAndCompanionPrefs.setPseudoBlackoutMode(ctx, enabled)
+    ioExec.execute {
+        val svc = getService() ?: return@execute
+        transact(svc, BridgeProtocol.Tx.SET_PSEUDO_BLACKOUT_MODE, oneway = false, writeArgs = { d ->
+            d.writeInt(if (enabled) 1 else 0)
+        }) { it.readInt() }
+    }
+}
+
+internal fun BridgeClient.setCastAudioBitrateAsyncImpl(ctx: Context?, bitrate: Int) {
+    bindAppContext(ctx)
+    val prefs = io.github.lengsukq.opaldesk.prefs.CastAndCompanionPrefs
+    prefs.setCastAudioBitrate(ctx, bitrate)
+    val normalized = prefs.castAudioBitrateFlow.value
+    ioExec.execute {
+        val svc = getService() ?: return@execute
+        transact(svc, BridgeProtocol.Tx.SET_CAST_AUDIO_BITRATE, oneway = false, writeArgs = { d ->
+            d.writeInt(normalized)
+        }) { it.readInt() }
+    }
+}
+
 private fun BridgeClient.maybeAutoApplyCustomResolutionToRemote(st: RemoteStreamStatus) {
     if (!st.hasActiveDesktopCast || st.desktopDisplayId <= 0) {
         lastAutoResAppliedRemoteDisplayId = -1
@@ -311,6 +345,13 @@ internal fun BridgeClient.setAudioRouteModeAsyncImpl(
 }
 
 internal fun BridgeClient.syncAudioPrefsOnConnectSync(svc: IBinder, ctx: Context) {
+    AppPrefs.hydrateFlows(ctx)
+    transact(svc, BridgeProtocol.Tx.SET_CAST_AUDIO_BITRATE, oneway = false, writeArgs = { d ->
+        d.writeInt(io.github.lengsukq.opaldesk.prefs.CastAndCompanionPrefs.castAudioBitrateFlow.value)
+    }) { it.readInt() }
+    transact(svc, BridgeProtocol.Tx.SET_PSEUDO_BLACKOUT_MODE, oneway = false, writeArgs = { d ->
+        d.writeInt(if (io.github.lengsukq.opaldesk.prefs.CastAndCompanionPrefs.pseudoBlackoutFlow.value) 1 else 0)
+    }) { it.readInt() }
     val audioMode = AppPrefs.getAudioRouteMode(ctx)
     transact(svc, BridgeProtocol.Tx.SET_AUDIO_ROUTE_MODE, oneway = false, writeArgs = { d ->
         d.writeInt(audioMode)

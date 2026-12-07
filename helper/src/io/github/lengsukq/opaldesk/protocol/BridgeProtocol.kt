@@ -32,6 +32,7 @@ object BridgeProtocol {
     const val PROVIDER_METHOD_MEDIA_ACTION = "mediaAction"
     const val PROVIDER_METHOD_CALL_ACTION = "callAction"
     const val PROVIDER_METHOD_INPUT_ACTION = "inputAction"
+    const val PROVIDER_METHOD_HOST_BLACKOUT = "hostBlackout"
 
     const val EXTRA_CALLBACK_BINDER = "cb"
     const val EXTRA_PROC_TOKEN = "proc"
@@ -93,6 +94,9 @@ object BridgeProtocol {
         const val GET_ADVANCED_CONFIG_STATE = 42
         const val SET_REMOTE_MEDIA_CONFIG = 43
         const val SET_AUDIO_ROUTE_MODE = 44
+        const val SET_CAST_AUDIO_BITRATE = 80
+        const val SET_PSEUDO_BLACKOUT_MODE = 81
+        const val HOST_BLACKOUT_DISMISSED = 82
         const val SET_BETA_PERIPHERAL_LOCK = 83
         const val GET_BETA_PERIPHERAL_STATE = 84
         const val LAUNCH_EXTERNAL_DESKTOP = 45

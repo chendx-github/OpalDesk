@@ -41,6 +41,26 @@ public final class AudioStreamCapturer {
     public static final int SAMPLE_RATE = 48_000;
     public static final int CHANNELS = 2;
     public static final int AAC_BITRATE = 256_000;
+    public static int normalizeBitrate(int bitrate) {
+        return bitrate == 128_000 || bitrate == 320_000 ? bitrate : AAC_BITRATE;
+    }
+
+    private static MediaCodec startEncoder(int bitrate) throws java.io.IOException {
+        MediaCodec codec = MediaCodec.createEncoderByType(MIME_AAC);
+        try {
+            MediaFormat fmt = MediaFormat.createAudioFormat(MIME_AAC, SAMPLE_RATE, CHANNELS);
+            fmt.setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC);
+            fmt.setInteger(MediaFormat.KEY_BIT_RATE, bitrate);
+            fmt.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 16_384);
+            codec.configure(fmt, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
+            codec.start();
+            System.out.println("OPALDESK_AUDIO_ENCODER_BITRATE bitrate=" + bitrate);
+            return codec;
+        } catch (RuntimeException failure) {
+            try { codec.release(); } catch (RuntimeException ignored) {}
+            throw failure;
+        }
+    }
     private static final String MIME_AAC = "audio/mp4a-latm";
     // Standard 2-byte AudioSpecificConfig: AAC-LC (2), 48kHz (idx 3), stereo (2) -> 0x11 0x90
     private static final byte[] FALLBACK_AAC_LC_48K_STEREO_ASC = new byte[]{0x11, (byte) 0x90};
@@ -62,6 +82,7 @@ public final class AudioStreamCapturer {
 
     private final Context ctx;
     private final AudioListener listener;
+    private final int requestedBitrate;
     private final Object lock = new Object();
     private final Object dtxWakeLock = new Object();
     private final AudioSilenceGate silenceGate = new AudioSilenceGate();
@@ -83,8 +104,13 @@ public final class AudioStreamCapturer {
     private Thread drainThread;
 
     public AudioStreamCapturer(Context ctx, AudioListener listener) {
+        this(ctx, listener, AAC_BITRATE);
+    }
+
+    public AudioStreamCapturer(Context ctx, AudioListener listener, int bitrate) {
         this.ctx = ctx;
         this.listener = listener;
+        this.requestedBitrate = normalizeBitrate(bitrate);
     }
 
     private static final int NOTIFY_NONE = 0;
@@ -223,19 +249,18 @@ public final class AudioStreamCapturer {
                 return false;
             }
 
-            enc = MediaCodec.createEncoderByType(MIME_AAC);
-            MediaFormat fmt = MediaFormat.createAudioFormat(MIME_AAC, SAMPLE_RATE, CHANNELS);
-            fmt.setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC);
-            fmt.setInteger(MediaFormat.KEY_BIT_RATE, AAC_BITRATE);
-            fmt.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 16_384);
-            enc.configure(fmt, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
+            try {
+                enc = startEncoder(requestedBitrate);
+            } catch (Exception failure) {
+                if (requestedBitrate == AAC_BITRATE) throw failure;
+                System.err.println("OPALDESK_AUDIO_BITRATE_FALLBACK requested=" + requestedBitrate);
+                enc = startEncoder(AAC_BITRATE);
+            }
 
             rec.startRecording();
             if (rec.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING) {
                 throw new IllegalStateException("AudioRecord did not enter RECORDSTATE_RECORDING");
             }
-            enc.start();
-
             this.audioRecord = rec;
             this.encoder = enc;
             this.splitPolicyActive = usingSplitPolicy;

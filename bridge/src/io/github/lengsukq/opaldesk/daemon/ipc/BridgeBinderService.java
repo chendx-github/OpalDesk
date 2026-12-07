@@ -142,6 +142,21 @@ public final class BridgeBinderService extends Binder {
                 }
                 return true;
             }
+            case BridgeProtocol.TX_HOST_BLACKOUT_DISMISSED: {
+                boolean ok = services != null && services.notifyHostBlackoutDismissed(data.readString());
+                if (reply != null) reply.writeInt(ok ? 1 : 0);
+                return true;
+            }
+            case BridgeProtocol.TX_SET_PSEUDO_BLACKOUT_MODE: {
+                config.setPseudoBlackoutPreferred(data.readInt() != 0);
+                if (reply != null) reply.writeInt(1);
+                return true;
+            }
+            case BridgeProtocol.TX_SET_CAST_AUDIO_BITRATE: {
+                config.setCastAudioBitrate(data.readInt());
+                if (reply != null) reply.writeInt(1);
+                return true;
+            }
             case BridgeProtocol.TX_RELEASE_LOCAL_INPUT: {
                 boolean keysOnly = data.dataAvail() >= 4 && data.readInt() != 0;
                 if (keysOnly) inputRouter.releaseAllHeldKeys();

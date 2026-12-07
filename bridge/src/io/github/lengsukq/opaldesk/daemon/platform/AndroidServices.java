@@ -234,6 +234,15 @@ public final class AndroidServices {
 
     public boolean isHostScreenOff() { return displayPowerHelper.isHostScreenOff(); }
     public boolean setPrimaryPhysicalDisplayPower(boolean screenOn) { return displayPowerHelper.setPrimaryPhysicalDisplayPower(screenOn); }
+    public void configurePseudoBlackout(java.util.function.BooleanSupplier preferred,
+            java.util.function.BooleanSupplier allowed, HostScreenBlackOverlay overlay) {
+        displayPowerHelper.configurePseudoBlackout(preferred, allowed, overlay);
+    }
+    public boolean beginMirrorCapture() { return displayPowerHelper.beginMirrorCapture(); }
+    public void endMirrorCapture() { displayPowerHelper.endMirrorCapture(); }
+    public boolean notifyHostBlackoutDismissed(String token) {
+        return displayPowerHelper.notifyHostBlackoutDismissed(token);
+    }
     public void setHostScreenPowerChangeListener(java.util.function.Consumer<Boolean> listener) {
         displayPowerHelper.setHostScreenPowerChangeListener(listener);
     }

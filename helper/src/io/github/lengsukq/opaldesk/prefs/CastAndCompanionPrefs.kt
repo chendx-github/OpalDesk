@@ -38,6 +38,13 @@ internal object CastAndCompanionPrefs {
     private const val KEY_BLE_NEARBY_ENABLED = "ble_nearby_enabled_v1"
     private const val KEY_LANGUAGE_PREF = "app_language_pref_v1"
     private const val KEY_CAST_BITRATE_KBPS = "cast_bitrate_kbps_v1"
+    private const val KEY_CAST_AUDIO_BITRATE = "cast_audio_bitrate_v1"
+    private const val KEY_PSEUDO_BLACKOUT_MODE = "pseudo_blackout_mode_v1"
+    private val _pseudoBlackoutFlow = MutableStateFlow(false)
+    val pseudoBlackoutFlow = _pseudoBlackoutFlow.asStateFlow()
+    val castAudioBitrates = listOf(128_000, 256_000, 320_000)
+    private val _castAudioBitrateFlow = MutableStateFlow(256_000)
+    val castAudioBitrateFlow = _castAudioBitrateFlow.asStateFlow()
 
     val CAST_BITRATE_PRESETS_KBPS: IntArray = intArrayOf(0, 8_000, 16_000, 24_000, 36_000, 50_000, 80_000, 100_000)
 
@@ -86,6 +93,8 @@ internal object CastAndCompanionPrefs {
     val castBitrateKbpsFlow: StateFlow<Int> = _castBitrateKbpsFlow.asStateFlow()
 
     fun hydrate(p: SharedPreferences) {
+        _pseudoBlackoutFlow.value = p.getBoolean(KEY_PSEUDO_BLACKOUT_MODE, false)
+        _castAudioBitrateFlow.value = normalizeAudioBitrate(p.getInt(KEY_CAST_AUDIO_BITRATE, 256_000))
         _sortAppsByUsageFlow.value = p.getBoolean(KEY_SORT_APPS_BY_USAGE, true)
         _appLaunchCountsFlow.value = parseLaunchCounts(p.getString(KEY_APP_LAUNCH_COUNTS, null))
         _autoCheckUpdateFlow.value = p.getBoolean(KEY_AUTO_CHECK_UPDATE, true)
@@ -112,8 +121,21 @@ internal object CastAndCompanionPrefs {
         _castBitrateKbpsFlow.value = normalizeCastBitrateKbps(p.getInt(KEY_CAST_BITRATE_KBPS, 0))
     }
 
+    fun setPseudoBlackoutMode(ctx: Context?, enabled: Boolean) {
+        AppPrefs.sharedPrefs(ctx)?.edit()?.putBoolean(KEY_PSEUDO_BLACKOUT_MODE, enabled)?.apply()
+        _pseudoBlackoutFlow.value = enabled
+    }
+
     fun normalizeCastBitrateKbps(raw: Int): Int =
         if (raw <= 0) 0 else CAST_BITRATE_PRESETS_KBPS.firstOrNull { it == raw } ?: raw.coerceIn(2_500, 100_000)
+
+    private fun normalizeAudioBitrate(raw: Int): Int = if (raw in castAudioBitrates) raw else 256_000
+
+    fun setCastAudioBitrate(ctx: Context?, bitrate: Int) {
+        val value = normalizeAudioBitrate(bitrate)
+        AppPrefs.sharedPrefs(ctx)?.edit()?.putInt(KEY_CAST_AUDIO_BITRATE, value)?.apply()
+        _castAudioBitrateFlow.value = value
+    }
 
     fun formatBitrateLabel(kbps: Int): String =
         if (kbps <= 0) "自动" else "${kbps / 1000} Mbps"

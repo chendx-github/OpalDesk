@@ -45,6 +45,7 @@ class BridgeProvider : ContentProvider() {
             BridgeProtocol.PROVIDER_METHOD_MEDIA_ACTION -> handleMediaAction(extras)
             BridgeProtocol.PROVIDER_METHOD_CALL_ACTION -> handleCallAction(extras)
             BridgeProtocol.PROVIDER_METHOD_INPUT_ACTION -> handleInputAction(extras)
+            BridgeProtocol.PROVIDER_METHOD_HOST_BLACKOUT -> HostBlackoutSession.handle(extras)
             else -> Bundle()
         }
     }

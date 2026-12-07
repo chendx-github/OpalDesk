@@ -100,6 +100,26 @@ public final class DaemonConfig {
         }
     }
 
+    public boolean isPseudoBlackoutPreferred() {
+        synchronized (lock) { return pseudoBlackoutPreferred; }
+    }
+
+    public void setPseudoBlackoutPreferred(boolean preferred) {
+        synchronized (lock) { pseudoBlackoutPreferred = preferred; }
+        saveMainConf();
+    }
+
+    public int getCastAudioBitrate() {
+        synchronized (lock) { return castAudioBitrate; }
+    }
+
+    public void setCastAudioBitrate(int bitrate) {
+        synchronized (lock) {
+            castAudioBitrate = io.github.lengsukq.opaldesk.daemon.audio.AudioStreamCapturer.normalizeBitrate(bitrate);
+        }
+        saveMainConf();
+    }
+
     public int resolveEffectiveWindowScalePct(String pkg) {
         synchronized (lock) {
             Integer perApp = appCustomDpis.get(pkg);
@@ -196,6 +216,8 @@ public final class DaemonConfig {
     private boolean remoteMicEnabled = false;
     private boolean remoteCameraEnabled = false;
     private int audioRouteMode = BridgeProtocol.AUDIO_ROUTE_SPLIT_BY_APP;
+    private int castAudioBitrate = 256_000;
+    private boolean pseudoBlackoutPreferred;
     private boolean forcePhoneSpeaker = false;
     private boolean preferLocalAudio = false;
     private int dexImeDisplayMode = BridgeProtocol.DEX_IME_DISPLAY_AUTO;
@@ -815,6 +837,12 @@ public final class DaemonConfig {
                     int mode = Integer.parseInt(parts[15].trim());
                     if (mode >= 0 && mode <= 2) resourceMode = mode;
                 }
+                if (parts.length >= 17) {
+                    castAudioBitrate = io.github.lengsukq.opaldesk.daemon.audio.AudioStreamCapturer.normalizeBitrate(Integer.parseInt(parts[16].trim()));
+                }
+                if (parts.length >= 18) {
+                    pseudoBlackoutPreferred = "1".equals(parts[17].trim());
+                }
             }
         } catch (IOException | NumberFormatException e) {
             System.err.println("OPALDESK_CONF_LOAD_WARN: " + e.getMessage());
@@ -834,7 +862,7 @@ public final class DaemonConfig {
                         + audioRouteMode + ","
                         + windowSupersampleMode + ","
                         + (forcePhoneSpeaker ? 1 : 0) + "," + (preferLocalAudio ? 1 : 0) + ","
-                        + resourceMode + "\n";
+                        + resourceMode + "," + castAudioBitrate + "," + (pseudoBlackoutPreferred ? 1 : 0) + "\n";
             }
             try {
                 AtomicFiles.writeAtomicUtf8(confFile, content, AtomicFiles.MODE_OWNER_RW);

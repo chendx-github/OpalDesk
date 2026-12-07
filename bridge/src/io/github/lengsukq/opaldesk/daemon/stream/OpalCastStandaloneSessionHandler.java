@@ -228,6 +228,20 @@ final class OpalCastStandaloneSessionHandler {
     }
 
     void setupSession(int sessionId, int sinkType, OpalCastProtocol.HelloMsg hello) {
+        boolean mirror = hello != null && !hello.isStandaloneApp() && !hello.isCompanion()
+                && !hello.isAppCatalog() && hello.displayMode == OpalCastProtocol.DISPLAY_MODE_MIRROR;
+        if (mirror && !services.beginMirrorCapture()) {
+            server.disconnectSession(sessionId, "host_blackout_restore_failed");
+            return;
+        }
+        try {
+            setupSessionInternal(sessionId, sinkType, hello);
+        } finally {
+            if (mirror) services.endMirrorCapture();
+        }
+    }
+
+    private void setupSessionInternal(int sessionId, int sinkType, OpalCastProtocol.HelloMsg hello) {
         if (!callbacks.isSessionStillAlive(sessionId)) {
             return;
         }

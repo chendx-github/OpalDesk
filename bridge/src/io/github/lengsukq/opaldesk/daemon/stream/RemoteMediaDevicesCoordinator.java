@@ -221,7 +221,7 @@ final class RemoteMediaDevicesCoordinator {
                 System.out.println("OPALDESK_REMOTE_AUDIO_STATE active=" + active + " owner=" + ownerAfter);
                 if (current) notifyAudioStateChanged();
             }
-        });
+        }, config.getCastAudioBitrate());
         holder[0] = cap;
         synchronized (audioLock) {
             this.audioOwnerSessionId = ownerSessionId;

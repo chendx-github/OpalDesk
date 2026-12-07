@@ -39,6 +39,7 @@ public final class BridgeProtocol {
     public static final String PROVIDER_METHOD_MEDIA_ACTION = "mediaAction";
     public static final String PROVIDER_METHOD_CALL_ACTION = "callAction";
     public static final String PROVIDER_METHOD_INPUT_ACTION = "inputAction";
+    public static final String PROVIDER_METHOD_HOST_BLACKOUT = "hostBlackout";
 
     public static final String EXTRA_SYNC_SCENE_JSON = "sceneJson";
     public static final String EXTRA_SYNC_STATE_SEQ = "stateSeq";
@@ -103,6 +104,9 @@ public final class BridgeProtocol {
     public static final int TX_GET_ADVANCED_CONFIG_STATE = 42;
     public static final int TX_SET_REMOTE_MEDIA_CONFIG = 43;
     public static final int TX_SET_AUDIO_ROUTE_MODE = 44;
+    public static final int TX_SET_CAST_AUDIO_BITRATE = 80;
+    public static final int TX_SET_PSEUDO_BLACKOUT_MODE = 81;
+    public static final int TX_HOST_BLACKOUT_DISMISSED = 82;
     public static final int TX_SET_BETA_PERIPHERAL_LOCK = 83;
     public static final int TX_GET_BETA_PERIPHERAL_STATE = 84;
     public static final int TX_LAUNCH_EXTERNAL_DESKTOP = 45;

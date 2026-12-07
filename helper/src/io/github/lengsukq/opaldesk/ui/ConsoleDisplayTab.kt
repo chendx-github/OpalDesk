@@ -252,6 +252,8 @@ fun ConsoleDisplaySettingsTab(
                     AppPrefs.setAutoBlackoutOnCast(ctx, enabled)
                 },
             )
+            CastBlackoutModeSetting()
+            CastAudioQualitySetting()
         }
 
         ConsoleSectionTitle(stringResource(R.string.display_detail_section))

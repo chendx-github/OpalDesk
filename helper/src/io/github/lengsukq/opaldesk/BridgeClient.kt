@@ -502,6 +502,15 @@ object BridgeClient {
         onDone: ((Boolean) -> Unit)? = null,
     ) = setAudioRouteModeAsyncImpl(ctx, mode, onDone)
 
+    fun setCastAudioBitrateAsync(ctx: Context?, bitrate: Int) =
+        setCastAudioBitrateAsyncImpl(ctx, bitrate)
+
+    fun setPseudoBlackoutModeAsync(ctx: Context?, enabled: Boolean) =
+        setPseudoBlackoutModeAsyncImpl(ctx, enabled)
+
+    fun notifyHostBlackoutDismissedAsync(token: String) =
+        notifyHostBlackoutDismissedAsyncImpl(token)
+
     fun setForcePhoneSpeakerAsync(
         ctx: Context?,
         enabled: Boolean,

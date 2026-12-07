@@ -39,6 +39,8 @@ import io.github.lengsukq.opaldesk.prefs.DockSizePreset
 import io.github.lengsukq.opaldesk.prefs.OpalLocalePolicy
 import io.github.lengsukq.opaldesk.prefs.ProfileConfigStore
 import io.github.lengsukq.opaldesk.protocol.BridgeProtocol
+import io.github.lengsukq.opaldesk.ui.CastAudioQualitySetting
+import io.github.lengsukq.opaldesk.ui.CastBlackoutModeSetting
 import io.github.lengsukq.opaldesk.ui.OpalButton
 import io.github.lengsukq.opaldesk.ui.OpalGlassSlider
 import io.github.lengsukq.opaldesk.ui.OpalPalette
@@ -614,6 +616,7 @@ internal fun DexDisplayCastSettingsSection(bridge: BridgeClient, isZh: Boolean) 
             selectedIndex = bitrateIdx,
             onSelect = { idx -> AppPrefs.setCastBitrateKbps(ctx, bitratePresets[idx]) },
         )
+        CastAudioQualitySetting()
         DexSettingsDivider()
         OpalSwitchRow(
             title = if (isZh) "外接/投屏时自动息屏" else "Auto screen-off on cast",
@@ -621,10 +624,11 @@ internal fun DexDisplayCastSettingsSection(bridge: BridgeClient, isZh: Boolean) 
             checked = autoBlackout,
             onCheckedChange = { AppPrefs.setAutoBlackoutOnCast(ctx, it) },
         )
+        CastBlackoutModeSetting()
         if (status.connected) {
             DexSettingsActionRow(
                 title = if (isZh) "手机主屏电源" else "Host Screen Power",
-                subtitle = if (status.hostScreenOff) (if (isZh) "已息屏（按音量键唤醒）" else "Off (press volume to wake)") else "",
+                subtitle = if (status.hostScreenOff) (if (isZh) "已息屏（可用音量键唤醒）" else "Off (volume keys to wake)") else "",
                 actionLabel = if (status.hostScreenOff) (if (isZh) "点亮" else "Wake") else (if (isZh) "息屏" else "Off"),
                 accent = if (status.hostScreenOff) OpalPalette.AccentEmerald else OpalPalette.AccentAmber,
                 onClick = { bridge.setHostScreenPowerAsync(screenOn = status.hostScreenOff) },

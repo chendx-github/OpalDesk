@@ -105,6 +105,15 @@
         </activity>
 
         <activity
+            android:name=".HostBlackoutActivity"
+            android:exported="true"
+            android:permission="android.permission.DUMP"
+            android:excludeFromRecents="true"
+            android:taskAffinity="io.github.lengsukq.opaldesk.blackout"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|touchscreen|colorMode|density|uiMode" />
+
+        <activity
             android:name=".DesktopActivity"
             android:exported="true"
             android:label="@string/activity_desktop_label"

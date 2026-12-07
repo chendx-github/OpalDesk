@@ -132,6 +132,18 @@ final class OpalCastDisplayModeCoordinator {
     }
 
     private void switchToMirrorMode(OpalCastCompositorBridge.ActiveRemoteSession s, float fps) {
+        if (!services.beginMirrorCapture()) {
+            pushDeviceState.accept(s);
+            return;
+        }
+        try {
+            switchToMirrorModeInternal(s, fps);
+        } finally {
+            services.endMirrorCapture();
+        }
+    }
+
+    private void switchToMirrorModeInternal(OpalCastCompositorBridge.ActiveRemoteSession s, float fps) {
         RemoteStreamSink sink;
         int dexW, dexH, codecPref, sinkType;
         synchronized (s.lock) {

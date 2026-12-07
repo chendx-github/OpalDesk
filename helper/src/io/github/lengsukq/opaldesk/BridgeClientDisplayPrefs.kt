@@ -62,6 +62,8 @@ internal fun BridgeClient.setExternalDisplayModeAsyncImpl(
 internal fun BridgeClient.setHostScreenPowerAsyncImpl(screenOn: Boolean, onDone: ((Boolean) -> Unit)?) {
     ioExec.execute {
         val svc = getService()
+        val start = android.os.SystemClock.elapsedRealtime()
+        OpalLogStore.i("ScreenPower", "request on=$screenOn daemon=${svc != null} previouslyOff=${_statusFlow.value.hostScreenOff} cast=${_remoteStatusFlow.value.connected}")
         val ok = if (svc != null) {
             transact(
                 svc,
@@ -73,6 +75,8 @@ internal fun BridgeClient.setHostScreenPowerAsyncImpl(screenOn: Boolean, onDone:
             false
         }
         refreshStatus()
+        val result = "result on=$screenOn ok=$ok reportedOff=${_statusFlow.value.hostScreenOff} elapsedMs=${android.os.SystemClock.elapsedRealtime() - start}"
+        if (ok) OpalLogStore.i("ScreenPower", result) else OpalLogStore.w("ScreenPower", result)
         if (onDone != null) mainHandler.post { onDone(ok) }
     }
 }
@@ -524,21 +528,26 @@ internal fun BridgeClient.onHostTaskRemovedImpl(hasPhysicalExternal: Boolean) {
     localDesktopMousePinned = false
     if (!hasPhysicalExternal) pendingExternalMouseTarget = null
     ioExec.execute {
-        val svc = getService() ?: return@execute
+        val start = android.os.SystemClock.elapsedRealtime()
+        val svc = getService() ?: run {
+            OpalLogStore.w("InputFocus", "task_removed skipped daemon_disconnected")
+            return@execute
+        }
         if (_statusFlow.value.hostScreenOff && !_remoteStatusFlow.value.connected && !hasPhysicalExternal) {
-            transact(
+            val wakeResult = transact(
                 svc,
                 BridgeProtocol.Tx.SET_HOST_SCREEN_POWER,
                 oneway = false,
                 writeArgs = { d -> d.writeInt(1) },
             ) { it.readInt() }
+            OpalLogStore.i("InputFocus", "task_removed wake_result=$wakeResult")
         }
         val releaseMode = if (!hasPhysicalExternal && !_remoteStatusFlow.value.connected) {
             BridgeProtocol.MouseTarget.RELEASE_EXTERNAL
         } else {
             BridgeProtocol.MouseTarget.UNPIN_LOCAL_DISPLAY0
         }
-        transact(
+        val result = transact(
             svc,
             BridgeProtocol.Tx.SET_MOUSE_TARGET,
             oneway = false,
@@ -548,6 +557,7 @@ internal fun BridgeClient.onHostTaskRemovedImpl(hasPhysicalExternal: Boolean) {
             },
         ) { it.readInt() }
         refreshStatus()
+        OpalLogStore.i("InputFocus", "task_removed releaseMode=$releaseMode result=$result ext=$hasPhysicalExternal cast=${_remoteStatusFlow.value.connected} elapsedMs=${android.os.SystemClock.elapsedRealtime() - start}")
     }
 }
 

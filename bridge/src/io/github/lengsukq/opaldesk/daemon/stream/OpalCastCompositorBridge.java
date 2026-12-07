@@ -667,6 +667,13 @@ public final class OpalCastCompositorBridge implements RemoteStreamServer.Sessio
         return false;
     }
 
+    public boolean hasActiveMirrorSession() {
+        for (ActiveRemoteSession s : sessions.values()) {
+            if (s != null && !s.closed && s.isMirror()) return true;
+        }
+        return false;
+    }
+
     /**
      * Returns whether any active session should route text input through {@code OpalDeskImeService}.
      * Non-blackout Mirror sessions leave the phone's own IME intact on Display 0; enabling blackout
