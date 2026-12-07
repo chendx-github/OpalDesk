@@ -93,6 +93,7 @@ export const TEXT_MODE_COMMIT_PASTE = 0;
 export const TEXT_MODE_SET_CLIPBOARD_ONLY = 1;
 
 export const SYS_HOME = 1;
+export const SYS_HOME_EXIT_FULLSCREEN_ONLY = 1;
 export const SYS_BACK = 2;
 export const SYS_RECENTS = 3;
 export const SYS_TOGGLE_DISPLAY_MODE = 4;

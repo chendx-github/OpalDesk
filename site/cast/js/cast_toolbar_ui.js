@@ -14,6 +14,7 @@ import {
   SESSION_ROLE_STANDALONE_APP,
   SYS_BACK,
   SYS_HOME,
+  SYS_HOME_EXIT_FULLSCREEN_ONLY,
   SYS_SET_AUDIO_ENABLED,
   SYS_TOGGLE_BLACKOUT,
   TYPE_CAMERA_CONFIG,
@@ -24,10 +25,68 @@ import {
 } from './protocol.js';
 import { loadSavedDevices, REVEAL_HANDLE_HOVER_DELAY_MS } from './cast_storage.js';
 import { t } from './i18n.js';
+import { moveToolbar, toolbarOffset, toolbarPopover } from './toolbar_position.js';
 
 const $ = (id) => document.getElementById(id);
 
+function bindMovableToolbar(app) {
+  const bar = $('stageToolbar');
+  const grip = $('tbDragGrip');
+  const handle = $('stageRevealHandle');
+  if (!bar || !grip || !handle) return;
+  let x = .5, y = 0, active = null, moved = false;
+  const apply = () => {
+    if (!moved || !bar.offsetWidth || !bar.offsetHeight) return;
+    const vw = window.innerWidth, vh = window.innerHeight;
+    for (const element of [bar, handle]) {
+      element.classList.add('toolbar-moved');
+      element.style.left = toolbarOffset(x, vw, element.offsetWidth) + 'px';
+      element.style.top = toolbarOffset(y, vh, element.offsetHeight) + 'px';
+    }
+    const rect = bar.getBoundingClientRect();
+    for (const id of ['qualityPopover', 'appsPopover']) {
+      const pop = $(id);
+      if (!pop || pop.hidden) continue;
+      const pos = toolbarPopover(rect, pop.offsetWidth, pop.offsetHeight, vw, vh);
+      pop.classList.add('toolbar-moved');
+      pop.style.left = pos.x + 'px';
+      pop.style.top = pos.y + 'px';
+    }
+  };
+  app.repositionToolbar = apply;
+  grip.addEventListener('pointerdown', e => {
+    if (active || e.button !== 0) return;
+    e.preventDefault(); e.stopPropagation();
+    active = { id: e.pointerId, x: e.clientX, y: e.clientY };
+    app.toolbarDragging = true;
+    try { grip.setPointerCapture(e.pointerId); } catch {}
+    bumpToolbarVisibility(app);
+  });
+  grip.addEventListener('pointermove', e => {
+    if (active?.id !== e.pointerId) return;
+    e.preventDefault(); e.stopPropagation();
+    x = moveToolbar(x, e.clientX - active.x, window.innerWidth, bar.offsetWidth);
+    y = moveToolbar(y, e.clientY - active.y, window.innerHeight, bar.offsetHeight);
+    active.x = e.clientX; active.y = e.clientY;
+    moved = true;
+    apply();
+  });
+  const finish = e => {
+    if (active?.id !== e.pointerId) return;
+    active = null;
+    app.toolbarDragging = false;
+    bumpToolbarVisibility(app);
+  };
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) grip.addEventListener(type, finish);
+  window.addEventListener('resize', apply);
+  if (typeof ResizeObserver !== 'undefined') {
+    const observer = new ResizeObserver(apply);
+    observer.observe(bar);
+  }
+}
+
 export function bindStageAndGlobalEvents(app) {
+  bindMovableToolbar(app);
   $('cancelConnectBtn').addEventListener('click', () => {
     if (app.sessionRole === SESSION_ROLE_STANDALONE_APP && app.desktop.enabled) {
       app.disconnectCast('');
@@ -59,7 +118,7 @@ export function bindStageAndGlobalEvents(app) {
   $('tbExitAppFsBtn')?.addEventListener('click', () => {
     app.remoteFullscreenTitle = '';
     syncRemoteFullscreenUi(app);
-    app.sendOpalFrame(TYPE_SYSTEM_ACTION, 0, encodeSystemAction(SYS_HOME));
+    app.sendOpalFrame(TYPE_SYSTEM_ACTION, 0, encodeSystemAction(SYS_HOME, SYS_HOME_EXIT_FULLSCREEN_ONLY));
     bumpToolbarVisibility(app);
     app.input.focusIme();
   });
@@ -650,13 +709,14 @@ export function bumpToolbarVisibility(app) {
   const tb = $('stageToolbar');
   if (!tb) return;
   tb.classList.remove('dimmed');
+  app.repositionToolbar?.();
   clearTimeout(app.toolbarFadeTimer);
   const holdMs = app?.isStageFullscreen?.() ? 3500 : 2600;
   app.toolbarFadeTimer = setTimeout(() => {
     const qualityHidden = $('qualityPopover')?.hidden !== false;
     const appsHidden = $('appsPopover')?.hidden !== false;
     const hovered = typeof tb.matches === 'function' && tb.matches(':hover');
-    if (qualityHidden && appsHidden && !hovered) {
+    if (qualityHidden && appsHidden && !hovered && !app.toolbarDragging) {
       tb.classList.add('dimmed');
     }
   }, holdMs);

@@ -832,6 +832,28 @@ body.desktop-app .hero-copy p {
   pointer-events: auto;
   transform: translateX(-50%) translateY(0);
 }
+.stage-toolbar.toolbar-moved,
+.stage-toolbar.toolbar-moved:hover,
+.stage-toolbar.toolbar-moved:focus-within,
+.stage-toolbar.toolbar-moved.dimmed,
+.stage-reveal-handle.toolbar-moved {
+  transform: none;
+}
+.tb-drag-grip {
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  width: 25px;
+  height: 28px;
+  border: none;
+  background: transparent;
+  color: #cbd5e1;
+  cursor: grab;
+  touch-action: none;
+}
+.tb-drag-grip:active { cursor: grabbing; }
+.tb-drag-grip svg { width: 15px; height: 15px; fill: currentColor; }
+.stage-popover.toolbar-moved { transform: none; max-height: calc(100dvh - 16px); overflow-y: auto; }
 
 .tb-left {
   display: flex;
