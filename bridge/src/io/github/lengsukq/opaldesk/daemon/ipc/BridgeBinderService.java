@@ -330,6 +330,24 @@ public final class BridgeBinderService extends Binder {
                         touchMinors[i] = data.readFloat();
                     }
                 }
+                float[] penAxes = null;
+                long[] penTimes = null;
+                float[] penHistory = null;
+                if (data.dataAvail() >= count * 12) {
+                    penAxes = new float[count * 3];
+                    for (int i = 0; i < penAxes.length; i++) penAxes[i] = data.readFloat();
+                    if (data.dataAvail() >= 4) {
+                        int history = data.readInt();
+                        if (history < 1 || history > 16 || data.dataAvail() != history * 8 + history * count * 24) {
+                            if (reply != null) reply.writeInt(0);
+                            return true;
+                        }
+                        penTimes = new long[history];
+                        penHistory = new float[history * count * 6];
+                        for (int i = 0; i < history; i++) penTimes[i] = data.readLong();
+                        for (int i = 0; i < penHistory.length; i++) penHistory[i] = data.readFloat();
+                    }
+                }
                 WindowSession ws = compositor.getWindowSnapshot(winId);
                 if ((action & android.view.MotionEvent.ACTION_MASK) == android.view.MotionEvent.ACTION_DOWN
                         && ws != null && !ws.focused) {
@@ -340,7 +358,7 @@ public final class BridgeBinderService extends Binder {
                 boolean ok = inputRouter.injectWindowMotion(
                         ws, action, downTime, eventTime, source, buttonState, actionButton,
                         hScroll, vScroll, ids, toolTypes, xs, ys, pressures,
-                        motionFlags, touchMajors, touchMinors);
+                        motionFlags, touchMajors, touchMinors, penAxes, penTimes, penHistory);
                 if (reply != null) reply.writeInt(ok ? 1 : 0);
                 return true;
             }
@@ -566,23 +584,68 @@ public final class BridgeBinderService extends Binder {
                 boolean enabled = data.readInt() != 0;
                 boolean active = data.readInt() != 0;
                 long generation = data.readLong();
+                // Retain the former compatibility field on the wire, but there is no strict mode.
+                if (data.dataAvail() >= 4) data.readInt();
+                boolean penExternal = data.dataAvail() < 4 || data.readInt() != 0;
+                boolean touchExternal = data.dataAvail() < 4 || data.readInt() != 0;
                 BetaPeripheralRouter beta = this.betaPeripheralRouter;
                 long identity = Binder.clearCallingIdentity();
-                boolean ok;
+                boolean ok = false;
                 try {
-                    ok = beta != null && beta.applySnapshot(generation, enabled, active);
+                    if (beta != null) {
+                        synchronized (beta) {
+                            boolean wasNative = beta.isNativeCompatibilityActive();
+                            boolean oldPen = beta.isPenExternal(), oldTouch = beta.isTouchExternal();
+                            ok = beta.applySnapshot(generation, enabled, active, penExternal, touchExternal);
+                            if (wasNative != beta.isNativeCompatibilityActive()
+                                    || (beta.isNativeCompatibilityActive() && (oldPen != beta.isPenExternal() || oldTouch != beta.isTouchExternal()))) {
+                                inputRouter.releaseLocalInputSequences();
+                                inputRouter.releaseAllHeldKeys();
+                            }
+                            if (mouseRouter != null) {
+                                mouseRouter.setAbsolutePeripheralRouting(beta.isNativeCompatibilityActive(),
+                                        beta.isPenExternal(), beta.isTouchExternal());
+                            }
+                        }
+                    }
                 } finally {
                     Binder.restoreCallingIdentity(identity);
                 }
                 if (reply != null) {
                     reply.writeInt(ok ? 1 : 0);
                     reply.writeString(beta != null ? beta.status() : "");
+                    reply.writeInt(beta != null && beta.isEnabled() ? 1 : 0); // legacy compatibility slot
+                    reply.writeInt(beta != null && beta.isPenExternal() ? 1 : 0);
+                    reply.writeInt(beta != null && beta.isTouchExternal() ? 1 : 0);
                 }
                 return true;
             }
             case BridgeProtocol.TX_GET_BETA_PERIPHERAL_STATE: {
                 BetaPeripheralRouter beta = this.betaPeripheralRouter;
-                if (reply != null) reply.writeString(beta != null ? beta.status() : "");
+                boolean includeDiagnostics = data.dataAvail() >= 4 && data.readInt() != 0;
+                if (reply != null) {
+                    reply.writeString(beta != null ? beta.status() : "");
+                    long identity = Binder.clearCallingIdentity();
+                    try {
+                        String diagnostics = includeDiagnostics && beta != null ? beta.diagnostics(mouseRouter) : "";
+                        // A visible foreign task is a diagnostic hint, not proof of a surface replacement.
+                        // Never seize another application's render layer or move its task.
+                        if (includeDiagnostics && mouseRouter != null && mouseRouter.hasPhysicalExternalDisplay()
+                                && taskApi != null) {
+                            int displayId = mouseRouter.getObservedExternalDisplayId();
+                            String top = taskApi.findTopVisiblePackageOnDisplay(displayId);
+                            if (top != null && !top.isEmpty() && !top.equals(io.github.lengsukq.opaldesk.daemon.BridgeBuildConfig.HELPER_PACKAGE)) {
+                                diagnostics += "\nDisplay #" + displayId + " · other visible task: " + top + "\n";
+                            }
+                        }
+                        reply.writeString(diagnostics);
+                    } finally {
+                        Binder.restoreCallingIdentity(identity);
+                    }
+                    reply.writeInt(beta != null && beta.isEnabled() ? 1 : 0); // legacy compatibility slot
+                    reply.writeInt(beta != null && beta.isPenExternal() ? 1 : 0);
+                    reply.writeInt(beta != null && beta.isTouchExternal() ? 1 : 0);
+                }
                 return true;
             }
             case BridgeProtocol.TX_SET_MOUSE_TARGET: {

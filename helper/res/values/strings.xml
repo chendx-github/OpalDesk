@@ -535,8 +535,8 @@
     <string name="slot_name_updated_toast">Slot name updated</string>
     <string name="slot_keep_layout_title">Default Check \"Keep Current Window Layout\" on Exit</string>
     <string name="slot_keep_layout_sub">You can still toggle saving and pick any target slot when exiting</string>
-    <string name="slot_auto_restore_title">Auto-Restore Saved Layout on Desktop Entry</string>
-    <string name="slot_auto_restore_sub">Restores saved window layout when entering desktop with no open windows</string>
+    <string name="slot_auto_restore_title">Auto-restore Desktop Layout</string>
+    <string name="slot_auto_restore_sub">Restores the current slot’s saved layout on desktop entry; restores the active task group first in Stage Manager</string>
     <string name="slot_restore_now_btn">Restore Slot %1$d Layout (%2$d win)</string>
     <string name="slot_restored_toast">Restored %1$d window(s)</string>
     <string name="slot_quick_title">Config Slots</string>

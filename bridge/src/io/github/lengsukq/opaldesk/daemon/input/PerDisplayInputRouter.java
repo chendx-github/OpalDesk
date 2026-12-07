@@ -294,10 +294,10 @@ public final class PerDisplayInputRouter {
         float[] xs = new float[]{x}, ys = new float[]{y};
         AutomationTapTarget target = new AutomationTapTarget(displayId, taskId, uniqueId, width, height);
         boolean accepted = injectWindowMotion(ws, MotionEvent.ACTION_DOWN, down, down,
-                InputDevice.SOURCE_TOUCHSCREEN, 0, 0, 0, 0, ids, tools, xs, ys, new float[]{1f}, 0, null, null, target);
+                InputDevice.SOURCE_TOUCHSCREEN, 0, 0, 0, 0, ids, tools, xs, ys, new float[]{1f}, 0, null, null, target, null, null, null);
         if (!accepted) return false;
         boolean completed = injectWindowMotion(ws, MotionEvent.ACTION_UP, down, SystemClock.uptimeMillis(),
-                InputDevice.SOURCE_TOUCHSCREEN, 0, 0, 0, 0, ids, tools, xs, ys, new float[]{0f}, 0, null, null, target);
+                InputDevice.SOURCE_TOUCHSCREEN, 0, 0, 0, 0, ids, tools, xs, ys, new float[]{0f}, 0, null, null, target, null, null, null);
         if (!completed) {
             synchronized (motionLock) {
                 MotionTarget current = activeMotions.get(displayId);
@@ -366,13 +366,23 @@ public final class PerDisplayInputRouter {
             float[] touchMajors,
             float[] touchMinors) {
         return injectWindowMotion(ws, action, downTime, eventTime, source, buttonState, actionButton,
-                hScroll, vScroll, pointerIds, toolTypes, xs, ys, pressures, motionFlags, touchMajors, touchMinors, null);
+                hScroll, vScroll, pointerIds, toolTypes, xs, ys, pressures, motionFlags, touchMajors, touchMinors, null, null, null, null);
+    }
+
+    public boolean injectWindowMotion(WindowSession ws, int action, long downTime, long eventTime,
+            int source, int buttonState, int actionButton, float hScroll, float vScroll,
+            int[] pointerIds, int[] toolTypes, float[] xs, float[] ys, float[] pressures,
+            int motionFlags, float[] touchMajors, float[] touchMinors, float[] penAxes,
+            long[] penTimes, float[] penHistory) {
+        return injectWindowMotion(ws, action, downTime, eventTime, source, buttonState, actionButton,
+                hScroll, vScroll, pointerIds, toolTypes, xs, ys, pressures, motionFlags, touchMajors, touchMinors, null, penAxes, penTimes, penHistory);
     }
 
     private boolean injectWindowMotion(WindowSession ws, int action, long downTime, long eventTime,
             int source, int buttonState, int actionButton, float hScroll, float vScroll,
             int[] pointerIds, int[] toolTypes, float[] xs, float[] ys, float[] pressures,
-            int motionFlags, float[] touchMajors, float[] touchMinors, AutomationTapTarget automation) {
+            int motionFlags, float[] touchMajors, float[] touchMinors, AutomationTapTarget automation, float[] penAxes,
+            long[] penTimes, float[] penHistory) {
         if (ws == null || !ws.isLive() || ws.displayId <= 0 || pointerIds == null || pointerIds.length == 0) {
             return false;
         }
@@ -394,8 +404,10 @@ public final class PerDisplayInputRouter {
             return true;
         }
 
-        boolean isMouse = (source & InputDevice.SOURCE_MOUSE) == InputDevice.SOURCE_MOUSE
-                || (toolTypes.length > 0 && toolTypes[0] == MotionEvent.TOOL_TYPE_MOUSE);
+        boolean firstPen = toolTypes.length > 0 && (toolTypes[0] == MotionEvent.TOOL_TYPE_STYLUS
+                || toolTypes[0] == MotionEvent.TOOL_TYPE_ERASER);
+        boolean isMouse = !firstPen && ((source & InputDevice.SOURCE_MOUSE) == InputDevice.SOURCE_MOUSE
+                || (toolTypes.length > 0 && toolTypes[0] == MotionEvent.TOOL_TYPE_MOUSE));
         if (MouseRoutingPolicy.shouldSuppressSideNavigationMouseTouch(
                 masked, isMouse, buttonState, activeSideNavMouseSuppression)) {
             if (masked == MotionEvent.ACTION_DOWN) {
@@ -440,6 +452,12 @@ public final class PerDisplayInputRouter {
             c.touchMinor = safeMinor;
             c.toolMajor = safeMajor;
             c.toolMinor = safeMinor;
+            if (penAxes != null && penAxes.length == count * 3
+                    && (p.toolType == MotionEvent.TOOL_TYPE_STYLUS || p.toolType == MotionEvent.TOOL_TYPE_ERASER)) {
+                c.orientation = PenAxes.sanitize(penAxes[i * 3], -(float)Math.PI, (float)Math.PI);
+                c.setAxisValue(MotionEvent.AXIS_TILT, PenAxes.sanitize(penAxes[i * 3 + 1], 0f, (float)Math.PI / 2));
+                c.setAxisValue(MotionEvent.AXIS_DISTANCE, PenAxes.sanitize(penAxes[i * 3 + 2], 0f, Float.MAX_VALUE));
+            }
             if (i == 0 && masked == MotionEvent.ACTION_SCROLL) {
                 c.setAxisValue(MotionEvent.AXIS_HSCROLL, hScroll);
                 c.setAxisValue(MotionEvent.AXIS_VSCROLL, vScroll);
@@ -559,13 +577,19 @@ public final class PerDisplayInputRouter {
         }
 
         int safeFlags = MotionEventSanitizer.sanitizeForwardedMotionFlags(motionFlags);
+        boolean hasPen = false;
+        for (int tool : toolTypes) hasPen |= tool == MotionEvent.TOOL_TYPE_STYLUS || tool == MotionEvent.TOOL_TYPE_ERASER;
+        boolean history = hasPen && !isMouse && masked == MotionEvent.ACTION_MOVE
+                && PenAxes.validHistory(penTimes, penHistory, count, effDownTime, effEventTime);
+        MotionEvent.PointerCoords[] initialCoords = history
+                ? PenAxes.historyFrame(coords, props, penHistory, 0, ws.contentWidth, ws.contentHeight) : coords;
         MotionEvent ev = MotionEvent.obtain(
                 effDownTime,
-                effEventTime,
+                history ? penTimes[0] : effEventTime,
                 action,
                 count,
                 props,
-                coords,
+                initialCoords,
                 0,
                 normButtonState,
                 1.0f,
@@ -574,6 +598,13 @@ public final class PerDisplayInputRouter {
                 0,
                 effSource,
                 safeFlags);
+        if (history) {
+            for (int frame = 1; frame < penTimes.length; frame++) {
+                ev.addBatch(penTimes[frame], PenAxes.historyFrame(coords, props, penHistory, frame,
+                        ws.contentWidth, ws.contentHeight), 0);
+            }
+            ev.addBatch(effEventTime, coords, 0);
+        }
         if (actionButton != 0) {
             AndroidServices.setActionButton(ev, actionButton);
         }

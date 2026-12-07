@@ -232,6 +232,9 @@ internal fun BridgeClient.injectWindowMotionOnewayImpl(
     motionFlags: Int = 0,
     touchMajors: FloatArray? = null,
     touchMinors: FloatArray? = null,
+    penAxes: FloatArray? = null,
+    penHistoryTimes: LongArray? = null,
+    penHistorySamples: FloatArray? = null,
 ) {
     val airMouse = AirMouseDispatchScope.active
     val expectedBinder = if (airMouse) currentBinderFast() else null
@@ -267,6 +270,15 @@ internal fun BridgeClient.injectWindowMotionOnewayImpl(
                     val minor = if (touchMinors != null && i < touchMinors.size) touchMinors[i] else 0f
                     d.writeFloat(major)
                     d.writeFloat(minor)
+                }
+                if (penAxes != null && penAxes.size == count * 3) {
+                    for (axis in penAxes) d.writeFloat(axis)
+                    if (penHistoryTimes != null && penHistorySamples != null &&
+                        penHistoryTimes.size in 1..16 && penHistorySamples.size == penHistoryTimes.size * count * 6) {
+                        d.writeInt(penHistoryTimes.size)
+                        for (time in penHistoryTimes) d.writeLong(time)
+                        for (sample in penHistorySamples) d.writeFloat(sample)
+                    }
                 }
             },
             readReply = { Unit },

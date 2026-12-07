@@ -75,12 +75,15 @@ public final class BetaPeripheralRouter {
     private final File journal;
     private final Supplier<WindowSession> focusedWindow;
     private final IntSupplier outerDisplay;
+    private volatile java.util.function.BooleanSupplier nativeRoutingSuspended = () -> false;
     private final Map<String, BetaPeripheralBinding> bindings = new HashMap<>();
     private final Map<String, Failure> failures = new HashMap<>();
     private final Map<String, Integer> releaseAttempts = new HashMap<>();
     private final Set<String> blockedRelease = new HashSet<>();
     private volatile boolean enabled;
     private volatile boolean sessionActive;
+    private volatile boolean penExternal = true;
+    private volatile boolean touchExternal = true;
     private volatile Worker worker;
     private volatile String runtimeStatus = "0,0,0,0,0";
     private boolean inputListening;
@@ -133,10 +136,16 @@ public final class BetaPeripheralRouter {
     }
 
     /** Only the independent, ordered Beta IPC can change this state. */
-    public synchronized boolean applySnapshot(long generation, boolean requested, boolean active) {
+    public synchronized boolean applySnapshot(long generation, boolean requested, boolean active,
+            boolean penTarget, boolean touchTarget) {
         if (!BetaPeripheralPolicy.acceptsSnapshot(lastGeneration, generation)) return false;
         lastGeneration = generation;
         sessionActive = active;
+        if (penExternal != penTarget || touchExternal != touchTarget) {
+            failures.clear();
+        }
+        penExternal = penTarget;
+        touchExternal = touchTarget;
         if (!requested) {
             enabled = false;
             lastDiagnostic = "";
@@ -176,7 +185,40 @@ public final class BetaPeripheralRouter {
     }
 
     public boolean isEnabled() { return enabled; }
+    public void setNativeRoutingSuspendedSupplier(java.util.function.BooleanSupplier supplier) {
+        nativeRoutingSuspended = supplier;
+    }
+    public boolean isNativeCompatibilityActive() { return enabled && sessionActive; }
+    public boolean isPenExternal() { return penExternal; }
+    public boolean isTouchExternal() { return touchExternal; }
     public String status() { return runtimeStatus; }
+
+    /** Read only; called by the settings page, not by the input hot path. */
+    public synchronized String diagnostics(ExternalMouseRouter mouseRouter) {
+        if (services == null || services.inputManager == null) return "";
+        StringBuilder result = new StringBuilder();
+        try {
+            int count = 0;
+            for (int id : services.inputManager.getInputDeviceIds()) {
+                InputDevice d = services.inputManager.getInputDevice(id);
+                if (d == null || !d.isExternal() || d.isVirtual() || count++ >= 64) continue;
+                Integer actual = associatedDisplay(d);
+                BetaPeripheralBinding owned = bindings.get(d.getDescriptor());
+                String owner = owned == null ? (mouseRouter == null ? "system" :
+                        mouseRouter.describeBinding(d.getDescriptor(), actual)) : owned.phase.name();
+                if (owned != null && blockedRelease.contains(d.getDescriptor())) owner = "RECOVERY";
+                String name = d.getName();
+                result.append(name == null ? "Input device" : name.replace('\n', ' ').replace('\r', ' '))
+                        .append(" · #").append(id)
+                        .append(" · ").append(NativePeripheralCapabilities.describeSources(d.getSources()))
+                        .append(" (0x").append(Integer.toHexString(d.getSources())).append(")")
+                        .append(" · ").append(actual == null ? "?" : actual)
+                        .append(" · ").append(owner)
+                        .append(owned != null ? " / descriptor" : "").append('\n');
+            }
+        } catch (RuntimeException ignored) {}
+        return result.toString();
+    }
 
     public synchronized void shutdown() {
         enabled = false;
@@ -298,6 +340,7 @@ public final class BetaPeripheralRouter {
     private Map<String, Integer> desiredTargets(Devices devices) {
         Map<String, Integer> targets = new HashMap<>();
         if (!BetaPeripheralPolicy.shouldListen(enabled, sessionActive) || !inputListening) return targets;
+        if (nativeRoutingSuspended.getAsBoolean()) return targets;
         WindowSession window = focusedWindow.get();
         int focusedId = window != null && window.isLive() ? window.displayId : -1;
         String focusUid = association.getDisplayUniqueId(focusedId);
@@ -307,7 +350,8 @@ public final class BetaPeripheralRouter {
         if (outerUid == null || outerUid.startsWith("virtual:")) outerId = -1;
         for (Map.Entry<String, InputDevice> entry : devices.all.entrySet()) {
             if (devices.conflicts.contains(entry.getKey())) continue;
-            int target = BetaPeripheralPolicy.target(kind(entry.getValue()), true, outerId, focusedId);
+            int target = BetaPeripheralPolicy.desiredTarget(kind(entry.getValue()),
+                    true, outerId, focusedId, penExternal, touchExternal);
             if (target > 0) targets.put(entry.getKey(), target);
         }
         // Log only changed observations while opted in; no raw coordinates, serials or descriptors.
@@ -467,10 +511,8 @@ public final class BetaPeripheralRouter {
     }
 
     private static BetaPeripheralPolicy.Kind kind(InputDevice device) {
-        boolean axes = device.getMotionRange(MotionEvent.AXIS_X) != null
-                && device.getMotionRange(MotionEvent.AXIS_Y) != null;
         return BetaPeripheralPolicy.classify(device.getName(), device.getSources(), device.getKeyboardType(),
-                device.isVirtual(), device.isExternal(), axes);
+                device.isVirtual(), device.isExternal());
     }
 
     private static boolean hasVerificationApi() {

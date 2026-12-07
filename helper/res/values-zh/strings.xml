@@ -535,8 +535,8 @@
     <string name="slot_name_updated_toast">已更新槽位名称</string>
     <string name="slot_keep_layout_title">退出弹窗默认勾选「保留当前窗口布局」</string>
     <string name="slot_keep_layout_sub">退出时可自由切换是否保存及选择目标槽位</string>
-    <string name="slot_auto_restore_title">进入桌面时自动恢复当前槽位已存布局</string>
-    <string name="slot_auto_restore_sub">当前无打开窗口时，进入桌面自动还原已保存的窗口排布</string>
+    <string name="slot_auto_restore_title">自动恢复桌面布局</string>
+    <string name="slot_auto_restore_sub">进入桌面时恢复当前槽位已存布局；台前调度优先恢复当前任务组</string>
     <string name="slot_restore_now_btn">立即恢复槽位 %1$d 已存布局 (%2$d窗)</string>
     <string name="slot_restored_toast">已恢复 %1$d 个窗口</string>
     <string name="slot_quick_title">配置槽位</string>

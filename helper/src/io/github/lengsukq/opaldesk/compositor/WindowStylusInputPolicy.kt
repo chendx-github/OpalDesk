@@ -56,11 +56,11 @@ internal class WindowHoverInputState {
         return true
     }
 
-    fun tryClaimHover(isStylus: Boolean, actionMasked: Int, eventTimeMs: Long): Boolean {
+    fun tryClaimHover(isStylus: Boolean, actionMasked: Int, eventTimeMs: Long, nativePen: Boolean = false): Boolean {
         val ref = if (isStylus) stylusHoverThrottle else mouseHoverThrottle
         while (true) {
             val prev = ref.get()
-            if (WindowStylusInputPolicy.shouldDropThrottledHover(prev, actionMasked, eventTimeMs)) {
+            if (WindowStylusInputPolicy.shouldDropThrottledHover(prev, actionMasked, eventTimeMs, if (isStylus && nativePen) 1L else 16L)) {
                 return false
             }
             val next = WindowStylusInputPolicy.nextHoverThrottleState(prev, actionMasked, eventTimeMs)
@@ -100,9 +100,10 @@ internal object WindowStylusInputPolicy {
         prev: HoverThrottleState,
         actionMasked: Int,
         eventTimeMs: Long,
+        minIntervalMs: Long = HOVER_MOVE_MIN_INTERVAL_MS,
     ): Boolean = when (actionMasked) {
         ACTION_HOVER_MOVE ->
-            prev.moveEventTimeMs >= 0L && (eventTimeMs - prev.moveEventTimeMs) in 0L until HOVER_MOVE_MIN_INTERVAL_MS
+            prev.moveEventTimeMs >= 0L && (eventTimeMs - prev.moveEventTimeMs) in 0L until minIntervalMs
         ACTION_HOVER_ENTER, ACTION_HOVER_EXIT ->
             prev.actionMasked == actionMasked && prev.eventTimeMs == eventTimeMs
         else -> false
@@ -133,6 +134,13 @@ internal object WindowStylusInputPolicy {
         hasStylusTool(toolTypes) -> SOURCE_TOUCHSCREEN or SOURCE_STYLUS
         else -> SOURCE_TOUCHSCREEN
     }
+
+    /** Preserve Android's contact source; synthesized hover retains the existing fallback. */
+    fun resolveNativeContactCandidate(isMouse: Boolean, toolTypes: IntArray,
+            rawSource: Int, isHover: Boolean, nativePen: Boolean): Int =
+        if (!isMouse && (!isHover || nativePen) &&
+            (rawSource == SOURCE_TOUCHSCREEN || rawSource == SOURCE_STYLUS)) rawSource
+        else resolveMotionSource(isMouse, toolTypes)
 
     fun sanitizeForwardedMotionFlags(rawFlags: Int): Int = rawFlags and FLAG_CANCELED
 

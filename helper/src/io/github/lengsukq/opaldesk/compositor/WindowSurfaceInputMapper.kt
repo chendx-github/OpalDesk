@@ -10,7 +10,6 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import io.github.lengsukq.opaldesk.BridgeClient
-import io.github.lengsukq.opaldesk.prefs.AppPrefs
 import io.github.lengsukq.opaldesk.input.InputBindingRule
 import io.github.lengsukq.opaldesk.input.LocalInputBindingExecutor
 import io.github.lengsukq.opaldesk.input.extractMouseButtonCode
@@ -108,7 +107,7 @@ internal fun Modifier.windowSurfaceHoverAndScrollInput(
                             else -> MotionEvent.ACTION_HOVER_MOVE
                         }
                         val evtTime = change.uptimeMillis.takeIf { it > 0L } ?: SystemClock.uptimeMillis()
-                        if (!occluded && hoverInputState.tryClaimHover(isStylusOrEraser, hoverAction, evtTime)) {
+                        if (!occluded && hoverInputState.tryClaimHover(isStylusOrEraser, hoverAction, evtTime, nativePenRoutingEnabled())) {
                             val mappedX = CompositorGeometry.mapViewToDisplayCoord(
                                 change.position.x,
                                 size.width,
@@ -163,8 +162,12 @@ internal fun Modifier.windowSurfaceHoverAndScrollInput(
 }
 
 internal fun isMouseMotionEvent(ev: MotionEvent): Boolean =
-    (ev.source and InputDevice.SOURCE_MOUSE) == InputDevice.SOURCE_MOUSE ||
-        (ev.pointerCount > 0 && ev.getToolType(0) == MotionEvent.TOOL_TYPE_MOUSE)
+    !(ev.pointerCount > 0 && WindowStylusInputPolicy.isStylusToolType(ev.getToolType(0))) &&
+        ((ev.source and InputDevice.SOURCE_MOUSE) == InputDevice.SOURCE_MOUSE ||
+            (ev.pointerCount > 0 && ev.getToolType(0) == MotionEvent.TOOL_TYPE_MOUSE))
+
+private fun nativePenRoutingEnabled(): Boolean =
+    io.github.lengsukq.opaldesk.input.BetaPeripheralLockClient.state.value.enabled
 
 internal fun applyTopCropTransform(view: FixedBufferTextureView, cropTopDisplayPx: Int, contentH: Int) {
     val viewH = view.height
@@ -258,7 +261,7 @@ internal fun handleGenericMotionForWindow(
     ) {
         val tool0 = if (ev.pointerCount > 0) ev.getToolType(0) else MotionEvent.TOOL_TYPE_UNKNOWN
         val isStylusOrEraser = WindowStylusInputPolicy.isStylusToolType(tool0)
-        if (!hoverInputState.tryClaimHover(isStylusOrEraser, masked, ev.eventTime)) {
+        if (!hoverInputState.tryClaimHover(isStylusOrEraser, masked, ev.eventTime, nativePenRoutingEnabled())) {
             return true
         }
         return forwardMotionEventToWindow(
@@ -406,12 +409,13 @@ internal fun forwardMotionEventToWindow(
     // enters an existing gesture. Reclassifying MOVE/POINTER_UP can cancel it.
     val isHover = masked == MotionEvent.ACTION_HOVER_ENTER ||
         masked == MotionEvent.ACTION_HOVER_MOVE || masked == MotionEvent.ACTION_HOVER_EXIT
-    val compatibilityEnabled = AppPrefs.stylusCompatibilityFlow.value
-    val candidateSource = if (compatibilityEnabled && !isMouse && !isHover &&
-        (ev.source == InputDevice.SOURCE_TOUCHSCREEN || ev.source == InputDevice.SOURCE_STYLUS)) {
-        ev.source
-    } else WindowStylusInputPolicy.resolveMotionSource(isMouse, toolTypes)
-    val effSource = if (compatibilityEnabled) {
+    val nativePen = hasStylus && nativePenRoutingEnabled()
+    val candidateSource = WindowStylusInputPolicy.resolveNativeContactCandidate(
+        isMouse, toolTypes, ev.source, isHover, nativePen,
+    )
+    // Track contact identity even before a pen joins a finger gesture. Mouse input and
+    // passive hover/scroll keep their existing fast paths and do not mutate contact state.
+    val effSource = if (!isMouse && !isHover && masked != MotionEvent.ACTION_SCROLL) {
         hoverInputState?.resolveContactSource(masked, ev.downTime, candidateSource) ?: candidateSource
     } else candidateSource
     val motionFlags = WindowStylusInputPolicy.sanitizeForwardedMotionFlags(ev.flags)
@@ -438,6 +442,29 @@ internal fun forwardMotionEventToWindow(
     val hScroll = 0f
     val vScroll = 0f
 
+    // Only pen streams allocate the optional advanced-axis payload.
+    val penAxes = if (hasStylus) FloatArray(count * 3).also { axes ->
+        for (i in 0 until count) {
+            axes[i * 3] = ev.getOrientation(i)
+            axes[i * 3 + 1] = ev.getAxisValue(MotionEvent.AXIS_TILT, i)
+            axes[i * 3 + 2] = ev.getAxisValue(MotionEvent.AXIS_DISTANCE, i)
+        }
+    } else null
+    val historyCount = if (hasStylus && masked == MotionEvent.ACTION_MOVE) ev.historySize.coerceAtMost(16) else 0
+    val historyStart = ev.historySize - historyCount
+    val penHistoryTimes = if (historyCount > 0) LongArray(historyCount) { ev.getHistoricalEventTime(historyStart + it) } else null
+    val penHistorySamples = if (historyCount > 0) FloatArray(historyCount * count * 6).also { samples ->
+        for (frame in 0 until historyCount) for (i in 0 until count) {
+            val pos = historyStart + frame
+            val base = (frame * count + i) * 6
+            samples[base] = CompositorGeometry.mapViewToDisplayCoord(ev.getHistoricalX(i, pos), viewW, cw)
+            samples[base + 1] = mapViewYToDisplayY(ev.getHistoricalY(i, pos), viewH, ch, cropTopDisplayPx)
+            samples[base + 2] = ev.getHistoricalPressure(i, pos)
+            samples[base + 3] = ev.getHistoricalOrientation(i, pos)
+            samples[base + 4] = ev.getHistoricalAxisValue(MotionEvent.AXIS_TILT, i, pos)
+            samples[base + 5] = ev.getHistoricalAxisValue(MotionEvent.AXIS_DISTANCE, i, pos)
+        }
+    } else null
     BridgeClient.injectWindowMotionOneway(
         windowId = win.windowId,
         action = ev.action,
@@ -456,6 +483,9 @@ internal fun forwardMotionEventToWindow(
         motionFlags = motionFlags,
         touchMajors = touchMajors,
         touchMinors = touchMinors,
+        penAxes = penAxes,
+        penHistoryTimes = penHistoryTimes,
+        penHistorySamples = penHistorySamples,
     )
     return true
 }

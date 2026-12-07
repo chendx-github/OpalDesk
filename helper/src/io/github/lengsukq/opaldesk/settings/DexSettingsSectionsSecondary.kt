@@ -35,7 +35,6 @@ import io.github.lengsukq.opaldesk.ui.OpalSegmentedRow
 import io.github.lengsukq.opaldesk.ui.OpalStatusBadge
 import io.github.lengsukq.opaldesk.ui.OpalSwitchRow
 import io.github.lengsukq.opaldesk.ui.HostAudioPreferenceSelector
-import io.github.lengsukq.opaldesk.ui.StylusCompatibilitySetting
 import io.github.lengsukq.opaldesk.ui.OpalText
 import io.github.lengsukq.opaldesk.update.AppUpdateManager
 import java.util.Locale
@@ -280,7 +279,7 @@ internal fun DexInputImeSettingsSection(
 
     // 2. Key Bindings, Pointer & Trackpad
     DexSettingsGroupCard(
-        title = if (isZh) "键鼠与快捷键" else "Pointer & Shortcuts",
+        title = if (isZh) "外接设备与快捷键" else "External Input & Shortcuts",
     ) {
         DexSettingsActionRow(
             title = if (isZh) "键鼠映射" else "Key & Mouse Bindings",
@@ -327,19 +326,61 @@ internal fun DexInputImeSettingsSection(
             }
         }
         OpalSwitchRow(
-            title = if (isZh) "数位板与手柄锁定（Beta）" else "Tablet & Gamepad Lock (Beta)",
+            title = if (isZh) "原生外设路由（Beta）" else "Native Peripheral Routing (Beta)",
             subtitle = when {
                 betaPeripheral.recovery > 0 -> if (isZh) "存在未确认恢复的外设关联，请重启引擎或重新开关实验功能" else "Unverified restoration; restart the engine or retry the experiment."
                 betaPeripheral.failed -> if (isZh) "系统未能完成绑定或恢复，请检查系统支持或重启引擎" else "Binding or restoration failed. Check system support or restart the engine."
                 betaPeripheral.transitioning > 0 -> if (isZh) "正在切换或解除关联 · 已验证 ${betaPeripheral.bound} 个" else "Changing associations · ${betaPeripheral.bound} verified"
                 betaPeripheral.enabled -> if (isZh) "已验证锁定 ${betaPeripheral.bound} 个 · 失败或待重试 ${betaPeripheral.unsupported} 个" else "${betaPeripheral.bound} verified · ${betaPeripheral.unsupported} failed or retrying"
-                else -> if (isZh) "尝试原生绑定外接数位板和手柄；退出 DeX 时解除绑定，重启引擎后默认关闭"
-                    else "Try native binding for external tablets and gamepads. Released on DeX exit; off after engine restart."
+                else -> if (isZh) "由系统识别外设并尝试原生绑定；退出 DeX 时解除关联，重启引擎后默认关闭"
+                    else "Let Android identify peripherals and try native associations. Released on DeX exit; off after restart."
             },
             checked = betaPeripheral.enabled,
             enabled = daemonStatus.connected && !betaPeripheral.pending,
             onCheckedChange = { io.github.lengsukq.opaldesk.input.BetaPeripheralLockClient.setEnabled(it) },
         )
+        if (betaPeripheral.enabled) {
+            val targets = if (isZh) listOf("本机 / 系统默认", "外接桌面") else listOf("Host / System", "External")
+            OpalText(text = if (isZh) "数位笔目标屏" else "Pen Target", fontSize = 12.5.sp)
+            OpalSegmentedRow(options = targets, selectedIndex = if (betaPeripheral.penExternal) 1 else 0,
+                onSelect = { if (!betaPeripheral.pending) io.github.lengsukq.opaldesk.input.BetaPeripheralLockClient.setRouting(it == 1, betaPeripheral.touchExternal) })
+            OpalText(text = if (isZh) "触控屏目标屏" else "Touchscreen Target", fontSize = 12.5.sp)
+            OpalSegmentedRow(options = targets, selectedIndex = if (betaPeripheral.touchExternal) 1 else 0,
+                onSelect = { if (!betaPeripheral.pending) io.github.lengsukq.opaldesk.input.BetaPeripheralLockClient.setRouting(betaPeripheral.penExternal, it == 1) })
+            OpalText(text = if (isZh) "键盘沿用原有路由，手柄跟随焦点；同一复合 HID 接口无法拆分，优先使用数位笔目标屏。"
+                else "Keyboard routing is unchanged; gamepads follow focus. A composite HID interface uses one target, prioritizing the pen.", fontSize = 11.5.sp, color = OpalPalette.TextSecondary)
+        }
+        var showInputDiagnostics by remember { mutableStateOf(false) }
+        DexSettingsActionRow(
+            title = if (isZh) "外接设备诊断" else "Peripheral Diagnostics",
+            subtitle = if (isZh) "设备 · ID · 系统输入源 · 关联显示器 · 绑定状态" else "Device · ID · Android source · Display · Binding state",
+            actionLabel = if (showInputDiagnostics) (if (isZh) "收起" else "Hide") else (if (isZh) "查看" else "View"),
+            filled = false,
+            onClick = {
+                showInputDiagnostics = !showInputDiagnostics
+                if (showInputDiagnostics) io.github.lengsukq.opaldesk.input.BetaPeripheralLockClient.refreshStatus(includeDiagnostics = true)
+            },
+        )
+        if (showInputDiagnostics) {
+            LaunchedEffect(daemonStatus.connected) {
+                while (daemonStatus.connected) {
+                    io.github.lengsukq.opaldesk.input.BetaPeripheralLockClient.refreshStatus(includeDiagnostics = true)
+                    kotlinx.coroutines.delay(2000L)
+                }
+            }
+            OpalText(text = betaPeripheral.diagnostics.trim().ifEmpty {
+                if (isZh) "暂无可读取的外接设备" else "No readable external peripherals"
+            }, fontSize = 11.5.sp, color = OpalPalette.TextSecondary)
+            OpalText(text = if (isZh) "若外接屏被其他显示引擎遮挡，请先关闭其他引擎，再重新扫描外接显示器。"
+                else "If another display engine covers the external screen, stop it before rescanning.", fontSize = 11.5.sp, color = OpalPalette.TextSecondary)
+            DexSettingsActionRow(
+                title = if (isZh) "重新扫描外接屏" else "Rescan External Display",
+                subtitle = if (isZh) "不抢占其他应用渲染层" else "Does not seize other apps' render layers",
+                actionLabel = if (isZh) "扫描" else "Rescan",
+                filled = false,
+                onClick = { io.github.lengsukq.opaldesk.BridgeService.requestExternalDisplayRescan(0L) },
+            )
+        }
         OpalSwitchRow(
             title = if (isZh) "全局快捷键" else "Global Shortcuts",
             subtitle = "",
@@ -402,12 +443,6 @@ internal fun DexWindowsSettingsSection(
             checked = working.keepLayoutOnExit,
             onCheckedChange = { ProfileConfigStore.setWorkingKeepLayoutOnExit(it) },
         )
-        OpalSwitchRow(
-            title = if (isZh) "启动时自动恢复布局" else "Auto-restore Layout",
-            subtitle = "",
-            checked = working.autoRestoreLayout,
-            onCheckedChange = { ProfileConfigStore.setWorkingAutoRestoreLayout(it) },
-        )
         DexSettingsDivider()
         OpalText(text = if (isZh) "并发活跃窗口配额 (VirtualDisplay)" else "Active Window Pool Quota", fontSize = 12.5.sp, color = OpalPalette.TextSecondary)
         val quotaOptions = listOf(4, 6, 8, 10)
@@ -459,7 +494,6 @@ internal fun DexWindowsSettingsSection(
                 bridge.updateCompositorConfigAsync(inputBackendMode = mode)
             },
         )
-        StylusCompatibilitySetting()
     }
 
     // 2. App Drawer & Quick Maintenance

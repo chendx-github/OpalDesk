@@ -38,7 +38,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.lengsukq.opaldesk.compositor.TopMenuBarPolicy
 import io.github.lengsukq.opaldesk.prefs.DockCustomizationConfig
 import io.github.lengsukq.opaldesk.prefs.DockCustomizationStore
 import io.github.lengsukq.opaldesk.prefs.DockGlassStyle
@@ -50,58 +49,8 @@ import io.github.lengsukq.opaldesk.ui.OpalBrandIcon
 import io.github.lengsukq.opaldesk.bar.TopBarAppearanceStore
 import io.github.lengsukq.opaldesk.ui.OpalPalette
 import io.github.lengsukq.opaldesk.ui.OpalStatusBadge
-import io.github.lengsukq.opaldesk.ui.OpalSwitchRow
 import io.github.lengsukq.opaldesk.ui.OpalText
 import kotlin.math.roundToInt
-
-/**
- * Global Top Menu Bar settings card hosted in the "Top Bar & Dock" section of DeX Settings.
- * Applies across all 5 desktop profile slots and coordinates the Top Bar <-> Top Dock exclusion.
- */
-@Composable
-internal fun DexTopBarSettingsCard(
-    topBarVisible: Boolean,
-    isZh: Boolean,
-) {
-    val ctx = LocalContext.current
-    DexSettingsGroupCard(
-        title = if (isZh) "顶部工作站菜单栏" else "Top Workstation Menu Bar",
-        subtitle = if (isZh) {
-            "全局生效（应用于全部 5 个插槽）· 默认关闭，关闭时不占用屏幕空间且不影响正常使用"
-        } else {
-            "Global across all 5 profile slots · Off by default with zero impact when disabled"
-        },
-    ) {
-        OpalSwitchRow(
-            title = if (isZh) "显示顶部菜单栏" else "Show Top Menu Bar",
-            subtitle = if (isZh) {
-                "提供 OpalDesk 品牌菜单、当前窗口状态与分屏、全局搜索及右上角控制中心/通知入口"
-            } else {
-                "Adds OpalDesk menu, active window status & tiling, search, and top-right status tray"
-            },
-            checked = topBarVisible,
-            onCheckedChange = { enabled ->
-                TopMenuBarPolicy.toggleTopBarVisible(ctx, enabled)
-            },
-        )
-        if (topBarVisible) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                OpalStatusBadge(
-                    label = if (isZh) "已开启 · 28dp 避让区" else "Enabled · 28dp Safe Inset",
-                    color = OpalPalette.AccentEmerald,
-                )
-                OpalStatusBadge(
-                    label = if (isZh) "顶部 Dock 自动避让" else "Top Dock Guard Active",
-                    color = OpalPalette.AccentBlue,
-                )
-            }
-        }
-    }
-}
 
 @Composable
 internal fun DexDockLivePreviewCard(

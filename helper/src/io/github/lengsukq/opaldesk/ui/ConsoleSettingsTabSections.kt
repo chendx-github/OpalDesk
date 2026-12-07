@@ -406,7 +406,6 @@ internal fun ConsoleEngineLowLevelCard(
                 BridgeClient.updateCompositorConfigAsync(inputBackendMode = mode)
             },
         )
-        StylusCompatibilitySetting()
 
         Spacer(Modifier.height(14.dp))
         OpalText(

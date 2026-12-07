@@ -18,6 +18,9 @@ internal object BetaPeripheralLockClient {
         val transitioning: Int = 0,
         val unsupported: Int = 0,
         val recovery: Int = 0,
+        val penExternal: Boolean = true,
+        val touchExternal: Boolean = true,
+        val diagnostics: String = "",
     )
 
     private val mutableState = MutableStateFlow(State())
@@ -28,6 +31,8 @@ internal object BetaPeripheralLockClient {
     private var desired = false
     private var lastActive = false
     private var polling = false
+    private var penExternal = true
+    private var touchExternal = true
 
     @Synchronized
     fun reset() {
@@ -35,7 +40,15 @@ internal object BetaPeripheralLockClient {
         desired = false
         lastActive = false
         polling = false
+        penExternal = true
+        touchExternal = true
         mutableState.value = State()
+    }
+
+    private fun readConfiguration(parcel: android.os.Parcel, parsed: State?): State? {
+        if (parsed == null || parcel.dataAvail() < 12) return parsed
+        parcel.readInt() // former compatibility slot, retained for wire layout
+        return parsed.copy(penExternal = parcel.readInt() != 0, touchExternal = parcel.readInt() != 0)
     }
 
     @Synchronized
@@ -45,6 +58,16 @@ internal object BetaPeripheralLockClient {
         desired = enabled
         lastActive = BridgeClient.activeDexSessionTags.isNotEmpty()
         send(service, enabled, lastActive)
+    }
+
+    @Synchronized
+    fun setRouting(pen: Boolean, touch: Boolean) {
+        if (mutableState.value.pending || !desired) return
+        val service = BridgeClient.getService() ?: return
+        penExternal = pen
+        touchExternal = touch
+        lastActive = BridgeClient.activeDexSessionTags.isNotEmpty()
+        send(service, desired, lastActive)
     }
 
     @Synchronized
@@ -61,6 +84,8 @@ internal object BetaPeripheralLockClient {
         val connection = epoch
         generation = maxOf(generation + 1L, SystemClock.elapsedRealtimeNanos())
         val sequence = generation
+        val pen = penExternal
+        val touch = touchExternal
         mutableState.value = mutableState.value.copy(pending = true, failed = false)
         executor.execute {
             synchronized(this) {
@@ -72,20 +97,32 @@ internal object BetaPeripheralLockClient {
                     it.writeInt(if (enabled) 1 else 0)
                     it.writeInt(if (active) 1 else 0)
                     it.writeLong(sequence)
+                    it.writeInt(if (enabled) 1 else 0) // legacy compatibility slot
+                    it.writeInt(if (pen) 1 else 0)
+                    it.writeInt(if (touch) 1 else 0)
                 },
-            ) { (it.readInt() != 0) to parse(it.readString()) }
+            ) {
+                val ok = it.readInt() != 0
+                ok to readConfiguration(it, parse(it.readString()))
+            }
             synchronized(this) {
                 if (connection == epoch && sequence == generation && BridgeClient.getService() === service) {
                     val actual = result?.second
-                    mutableState.value = (actual ?: mutableState.value).copy(pending = false, failed = result?.first != true || actual == null)
+                    mutableState.value = (actual ?: mutableState.value).copy(pending = false,
+                        failed = result?.first != true || actual == null,
+                        penExternal = actual?.penExternal ?: mutableState.value.penExternal,
+                        touchExternal = actual?.touchExternal ?: mutableState.value.touchExternal,
+                        diagnostics = mutableState.value.diagnostics)
                     desired = actual?.enabled ?: enabled
+                    penExternal = mutableState.value.penExternal
+                    touchExternal = mutableState.value.touchExternal
                 }
             }
         }
     }
 
     @Synchronized
-    fun refreshStatus() {
+    fun refreshStatus(includeDiagnostics: Boolean = false) {
         if (polling || mutableState.value.pending) return
         val service = BridgeClient.getService() ?: return
         val connection = epoch
@@ -93,13 +130,20 @@ internal object BetaPeripheralLockClient {
         polling = true
         executor.execute {
             val actual = BridgeClient.transact(service, BridgeProtocol.Tx.GET_BETA_PERIPHERAL_STATE,
-                oneway = false, writeArgs = {}) { parse(it.readString()) }
+                oneway = false, writeArgs = { it.writeInt(if (includeDiagnostics) 1 else 0) }) {
+                val parsed = parse(it.readString())
+                val diagnostics = if (it.dataAvail() > 0) it.readString().orEmpty() else ""
+                readConfiguration(it, parsed)?.copy(diagnostics = diagnostics)
+            }
             synchronized(this) {
                 if (connection == epoch) {
                     polling = false
                     if (sequence == generation && BridgeClient.getService() === service && actual != null) {
-                        mutableState.value = actual.copy(failed = mutableState.value.failed)
+                        mutableState.value = actual.copy(failed = mutableState.value.failed,
+                            diagnostics = if (includeDiagnostics) actual.diagnostics else mutableState.value.diagnostics)
                         desired = actual.enabled
+                        penExternal = actual.penExternal
+                        touchExternal = actual.touchExternal
                     }
                 }
             }

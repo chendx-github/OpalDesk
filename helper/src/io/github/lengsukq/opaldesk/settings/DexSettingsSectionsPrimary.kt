@@ -32,6 +32,8 @@ import io.github.lengsukq.opaldesk.compositor.DockAppearancePolicy
 import io.github.lengsukq.opaldesk.ui.OpalNumericControl
 import io.github.lengsukq.opaldesk.external.SlotResolutionPolicy
 import io.github.lengsukq.opaldesk.prefs.AppPrefs
+import androidx.compose.ui.res.stringResource
+import io.github.lengsukq.opaldesk.R
 import io.github.lengsukq.opaldesk.prefs.DockCustomizationStore
 import io.github.lengsukq.opaldesk.prefs.DockGlassStyle
 import io.github.lengsukq.opaldesk.prefs.DockPosition
@@ -144,8 +146,8 @@ internal fun DexAppearanceSettingsSection(
                 color = OpalPalette.TextSecondary, fontSize = 12.sp)
         }
         OpalSwitchRow(
-            title = if (isZh) "进入工作台时自动恢复布局" else "Auto-restore workspace layout",
-            subtitle = if (isZh) "优先恢复当前任务组，其他组按需启动" else "Restore the active group first; other groups launch on demand",
+            title = stringResource(R.string.slot_auto_restore_title),
+            subtitle = stringResource(R.string.slot_auto_restore_sub),
             checked = profileState.workingConfig.autoRestoreLayout,
             onCheckedChange = { ProfileConfigStore.setWorkingAutoRestoreLayout(it) },
         )
@@ -229,22 +231,14 @@ internal fun DexDockSettingsSection(isZh: Boolean) {
     // 1. Live Miniature Preview (Top Bar + Dock / Orb)
     DexDockLivePreviewCard(config = config, topBarVisible = topBarVisible, isZh = isZh)
 
-    // 1.2 Global Top Menu Bar Card (default OFF, applies to all 5 slots)
-    DexTopBarSettingsCard(topBarVisible = topBarVisible, isZh = isZh)
-    DexTopBarAppearanceSettings(isZh)
+    // 1.2 Single visibility entry in the layout editor.
     DexBarLayoutEditor(isZh)
+    DexTopBarAppearanceSettings(isZh)
 
     // 1.5 Dock Enable & 4-Edge Position
     DexSettingsGroupCard(
-        title = if (isZh) "Dock 开关与位置" else "Dock Visibility & Edge",
+        title = if (isZh) "Dock 位置" else "Dock Position",
     ) {
-        OpalSwitchRow(
-            title = if (isZh) "启用 Dock 栏" else "Enable Dock",
-            subtitle = "",
-            checked = dockVisible,
-            onCheckedChange = { enabled -> AppPrefs.setDockVisible(ctx, enabled) },
-        )
-        DexSettingsDivider()
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -259,7 +253,7 @@ internal fun DexDockSettingsSection(isZh: Boolean) {
             if (!canChangePosition) {
                 OpalStatusBadge(
                     label = if (!dockVisible) {
-                        if (isZh) "请先开启 Dock 栏" else "Enable Dock first"
+                        if (isZh) "请在布局与工具栏中开启 Dock" else "Enable Dock in Layout & toolbars"
                     } else {
                         if (isZh) "小白点模式已启用" else "Orb mode active"
                     },
@@ -641,8 +635,8 @@ internal fun DexDisplayCastSettingsSection(bridge: BridgeClient, isZh: Boolean) 
             onCheckedChange = { AppPrefs.setAutoShowPhoneTrackpadEnabled(ctx, it) },
         )
         OpalSwitchRow(
-            title = if (isZh) "连接外接屏自动进入 DeX" else "Auto-enter DeX",
-            subtitle = "",
+            title = stringResource(R.string.settings_auto_dex_title),
+            subtitle = stringResource(R.string.settings_auto_dex_sub),
             checked = autoEnterDex,
             onCheckedChange = { AppPrefs.setAutoEnterDexEnabled(ctx, it) },
         )

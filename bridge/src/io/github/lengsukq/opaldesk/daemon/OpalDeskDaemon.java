@@ -147,6 +147,9 @@ public final class OpalDeskDaemon implements Runnable {
                 services,
                 new File(config.getExtImePolicyBackupFile().getParentFile(), "beta-peripheral-lock.journal"),
                 compositor::getFocusedLiveWindow, mouseRouter::getObservedExternalDisplayId);
+        this.betaPeripheralRouter.setNativeRoutingSuspendedSupplier(mouseRouter::isNativeRoutingSuspended);
+        this.mouseRouter.setNativeRoutingActiveSupplier(betaPeripheralRouter::isNativeCompatibilityActive);
+        this.mouseRouter.setPeripheralRoutingListener(betaPeripheralRouter::requestRefresh);
         this.compositor.setComboKeyboardOuterSupplier(this.mouseRouter::hasComboKeyboardBoundToOuterDisplay);
         this.mouseRouter.setComboKeyboardStateListener(() -> bgExec.execute(
                 () -> helperBridge.pushSceneState(compositor.toSceneJson(), compositor.getStateSeq())));

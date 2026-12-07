@@ -359,8 +359,8 @@ fun ConsoleAdvancedSettingsSection(
                 onCheckedChange = { ProfileConfigStore.setWorkingKeepLayoutOnExit(it) },
             )
             OpalSwitchRow(
-                title = "进入桌面时自动恢复当前槽位已存布局",
-                subtitle = "当前无打开窗口时，进入桌面自动还原已保存的窗口排布",
+                title = stringResource(R.string.slot_auto_restore_title),
+                subtitle = stringResource(R.string.slot_auto_restore_sub),
                 checked = working.autoRestoreLayout,
                 onCheckedChange = { ProfileConfigStore.setWorkingAutoRestoreLayout(it) },
             )

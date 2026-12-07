@@ -6,17 +6,38 @@ import static org.junit.Assert.*;
 import static io.github.lengsukq.opaldesk.daemon.input.BetaPeripheralPolicy.Kind.*;
 
 public class BetaPeripheralPolicyTest {
-    @Test public void identifiesOnlyDedicatedExternalDevices() {
-        assertEquals(TABLET, BetaPeripheralPolicy.classify("Tablet", InputDevice.SOURCE_STYLUS, 0, false, true, true));
-        assertEquals(GAMEPAD, BetaPeripheralPolicy.classify("Pad", InputDevice.SOURCE_GAMEPAD | InputDevice.SOURCE_JOYSTICK, 1, false, true, false));
-        assertEquals(NONE, BetaPeripheralPolicy.classify("Built-in pen", InputDevice.SOURCE_STYLUS, 0, false, false, true));
-        assertEquals(NONE, BetaPeripheralPolicy.classify("Pen buttons", InputDevice.SOURCE_STYLUS, 0, false, true, false));
-        assertEquals(NONE, BetaPeripheralPolicy.classify("Hybrid", InputDevice.SOURCE_STYLUS | InputDevice.SOURCE_MOUSE, 0, false, true, true));
-        assertEquals(NONE, BetaPeripheralPolicy.classify("Keyboard", InputDevice.SOURCE_GAMEPAD | InputDevice.SOURCE_KEYBOARD, InputDevice.KEYBOARD_TYPE_ALPHABETIC, false, true, false));
-        assertEquals(NONE, BetaPeripheralPolicy.classify("Virtual", InputDevice.SOURCE_GAMEPAD, 0, true, true, false));
-        assertEquals(NONE, BetaPeripheralPolicy.classify("Touchscreen", InputDevice.SOURCE_TOUCHSCREEN, 0, false, true, true));
-        assertEquals(NONE, BetaPeripheralPolicy.classify("Mouse", InputDevice.SOURCE_MOUSE, 0, false, true, false));
-        assertEquals(NONE, BetaPeripheralPolicy.classify("Relative pointer", InputDevice.SOURCE_GAMEPAD | InputDevice.SOURCE_MOUSE_RELATIVE, 0, false, true, false));
+    @Test public void nativeModeTrustsSourceMasksWithoutAxisOrBrandRequirements() {
+        assertEquals(TABLET, BetaPeripheralPolicy.classify("Unknown HID", InputDevice.SOURCE_STYLUS | InputDevice.SOURCE_TOUCHSCREEN, 0, false, true));
+        assertEquals(TOUCHSCREEN, BetaPeripheralPolicy.classify("Panel", InputDevice.SOURCE_TOUCHSCREEN, 0, false, true));
+        assertEquals(OTHER, BetaPeripheralPolicy.classify("Unknown", 0, 0, false, true));
+        assertEquals(NONE, BetaPeripheralPolicy.classify("Built-in", InputDevice.SOURCE_STYLUS, 0, false, false));
+        assertEquals(NONE, BetaPeripheralPolicy.classify("Virtual", InputDevice.SOURCE_STYLUS, 0, true, true));
+        assertEquals(NONE, BetaPeripheralPolicy.classify("Mouse", InputDevice.SOURCE_MOUSE | InputDevice.SOURCE_STYLUS, 0, false, true));
+        assertEquals(5, BetaPeripheralPolicy.desiredTarget(TABLET, true, 5, 8, true, false));
+        assertEquals(-1, BetaPeripheralPolicy.desiredTarget(TABLET, true, 5, 8, false, true));
+        assertEquals(5, BetaPeripheralPolicy.desiredTarget(TOUCHSCREEN, true, 5, 8, false, true));
+        assertEquals(-1, BetaPeripheralPolicy.desiredTarget(TOUCHSCREEN, true, 5, 8, true, false));
+        assertEquals(-1, BetaPeripheralPolicy.desiredTarget(TABLET, true, -1, 8, true, true));
+    }
+
+    @Test public void compositeUsesSingleTargetAndPreservesLegacyMode() {
+        assertEquals(5, NativePeripheralCapabilities.compositeTarget(true, true, true, false, true, false, 5, 0));
+        assertEquals(0, NativePeripheralCapabilities.compositeTarget(true, true, true, false, false, true, 5, 5));
+        assertEquals(5, NativePeripheralCapabilities.compositeTarget(true, false, true, false, false, true, 5, 0));
+        assertEquals(0, NativePeripheralCapabilities.compositeTarget(false, true, true, false, true, true, 5, 0));
+        assertEquals(0, NativePeripheralCapabilities.compositeTarget(true, true, true, true, true, true, 5, 0));
+        assertEquals(0, NativePeripheralCapabilities.compositeTarget(true, true, true, false, true, true, -1, 0));
+    }
+    @Test public void acceptsExternalCapabilitiesButPreservesExistingOwners() {
+        assertEquals(TABLET, BetaPeripheralPolicy.classify("Tablet", InputDevice.SOURCE_STYLUS, 0, false, true));
+        assertEquals(GAMEPAD, BetaPeripheralPolicy.classify("Pad", InputDevice.SOURCE_GAMEPAD | InputDevice.SOURCE_JOYSTICK, 1, false, true));
+        assertEquals(NONE, BetaPeripheralPolicy.classify("Built-in pen", InputDevice.SOURCE_STYLUS, 0, false, false));
+        assertEquals(TABLET, BetaPeripheralPolicy.classify("Pen buttons", InputDevice.SOURCE_STYLUS, 0, false, true));
+        assertEquals(NONE, BetaPeripheralPolicy.classify("Hybrid", InputDevice.SOURCE_STYLUS | InputDevice.SOURCE_MOUSE, 0, false, true));
+        assertEquals(NONE, BetaPeripheralPolicy.classify("Keyboard", InputDevice.SOURCE_GAMEPAD | InputDevice.SOURCE_KEYBOARD, InputDevice.KEYBOARD_TYPE_ALPHABETIC, false, true));
+        assertEquals(NONE, BetaPeripheralPolicy.classify("Virtual", InputDevice.SOURCE_GAMEPAD, 0, true, true));
+        assertEquals(TOUCHSCREEN, BetaPeripheralPolicy.classify("Touchscreen", InputDevice.SOURCE_TOUCHSCREEN, 0, false, true));
+        assertEquals(NONE, BetaPeripheralPolicy.classify("Mouse", InputDevice.SOURCE_MOUSE, 0, false, true));
     }
 
     @Test public void staleLifecycleSnapshotsCannotReactivateAClosedSession() {
@@ -26,12 +47,15 @@ public class BetaPeripheralPolicyTest {
     }
 
     @Test public void targetNeverUsesHostDisplayAndRequiresActiveDex() {
-        assertEquals(-1, BetaPeripheralPolicy.target(TABLET, false, 5, 8));
-        assertEquals(5, BetaPeripheralPolicy.target(TABLET, true, 5, 8));
-        assertEquals(8, BetaPeripheralPolicy.target(TABLET, true, 0, 8));
-        assertEquals(8, BetaPeripheralPolicy.target(GAMEPAD, true, 5, 8));
-        assertEquals(-1, BetaPeripheralPolicy.target(GAMEPAD, true, 5, 0));
-        assertEquals(-1, BetaPeripheralPolicy.target(NONE, true, 5, 8));
+        for (BetaPeripheralPolicy.Kind kind : BetaPeripheralPolicy.Kind.values()) {
+            assertEquals(-1, BetaPeripheralPolicy.desiredTarget(kind, false, 5, 8, true, true));
+        }
+        assertEquals(5, BetaPeripheralPolicy.desiredTarget(TABLET, true, 5, 8, true, true));
+        assertEquals(-1, BetaPeripheralPolicy.desiredTarget(TABLET, true, 0, 8, true, true));
+        assertEquals(8, BetaPeripheralPolicy.desiredTarget(GAMEPAD, true, 5, 8, true, true));
+        assertEquals(-1, BetaPeripheralPolicy.desiredTarget(GAMEPAD, true, 5, 0, true, true));
+        assertEquals(-1, BetaPeripheralPolicy.desiredTarget(NONE, true, 5, 8, true, true));
+        assertEquals(5, BetaPeripheralPolicy.desiredTarget(OTHER, true, 5, 8, true, true));
         assertTrue(BetaPeripheralPolicy.validDescriptor("ab12cd34"));
         assertFalse(BetaPeripheralPolicy.validDescriptor("a\nb"));
     }

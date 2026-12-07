@@ -96,9 +96,10 @@ internal fun DexBarLayoutEditor(isZh: Boolean) {
             },
         )
         when (kind) {
-            BarKind.TOP -> OpalSwitchRow(if (isZh) "显示整栏" else "Show entire bar", "", topVisible,
+            BarKind.TOP -> OpalSwitchRow(if (isZh) "显示顶部菜单栏" else "Show Top Menu Bar",
+                if (isZh) "全部插槽生效；开启时自动处理顶部 Dock 避让" else "Global across slots; automatically keeps the top Dock clear", topVisible,
                 onCheckedChange = { io.github.lengsukq.opaldesk.compositor.TopMenuBarPolicy.toggleTopBarVisible(ctx, it) })
-            BarKind.DOCK -> OpalSwitchRow(if (isZh) "显示整栏" else "Show entire bar", "", dockVisible,
+            BarKind.DOCK -> OpalSwitchRow(if (isZh) "显示 Dock 栏" else "Show Dock", "", dockVisible,
                 onCheckedChange = { AppPrefs.setDockVisible(ctx, it) })
             BarKind.WINDOW -> OpalText(if (isZh) "可隐藏所有普通组件；保留窗口拖动区域与恢复操作。" else "Hide ordinary components while retaining window dragging and recovery.", fontSize = 11.sp)
         }
