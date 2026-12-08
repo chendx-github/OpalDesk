@@ -60,6 +60,8 @@ final class OpalCastInputAdapter {
     private final Runnable notifyRemoteStateChanged;
     private final BiConsumer<OpalCastCompositorBridge.ActiveRemoteSession, Integer> switchDesktopDisplayMode;
     private final Predicate<String> helperInputActionDispatcher;
+    /** Throttles {@code mouse heal:} lines so a repeatedly contradicting client cannot flood the log. */
+    private volatile long lastPointerHealLogMs = 0L;
 
     OpalCastInputAdapter(
             AndroidServices services,
@@ -103,6 +105,16 @@ final class OpalCastInputAdapter {
 
     private void cancelAirMouseLocked(OpalCastCompositorBridge.ActiveRemoteSession s) {
         if (s.mouseOwner != 3) return;
+        cancelPointerGestureLocked(s, "air_mouse_preempt");
+    }
+
+    /**
+     * Closes a synthesized pointer gesture that can no longer receive its own UP: injects
+     * {@code ACTION_CANCEL} at the last known position (so the guest app aborts the drag instead of
+     * keeping it alive) and clears the session's pointer state.
+     */
+    private void cancelPointerGestureLocked(OpalCastCompositorBridge.ActiveRemoteSession s, String reason) {
+        int owner = s.mouseOwner;
         boolean touchSwipe = s.mouseButtons == BridgeProtocol.TRACKPAD_TOUCH_SWIPE;
         long now = SystemClock.uptimeMillis();
         MotionEvent.PointerProperties props = new MotionEvent.PointerProperties();
@@ -121,7 +133,14 @@ final class OpalCastInputAdapter {
         } finally {
             event.recycle();
             clearMouseState(s);
+            logPointerHeal(s.sessionId, reason, owner, now);
         }
+    }
+
+    private void logPointerHeal(int sessionId, String reason, int owner, long nowMs) {
+        if (nowMs - lastPointerHealLogMs < 500L) return;
+        lastPointerHealLogMs = nowMs;
+        System.out.println("mouse heal: reason=" + reason + " sid=" + sessionId + " owner=" + owner);
     }
 
     private void injectHeldKey(OpalCastCompositorBridge.HeldKeyTarget held, int action, int metaState, int repeatCount) {
@@ -276,10 +295,26 @@ final class OpalCastInputAdapter {
         if (requestedSwipe && (owner != 3 || (masked != MotionEvent.ACTION_DOWN && masked != MotionEvent.ACTION_MOVE
                 && masked != MotionEvent.ACTION_UP && masked != MotionEvent.ACTION_CANCEL))) return false;
         if (s.mouseOwner != 0 && s.mouseOwner != owner) return false;
+        boolean pointerDown = (masked == MotionEvent.ACTION_DOWN);
+        if (pointerDown && owner == 3 && s.mouseOwner == 3 && s.airMouseOwnerToken != airToken) {
+            // A different gesture token only exists once the previous token's gesture is over; if it
+            // still owns the pointer its UP/CANCEL was lost.
+            cancelPointerGestureLocked(s, "air_token_replaced");
+        }
         if (owner == 3 && s.mouseOwner == 3 && s.airMouseOwnerToken != airToken) return false;
         if (owner == 3 && s.mouseOwner == 3 && requestedSwipe != (s.mouseButtons == BridgeProtocol.TRACKPAD_TOUCH_SWIPE)) return false;
         if ((masked == MotionEvent.ACTION_MOVE || masked == MotionEvent.ACTION_UP
                 || masked == MotionEvent.ACTION_CANCEL) && s.mouseOwner != owner) return false;
+        boolean gestureAction = pointerDown || masked == MotionEvent.ACTION_MOVE
+                || masked == MotionEvent.ACTION_HOVER_MOVE;
+        if (RemotePointerHealPolicy.isRepeatedDown(pointerDown, owner, s.mouseOwner)) {
+            // One gesture cannot start twice: the previous DOWN never received its UP.
+            cancelPointerGestureLocked(s, "repeated_down");
+        } else if (RemotePointerHealPolicy.isContradictedByHostButtons(
+                owner, s.mouseOwner, s.mouseButtons, buttonState, gestureAction)) {
+            // The host reports "nothing pressed" while this session still holds a button.
+            cancelPointerGestureLocked(s, "host_buttons_zero");
+        }
         if (owner == 3 && s.mouseOwner == 3 && (masked == MotionEvent.ACTION_CANCEL
                 || s.mouseTargetDisplayId != geometry.displayId
                 || !java.util.Objects.equals(s.mouseTargetUniqueId, geometry.uniqueId)
