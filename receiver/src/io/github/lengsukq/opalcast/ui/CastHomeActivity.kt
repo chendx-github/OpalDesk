@@ -19,6 +19,8 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.window.OnBackInvokedCallback
+import android.window.OnBackInvokedDispatcher
 import android.widget.EditText
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
@@ -65,6 +67,7 @@ class CastHomeActivity : Activity() {
     private var usbPeers: List<UsbTetherPolicy.DiscoveredUsbTetherPeer> = emptyList()
     private var usbScanning = false
     private var workspacePage = 0
+    private var workspaceBackCallback: Any? = null
     private data class WorkspaceDevice(val title: String, val host: String, val port: Int)
     private var selectedDevice: WorkspaceDevice? = null
     private lateinit var deviceDetail: LinearLayout
@@ -371,6 +374,7 @@ class CastHomeActivity : Activity() {
         }
         fun selectWorkspacePage(page: Int) {
             workspacePage = page
+            syncWorkspaceBackCallback()
             deviceWorkspace.visibility = if (page == 0 && selectedDevice == null) View.VISIBLE else View.GONE
             deviceDetail.visibility = if (page == 0 && selectedDevice != null) View.VISIBLE else View.GONE
             settingsColumn.visibility = if (page == 1) View.VISIBLE else View.GONE
@@ -933,13 +937,50 @@ class CastHomeActivity : Activity() {
         deviceDetail.addView(appPanel, cardMargins())
     }
 
-    @Deprecated("Retained for older Android versions")
-    override fun onBackPressed() {
+    private fun navigateWorkspaceBack(): Boolean {
         if (workspacePage == 0 && selectedDevice != null) {
             selectedDevice = null
             selectPage(0)
         } else if (workspacePage != 0) selectPage(0)
-        else super.onBackPressed()
+        else return false
+        rootScroll.scrollTo(0, 0)
+        return true
+    }
+
+    // Register only while an internal back destination exists. At the root,
+    // let the platform handle launcher/task back navigation normally.
+    private fun syncWorkspaceBackCallback() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        val needsCallback = workspacePage != 0 || selectedDevice != null
+        if (needsCallback && workspaceBackCallback == null) {
+            val callback = OnBackInvokedCallback { navigateWorkspaceBack() }
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, callback)
+            workspaceBackCallback = callback
+        } else if (!needsCallback) {
+            clearWorkspaceBackCallback()
+        }
+    }
+
+    private fun clearWorkspaceBackCallback() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            (workspaceBackCallback as? OnBackInvokedCallback)?.let {
+                onBackInvokedDispatcher.unregisterOnBackInvokedCallback(it)
+            }
+            workspaceBackCallback = null
+        }
+    }
+
+    // Lint's GestureBackNavigation detector does not recognize per-activity
+    // platform callback migration. API 33+ uses the registered callback above.
+    @android.annotation.SuppressLint("GestureBackNavigation")
+    @Deprecated("Legacy back dispatch for Android 5–12; API 33+ uses OnBackInvokedCallback")
+    override fun onBackPressed() {
+        if (!navigateWorkspaceBack()) super.onBackPressed()
+    }
+
+    override fun onDestroy() {
+        clearWorkspaceBackCallback()
+        super.onDestroy()
     }
 
     private fun connectManual(displayMode: Int) {
