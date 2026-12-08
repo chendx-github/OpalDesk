@@ -16,6 +16,7 @@ pub mod tls_bridge;
 pub mod tray_notify;
 pub mod trust;
 pub mod usb_tether;
+mod update;
 
 use adb::{AdbManager, AdbStatusInfo};
 use call_hud::CallHudManager;
@@ -331,6 +332,9 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            update::cast_check_update,
+            update::cast_download_update,
+            update::cast_cancel_update,
             commands::prefs::desktop_runtime_info,
             commands::prefs::get_client_prefs,
             commands::prefs::update_client_prefs,

@@ -833,7 +833,7 @@ export function renderRecentDevices(app) {
       });
 
       group.append(btn, appBtn, revokeBtn);
-      attachDeviceWorkspace(group, dev.displayName || dev.host, `${dev.host}:${dev.port}`, [btn, appBtn], t('workspace.details'), workspaceRouteKey('wifi', dev.host, dev.port || 19878), container.id, dev.certFingerprint);
+      attachDeviceWorkspace(group, dev.displayName || dev.host, `${dev.host}:${dev.port}`, {cast: btn, apps: appBtn}, t('workspace.details'), workspaceRouteKey('wifi', dev.host, dev.port || 19878), container.id, dev.certFingerprint, true);
       container.appendChild(group);
     }
     return;
@@ -861,7 +861,7 @@ export function renderRecentDevices(app) {
     const group = document.createElement('div');
     group.className = 'recent-chip-group';
     group.append(btn);
-    attachDeviceWorkspace(group, dev.deviceName || dev.host, `${dev.host}:${dev.port}`, [btn], t('workspace.details'), workspaceRouteKey('wifi', dev.host, dev.port || 19878), container.id);
+    attachDeviceWorkspace(group, dev.deviceName || dev.host, `${dev.host}:${dev.port}`, {cast: btn}, t('workspace.details'), workspaceRouteKey('wifi', dev.host, dev.port || 19878), container.id);
     container.appendChild(group);
   }
 }

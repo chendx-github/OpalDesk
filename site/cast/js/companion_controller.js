@@ -54,6 +54,7 @@ import {
   resolveHandoffInfo,
 } from './companion_core.js';
 import { t } from './i18n.js';
+import { configureDeviceFiles, refreshDeviceFileAccess, verifiedLobbyFileRoutes } from './device_lobby.js';
 import { validClipboardPng, MAX_CLIPBOARD_PNG } from './clipboard_image.js';
 import { renderBleNearbyCard, renderNotificationsList } from './companion_notifications_view.js';
 import {
@@ -85,6 +86,13 @@ export class OpalCompanionController {
     this.callTimer = null;
 
     this.pool = new CompanionDevicePool();
+    // Device details must use an authenticated route for that exact device,
+    // independently of the background hub's current selection.
+    configureDeviceFiles(() => verifiedLobbyFileRoutes(this.pool.list(), this.fileRoutes()), async route => {
+      if (await this.app.fileBrowser.openNativeDeviceWindow(route)) return;
+      if (route.isOnline()) this.app.fileBrowser.openDeviceWindow('files', route);
+      else this.app.showToast(t('fm.needConnectToast'));
+    });
     this.clipboardSequence = 1;
     this.autoConnectAttempted = false;
     this.recentNativeNotifTimes = [];
@@ -429,6 +437,7 @@ export class OpalCompanionController {
     entry.connecting = true;
     entry.state = 'connecting';
     const generation = ++entry.generation;
+    entry.lobbyVerifiedFingerprint = ''; // Presentation identity never survives a reconnect.
     const current = () => this.pool.contains(entry) && entry.generation === generation;
     this.renderCompanionHub();
     try {
@@ -447,6 +456,7 @@ export class OpalCompanionController {
           if (!current()) return;
           if (!tunnel) { this.closeEntry(entry, 'failed'); return; }
           entry.target.certFingerprint = tunnel.verifiedFingerprint;
+          entry.lobbyVerifiedFingerprint = tunnel.verifiedFingerprint;
           wsUrl = tunnel.localWsUrl;
         }
       } else {
@@ -972,6 +982,7 @@ export class OpalCompanionController {
   // ==================== LOBBY COMPANION HUB RENDERER ====================
 
   renderCompanionHub(overrideState = '') {
+    refreshDeviceFileAccess();
     if (this.app.fileBrowser?.syncDeviceWindows) this.app.fileBrowser.syncDeviceWindows(this.fileRoutes());
     const card = $('companionHubCard');
     if (!card) return;
