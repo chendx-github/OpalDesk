@@ -16,6 +16,31 @@ package io.github.lengsukq.opaldesk.daemon.platform;
  * {@code DeferredDisplayUpdater} apply immediately when {@code !mLastHasContent}), bypassing both
  * {@code ScreenshotFreezer} and {@code ScreenRotationAnimation} completely before reattaching the
  * exact same {@code Surface}.
+ *
+ * <h3>Geometry invariants (issue #13 — treat any violation as a bug)</h3>
+ * <ul>
+ *   <li><b>A geometry change is exactly one atomic {@code VirtualDisplay.resize(w, h, dpi)}</b> —
+ *       pixels and density together, on the existing display. Never one call per axis: a split resize
+ *       makes the app re-flow twice (and can briefly letterbox).</li>
+ *   <li><b>Never {@code release()} a display and re-create it just to change size/density</b>: the
+ *       platform migrates the task back onto Display 0, so the user's app jumps to the phone home
+ *       screen. Re-creation is reserved for {@link VirtualDisplayPool#recreateLease} (VirtualDevice
+ *       migration) and for a genuinely new window.</li>
+ *   <li><b>Never {@code setSurface(null)} + {@code setSurface(other)} as a "refresh"</b>: the layer
+ *       stops being composed and the window stays permanently black. The detach below is the one
+ *       documented exception, and it re-attaches the <em>same</em> {@code Surface} object inside a
+ *       {@code finally}, {@code STATE_OFF} window that the code waits for.</li>
+ *   <li><b>Never tear down / re-create the client {@code TextureView}</b> to apply a new size: the
+ *       buffer size follows {@code VirtualDisplay.resize} through
+ *       {@code SurfaceTexture.setDefaultBufferSize}, and a re-created view leaks the old surface.</li>
+ *   <li><b>Suspending and resizing are separate entry points</b>: {@code VirtualDisplayPool#detachSurfaceOnly}
+ *       only detaches the surface (alpha/visibility driven, keeps task and display alive), while
+ *       {@code reserveResize}/{@code applyResize} only change geometry. Sharing one "rebuild"
+ *       implementation makes a minimize look like an app reload.</li>
+ *   <li><b>Coalesce before resizing</b>: dragging emits host-side frames only and commits one frame at
+ *       the end, and {@code ResizeRequest} revisions drop superseded work, so a drag never becomes a
+ *       resize storm.</li>
+ * </ul>
  */
 public final class VirtualDisplayResizeCoordinator {
     /** Android 14 (API 34) introduced Shell Transitions for display size changes. */
