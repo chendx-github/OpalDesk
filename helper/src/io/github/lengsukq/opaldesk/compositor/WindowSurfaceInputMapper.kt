@@ -140,6 +140,7 @@ internal fun Modifier.windowSurfaceHoverAndScrollInput(
                 val hScroll = delta.x
                 if (vScroll != 0f || hScroll != 0f) {
                     val win = getCurrentWindow()
+                    val rotation = getCurrentRotation()
                     val localX = change.position.x
                     val localY = (if (win.isFullscreen) 0 else getCurrentHeaderPx()) + change.position.y
                     val occluded = visualGeometry.isWindowPointOccluded(
@@ -151,16 +152,24 @@ internal fun Modifier.windowSurfaceHoverAndScrollInput(
                     if (!occluded && win.isLive && win.displayId > 0 &&
                         hoverInputState.tryClaimScroll(change.uptimeMillis)) {
                         change.consume()
+                        // Same fitted box the child view is laid out in: this pointerInput sees the whole
+                        // window box, so a locked (letterboxed) window must be translated and mapped
+                        // against the fitted size or the wheel lands on the wrong content pixel.
+                        val fit = WindowContentFit.fittedBox(
+                            size.width, size.height, contentFitAspect(win, rotation),
+                        )
                         val pointerMap = WindowViewPointerMap(
-                            viewW = size.width,
-                            viewH = size.height,
+                            viewW = fit.width,
+                            viewH = fit.height,
                             contentWidth = win.contentWidth.coerceAtLeast(2),
                             contentHeight = win.contentHeight.coerceAtLeast(2),
                             cropTopDisplayPx = getCurrentCropTopPx(),
-                            rotation = getCurrentRotation(),
+                            rotation = rotation,
                         )
-                        val mappedX = pointerMap.x(change.position.x, change.position.y)
-                        val mappedY = pointerMap.y(change.position.x, change.position.y)
+                        val contentX = fit.localX(change.position.x)
+                        val contentY = fit.localY(change.position.y)
+                        val mappedX = pointerMap.x(contentX, contentY)
+                        val mappedY = pointerMap.y(contentX, contentY)
                         if (ev.keyboardModifiers.isCtrlPressed &&
                             dispatchCtrlWheelPinch(
                                 win, mappedX, mappedY, vScroll,
@@ -204,16 +213,22 @@ internal fun Modifier.windowSurfaceHoverAndScrollInput(
                         }
                         val evtTime = change.uptimeMillis.takeIf { it > 0L } ?: SystemClock.uptimeMillis()
                         if (!occluded && hoverInputState.tryClaimHover(isStylusOrEraser, hoverAction, evtTime, nativePenRoutingEnabled())) {
+                            val rotation = getCurrentRotation()
+                            val fit = WindowContentFit.fittedBox(
+                                size.width, size.height, contentFitAspect(win, rotation),
+                            )
                             val pointerMap = WindowViewPointerMap(
-                                viewW = size.width,
-                                viewH = size.height,
+                                viewW = fit.width,
+                                viewH = fit.height,
                                 contentWidth = win.contentWidth.coerceAtLeast(2),
                                 contentHeight = win.contentHeight.coerceAtLeast(2),
                                 cropTopDisplayPx = getCurrentCropTopPx(),
-                                rotation = getCurrentRotation(),
+                                rotation = rotation,
                             )
-                            val mappedX = pointerMap.x(change.position.x, change.position.y)
-                            val mappedY = pointerMap.y(change.position.x, change.position.y)
+                            val contentX = fit.localX(change.position.x)
+                            val contentY = fit.localY(change.position.y)
+                            val mappedX = pointerMap.x(contentX, contentY)
+                            val mappedY = pointerMap.y(contentX, contentY)
                             val toolType = when (change.type) {
                                 PointerType.Eraser -> MotionEvent.TOOL_TYPE_ERASER
                                 PointerType.Stylus -> MotionEvent.TOOL_TYPE_STYLUS

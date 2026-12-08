@@ -241,13 +241,7 @@ fun WindowSurfaceHost(
             // picture is letterboxed inside the content box instead of being stretched. Unlocked
             // windows report null here and keep the historic fill-the-box behavior. A rotated window
             // is letterboxed by its rotation matrix instead (same letterbox, one transform).
-            val lockedAspect = if (rotationTransform != null) {
-                null
-            } else {
-                WindowContentFit.lockedAspectOrNull(
-                    window.resolutionLocked, window.contentWidth, window.contentHeight,
-                )
-            }
+            val lockedAspect = contentFitAspect(window, rotationTransform)
             AndroidView(
                 modifier = Modifier.fillMaxSize().fitContentAspect(lockedAspect),
                 factory = { ctx ->

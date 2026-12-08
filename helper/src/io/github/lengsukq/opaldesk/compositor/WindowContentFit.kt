@@ -2,6 +2,7 @@ package io.github.lengsukq.opaldesk.compositor
 
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.layout
+import io.github.lengsukq.opaldesk.protocol.CompositorWindow
 
 /**
  * Client-side presentation math for a window whose VirtualDisplay is resolution-locked.
@@ -32,7 +33,43 @@ internal object WindowContentFit {
         if (!locked || contentWidth <= 0 || contentHeight <= 0) return null
         return contentWidth.toFloat() / contentHeight.toFloat()
     }
+
+    /** The centred content box inside a {@code boxW x boxH} window box (the full box when [aspect] is null). */
+    fun fittedBox(boxW: Int, boxH: Int, aspect: Float?): FittedBox {
+        if (aspect == null || aspect <= 0f || !aspect.isFinite()) return FittedBox(0, 0, boxW, boxH)
+        val (fitW, fitH) = fittedSize(boxW, boxH, aspect)
+        return FittedBox((boxW - fitW) / 2, (boxH - fitH) / 2, fitW, fitH)
+    }
 }
+
+/**
+ * The letterboxed content box a window's surface is laid out in.
+ *
+ * <p>It exists so the layout and <em>every</em> input path agree on one box: the touch stream reaches
+ * the child view in these local coordinates already, while Compose `pointerInput` (hover, wheel,
+ * pinch) sees the whole window box, so it has to translate by [left]/[top] and map against
+ * [width]/[height] — mapping the wheel against the full box sends every event to the wrong content
+ * pixel as soon as a locked window is letterboxed.
+ */
+internal data class FittedBox(val left: Int, val top: Int, val width: Int, val height: Int) {
+    fun localX(boxX: Float): Float = boxX - left
+
+    fun localY(boxY: Float): Float = boxY - top
+}
+
+/**
+ * Aspect ratio the content box is letterboxed with, or `null` when the picture fills it.
+ *
+ * <p>A rotated window is letterboxed by its rotation matrix instead, so it must not be fitted twice.
+ */
+internal fun contentFitAspect(window: CompositorWindow, rotation: RotationTransform?): Float? =
+    if (rotation != null) {
+        null
+    } else {
+        WindowContentFit.lockedAspectOrNull(
+            window.resolutionLocked, window.contentWidth, window.contentHeight,
+        )
+    }
 
 /**
  * Centres the content inside its incoming box at [aspect] (letterbox), leaving the box itself
@@ -42,12 +79,12 @@ internal object WindowContentFit {
 internal fun Modifier.fitContentAspect(aspect: Float?): Modifier {
     if (aspect == null) return this
     return layout { measurable, constraints ->
-        val boxW = constraints.maxWidth
-        val boxH = constraints.maxHeight
-        val (fitW, fitH) = WindowContentFit.fittedSize(boxW, boxH, aspect)
-        val placeable = measurable.measure(constraints.copy(minWidth = fitW, maxWidth = fitW, minHeight = fitH, maxHeight = fitH))
-        layout(boxW, boxH) {
-            placeable.place((boxW - placeable.width) / 2, (boxH - placeable.height) / 2)
+        val box = WindowContentFit.fittedBox(constraints.maxWidth, constraints.maxHeight, aspect)
+        val placeable = measurable.measure(
+            constraints.copy(minWidth = box.width, maxWidth = box.width, minHeight = box.height, maxHeight = box.height),
+        )
+        layout(constraints.maxWidth, constraints.maxHeight) {
+            placeable.place(box.left, box.top)
         }
     }
 }
