@@ -34,7 +34,7 @@ internal fun buildCastSectionCard(
     val dp = { v: Int -> OpalCastTheme.dp(context, v) }
     val card = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
-        background = OpalCastTheme.roundedDrawable(context, pal.bgCard, 18, pal.border, 1f)
+        background = OpalCastTheme.roundedDrawable(context, pal.bgCard, 20, pal.border, 1f)
         setPadding(dp(16), dp(15), dp(16), dp(15))
     }
     val row = LinearLayout(context).apply {
@@ -45,7 +45,7 @@ internal fun buildCastSectionCard(
     textCol.addView(TextView(context).apply {
         text = title
         setTextColor(pal.inkPrimary)
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
         typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
     })
     textCol.addView(TextView(context).apply {

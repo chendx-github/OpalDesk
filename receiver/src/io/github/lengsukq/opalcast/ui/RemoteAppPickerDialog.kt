@@ -42,6 +42,8 @@ internal class RemoteAppPickerDialog(
     private val peerLabel: String,
     private val preloadedApps: List<OpalCastClient.RemoteAppEntry>? = null,
     private val onLaunched: () -> Unit = {},
+    private val quickLaunchAppKey: String? = null,
+    private val onFavoritesChanged: () -> Unit = {},
 ) {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var dialog: Dialog? = null
@@ -51,6 +53,7 @@ internal class RemoteAppPickerDialog(
     private var statusTextView: TextView? = null
     private var listContainer: LinearLayout? = null
     private var handoverToken: String = ""
+    private var pendingQuickLaunch = quickLaunchAppKey
 
     fun show() {
         val pal = OpalCastTheme.resolve(activity)
@@ -147,6 +150,7 @@ internal class RemoteAppPickerDialog(
 
         if (allApps.isNotEmpty()) {
             renderApps()
+            maybeQuickLaunch()
         } else {
             fetchRemoteCatalog()
         }
@@ -190,9 +194,11 @@ internal class RemoteAppPickerDialog(
 
                 override fun onAppListReceived(apps: List<OpalCastClient.RemoteAppEntry>) {
                     mainHandler.post {
+                        if (dialog?.isShowing != true) return@post
                         allApps = apps
                         statusTextView?.text = activity.getString(R.string.picker_remote_count_fmt, apps.size)
                         renderApps()
+                        maybeQuickLaunch()
                     }
                     catalogClient?.stop()
                 }
@@ -208,6 +214,15 @@ internal class RemoteAppPickerDialog(
         )
         catalogClient = c
         c.start()
+    }
+
+    private fun maybeQuickLaunch() {
+        val key = pendingQuickLaunch ?: return
+        if (dialog?.isShowing != true) return
+        pendingQuickLaunch = null
+        val entry = allApps.firstOrNull { it.appKey == key }
+        if (entry != null) launchFloatingApp(entry)
+        else statusTextView?.text = activity.getString(R.string.picker_no_match)
     }
 
     private fun renderApps() {
@@ -228,7 +243,9 @@ internal class RemoteAppPickerDialog(
             }
             .sortedWith(
                 compareByDescending<OpalCastClient.RemoteAppEntry> {
-                    ReceiverPrefs.getAppLaunchCount(activity, it.appKey) * 3 + it.openCount
+                    ReceiverPrefs.isWorkspaceFavorite(activity, host, port, it.appKey)
+                }.thenByDescending {
+                    ReceiverPrefs.getWorkspaceAppLaunchCount(activity, host, port, it.appKey) * 3 + it.openCount
                 }.thenBy { it.label.lowercase() }.thenBy { it.userId },
             )
 
@@ -254,6 +271,7 @@ internal class RemoteAppPickerDialog(
                 background = OpalCastTheme.roundedDrawable(activity, pal.bgElevated, 12, pal.border, 0.8f)
                 setPadding(dp(12), dp(10), dp(12), dp(10))
                 isClickable = true
+                isFocusable = true
                 setOnClickListener { launchFloatingApp(entry) }
             }
             val badge = TextView(activity).apply {
@@ -300,7 +318,16 @@ internal class RemoteAppPickerDialog(
             row.addView(textCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
                 rightMargin = dp(8)
             })
-            row.addView(OpalCastTheme.buildBadge(activity, activity.getString(R.string.picker_badge_window), pal.accentSoft, pal.accent, pal.accentBorder))
+            val favorite = ReceiverPrefs.isWorkspaceFavorite(activity, host, port, entry.appKey)
+            row.addView(OpalCastTheme.buildPillButton(activity, if (favorite) "★" else "☆", pal.accentSoft, pal.accent) {
+                ReceiverPrefs.toggleWorkspaceFavorite(activity, host, port, entry.appKey)
+                ReceiverPrefs.rememberWorkspaceApp(activity, host, port, entry.appKey, entry.label, false)
+                onFavoritesChanged()
+                renderApps()
+            }.apply {
+                contentDescription = activity.getString(if (favorite) R.string.workspace_unfavorite else R.string.workspace_favorite)
+                isSelected = favorite
+            })
 
             container.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 bottomMargin = dp(7)
@@ -338,6 +365,8 @@ internal class RemoteAppPickerDialog(
             handoverToken = handoverToken,
         )
         if (started) {
+            ReceiverPrefs.recordWorkspaceAppLaunch(activity, host, port, entry.appKey)
+            ReceiverPrefs.rememberWorkspaceApp(activity, host, port, entry.appKey, launchLabel, true)
             onLaunched()
             dialog?.dismiss()
         } else {
@@ -362,6 +391,7 @@ internal class RemoteAppPickerDialog(
         }
 
     private fun cleanup() {
+        pendingQuickLaunch = null
         catalogClient?.stop()
         catalogClient = null
     }

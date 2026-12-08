@@ -233,6 +233,7 @@ class OpalCastClient(
     val remoteWidth: Int get() = mediaDecoder.remoteWidth
     val remoteHeight: Int get() = mediaDecoder.remoteHeight
     val remoteFps: Int get() = mediaDecoder.remoteFps
+    fun submittedVideoFrameCount(): Long = mediaDecoder.submittedFrameCount()
 
     fun attachSurface(surface: Surface?) {
         mediaDecoder.attachSurface(surface)

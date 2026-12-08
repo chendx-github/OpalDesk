@@ -9,6 +9,10 @@ extension DeviceHubView {
 
     var adbDevicesSection: some View {
         let discovery = model.discovery
+        let usbDevices = discovery.usbDevices.filter { device in
+            if let selected = workspaceDevice { return selected == .adb(device.id) }
+            return matchesDevice(device.displayName, device.serial)
+        }
 
         return VStack(alignment: .leading, spacing: OpalSpacing.md) {
             OpalSectionHeader(title: OpalL10n.text("hub.adb.title"), systemImage: "cable.connector") {
@@ -35,14 +39,15 @@ extension DeviceHubView {
                                 .buttonStyle(OpalLiquidButtonStyle(variant: .secondary, size: .small, isPill: true))
                         }
                     }
-                } else if discovery.usbDevices.isEmpty {
+                } else if usbDevices.isEmpty {
                     OpalEmptyStateRow(
                         icon: "cable.connector.horizontal",
                         title: OpalL10n.text("hub.adb.empty_title"),
                         subtitle: OpalL10n.text("hub.adb.empty_subtitle")
                     )
                 } else {
-                    ForEach(Array(discovery.usbDevices.enumerated()), id: \.element.id) { index, device in
+                    LazyVGrid(columns: workspaceColumns, spacing: 12) {
+                    ForEach(Array(usbDevices.enumerated()), id: \.element.id) { _, device in
                         DeviceConnectionRow(
                             icon: device.isWirelessAdb ? "iphone.radiowaves.left.and.right" : "iphone.gen3",
                             iconTint: device.isReady ? .accentColor : .secondary,
@@ -56,13 +61,15 @@ extension DeviceHubView {
                                 : OpalL10n.format("hub.adb.usb_sub_fmt", device.serial),
                             primaryTitle: OpalL10n.text("hub.row.enter_desktop"),
                             isDisabled: !device.isReady || model.isConnectingFlow,
+                            isDetail: workspaceDevice != nil,
+                            largeCard: workspaceLayout == "large",
+                            onOpen: { workspaceDevice = .adb(device.id) },
                             onPopout: { model.openRemoteAppPicker(for: .adb(device)) },
                             onPrimary: { Task { await model.connectWiredUSB(device) } }
                         )
-                        if index < discovery.usbDevices.count - 1 {
-                            Divider().padding(.leading, 64)
-                        }
                     }
+                    }
+                    .padding(8)
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: OpalRadius.panel, style: .continuous))
@@ -74,7 +81,10 @@ extension DeviceHubView {
 
     var usbTetherSection: some View {
         let discovery = model.discovery
-        let tetherDevices = discovery.usbTetherDevices
+        let tetherDevices = discovery.usbTetherDevices.filter { device in
+            if let selected = workspaceDevice { return selected == .tether(device.id) }
+            return matchesDevice(device.displayName, device.host, String(device.port))
+        }
 
         return VStack(alignment: .leading, spacing: OpalSpacing.md) {
             OpalSectionHeader(title: OpalL10n.text("hub.tether.title"), systemImage: "network", badgeText: "Beta", badgeColor: .orange) {
@@ -95,7 +105,8 @@ extension DeviceHubView {
                         subtitle: OpalL10n.text("hub.tether.empty_subtitle")
                     )
                 } else {
-                    ForEach(Array(tetherDevices.enumerated()), id: \.element.id) { index, device in
+                    LazyVGrid(columns: workspaceColumns, spacing: 12) {
+                    ForEach(Array(tetherDevices.enumerated()), id: \.element.id) { _, device in
                         let isTrusted = discovery.isTrusted(device)
                         let detailParts = [
                             "\(device.host):\(device.port)",
@@ -112,13 +123,15 @@ extension DeviceHubView {
                             subtitle: detailParts,
                             primaryTitle: isTrusted ? OpalL10n.text("hub.row.enter_desktop") : OpalL10n.text("hub.row.request_pairing"),
                             isDisabled: model.isConnectingFlow || model.isProbingManualHost,
+                            isDetail: workspaceDevice != nil,
+                            largeCard: workspaceLayout == "large",
+                            onOpen: { workspaceDevice = .tether(device.id) },
                             onPopout: { model.openRemoteAppPicker(for: .usbTether(device)) },
                             onPrimary: { model.connectUsbTetherDevice(device) }
                         )
-                        if index < tetherDevices.count - 1 {
-                            Divider().padding(.leading, 64)
-                        }
                     }
+                    }
+                    .padding(8)
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: OpalRadius.panel, style: .continuous))
@@ -129,7 +142,10 @@ extension DeviceHubView {
     // MARK: - 5. Wireless LAN Section
 
     var wirelessLANSection: some View {
-        let bonjourDevices = model.discovery.bonjourDevices
+        let bonjourDevices = model.discovery.bonjourDevices.filter { device in
+            if let selected = workspaceDevice { return selected == .bonjour(device.id) }
+            return matchesDevice(device.displayName, device.model, device.shortFingerprint)
+        }
 
         return VStack(alignment: .leading, spacing: OpalSpacing.md) {
             OpalSectionHeader(title: OpalL10n.text("hub.lan.title"), systemImage: "wifi") {
@@ -149,7 +165,8 @@ extension DeviceHubView {
                         subtitle: OpalL10n.text("hub.lan.empty_subtitle")
                     )
                 } else {
-                    ForEach(Array(bonjourDevices.enumerated()), id: \.element.id) { index, device in
+                    LazyVGrid(columns: workspaceColumns, spacing: 12) {
+                    ForEach(Array(bonjourDevices.enumerated()), id: \.element.id) { _, device in
                         let isTrusted = model.discovery.isTrusted(device)
                         let detailParts = [
                             device.model.isEmpty ? nil : device.model,
@@ -165,13 +182,15 @@ extension DeviceHubView {
                             subtitle: detailParts.isEmpty ? OpalL10n.text("hub.lan.bonjour_sub") : detailParts,
                             primaryTitle: isTrusted ? OpalL10n.text("hub.row.enter_desktop") : OpalL10n.text("hub.row.request_pairing"),
                             isDisabled: model.isConnectingFlow || model.isProbingManualHost,
+                            isDetail: workspaceDevice != nil,
+                            largeCard: workspaceLayout == "large",
+                            onOpen: { workspaceDevice = .bonjour(device.id) },
                             onPopout: { model.openRemoteAppPicker(for: .bonjour(device)) },
                             onPrimary: { model.connectBonjourDevice(device) }
                         )
-                        if index < bonjourDevices.count - 1 {
-                            Divider().padding(.leading, 64)
-                        }
                     }
+                    }
+                    .padding(8)
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: OpalRadius.panel, style: .continuous))
@@ -186,7 +205,7 @@ extension DeviceHubView {
     }
 
     var bleNearbySection: some View {
-        let bleDevices = model.discovery.bleNearbyDevices
+        let bleDevices = model.discovery.bleNearbyDevices.filter { matchesDevice($0.trustedDevice.deviceName, $0.trustedDevice.model) }
 
         return VStack(alignment: .leading, spacing: OpalSpacing.md) {
             OpalSectionHeader(
@@ -334,38 +353,61 @@ private struct DeviceConnectionRow: View {
     let subtitle: String
     let primaryTitle: String
     let isDisabled: Bool
+    let isDetail: Bool
+    let largeCard: Bool
+    let onOpen: () -> Void
     let onPopout: () -> Void
     let onPrimary: () -> Void
 
     var body: some View {
-        HubDeviceListRowContainer {
-            OpalIconBadge(systemName: icon, tint: iconTint, size: 38, iconSize: 17, cornerRadius: 11)
-
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: OpalSpacing.sm) {
-                    Text(title)
-                        .font(.body.weight(.semibold))
-                        .lineLimit(1)
-                    StatusBadgeView(text: badgeText, color: badgeColor)
-                }
-                Text(subtitle)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+        VStack(alignment: .leading, spacing: 12) {
+            if isDetail {
+                identity
+            } else {
+                Button(action: onOpen) { identity }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(title)
             }
-
-            Spacer(minLength: OpalSpacing.sm)
-
-            HStack(spacing: OpalSpacing.sm) {
-                Button(OpalL10n.text("hub.row.standalone_window"), action: onPopout)
-                    .buttonStyle(OpalLiquidButtonStyle(variant: .secondary, size: .regular, isPill: true))
-                    .disabled(isDisabled)
-
-                Button(primaryTitle, action: onPrimary)
-                    .buttonStyle(OpalLiquidButtonStyle(variant: .prominent, size: .regular, isPill: true))
-                    .disabled(isDisabled)
-            }
+            actions
         }
+        .padding(isDetail || largeCard ? 24 : 16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(OpalFluidPalette.cardTop, in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    private var identity: some View {
+        HStack(spacing: 12) {
+            OpalIconBadge(systemName: icon, tint: iconTint, size: isDetail || largeCard ? 72 : 42, iconSize: isDetail || largeCard ? 32 : 20, cornerRadius: 16)
+            VStack(alignment: .leading, spacing: 5) {
+                Text(title).font(isDetail || largeCard ? .title2.weight(.semibold) : .headline).lineLimit(2)
+                StatusBadgeView(text: badgeText, color: badgeColor)
+                Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+            }
+            Spacer(minLength: 4)
+            if !isDetail { Image(systemName: "chevron.right").foregroundStyle(.secondary) }
+        }
+        .contentShape(Rectangle())
+    }
+
+    private var actions: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) { appAction; connectAction }
+            VStack(alignment: .leading, spacing: 8) { appAction; connectAction }
+        }
+    }
+    private var appAction: some View {
+        Button(OpalL10n.text("hub.row.standalone_window")) {
+            onPopout()
+        }
+        .buttonStyle(OpalLiquidButtonStyle(variant: .secondary, size: .regular, isPill: true))
+        .disabled(isDisabled)
+    }
+    private var connectAction: some View {
+        Button(primaryTitle) {
+            onPrimary()
+        }
+        .buttonStyle(OpalLiquidButtonStyle(variant: .prominent, size: .regular, isPill: true))
+        .disabled(isDisabled)
     }
 }
 

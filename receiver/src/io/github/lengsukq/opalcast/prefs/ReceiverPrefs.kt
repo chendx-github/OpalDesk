@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.SharedPreferences
 import io.github.lengsukq.opalcast.policy.ReceiverPolicy
 import java.util.UUID
+import org.json.JSONArray
+import org.json.JSONObject
 
 /**
  * Lightweight SharedPreferences persistence for OpalCast receiver settings, per-host
@@ -149,6 +151,67 @@ object ReceiverPrefs {
         val serialized = merged.joinToString("\n") { "${it.host}|${it.port}|${it.label}" }
         prefs(ctx).edit().putString(KEY_RECENT_PEERS, serialized).apply()
     }
+
+    private fun favoriteKey(host: String, port: Int, appKey: String): String =
+        "workspace_favorite_${host.length}:$host:$port:$appKey"
+
+    fun isWorkspaceFavorite(ctx: Context, host: String, port: Int, appKey: String): Boolean =
+        prefs(ctx).getBoolean(favoriteKey(host, port, appKey), false)
+
+    fun toggleWorkspaceFavorite(ctx: Context, host: String, port: Int, appKey: String) {
+        val key = favoriteKey(host, port, appKey)
+        val sp = prefs(ctx)
+        if (sp.getBoolean(key, false)) sp.edit().remove(key).apply()
+        else sp.edit().putBoolean(key, true).apply()
+    }
+
+    private fun workspaceUsageKey(host: String, port: Int, appKey: String): String =
+        "workspace_usage_${host.trim().length}:${host.trim()}:$port:$appKey"
+
+    data class WorkspaceApp(val appKey: String, val label: String, val lastUsed: Long)
+    private fun workspaceAppsKey(host: String, port: Int): String =
+        "workspace_apps_${host.trim().length}:${host.trim()}:$port"
+
+    fun getWorkspaceApps(ctx: Context, host: String, port: Int): List<WorkspaceApp> {
+        val raw = prefs(ctx).getString(workspaceAppsKey(host, port), "[]") ?: "[]"
+        val array = runCatching { JSONArray(raw) }.getOrElse { JSONArray() }
+        return (0 until array.length()).mapNotNull { index ->
+            val item = array.optJSONObject(index) ?: return@mapNotNull null
+            val key = item.optString("key")
+            if (key.isBlank()) null else WorkspaceApp(key, item.optString("label", key), item.optLong("lastUsed"))
+        }.sortedWith(compareByDescending<WorkspaceApp> {
+            isWorkspaceFavorite(ctx, host, port, it.appKey)
+        }.thenByDescending { it.lastUsed })
+    }
+
+    fun rememberWorkspaceApp(ctx: Context, host: String, port: Int, appKey: String, label: String, launched: Boolean) {
+        val previous = getWorkspaceApps(ctx, host, port)
+        val old = previous.firstOrNull { it.appKey == appKey }
+        val current = WorkspaceApp(appKey, label, if (launched) System.currentTimeMillis() else old?.lastUsed ?: 0L)
+        val merged = (listOf(current) + previous.filterNot { it.appKey == appKey })
+            .filter { it.lastUsed > 0L || isWorkspaceFavorite(ctx, host, port, it.appKey) }
+        val favorites = merged.filter { isWorkspaceFavorite(ctx, host, port, it.appKey) }
+        val recents = merged.filterNot { isWorkspaceFavorite(ctx, host, port, it.appKey) }.sortedByDescending { it.lastUsed }.take(24)
+        val array = JSONArray()
+        (favorites + recents).forEach { app ->
+            array.put(JSONObject().put("key", app.appKey).put("label", app.label).put("lastUsed", app.lastUsed))
+        }
+        prefs(ctx).edit().putString(workspaceAppsKey(host, port), array.toString()).apply()
+    }
+
+    fun getWorkspaceLayout(ctx: Context): Int = prefs(ctx).getInt("workspace_layout", 1).coerceIn(0, 2)
+    fun setWorkspaceLayout(ctx: Context, mode: Int) {
+        prefs(ctx).edit().putInt("workspace_layout", mode.coerceIn(0, 2)).apply()
+    }
+
+    fun recordWorkspaceAppLaunch(ctx: Context, host: String, port: Int, appKey: String) {
+        val sp = prefs(ctx)
+        val key = workspaceUsageKey(host, port, appKey)
+        sp.edit().putInt(key, (sp.getInt(key, 0).coerceIn(0, 999999) + 1)).apply()
+    }
+
+    fun getWorkspaceAppLaunchCount(ctx: Context, host: String, port: Int, appKey: String): Int =
+        prefs(ctx).getInt(workspaceUsageKey(host, port, appKey), 0)
 
     fun recordAppLaunch(ctx: Context, pkg: String) {
         val clean = pkg.trim()

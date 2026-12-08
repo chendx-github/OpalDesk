@@ -657,7 +657,7 @@ extension AppModel {
         let normalizedUid = max(0, userId)
         let displayLabel = appLabel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? cleanPkg : appLabel
 
-        if let existing = popoutManager.existingController(for: cleanPkg, userId: normalizedUid) {
+        if let key = preferredDeviceKey, !key.isEmpty, let existing = popoutManager.existingController(for: cleanPkg, userId: normalizedUid, deviceKey: key) {
             popoutManager.focusWindow(id: existing.id)
             return
         }

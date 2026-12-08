@@ -60,21 +60,39 @@ enum HubSection: String, CaseIterable, Identifiable {
 /// floating Liquid Glass icon rail, fixed breathable page header, and luminous top-lit content cards.
 public struct DeviceHubView: View {
     private enum Layout {
-        static let maxContentWidth: CGFloat = 940
+        static let maxContentWidth: CGFloat = 1200
         static let collapsedRailWidth: CGFloat = 68
-        static let expandedRailWidth: CGFloat = 186
+        static let expandedRailWidth: CGFloat = 210
     }
 
     @Bindable public var model: AppModel
     @Environment(\.openWindow) private var openWindow
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    @AppStorage("opaldesk.hub.sidebarExpanded") private var sidebarExpanded: Bool = false
+    @AppStorage("opaldesk.workspace.sidebarExpanded") private var sidebarExpanded: Bool = true
     @State private var activeSection: HubSection = .devices
     @State private var showingStatusPopover: Bool = false
     @Namespace private var railSelectionNamespace
 
     @State var manualHost: String = ""
+    @State var deviceSearchQuery: String = ""
+    enum WorkspaceDeviceSelection: Equatable {
+        case adb(String), tether(String), bonjour(String)
+    }
+    @State var workspaceDevice: WorkspaceDeviceSelection?
+    @AppStorage("opalcast.workspace.layout") var workspaceLayout: String = "grid"
+
+    var workspaceColumns: [GridItem] {
+        workspaceDevice != nil || workspaceLayout != "grid"
+            ? [GridItem(.flexible())]
+            : [GridItem(.adaptive(minimum: 220), spacing: 12)]
+    }
+
+    func matchesDevice(_ values: String...) -> Bool {
+        deviceSearchQuery.split(whereSeparator: \.isWhitespace).allSatisfy { term in
+            values.contains { $0.localizedCaseInsensitiveContains(String(term)) }
+        }
+    }
     @State var manualPortText: String = String(OpalCastProtocol.defaultWifiPort)
     @State var showManualConnect: Bool = false
     @State var isQuickDialPopoverShown: Bool = false
@@ -109,11 +127,11 @@ public struct DeviceHubView: View {
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
-        .environment(\.opalAccent, activeSection.tint)
-        .tint(activeSection.tint)
+        .environment(\.opalAccent, OpalFluidPalette.brandBlue)
+        .tint(OpalFluidPalette.brandBlue)
         .animation(OpalMotion.animation(OpalMotion.smooth, reduceMotion: reduceMotion), value: model.toastNotice)
         .animation(OpalMotion.animation(OpalMotion.navigation, reduceMotion: reduceMotion), value: sidebarExpanded)
-        .background(OpalAmbientBackdrop(accent: activeSection.tint))
+        .background(OpalFluidPalette.canvasTop)
         .background(WindowChromeConfigurator(
             isImmersiveCanvas: false,
             onWindowChanged: { window in
@@ -169,6 +187,21 @@ public struct DeviceHubView: View {
 
     private var floatingSidebarRail: some View {
         VStack(spacing: 8) {
+            HStack(spacing: 8) {
+                Image(systemName: "rectangle.connected.to.line.below")
+                    .font(.system(size: 21, weight: .semibold))
+                    .foregroundStyle(OpalFluidPalette.brandBlue)
+                if sidebarExpanded {
+                    Text("OpalCast")
+                        .font(.system(size: 17, weight: .semibold))
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: sidebarExpanded ? .leading : .center)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 16)
+            Divider().padding(.bottom, 4)
             ForEach(Array(HubSection.allCases.enumerated()), id: \.element.id) { index, section in
                 railNavItem(section, shortcutDigit: index + 1)
             }
@@ -208,7 +241,8 @@ public struct DeviceHubView: View {
         }
         .padding(9)
         .frame(width: sidebarExpanded ? Layout.expandedRailWidth : Layout.collapsedRailWidth)
-        .opalGlassSurface(.floatingBar, cornerRadius: 24)
+        .background(OpalFluidPalette.cardTop, in: RoundedRectangle(cornerRadius: 18))
+        .overlay { RoundedRectangle(cornerRadius: 18).strokeBorder(OpalFluidPalette.rim, lineWidth: 1) }
         .frame(maxHeight: .infinity, alignment: .top)
     }
 
@@ -218,6 +252,7 @@ public struct DeviceHubView: View {
 
         return Button {
             withAnimation(OpalMotion.animation(OpalMotion.navigation, reduceMotion: reduceMotion)) {
+                if section == .devices { workspaceDevice = nil }
                 activeSection = section
             }
         } label: {
@@ -226,12 +261,12 @@ public struct DeviceHubView: View {
                     .font(.system(size: 17, weight: isSelected ? .semibold : .medium))
                     .symbolRenderingMode(.hierarchical)
                     .frame(width: 24)
-                    .foregroundStyle(isSelected ? OpalFluidPalette.onAccent : section.tint)
+                    .foregroundStyle(isSelected ? OpalFluidPalette.brandBlue : OpalFluidPalette.secondaryText)
 
                 if sidebarExpanded {
                     Text(section.navLabel)
                         .font(.system(size: 13, weight: isSelected ? .semibold : .medium))
-                        .foregroundStyle(isSelected ? OpalFluidPalette.onAccent : .primary)
+                        .foregroundStyle(isSelected ? OpalFluidPalette.brandBlue : .primary)
                         .lineLimit(1)
                         .fixedSize(horizontal: true, vertical: false)
                     Spacer(minLength: 0)
@@ -243,25 +278,8 @@ public struct DeviceHubView: View {
             .background {
                 if isSelected {
                     shape
-                        .fill(
-                            LinearGradient(
-                                colors: [section.tint.opacity(0.92), section.tint],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
-                        )
-                        .overlay {
-                            shape.strokeBorder(
-                                LinearGradient(
-                                    colors: [Color.white.opacity(0.38), Color.white.opacity(0.08)],
-                                    startPoint: .top,
-                                    endPoint: .bottom
-                                ),
-                                lineWidth: 1
-                            )
-                        }
+                        .fill(OpalFluidPalette.brandBlue.opacity(0.16))
                         .matchedGeometryEffect(id: "hub-nav-pill", in: railSelectionNamespace)
-                        .shadow(color: section.tint.opacity(0.28), radius: 10, y: 4)
                 }
             }
             .contentShape(shape)
@@ -324,7 +342,7 @@ public struct DeviceHubView: View {
 
             VStack(alignment: .leading, spacing: 2.5) {
                 Text(activeSection.title)
-                    .font(.system(size: 21, weight: .semibold))
+                    .font(.system(size: 26, weight: .semibold))
                     .lineLimit(1)
                 Text(activeSection.subtitle)
                     .font(.system(size: 12))
@@ -432,21 +450,20 @@ public struct DeviceHubView: View {
     private var activeSectionContent: some View {
         switch activeSection {
         case .devices:
-            if shouldShowCompanionCard {
-                companionOnlineCardSection
+            if let selection = workspaceDevice {
+                selectedDeviceWorkspace(selection)
+            } else {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .top, spacing: OpalSpacing.xl) {
+                    workspaceDevices.frame(minWidth: 360, maxWidth: .infinity)
+                    workspaceTools.frame(minWidth: 300, maxWidth: .infinity)
+                }
+                VStack(alignment: .leading, spacing: OpalSpacing.xl) {
+                    workspaceDevices
+                    workspaceTools
+                }
             }
-            if !model.popoutHistory.isEmpty || !model.popoutManager.controllers.isEmpty {
-                standaloneHistorySection
             }
-            adbDevicesSection
-            if model.preferences.usbTetherDiscoveryEnabled {
-                usbTetherSection
-            }
-            wirelessLANSection
-            if shouldShowBleNearbySection {
-                bleNearbySection
-            }
-            manualConnectSection
 
         case .popouts:
             standaloneHistorySection
@@ -457,6 +474,63 @@ public struct DeviceHubView: View {
 
         case .diagnostics:
             DiagnosticsLogView(model: model)
+        }
+    }
+
+    @ViewBuilder
+    private func selectedDeviceWorkspace(_ selection: WorkspaceDeviceSelection) -> some View {
+        VStack(alignment: .leading, spacing: OpalSpacing.lg) {
+            Button {
+                workspaceDevice = nil
+            } label: {
+                Label(OpalL10n.text("workspace.back_devices"), systemImage: "chevron.left")
+            }
+            .buttonStyle(.borderless)
+            .keyboardShortcut(.cancelAction)
+            switch selection {
+            case .adb: adbDevicesSection
+            case .tether: usbTetherSection
+            case .bonjour: wirelessLANSection
+            }
+            standaloneHistorySectionForSelection(selection)
+        }
+    }
+
+    private var workspaceDevices: some View {
+        VStack(alignment: .leading, spacing: OpalSpacing.lg) {
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                TextField(OpalL10n.text("workspace.device_search"), text: $deviceSearchQuery)
+                    .textFieldStyle(.plain)
+                if !deviceSearchQuery.isEmpty {
+                    Button { deviceSearchQuery = "" } label: { Image(systemName: "xmark.circle.fill") }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel(OpalL10n.text("common.cancel"))
+                }
+            }
+            .padding(12)
+            .background(OpalFluidPalette.cardTop, in: RoundedRectangle(cornerRadius: 12))
+            .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(OpalFluidPalette.rim) }
+            Picker(OpalL10n.text("workspace.layout"), selection: $workspaceLayout) {
+                Text(OpalL10n.text("workspace.list")).tag("list")
+                Text(OpalL10n.text("workspace.grid")).tag("grid")
+                Text(OpalL10n.text("workspace.large")).tag("large")
+            }
+            .pickerStyle(.segmented)
+            wirelessLANSection
+            adbDevicesSection
+            if model.preferences.usbTetherDiscoveryEnabled { usbTetherSection }
+            if shouldShowBleNearbySection { bleNearbySection }
+        }
+    }
+
+    private var workspaceTools: some View {
+        VStack(alignment: .leading, spacing: OpalSpacing.lg) {
+            if shouldShowCompanionCard { companionOnlineCardSection }
+            if !model.popoutHistory.isEmpty || !model.popoutManager.controllers.isEmpty {
+                standaloneHistorySection
+            }
+            manualConnectSection
         }
     }
 

@@ -1011,3 +1011,11 @@
 "profile.badge.work" = "工作";
 "profile.badge.private" = "隐私";
 "profile.badge.secondary_fmt" = "用户 %d";
+"workspace.device_search" = "搜索设备";
+"workspace.settings_search" = "搜索设置";
+"workspace.back_devices" = "返回设备";
+"workspace.layout" = "布局";
+"workspace.list" = "列表";
+"workspace.grid" = "网格";
+"workspace.large" = "大图卡片";
+"workspace.no_matches" = "未找到匹配设置";

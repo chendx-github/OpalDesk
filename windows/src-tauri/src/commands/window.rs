@@ -76,6 +76,7 @@ pub(crate) fn collect_live_standalone_windows(
                 label,
                 pkg,
                 app_key,
+                device_key: meta.map(|m| m.device_key.clone()).unwrap_or_default(),
                 user_id,
                 title,
                 always_on_top,
@@ -90,6 +91,7 @@ pub async fn open_standalone_window(
     state: tauri::State<'_, DesktopState>,
     pkg: String,
     user_id: Option<u32>,
+    device_key: Option<String>,
     title: String,
     query: String,
     width: Option<f64>,
@@ -107,7 +109,10 @@ pub async fn open_standalone_window(
     } else {
         clean_pkg.clone()
     };
-    let label = sanitize_standalone_label(&app_key);
+    let device_key = device_key.unwrap_or_default();
+    let label = if device_key.is_empty() { sanitize_standalone_label(&app_key) } else {
+        format!("{STANDALONE_LABEL_PREFIX}{}", crate::fingerprint::sha256_hex(format!("{}:{}{}", device_key.len(), device_key, app_key).as_bytes()))
+    };
     let pinned = always_on_top.unwrap_or(false);
     let should_reload = force_reload.unwrap_or(false);
     let display_title = if title.trim().is_empty() {
@@ -199,6 +204,7 @@ pub async fn open_standalone_window(
             StandaloneMeta {
                 pkg: clean_pkg.clone(),
                 app_key: app_key.clone(),
+                device_key: device_key.clone(),
                 user_id: uid,
                 title: display_title.clone(),
                 always_on_top: pinned,

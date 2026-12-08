@@ -47,6 +47,7 @@ pub(crate) const WEBVIEW2_BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msP
 pub(crate) struct StandaloneMeta {
     pub pkg: String,
     pub app_key: String,
+    pub device_key: String,
     pub user_id: u32,
     pub title: String,
     pub always_on_top: bool,
@@ -91,6 +92,7 @@ pub struct StandaloneWindowInfo {
     pub label: String,
     pub pkg: String,
     pub app_key: String,
+    pub device_key: String,
     pub user_id: u32,
     pub title: String,
     pub always_on_top: bool,

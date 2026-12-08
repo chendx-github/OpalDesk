@@ -167,7 +167,7 @@ public struct RemoteAppPickerSheet: View {
                     ForEach(model.popoutManager.controllers) { ctrl in
                         activeControllerPill(ctrl)
                     }
-                    ForEach(relevantHistory.filter { !model.isPopoutActive(pkg: $0.appPackage, userId: $0.appUserId) }) { entry in
+                    ForEach(relevantHistory.filter { !model.isPopoutActive(pkg: $0.appPackage, userId: $0.appUserId, deviceKey: $0.deviceKey) }) { entry in
                         historyEntryPill(entry)
                     }
                 }
@@ -339,7 +339,7 @@ public struct RemoteAppPickerSheet: View {
     }
 
     private func appRow(_ app: RemoteAppInfo) -> some View {
-        let isOpen = model.isPopoutActive(pkg: app.pkg, userId: app.userId)
+        let isOpen = model.isPopoutActive(pkg: app.pkg, userId: app.userId, deviceKey: context.deviceKey)
         let isFavorite = model.isFavoriteApp(pkg: app.pkg, userId: app.userId, deviceKey: context.deviceKey)
         let prefSummary = model.popoutPreferenceSummary(pkg: app.pkg, userId: app.userId, deviceKey: context.deviceKey)
         let isLimitHit = !isOpen && activeCount >= maxCount

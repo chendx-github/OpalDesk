@@ -1011,3 +1011,11 @@
 "profile.badge.work" = "Work";
 "profile.badge.private" = "Private";
 "profile.badge.secondary_fmt" = "User %d";
+"workspace.device_search" = "Search devices";
+"workspace.settings_search" = "Search settings";
+"workspace.back_devices" = "Back to devices";
+"workspace.layout" = "Layout";
+"workspace.list" = "List";
+"workspace.grid" = "Grid";
+"workspace.large" = "Large cards";
+"workspace.no_matches" = "No matching settings";

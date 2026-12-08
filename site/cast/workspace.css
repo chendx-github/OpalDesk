@@ -1,0 +1,151 @@
+/* OpalCast Workspace — shared Web / Windows presentation layer.
+   Existing DOM IDs and controller-owned hidden states are intentionally preserved. */
+:root, [data-theme="pure-frost"] {
+  --bg-page: #f2f4f7; --bg-page-bottom: #f2f4f7;
+  --card-top: #fff; --card-bottom: #fff;
+  --card-item-top: #f6f8fb; --card-item-bottom: #f6f8fb;
+  --card-hover: #e9eef7; --glass-bg: #fff; --glass-strong: #fff;
+  --glass-rim: #dce1e8; --glass-spec: transparent;
+  --surface-sub: #e9edf3; --input-bg: #fff;
+  --text-primary: #19212d; --text-secondary: #465365; --text-muted: #647184;
+  --accent: #456bb4; --accent-hover: #36599d; --accent-soft: #e5edfa;
+  --emerald: #218761; --emerald-soft: #e0f3e9;
+  --shadow-card: none; --shadow-glass: 0 1px 3px #17243a0b;
+}
+.workspace-setting-heading { font-size:14px; margin:10px 0 0; color:var(--text-primary); }
+@media(max-width:919px){.lobby-shell .workspace-tabs.three-tabs{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(max-width:420px){.lobby-shell .workspace-tabs.three-tabs{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.stage-toolbar:not(.workspace-controls-expanded) .workspace-secondary-control { display:none !important; }
+#tbMoreControlsBtn[aria-expanded="true"] { background:#34445f; border-color:#91aced; }
+.workspace-connection-feedback:has(> :not([hidden])) { display:flex; flex-direction:column; gap:8px; margin-bottom:12px; }
+.workspace-device-page .workspace-detail-actions > button { min-height:40px; }
+/* Workspace pages and constrained toolbars: hide controller-owned elements even if a layout sets display. */
+[hidden] { display: none !important; }
+.workspace-device-page { display:flex; flex-direction:column; gap:16px; min-width:0; }
+.workspace-device-page > button { align-self:flex-start; }
+.workspace-device-hero { padding:24px; border:1px solid var(--glass-rim); border-radius:20px; background:var(--card-top); overflow-wrap:anywhere; }
+.workspace-device-hero h2 { margin:0 0 8px; font-size:clamp(22px,3vw,32px); }
+.workspace-device-hero p { color:var(--text-secondary); }
+.workspace-layout-row { display:flex; align-items:end; gap:12px; margin-bottom:12px; }
+.workspace-layout-row label { max-width:180px; }
+.workspace-scoped-history :is(#clearStandaloneHistoryBtn,#closeAllStandaloneBtn) { display:none !important; }
+#workspaceHome[data-layout="list"] :is(.mdns-chip-list,.adb-device-list,.recent-list) { display:flex; flex-direction:column; }
+#workspaceHome[data-layout="list"] .mdns-device-card { min-height:0; }
+#workspaceHome[data-layout="grid"] :is(.mdns-chip-list,.adb-device-list,.recent-list) { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr)); gap:10px; }
+#workspaceHome[data-layout="large"] :is(.mdns-chip-list,.adb-device-list,.recent-list) { display:grid; grid-template-columns:minmax(0,1fr); gap:12px; }
+#workspaceHome[data-layout="large"] :is(.mdns-device-card,.adb-device-row,.recent-chip-group) { min-height:150px; padding:20px; }
+.workspace-device-hero .primary-btn { background:var(--accent); }
+[data-theme="prism-pulse"] .workspace-device-hero .primary-btn { color:#11151c; }
+#workspaceHistoryHome { order:-2; min-width:0; }
+.stage-toolbar { max-width:calc(100vw - 16px); }
+.tb-left { flex:0 1 auto; min-width:0; }
+.tb-actions { flex:0 1 auto; min-width:0; max-width:100%; overflow-x:auto; scrollbar-width:thin; }
+.tb-actions::-webkit-scrollbar { display:block; height:4px; }
+.tb-btn:focus-visible,.stage-reveal-handle:focus-visible { outline:2px solid #91aced; outline-offset:1px; }
+@media(max-width:900px) { .stage-toolbar { width:calc(100vw - 16px); flex-direction:column; align-items:stretch; } .tb-left{justify-content:flex-start} .tb-actions{justify-content:flex-start} .tb-btn{min-height:36px} }
+@media(max-width:520px) { .workspace-device-hero{padding:16px} .workspace-detail-actions{flex-direction:column} .workspace-detail-actions > button{width:100%} .lobby-shell .top-nav{flex-wrap:wrap} }
+@media(prefers-reduced-motion:reduce) { .lobby-shell *, .stage-toolbar { animation-duration:0.01ms !important; transition-duration:0.01ms !important; } }
+.workspace-device-dialog { width:min(480px,calc(100vw - 32px)); max-height:80vh; color:var(--text-primary); background:var(--card-top); border:1px solid var(--glass-rim); border-radius:24px; padding:24px; box-shadow:0 20px 48px #0004; }
+.workspace-device-dialog::backdrop { background:#10151c99; }
+.workspace-device-dialog h2 { margin:0 0 8px; overflow-wrap:anywhere; }
+.workspace-device-dialog p { color:var(--text-secondary); overflow-wrap:anywhere; }
+.workspace-detail-actions { display:flex; gap:8px; flex-wrap:wrap; margin:20px 0; }
+.workspace-detail-btn { align-self:flex-start; }
+.workspace-device-dialog button:focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
+
+/* Workspace interaction layer. */
+.workspace-filtered { display: none !important; }
+.workspace-search-row { display: flex; gap: 12px; align-items: end; padding: 0 0 6px; }
+.workspace-search-row .field { flex: 1; min-width: 0; }
+.workspace-settings-panel { display: flex; flex-direction: column; gap: 12px; padding: 16px; border: 1px solid var(--glass-rim); border-radius: 16px; background: var(--surface-sub); }
+.lobby-shell :is(.mdns-device-card,.adb-device-row,.standalone-hist-card) { border-radius: 16px; padding: 14px; }
+.lobby-shell .mdns-chip-list { display:grid; grid-template-columns: repeat(auto-fit,minmax(min(210px,100%),1fr)); gap:10px; }
+.lobby-shell .mdns-device-card { min-height: 120px; display:flex; flex-direction:column; justify-content:space-between; align-items:stretch; }
+.lobby-shell .mdns-device-meta strong { font-size: 15px; }
+.lobby-shell .device-card-actions { flex-wrap:wrap; }
+.workspace-stats-hud { position:fixed; right:12px; bottom:12px; z-index:14; max-width:calc(100vw - 24px); background:#121923e8; color:#e8edf5; padding:12px 16px; border:1px solid #52637c; border-radius:14px; font-size:12px; pointer-events:none; }
+.workspace-stats-hud strong { display:block; margin-bottom:6px; }
+.stage-toolbar { border:1px solid #56647a; border-radius:16px; background:#171e29eb; box-shadow:0 8px 20px #0004; }
+.workspace-pairing .overlay-card { border-radius:24px; border:1px solid var(--glass-rim); }
+@media(max-width:520px){.workspace-search-row{flex-wrap:wrap}.workspace-search-row .field{flex-basis:100%}}
+[data-theme="prism-pulse"] {
+  --bg-page: #11151c; --bg-page-bottom: #11151c;
+  --card-top: #232b38; --card-bottom: #232b38;
+  --card-item-top: #1d2430; --card-item-bottom: #1d2430;
+  --card-hover: #303d50; --glass-bg: #191f29; --glass-strong: #232b38;
+  --glass-rim: #374151; --glass-spec: transparent;
+  --surface-sub: #202733; --input-bg: #161c26;
+  --text-primary: #e8edf5; --text-secondary: #b8c2d1; --text-muted: #a0acbe;
+  --accent: #91aced; --accent-hover: #aec4f7; --accent-soft: #34445f;
+  --emerald: #61bd98; --emerald-soft: #233c34;
+  --shadow-card: none; --shadow-glass: 0 1px 3px #0003;
+}
+body { background: var(--bg-page); }
+.ambient-backdrop { display: none; }
+.lobby-shell, body.desktop-app .lobby-shell {
+  max-width: 1440px; width: 100%; margin: 0 auto; padding: 20px 24px 40px;
+}
+.lobby-shell .top-nav, body.desktop-app .lobby-shell .top-nav {
+  border: 1px solid var(--glass-rim); border-radius: 16px;
+  background: var(--glass-bg); box-shadow: none; padding: 12px 16px;
+  backdrop-filter: none;
+}
+.lobby-shell .nav-actions { flex-wrap: wrap; }
+.lobby-shell .hero-copy, body.desktop-app .lobby-shell .hero-copy {
+  display: block; text-align: left; margin: 26px 4px 18px;
+}
+.lobby-shell .hero-copy h1, body.desktop-app .lobby-shell .hero-copy h1 {
+  font-size: clamp(24px, 3vw, 32px); font-weight: 650; margin: 0 0 6px;
+}
+.lobby-shell .hero-copy p { font-size: 13px; line-height: 1.5; }
+.lobby-shell .lobby-card {
+  background: transparent; box-shadow: none; border-radius: 0; padding: 0;
+}
+.lobby-shell .segmented-bar {
+  background: var(--glass-bg); border-radius: 16px; padding: 8px; margin: 0 0 16px;
+}
+.lobby-shell .seg-btn { min-height: 44px; text-align: left; border-radius: 10px; }
+.lobby-shell .seg-btn.active { color: var(--accent); background: var(--accent-soft); border-color: transparent; box-shadow: none; }
+.lobby-shell .cast-primary-col, .lobby-shell .cast-companion-col { gap: 16px; }
+.lobby-shell .cast-primary-col {
+  background: var(--card-top); border: 1px solid var(--glass-rim); border-radius: 20px; padding: 20px;
+}
+.lobby-shell .info-box, .lobby-shell .recent-wrap {
+  border: 1px solid var(--glass-rim); background: var(--card-top);
+  border-radius: 16px; box-shadow: none; padding: 16px;
+}
+.lobby-shell .cast-primary-col .info-box { background: var(--surface-sub); }
+.lobby-shell .workspace-device-card { order: -3; }
+.lobby-shell #standaloneHistorySection { order: -2; }
+.lobby-shell .primary-btn { background: var(--accent); box-shadow: none; }
+[data-theme="prism-pulse"] .lobby-shell .primary-btn { color: #11151c; }
+.lobby-shell :is(button, input, select, a):focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+@media (min-width: 920px) {
+  .lobby-shell .lobby-card {
+    display: grid; grid-template-columns: 210px minmax(0, 1fr);
+    gap: 22px; align-items: start;
+  }
+  .lobby-shell .segmented-bar.three-tabs {
+    display: flex; flex-direction: column; position: sticky; top: 16px;
+  }
+  .lobby-shell .cast-workspace-grid, body.desktop-app .lobby-shell .cast-workspace-grid {
+    display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+    gap: 16px; align-items: start;
+  }
+  .lobby-shell .tab-pane { min-width: 0; }
+}
+@media (max-width: 1150px) and (min-width: 920px) {
+  .lobby-shell .cast-workspace-grid, body.desktop-app .lobby-shell .cast-workspace-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 919px) {
+  .lobby-shell, body.desktop-app .lobby-shell { padding: 12px 14px 24px; }
+  .lobby-shell .segmented-bar.three-tabs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .lobby-shell .seg-btn { text-align: center; padding: 8px 4px; font-size: 12px; }
+  .lobby-shell .cast-primary-col { padding: 16px; }
+}
+@media (max-width: 520px) {
+  .lobby-shell .form-grid.three-col { grid-template-columns: minmax(0, 1fr); }
+  .lobby-shell .form-grid { grid-template-columns: minmax(0, 1fr) minmax(76px, 0.45fr); }
+}

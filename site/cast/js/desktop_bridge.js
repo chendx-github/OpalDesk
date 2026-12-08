@@ -220,6 +220,7 @@ export class OpalDesktopBridge {
     return this.invoke('open_standalone_window', {
       pkg,
       userId: normalizedUid,
+      deviceKey,
       title: label || pkg,
       query,
       width,

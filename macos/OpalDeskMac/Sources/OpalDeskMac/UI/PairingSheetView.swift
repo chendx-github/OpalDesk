@@ -100,7 +100,7 @@ public struct PairingSheetView: View {
             }
         }
         .padding(OpalSpacing.xxl)
-        .opalModalSheetChrome(width: 440)
+        .opalModalSheetChrome(width: 480)
     }
 
     private func qrImage(secret: String) -> CGImage? {

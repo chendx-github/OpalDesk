@@ -59,7 +59,7 @@ extension AppModel {
 
     /// One-click launch from the Device Hub / Picker「历史 APP 小窗」bar without opening the full desktop.
     public func openPopoutFromHistory(_ entry: PopoutHistoryEntry) {
-        if let existing = popoutManager.existingController(for: entry.appPackage, userId: entry.appUserId) {
+        if let existing = popoutManager.existingController(for: entry.appPackage, userId: entry.appUserId, deviceKey: entry.deviceKey) {
             pendingPopoutReloadPrompt = PendingPopoutReloadPrompt(
                 appPackage: entry.appPackage,
                 appLabel: entry.displayLabel,
@@ -103,7 +103,7 @@ extension AppModel {
         let normalizedUid = max(0, userId)
         let displayLabel = appLabel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? cleanPkg : appLabel
 
-        if let existing = popoutManager.existingController(for: cleanPkg, userId: normalizedUid) {
+        if let key = preferredDeviceKey, !key.isEmpty, let existing = popoutManager.existingController(for: cleanPkg, userId: normalizedUid, deviceKey: key) {
             popoutManager.focusWindow(id: existing.id)
             return
         }
@@ -324,49 +324,7 @@ extension AppModel {
             }
         }
 
-        // 5. Fallback to active main or companion even when preferredDeviceKey didn't match (e.g. rotated device key)
-        if preferredDeviceKey != nil {
-            if isAuthenticated, let endpoint = activeSessionEndpoint, let conn = activeConnection {
-                let ctx = makePopoutConnectionContext(
-                    endpoint: endpoint,
-                    transportHint: conn.transport.transportHint,
-                    authToken: pendingAuth.authToken
-                )
-                let entry = PopoutHistoryEntry(
-                    appPackage: packageName,
-                    appActivity: activityClass,
-                    appLabel: appLabel,
-                    deviceKey: conn.deviceName,
-                    deviceName: conn.deviceName,
-                    transportKind: "wifi",
-                    certFingerprint: conn.fingerprint.isEmpty ? nil : conn.fingerprint,
-                    appUserId: userId,
-                    appProfileType: profileType
-                )
-                return (ctx, entry)
-            }
-            if companionManager.isAuthenticated, let target = companionManager.activeTarget {
-                let ctx = makePopoutConnectionContext(
-                    endpoint: target.endpoint,
-                    transportHint: .wifiTls,
-                    authToken: target.authToken,
-                    useEffectiveBitrate: false
-                )
-                let entry = PopoutHistoryEntry(
-                    appPackage: packageName,
-                    appActivity: activityClass,
-                    appLabel: appLabel,
-                    deviceKey: PopoutDeviceKey.fingerprint(target.certFingerprint),
-                    deviceName: target.deviceName,
-                    transportKind: "bonjour",
-                    certFingerprint: target.certFingerprint,
-                    appUserId: userId,
-                    appProfileType: profileType
-                )
-                return (ctx, entry)
-            }
-        }
-
+        // An explicit device selection must not fall back to another Android host.
         return nil
     }
 
@@ -488,7 +446,7 @@ extension AppModel {
 
         do {
             let (connCtx, updatedEntry) = try await resolveConnectionContextForHistory(entry)
-            if forceReload, let existing = popoutManager.existingController(for: entry.appPackage, userId: entry.appUserId) {
+            if forceReload, let existing = popoutManager.existingController(for: entry.appPackage, userId: entry.appUserId, deviceKey: entry.deviceKey) {
                 popoutManager.closeWindow(id: existing.id, sendDisconnect: true)
                 _ = await sleepCancellable(nanoseconds: PopoutTuning.reloadGapNs)
             }
@@ -524,7 +482,7 @@ extension AppModel {
             let matchesActive = (entry.adbSerial != nil && matchesAdbSerial(conn.transport, serial: entry.adbSerial!))
                 || (!conn.fingerprint.isEmpty && entry.certFingerprint != nil
                     && FingerprintUtil.matches(actualFullHex: conn.fingerprint, expected: entry.certFingerprint!))
-                || (entry.deviceName == conn.deviceName)
+                || (entry.deviceKey == activePreferredDeviceKey && !entry.deviceKey.isEmpty)
             if matchesActive {
                 let ctx = makePopoutConnectionContext(
                     endpoint: endpoint,
@@ -559,8 +517,8 @@ extension AppModel {
             if let fp = entry.certFingerprint, !fp.isEmpty, !dev.fingerprintPrefix.isEmpty {
                 if FingerprintUtil.matches(actualFullHex: fp, expected: dev.fingerprintPrefix) { return true }
             }
-            if let svc = entry.bonjourServiceName, !svc.isEmpty, dev.serviceName == svc { return true }
-            return dev.displayName == entry.deviceName
+            if let svc = entry.bonjourServiceName, !svc.isEmpty, dev.serviceName == svc && dev.domain == entry.bonjourDomain && (entry.certFingerprint?.isEmpty != false) { return true }
+            return false
         }) {
             let trusted = discovery.trustStore.find(byFingerprint: bonjour.fingerprintPrefix)
                 ?? (entry.certFingerprint.flatMap { discovery.trustStore.find(byFingerprint: $0) })
@@ -586,8 +544,8 @@ extension AppModel {
 
         // 4. Saved host:port or trusted device fallback.
         let trustedByFp = entry.certFingerprint.flatMap { discovery.trustStore.find(byFingerprint: $0) }
-        let host = entry.host ?? trustedByFp?.lastHost ?? ""
-        let port = entry.port ?? trustedByFp?.lastPort ?? OpalCastProtocol.defaultWifiPort
+        let host = trustedByFp?.lastHost ?? entry.host ?? ""
+        let port = trustedByFp?.lastPort ?? entry.port ?? OpalCastProtocol.defaultWifiPort
         let fp = trustedByFp?.certFingerprint ?? entry.certFingerprint ?? ""
         if !host.isEmpty && fp.count >= FingerprintUtil.minimumPrefixHexLength {
             let ep = OpalCastEndpoint(

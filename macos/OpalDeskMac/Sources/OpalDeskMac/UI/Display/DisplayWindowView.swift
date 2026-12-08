@@ -245,20 +245,31 @@ public struct DisplayWindowView: View {
                                 .font(.system(size: 11.5, weight: .semibold))
                                 .foregroundStyle(.white.opacity(0.92))
                                 .lineLimit(1)
+                                .frame(maxWidth: 100)
                         }
                         .padding(.leading, 4)
                         topBarDivider
                     }
 
+                    ScrollView(.horizontal, showsIndicators: true) {
+                    HStack(spacing: 5) {
                     mediaAndCaptureControls
+                    OpalGlassIconButton(systemName: "waveform.path.ecg", tint: model.preferences.showHUDStats ? OpalFluidPalette.brandBlue : .white, helpText: OpalL10n.text("settings.hud.title")) {
+                        model.preferences.showHUDStats.toggle()
+                    }
                     topBarDivider
                     workspaceAndDisplayControls
+                    }
+                    .fixedSize(horizontal: true, vertical: false)
+                    }
+                    .frame(maxWidth: max(60, geometry.size.width - 240))
                     topBarDivider
                     sessionExitControls
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 5)
-                .opalFloatingGlassCapsule()
+                .background(Color(red: 0.09, green: 0.12, blue: 0.16).opacity(0.92), in: RoundedRectangle(cornerRadius: 16))
+                .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(Color.white.opacity(0.18)) }
                 .padding(.horizontal, OpalSpacing.md)
                 .onGeometryChange(for: CGSize.self) { $0.size } action: { toolbarSize = $0 }
                 .offset(x: travelX * toolbarFraction.x, y: safeTop + travelY * toolbarFraction.y)

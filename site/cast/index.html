@@ -18,6 +18,7 @@
     })();
   </script>
   <link rel="stylesheet" href="./cast.css" />
+  <link rel="stylesheet" href="./workspace.css" />
 </head>
 <body>
   <div class="ambient-backdrop" aria-hidden="true">
@@ -69,8 +70,8 @@
 
     <main class="lobby-main">
       <section class="hero-copy">
-        <h1 id="heroTitle" data-i18n="hero.webTitle">Turn Your Browser into an OpalCast Wireless Display</h1>
-        <p id="heroSubtitle" data-i18n="hero.webSubtitle">Zero client install · WebCodecs hardware H.264 / HEVC + AAC audio · Cable-free LAN Wireless Debugging activation</p>
+        <h1 id="heroTitle" data-i18n="hero.webTitle">Your devices</h1>
+        <p id="heroSubtitle" data-i18n="hero.webSubtitle">Connect to a device, open its desktop, or launch a remote app.</p>
       </section>
 
       <!-- Browser compatibility warnings -->
@@ -78,13 +79,14 @@
 
       <!-- Primary Glass Card -->
       <section class="lobby-card glass-surface">
-        <div class="segmented-bar three-tabs" role="tablist">
+        <div class="segmented-bar three-tabs workspace-tabs" role="tablist">
           <button id="tabCastBtn" type="button" class="seg-btn active" role="tab" aria-selected="true" data-i18n="tabs.cast">
             Wireless / USB Cast
           </button>
           <button id="tabActivateBtn" type="button" class="seg-btn" role="tab" aria-selected="false" data-i18n="tabs.activate">
             LAN Activation
           </button>
+          <button id="tabSettingsBtn" type="button" class="seg-btn" role="tab" aria-selected="false" data-i18n="workspace.settingsTab">Settings</button>
           <button id="tabLogsBtn" type="button" class="seg-btn" role="tab" aria-selected="false" data-i18n="tabs.logs">
             Diagnostics &amp; Feedback
           </button>
@@ -92,6 +94,10 @@
 
         <!-- ===== TAB 1: WEB CAST RECEIVER ===== -->
         <div id="paneCast" class="tab-pane">
+          <div id="workspaceConnectionFeedback" class="workspace-connection-feedback" aria-live="polite"></div>
+          <section id="workspaceHome">
+          <div class="workspace-search-row"><label class="field"><span data-i18n="workspace.deviceSearch">Search devices</span><input id="workspaceDeviceSearch" type="search" autocomplete="off" data-i18n-placeholder="workspace.deviceSearch" placeholder="Search devices" /></label><button id="workspaceSettingsBtn" type="button" class="mini-btn" data-i18n="workspace.settings">Connection settings</button></div>
+          <div class="workspace-layout-row"><label class="field"><span data-i18n="workspace.layout">Layout</span><select id="workspaceLayoutSelect"><option value="list" data-i18n="workspace.list">List</option><option value="grid" data-i18n="workspace.grid">Grid</option><option value="large" data-i18n="workspace.large">Large cards</option></select></label><p id="workspaceSearchEmpty" class="hint-text" role="status" data-i18n="workspace.noDevices" hidden>No matching devices</p></div>
           <div class="cast-workspace-grid">
             <div class="cast-primary-col">
               <div class="sub-toggle-row">
@@ -162,6 +168,9 @@
             </label>
           </div>
 
+          <section id="workspaceSettingsPanel" class="workspace-settings-panel" hidden>
+          <label class="field"><span data-i18n="workspace.settingsSearch">Search settings</span><input id="workspaceSettingsSearch" type="search" data-i18n-placeholder="workspace.settingsSearch" placeholder="Search settings" autocomplete="off" /></label>
+          <h3 class="workspace-setting-heading" data-i18n="workspace.videoSettings">Video quality</h3>
           <div class="form-grid three-col">
             <label class="field">
               <span data-i18n="cast.codecLabel">Video Codec</span>
@@ -200,16 +209,20 @@
             </label>
           </div>
 
+          <h3 class="workspace-setting-heading" data-i18n="workspace.audioSettings">Audio</h3>
           <label class="switch-row">
             <input id="castAudioCheck" type="checkbox" checked />
             <span data-i18n="cast.audioSyncLabel">Stream phone system audio (48kHz stereo AAC-LC)</span>
           </label>
 
+          <h3 id="workspaceDesktopSettingsHeading" class="workspace-setting-heading" data-i18n="workspace.desktopSettings" hidden>Desktop behavior</h3>
           <label id="hideToTrayRow" class="switch-row" hidden>
             <input id="hideToTrayCheck" type="checkbox" checked />
             <span data-i18n="cast.hideToTrayLabel">Minimize to system tray on close (keeps notifications, Call HUD &amp; Companion Mode online)</span>
           </label>
 
+          <p id="workspaceSettingsEmpty" class="hint-text" role="status" data-i18n="workspace.noSettings" hidden>No matching settings</p>
+          </section>
           <!-- Certificate Trust Guided Helper -->
           <div id="castTrustBox" class="alert-banner info" hidden>
             <div class="banner-body">
@@ -308,6 +321,7 @@
           </div>
 
           <!-- Recent Standalone Floating App Windows Bar -->
+          <div id="workspaceHistoryHome">
           <div id="standaloneHistorySection" class="info-box standalone-history-box">
             <div class="info-box-head">
               <div class="standalone-history-title-group">
@@ -325,8 +339,9 @@
             </div>
           </div>
 
+          </div><!-- workspaceHistoryHome -->
           <!-- Saved recent devices -->
-          <div id="recentDevicesWrap" class="recent-wrap" hidden>
+          <div id="recentDevicesWrap" class="recent-wrap workspace-device-card" hidden>
             <div class="recent-head">
               <span data-i18n="cast.recentDevicesTitle">Recently Trusted Devices</span>
               <button id="clearRecentBtn" type="button" class="text-btn" data-i18n="cast.clearRecentBtn">Clear History</button>
@@ -335,6 +350,16 @@
           </div>
             </div><!-- /.cast-companion-col -->
           </div><!-- /.cast-workspace-grid -->
+          </section>
+          <section id="workspaceDevicePage" class="workspace-device-page" hidden>
+            <button id="workspaceDeviceBack" class="mini-btn" type="button" data-i18n="workspace.backDevices">Back to devices</button>
+            <div class="workspace-device-hero"><h2 id="workspaceDeviceTitle"></h2><p id="workspaceDeviceSubtitle" class="mono"></p>
+              <p id="workspaceDeviceUnavailable" role="status" data-i18n="workspace.unavailable" hidden>Device unavailable. Return to devices to reconnect.</p>
+              <div id="workspaceDeviceActions" class="workspace-detail-actions"></div>
+            </div>
+            <div id="workspaceDeviceHistory"></div>
+            <p id="workspaceHistoryEmpty" class="hint-text" data-i18n="workspace.noHistory" hidden>No recent apps for this device.</p>
+          </section>
         </div>
 
         <!-- ===== TAB 2: LAN ACTIVATION HUB ===== -->
@@ -428,6 +453,10 @@
           </div>
         </div>
 
+        <div id="paneSettings" class="tab-pane" role="tabpanel" aria-labelledby="tabSettingsBtn" hidden>
+          <div id="workspaceSettingsSlot"></div>
+        </div>
+
         <!-- ===== TAB 3: DIAGNOSTICS LOGS & FEEDBACK ===== -->
         <div id="paneLogs" class="tab-pane" hidden>
           <div class="diag-hero-card">
@@ -509,6 +538,7 @@
         </div>
       </section>
     </main>
+
   </div>
 
   <!-- ==================== FULLSCREEN CAST STAGE ==================== -->
@@ -564,6 +594,7 @@
         <button id="tbScreenshotBtn" type="button" class="tb-btn" data-i18n="stage.screenshotBtn" data-i18n-title="stage.screenshotTitle" title="Save screenshot to Desktop &amp; copy to clipboard">Shot</button>
         <button id="tbRecordBtn" type="button" class="tb-btn" data-i18n-title="stage.recordTitle" title="Start / Stop screen recording"><span id="tbRecordLabel" data-i18n="cast.recordLabel">Record</span></button>
         <button id="tbInputModeBtn" type="button" class="tb-btn active" data-i18n="stage.touchBtn" data-i18n-title="stage.inputModeTitle" title="Left-drag mode: Touch Swipe (recommended) / Mouse Pointer">Touch</button>
+        <button id="tbStatsBtn" type="button" class="tb-btn" aria-pressed="false" data-i18n="workspace.performance">Performance</button>
         <button id="tbQualityBtn" type="button" class="tb-btn" data-i18n="stage.qualityBtn" data-i18n-title="stage.qualityTitle" title="Resolution &amp; Refresh Rate">Quality</button>
         <span class="tb-sep" aria-hidden="true"></span>
         <button id="tbKeyboardBtn" type="button" class="tb-btn tb-icon-btn" data-i18n-title="stage.keyboardTitle" data-i18n-aria="stage.keyboardAria" title="Toggle soft keyboard" aria-label="Soft Keyboard">
@@ -586,6 +617,7 @@
           <span class="tb-inline-label" data-i18n="stage.fsExitBtnLabel" hidden>Exit</span>
         </button>
         <span class="tb-sep" aria-hidden="true"></span>
+        <button id="tbMoreControlsBtn" type="button" class="tb-btn" aria-expanded="false" data-i18n="workspace.moreControls">More controls</button>
         <button id="tbDisconnectBtn" type="button" class="tb-btn danger" data-i18n="stage.disconnectBtn" data-i18n-title="stage.disconnectTitle" title="Disconnect Cast">Disconnect</button>
       </div>
     </div>
@@ -598,8 +630,10 @@
       </div>
     </div>
 
+    <aside id="workspaceStatsHud" class="workspace-stats-hud" hidden aria-live="off"><strong data-i18n="workspace.performance">Performance</strong><div id="workspaceStatsText" class="mono"></div></aside>
+
     <!-- Waiting for Phone Consent Modal -->
-    <div id="approvalOverlay" class="stage-overlay" hidden>
+    <div id="approvalOverlay" class="stage-overlay workspace-pairing" role="dialog" aria-modal="true" aria-labelledby="approvalTitle" hidden>
       <div class="overlay-card glass-surface">
         <div class="spinner"></div>
         <h2 id="approvalTitle" data-i18n="stage.approvalTitle">Waiting for Phone Approval…</h2>
@@ -936,5 +970,6 @@
   </div>
 
   <script type="module" src="./js/app.js"></script>
+  <script type="module" src="./js/workspace_ui.js"></script>
 </body>
 </html>

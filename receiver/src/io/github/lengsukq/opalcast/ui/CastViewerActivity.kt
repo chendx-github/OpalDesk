@@ -26,6 +26,7 @@ import android.view.WindowManager
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 import android.widget.FrameLayout
+import android.widget.TextView
 import android.widget.Toast
 import io.github.lengsukq.opalcast.R
 import io.github.lengsukq.opalcast.compat.AndroidApiCompat
@@ -94,9 +95,43 @@ class CastViewerActivity : Activity() {
     private lateinit var surfaceView: SurfaceView
     private lateinit var imeBridgeView: CastImeBridgeView
     private lateinit var chrome: CastViewerChromeViews
+    private lateinit var performanceHud: TextView
+    private var performanceEnabled = false
+    private var hudSampleFrames = 0L
+    private var hudSampleTime = 0L
+    private val performanceTick = object : Runnable {
+        override fun run() {
+            if (!performanceEnabled || !connected || !hasWindowFocus()) return
+            val now = SystemClock.uptimeMillis()
+            val frames = client?.submittedVideoFrameCount() ?: 0L
+            if (hudSampleTime > 0 && now > hudSampleTime) {
+                val fps = ((frames - hudSampleFrames).coerceAtLeast(0L) * 1000 / (now - hudSampleTime)).toInt()
+                performanceHud.text = getString(R.string.workspace_decoded_fps, fps) + "\n${videoW}×${videoH}"
+            }
+            hudSampleFrames = frames
+            hudSampleTime = now
+            mainHandler.postDelayed(this, 1000)
+        }
+    }
+
+    private fun refreshPerformanceHud() {
+        mainHandler.removeCallbacks(performanceTick)
+        if (!::performanceHud.isInitialized) return
+        val visible = performanceEnabled && connected && hasWindowFocus()
+        performanceHud.visibility = if (visible) View.VISIBLE else View.GONE
+        hudSampleTime = 0L
+        if (visible) {
+            performanceHud.text = "${videoW}×${videoH}"
+            performanceTick.run()
+        }
+    }
+
+    private fun toolbarOwnsFocus(): Boolean =
+        ::chrome.isInitialized && (chrome.expandedToolbar.hasFocus() || chrome.bitratePickerBar.hasFocus())
 
     private val autoCollapseRunnable = Runnable {
-        if (connected && toolbarExpanded) {
+        if (connected && toolbarExpanded && hasWindowFocus() && !toolbarOwnsFocus() &&
+            chrome.bitratePickerBar.visibility != View.VISIBLE && !chrome.expandedToolbar.isPressed) {
             setToolbarExpanded(false)
         }
     }
@@ -172,14 +207,20 @@ class CastViewerActivity : Activity() {
 
     override fun onPause() {
         releaseHeldKeysAndResetIme()
+        mainHandler.removeCallbacks(performanceTick)
+        mainHandler.removeCallbacks(autoCollapseRunnable)
+        if (::performanceHud.isInitialized) performanceHud.visibility = View.GONE
         super.onPause()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
+        refreshPerformanceHud()
         if (hasFocus) {
             AndroidApiCompat.applyPeakRefreshAndImmersive(this)
+            if (::chrome.isInitialized && toolbarExpanded) scheduleAutoCollapse(5_000L)
         } else {
+            mainHandler.removeCallbacks(autoCollapseRunnable)
             releaseHeldKeysAndResetIme()
         }
     }
@@ -304,6 +345,7 @@ class CastViewerActivity : Activity() {
                     ).show()
                 },
                 onRefreshKeyFrame = { client?.requestKeyFrame() },
+                onTogglePerformance = { performanceEnabled = !performanceEnabled; refreshPerformanceHud() },
                 onDisconnect = { finish() },
                 onExitFullscreen = {
                     remoteFullscreenTitle = ""
@@ -314,6 +356,20 @@ class CastViewerActivity : Activity() {
             ),
         )
 
+        performanceHud = TextView(this).apply {
+            setTextColor(0xFFE8EDF5.toInt())
+            setTextSize(12f)
+            typeface = android.graphics.Typeface.MONOSPACE
+            background = OpalCastTheme.roundedDrawable(this@CastViewerActivity, 0xE6171E29.toInt(), 14, 0xFF52637C.toInt(), 1f)
+            setPadding(OpalCastTheme.dp(this@CastViewerActivity, 12), OpalCastTheme.dp(this@CastViewerActivity, 8),
+                OpalCastTheme.dp(this@CastViewerActivity, 12), OpalCastTheme.dp(this@CastViewerActivity, 8))
+            visibility = View.GONE
+            isClickable = false
+            isFocusable = false
+        }
+        rootFrame.addView(performanceHud, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.END
+        ).apply { rightMargin = OpalCastTheme.dp(this@CastViewerActivity, 12); bottomMargin = OpalCastTheme.dp(this@CastViewerActivity, 12) })
         setContentView(rootFrame)
         refreshToolbarStates(imeVis = false)
     }
@@ -338,6 +394,7 @@ class CastViewerActivity : Activity() {
         client?.stop()
         client = null
         connected = false
+        refreshPerformanceHud()
         displayMode = initialDisplayMode
         remoteBlackout = false
         chrome.overlayTitle.text = peerName
@@ -391,6 +448,7 @@ class CastViewerActivity : Activity() {
                     runOnUiThread {
                         this@CastViewerActivity.peerName = resolvedName
                         connected = true
+                        refreshPerformanceHud()
                         chrome.overlayTitle.text = resolvedName
                         chrome.overlaySubtitle.text = getString(R.string.viewer_connected_waiting_frame)
                         chrome.statusLabel.text = getString(R.string.viewer_status_connected_fmt, resolvedName)
@@ -515,6 +573,7 @@ class CastViewerActivity : Activity() {
                 override fun onDisconnected(reason: String) {
                     runOnUiThread {
                         connected = false
+                        refreshPerformanceHud()
                         heldForwardedKeyCodes.clear()
                         if (::imeBridgeView.isInitialized) imeBridgeView.hideIme()
                         stopLocalMicCaptureOnly()
@@ -549,7 +608,11 @@ class CastViewerActivity : Activity() {
     private fun setToolbarExpanded(expanded: Boolean) {
         toolbarExpanded = expanded
         chrome.expandedToolbar.visibility = if (expanded) View.VISIBLE else View.GONE
-        if (!expanded) chrome.bitratePickerBar.visibility = View.GONE
+        if (!expanded) {
+            chrome.bitratePickerBar.visibility = View.GONE
+            chrome.resetSecondaryControls()
+            if (toolbarOwnsFocus()) surfaceView.requestFocus()
+        }
         chrome.collapsedHandle.visibility = if (expanded) View.GONE else View.VISIBLE
         mainHandler.removeCallbacks(autoCollapseRunnable)
         if (expanded && connected) scheduleAutoCollapse(5_000L)
@@ -730,6 +793,20 @@ class CastViewerActivity : Activity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (::chrome.isInitialized && (toolbarOwnsFocus() || chrome.collapsedHandle.hasFocus())) {
+            if (event.keyCode == KeyEvent.KEYCODE_ESCAPE || event.keyCode == KeyEvent.KEYCODE_BUTTON_B) {
+                if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 && toolbarExpanded) setToolbarExpanded(false)
+                return true
+            }
+            if (event.keyCode in setOf(KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_TAB, KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_SPACE)) {
+                if (event.action == KeyEvent.ACTION_DOWN) mainHandler.removeCallbacks(autoCollapseRunnable)
+                if (event.keyCode == KeyEvent.KEYCODE_BUTTON_A) {
+                    if (event.action == KeyEvent.ACTION_UP) currentFocus?.performClick()
+                    return true
+                }
+                return super.dispatchKeyEvent(event)
+            }
+        }
         val now = SystemClock.uptimeMillis()
         if (OpalCastClient.sharedSideBackDedup.shouldSuppressDuplicateBackKey(event.keyCode, event.action, now)) {
             return true
@@ -820,6 +897,7 @@ class CastViewerActivity : Activity() {
             backInvokedCallback = null
         }
         mainHandler.removeCallbacks(autoCollapseRunnable)
+        mainHandler.removeCallbacks(performanceTick)
         stopLocalMicCaptureOnly()
         stopLocalCameraCaptureOnly()
         client?.stop()

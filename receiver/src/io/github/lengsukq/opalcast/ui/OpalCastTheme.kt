@@ -13,8 +13,8 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 
 /**
- * OpalCast companion design tokens — Emerald-Teal & Aurora Cyan Liquid Glass palette,
- * intentionally distinct from OpalDesk's obsidian-navy / indigo host workstation theme.
+ * OpalCast companion design tokens — Workspace neutral slate & Opal blue palette,
+ * shared with the desktop and browser receivers.
  */
 data class OpalCastPalette(
     val isDark: Boolean,
@@ -42,48 +42,48 @@ data class OpalCastPalette(
 object OpalCastTheme {
     private val Dark = OpalCastPalette(
         isDark = true,
-        bgCanvas = 0xFF071318.toInt(),
-        bgCard = 0xFF0E1F27.toInt(),
-        bgElevated = 0xFF142A34.toInt(),
-        border = 0x2679F2D0,
-        borderStrong = 0x4D2DD4BF,
-        inkPrimary = 0xFFF0FDF9.toInt(),
-        inkSecondary = 0xFFA7D3CC.toInt(),
-        inkMuted = 0xFF6B9994.toInt(),
-        accent = 0xFF14B8A6.toInt(),
-        accentSoft = 0x2914B8A6,
-        accentBorder = 0x662DD4BF,
-        secondaryAccent = 0xFF38BDF8.toInt(),
-        secondarySoft = 0x2438BDF8,
+        bgCanvas = 0xFF11151C.toInt(),
+        bgCard = 0xFF232B38.toInt(),
+        bgElevated = 0xFF202733.toInt(),
+        border = 0xFF374151.toInt(),
+        borderStrong = 0xFF4C5D76.toInt(),
+        inkPrimary = 0xFFE8EDF5.toInt(),
+        inkSecondary = 0xFFB8C2D1.toInt(),
+        inkMuted = 0xFFA0ACBE.toInt(),
+        accent = 0xFF91ACED.toInt(),
+        accentSoft = 0xFF34445F.toInt(),
+        accentBorder = 0xFF4C5D76.toInt(),
+        secondaryAccent = 0xFF91ACED.toInt(),
+        secondarySoft = 0xFF34445F.toInt(),
         amber = 0xFFF59E0B.toInt(),
         amberSoft = 0x29F59E0B,
         danger = 0xFFF87171.toInt(),
         dangerSoft = 0x28EF4444,
         chipBg = 0x1AFFFFFF,
-        inputBg = 0xFF091820.toInt(),
+        inputBg = 0xFF161C26.toInt(),
     )
 
     private val Light = OpalCastPalette(
         isDark = false,
-        bgCanvas = 0xFFF0F9F8.toInt(),
+        bgCanvas = 0xFFF2F4F7.toInt(),
         bgCard = 0xFFFFFFFF.toInt(),
-        bgElevated = 0xFFE6F5F3.toInt(),
-        border = 0x240F766E,
-        borderStrong = 0x4D0D9488,
-        inkPrimary = 0xFF082226.toInt(),
-        inkSecondary = 0xFF2D5B5E.toInt(),
-        inkMuted = 0xFF608385.toInt(),
-        accent = 0xFF0D9488.toInt(),
-        accentSoft = 0x1A0D9488,
-        accentBorder = 0x550D9488,
-        secondaryAccent = 0xFF0284C7.toInt(),
-        secondarySoft = 0x180284C7,
+        bgElevated = 0xFFE9EDF3.toInt(),
+        border = 0xFFDCE1E8.toInt(),
+        borderStrong = 0xFFBCC8DC.toInt(),
+        inkPrimary = 0xFF19212D.toInt(),
+        inkSecondary = 0xFF465365.toInt(),
+        inkMuted = 0xFF647184.toInt(),
+        accent = 0xFF456BB4.toInt(),
+        accentSoft = 0xFFE5EDFA.toInt(),
+        accentBorder = 0xFFBCC8DC.toInt(),
+        secondaryAccent = 0xFF456BB4.toInt(),
+        secondarySoft = 0xFFE5EDFA.toInt(),
         amber = 0xFFD97706.toInt(),
         amberSoft = 0x1CF59E0B,
         danger = 0xFFDC2626.toInt(),
         dangerSoft = 0x1ADC2626,
-        chipBg = 0x120F766E,
-        inputBg = 0xFFF7FCFB.toInt(),
+        chipBg = 0xFFE9EDF3.toInt(),
+        inputBg = 0xFFFFFFFF.toInt(),
     )
 
     fun resolve(ctx: Context): OpalCastPalette {
@@ -138,12 +138,18 @@ object OpalCastTheme {
         onClick: () -> Unit,
     ): TextView = TextView(ctx).apply {
         text = label
-        setTextColor(textColor)
+        val palette = resolve(ctx)
+        setTextColor(if (palette.isDark && bgColor == palette.accent && textColor == Color.WHITE) palette.bgCanvas else textColor)
+        minHeight = dp(ctx, 44)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
         typeface = if (bold) Typeface.create("sans-serif-medium", Typeface.BOLD) else Typeface.create("sans-serif-medium", Typeface.NORMAL)
         gravity = Gravity.CENTER
         isClickable = true
         isFocusable = true
+        // Native focus traversal works with keyboards and DPAD controllers.
+        setOnFocusChangeListener { _, hasFocus ->
+            background = roundedDrawable(ctx, bgColor, 12, if (hasFocus) palette.accent else borderColor, if (hasFocus) 2f else if (borderColor != Color.TRANSPARENT) 1f else 0f)
+        }
         background = roundedDrawable(ctx, bgColor, 12, borderColor, if (borderColor != Color.TRANSPARENT) 1f else 0f)
         setPadding(dp(ctx, 13), dp(ctx, 9), dp(ctx, 13), dp(ctx, 9))
         setOnClickListener { onClick() }

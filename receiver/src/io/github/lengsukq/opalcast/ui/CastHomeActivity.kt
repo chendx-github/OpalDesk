@@ -13,6 +13,8 @@ import android.graphics.Typeface
 import android.os.Build
 import android.os.Bundle
 import android.text.TextUtils
+import android.text.TextWatcher
+import android.text.Editable
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -62,6 +64,20 @@ class CastHomeActivity : Activity() {
     private var discoveredPeers: List<DiscoveredHostPeer> = emptyList()
     private var usbPeers: List<UsbTetherPolicy.DiscoveredUsbTetherPeer> = emptyList()
     private var usbScanning = false
+    private var workspacePage = 0
+    private data class WorkspaceDevice(val title: String, val host: String, val port: Int)
+    private var selectedDevice: WorkspaceDevice? = null
+    private lateinit var deviceDetail: LinearLayout
+    private lateinit var selectPage: (Int) -> Unit
+    private var settingsQuery = ""
+    private var deviceLayout = 1
+    private var discoveredRenderKey: List<Any>? = null
+    private var usbRenderKey: List<Any>? = null
+    private var deviceQuery = ""
+
+    private fun matchesDevice(vararg values: String): Boolean = deviceQuery.trim().split(Regex("\\s+")).all { term ->
+        values.any { it.contains(term, ignoreCase = true) }
+    }
     private var activeFloating: FloatingCastService.ActiveFloatingInfo? = null
 
     private val peerListener: (List<DiscoveredHostPeer>) -> Unit = { list ->
@@ -84,6 +100,7 @@ class CastHomeActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        deviceLayout = ReceiverPrefs.getWorkspaceLayout(this)
         buildContent()
     }
 
@@ -170,6 +187,8 @@ class CastHomeActivity : Activity() {
 
     private fun buildContent() {
         val pal = OpalCastTheme.resolve(this)
+        discoveredRenderKey = null
+        usbRenderKey = null
 
         rootScroll = ScrollView(this).apply {
             setBackgroundColor(pal.bgCanvas)
@@ -177,7 +196,12 @@ class CastHomeActivity : Activity() {
             // Keep clipToPadding = true so scrolled cards never collide visually with status bar icons.
             clipToPadding = true
         }
-        AndroidApiCompat.applySafeAreaPadding(rootScroll)
+        val wide = resources.configuration.screenWidthDp >= 720
+        val shell = LinearLayout(this).apply {
+            orientation = if (wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+            setBackgroundColor(pal.bgCanvas)
+        }
+        AndroidApiCompat.applySafeAreaPadding(shell)
         contentColumn = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(14), dp(18), dp(28))
@@ -197,7 +221,7 @@ class CastHomeActivity : Activity() {
             setImageResource(R.mipmap.ic_launcher)
             scaleType = ImageView.ScaleType.FIT_CENTER
         }
-        brandRow.addView(appIcon, LinearLayout.LayoutParams(dp(54), dp(54)).apply { rightMargin = dp(14) })
+        brandRow.addView(appIcon, LinearLayout.LayoutParams(dp(38), dp(38)).apply { rightMargin = dp(12) })
 
         val brandTextCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val titleLine = LinearLayout(this).apply {
@@ -318,6 +342,56 @@ class CastHomeActivity : Activity() {
         )
         contentColumn.addView(activeFloatingBanner, cardMargins())
 
+        // Devices and preferences share the same live controllers, but occupy distinct pages.
+        val workspaceTabs = LinearLayout(this).apply {
+            orientation = if (wide) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+            background = OpalCastTheme.roundedDrawable(this@CastHomeActivity, pal.bgCard, 16, pal.border, 1f)
+            setPadding(dp(6), dp(6), dp(6), dp(6))
+        }
+
+        val deviceWorkspace = LinearLayout(this).apply {
+            orientation = if (wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+        }
+        val deviceColumn = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val connectionColumn = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val settingsColumn = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        fun workspaceColumnParams(first: Boolean) = if (wide) {
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                if (first) marginEnd = dp(12)
+            }
+        } else LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        deviceWorkspace.addView(deviceColumn, workspaceColumnParams(true))
+        deviceWorkspace.addView(connectionColumn, workspaceColumnParams(false))
+        contentColumn.addView(deviceWorkspace)
+        contentColumn.addView(settingsColumn)
+        deviceDetail = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
+        contentColumn.addView(deviceDetail)
+        val tabs = listOf(getString(R.string.home_discover_title), getString(R.string.home_settings_title)).map { title ->
+            OpalCastTheme.buildPillButton(this, title, pal.bgCard, pal.inkSecondary) {}
+        }
+        fun selectWorkspacePage(page: Int) {
+            workspacePage = page
+            deviceWorkspace.visibility = if (page == 0 && selectedDevice == null) View.VISIBLE else View.GONE
+            deviceDetail.visibility = if (page == 0 && selectedDevice != null) View.VISIBLE else View.GONE
+            settingsColumn.visibility = if (page == 1) View.VISIBLE else View.GONE
+            tabs.forEachIndexed { index, button ->
+                val selected = index == page
+                button.isSelected = selected
+                button.setTextColor(if (selected) pal.accent else pal.inkSecondary)
+                fun updateNavBackground(focused: Boolean) {
+                    button.background = OpalCastTheme.roundedDrawable(this, if (selected) pal.accentSoft else pal.bgCard, 12, if (focused) pal.accent else Color.TRANSPARENT, if (focused) 2f else 0f)
+                }
+                button.setOnFocusChangeListener { _, focused -> updateNavBackground(focused) }
+                updateNavBackground(button.hasFocus())
+            }
+        }
+        tabs.forEachIndexed { index, button ->
+            workspaceTabs.addView(button, if (wide) LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT) else LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            button.setOnClickListener { if (index == 0) selectedDevice = null; selectWorkspacePage(index); rootScroll.scrollTo(0, 0) }
+        }
+        selectPage = ::selectWorkspacePage
+        selectWorkspacePage(workspacePage)
+
         // ---- Discovered Nearby Host Devices Card ----
         val discoverCard = buildSectionCard(pal, getString(R.string.home_discover_title), getString(R.string.home_discover_subtitle)) { headerRow ->
             headerRow.addView(
@@ -327,11 +401,39 @@ class CastHomeActivity : Activity() {
                 },
             )
         }
+        discoverCard.addView(EditText(this).apply {
+            hint = getString(R.string.workspace_device_search)
+            setTextColor(pal.inkPrimary)
+            setHintTextColor(pal.inkMuted)
+            isSingleLine = true
+            setText(deviceQuery)
+            background = OpalCastTheme.roundedDrawable(this@CastHomeActivity, pal.inputBg, 12, pal.border, 1f)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                    deviceQuery = s?.toString().orEmpty()
+                    renderDiscoveredPeers(); renderUsbPeers(); renderRecentPeers()
+                }
+                override fun afterTextChanged(s: Editable?) = Unit
+            })
+        }, cardMargins())
+        val layoutOptions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val labels = listOf(R.string.workspace_list, R.string.workspace_grid, R.string.workspace_large)
+        val layoutButtons = labels.mapIndexed { mode, label ->
+            OpalCastTheme.buildPillButton(this, getString(label), pal.bgElevated, pal.inkPrimary, pal.border) {
+                deviceLayout = mode
+                ReceiverPrefs.setWorkspaceLayout(this, mode)
+                rebuildUi()
+            }.apply { isSelected = deviceLayout == mode; if (isSelected) setTextColor(pal.accent) }
+        }
+        layoutButtons.forEach { layoutOptions.addView(it, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)) }
+        discoverCard.addView(layoutOptions, cardMargins())
         peersContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         discoverCard.addView(peersContainer, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             topMargin = dp(10)
         })
-        contentColumn.addView(discoverCard, cardMargins())
+        deviceColumn.addView(discoverCard, cardMargins())
 
         // ---- Optional USB Tethering Beta Card ----
         usbSectionCard = buildSectionCard(pal, getString(R.string.home_usb_title), getString(R.string.home_usb_disclaimer)) { headerRow ->
@@ -353,7 +455,7 @@ class CastHomeActivity : Activity() {
             topMargin = dp(8)
         })
         usbSectionCard.visibility = View.GONE
-        contentColumn.addView(usbSectionCard, cardMargins())
+        deviceColumn.addView(usbSectionCard, cardMargins())
 
         // ---- Manual IP:Port Connect Card ----
         val manualCard = buildSectionCard(pal, getString(R.string.home_manual_title), getString(R.string.home_manual_subtitle))
@@ -373,43 +475,43 @@ class CastHomeActivity : Activity() {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             isSingleLine = true
             background = OpalCastTheme.roundedDrawable(this@CastHomeActivity, pal.inputBg, 12, pal.border, 1f)
-            setPadding(dp(12), dp(11), dp(12), dp(11))
+            setPadding(dp(16), dp(16), dp(16), dp(14))
         }
         manualCard.addView(manualInput, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             topMargin = dp(10)
         })
 
         val manualActions = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
+            orientation = if (useStackedActions()) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
         manualActions.addView(
             OpalCastTheme.buildPillButton(this, getString(R.string.home_action_cast_desktop), pal.accent, Color.WHITE) {
                 connectManual(OpalCastClient.DISPLAY_MODE_DEX)
             },
-            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(8) },
+            actionParams(8),
         )
         manualActions.addView(
             OpalCastTheme.buildPillButton(this, getString(R.string.home_action_mirror), pal.secondarySoft, pal.secondaryAccent, pal.secondaryAccent) {
                 connectManual(OpalCastClient.DISPLAY_MODE_MIRROR)
             },
-            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(8) },
+            actionParams(8),
         )
         manualActions.addView(
             OpalCastTheme.buildPillButton(this, getString(R.string.home_action_app_window), pal.chipBg, pal.inkPrimary, pal.border) {
                 openManualAppPicker()
             },
-            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+            actionParams(),
         )
         manualCard.addView(manualActions, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             topMargin = dp(10)
         })
 
         recentContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        manualCard.addView(recentContainer, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+        discoverCard.addView(recentContainer, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             topMargin = dp(10)
         })
-        contentColumn.addView(manualCard, cardMargins())
+        connectionColumn.addView(manualCard, cardMargins())
 
         // ---- Settings & Compatibility Card ----
         val settingsCard = buildSectionCard(pal, getString(R.string.home_settings_title), getString(R.string.home_settings_subtitle))
@@ -458,6 +560,12 @@ class CastHomeActivity : Activity() {
             topMargin = dp(8)
         })
 
+        // Connection settings are grouped separately from appearance and language.
+        settingsCard.addView(TextView(this).apply {
+            text = getString(R.string.workspace_connection_category)
+            setTextColor(pal.inkSecondary)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+        }, cardMargins())
         // USB Tether Beta Toggle
         val usbToggleRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -495,6 +603,11 @@ class CastHomeActivity : Activity() {
             topMargin = dp(14)
         })
 
+        settingsCard.addView(TextView(this).apply {
+            text = getString(R.string.workspace_security_category)
+            setTextColor(pal.inkSecondary)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+        }, cardMargins())
         // Clear auth tokens & signing info
         val footerRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -520,13 +633,62 @@ class CastHomeActivity : Activity() {
             topMargin = dp(14)
         })
 
-        contentColumn.addView(settingsCard, cardMargins())
+        val settingsSearch = EditText(this).apply {
+            hint = getString(R.string.workspace_settings_search)
+            setTextColor(pal.inkPrimary)
+            setHintTextColor(pal.inkMuted)
+            isSingleLine = true
+            background = OpalCastTheme.roundedDrawable(this@CastHomeActivity, pal.inputBg, 12, pal.border, 1f)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+        }
+        fun settingsText(view: View): String = when (view) {
+            is TextView -> view.text?.toString().orEmpty()
+            is ViewGroup -> (0 until view.childCount).joinToString(" ") { settingsText(view.getChildAt(it)) }
+            else -> ""
+        }
+        val settingsEmpty = TextView(this).apply {
+            text = getString(R.string.workspace_no_settings)
+            setTextColor(pal.inkMuted)
+            visibility = View.GONE
+        }
+        val settingsGroups = mutableListOf<MutableList<View>>()
+        for (index in 1 until settingsCard.childCount) {
+            val child = settingsCard.getChildAt(index)
+            if (child is TextView || settingsGroups.isEmpty()) settingsGroups.add(mutableListOf())
+            settingsGroups.last().add(child)
+        }
+        settingsSearch.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                settingsQuery = s?.toString().orEmpty()
+                val q = settingsQuery.trim()
+                var count = 0
+                for (group in settingsGroups) {
+                    val visible = q.isBlank() || q.split(Regex("\\s+")).all { term -> group.any { settingsText(it).contains(term, ignoreCase = true) } }
+                    group.forEach { it.visibility = if (visible) View.VISIBLE else View.GONE }
+                    if (visible) count++
+                }
+                settingsEmpty.visibility = if (count == 0 && q.isNotBlank()) View.VISIBLE else View.GONE
+            }
+            override fun afterTextChanged(s: Editable?) = Unit
+        })
+        settingsSearch.setText(settingsQuery)
+        settingsColumn.addView(settingsSearch, cardMargins())
+        settingsColumn.addView(settingsCard, cardMargins())
+        settingsColumn.addView(settingsEmpty, cardMargins())
 
         // ---- About OpalDesk Host & Open-Source Project Card ----
-        contentColumn.addView(buildCastProjectAboutCard(this, pal), cardMargins())
+        settingsColumn.addView(buildCastProjectAboutCard(this, pal), cardMargins())
 
         rootScroll.addView(contentColumn)
-        setContentView(rootScroll)
+        val navParams = if (wide) LinearLayout.LayoutParams(dp(176), ViewGroup.LayoutParams.MATCH_PARENT).apply { setMargins(dp(10), dp(10), 0, dp(10)) }
+            else LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(dp(12), 0, dp(12), dp(8)) }
+        if (wide) shell.addView(workspaceTabs, navParams)
+        shell.addView(rootScroll, if (wide) LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
+            else LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        if (!wide) shell.addView(workspaceTabs, navParams)
+        setContentView(shell)
+        selectedDevice?.let { renderDeviceWorkspace(it) }
         AndroidApiCompat.applyHomeEdgeToEdge(this, pal.isDark, pal.bgCanvas)
 
         updateCodecStatusText()
@@ -571,11 +733,15 @@ class CastHomeActivity : Activity() {
     }
 
     private fun renderDiscoveredPeers() {
+        val visiblePeers = discoveredPeers.filter { matchesDevice(it.displayName, it.host, it.port.toString()) }
+        val key = listOf(deviceLayout, deviceQuery, visiblePeers.map { listOf(it.displayName, it.host, it.port, it.shortFingerprint) })
+        if (discoveredRenderKey == key) return
+        discoveredRenderKey = key
         peersContainer.removeAllViews()
         val pal = OpalCastTheme.resolve(this)
-        if (discoveredPeers.isEmpty()) {
+        if (visiblePeers.isEmpty()) {
             peersContainer.addView(TextView(this).apply {
-                text = getString(R.string.home_discover_empty)
+                text = getString(if (deviceQuery.isBlank()) R.string.home_discover_empty else R.string.workspace_no_matches)
                 setTextColor(pal.inkMuted)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
                 background = OpalCastTheme.roundedDrawable(this@CastHomeActivity, pal.bgElevated, 12, pal.border, 0.8f)
@@ -583,21 +749,21 @@ class CastHomeActivity : Activity() {
             })
             return
         }
-        for (peer in discoveredPeers) {
+        var gridRow: LinearLayout? = null
+        for ((index, peer) in visiblePeers.withIndex()) {
             val subtitle = buildString {
                 append("${peer.host}:${peer.port}")
                 if (peer.shortFingerprint.isNotBlank()) append(getString(R.string.home_peer_fingerprint_fmt, peer.shortFingerprint))
             }
-            peersContainer.addView(
-                buildPeerRow(pal, peer.displayName, subtitle, peer.host, peer.port),
-                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    bottomMargin = dp(8)
-                },
-            )
+            gridRow = addDeviceCard(peersContainer, gridRow, index, buildPeerRow(pal, peer.displayName, subtitle, peer.host, peer.port))
         }
     }
 
     private fun renderUsbPeers() {
+        val filtered = usbPeers.filter { matchesDevice(it.displayName, it.host, it.port.toString()) }
+        val key = listOf(deviceLayout, deviceQuery, usbScanning, filtered.map { listOf(it.displayName, it.host, it.port, it.shortFingerprint, it.interfaceName) })
+        if (usbRenderKey == key) return
+        usbRenderKey = key
         usbPeersContainer.removeAllViews()
         val pal = OpalCastTheme.resolve(this)
         usbScanStatus.text = when {
@@ -605,21 +771,17 @@ class CastHomeActivity : Activity() {
             usbPeers.isEmpty() -> getString(R.string.home_usb_empty)
             else -> getString(R.string.home_usb_found_fmt, usbPeers.size)
         }
-        for (peer in usbPeers) {
+        var gridRow: LinearLayout? = null
+        for ((index, peer) in filtered.withIndex()) {
             val subtitle = "${peer.host}:${peer.port} · ${peer.interfaceName}" +
                 if (peer.shortFingerprint.isNotBlank()) " · ${peer.shortFingerprint}" else ""
-            usbPeersContainer.addView(
-                buildPeerRow(pal, peer.displayName, subtitle, peer.host, peer.port),
-                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    bottomMargin = dp(8)
-                },
-            )
+            gridRow = addDeviceCard(usbPeersContainer, gridRow, index, buildPeerRow(pal, peer.displayName, subtitle, peer.host, peer.port))
         }
     }
 
     private fun renderRecentPeers() {
         recentContainer.removeAllViews()
-        val recents = ReceiverPrefs.getRecentPeers(this)
+        val recents = ReceiverPrefs.getRecentPeers(this).filter { matchesDevice(it.label, it.host, it.port.toString()) }
         if (recents.isEmpty()) return
         val pal = OpalCastTheme.resolve(this)
         recentContainer.addView(TextView(this).apply {
@@ -638,6 +800,7 @@ class CastHomeActivity : Activity() {
                     val text = if (item.port == ReceiverPolicy.DEFAULT_CAST_PORT) item.host else "${item.host}:${item.port}"
                     manualInput.setText(text)
                     manualInput.setSelection(text.length)
+                    showDeviceWorkspace(item.label, item.host, item.port)
                 },
                 LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                     if (idx > 0) leftMargin = dp(7)
@@ -648,17 +811,39 @@ class CastHomeActivity : Activity() {
         recentContainer.addView(scroll)
     }
 
+    private fun usesDeviceGrid(): Boolean = deviceLayout == 1 &&
+        (resources.configuration.screenWidthDp >= 480 && resources.configuration.screenWidthDp < 720 || resources.configuration.screenWidthDp >= 1200) &&
+        resources.configuration.fontScale <= 1.15f
+
+    private fun addDeviceCard(container: LinearLayout, previous: LinearLayout?, index: Int, card: View): LinearLayout? {
+        if (!usesDeviceGrid()) {
+            container.addView(card, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
+            return null
+        }
+        val row = if (index % 2 == 0 || previous == null) LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            weightSum = 2f
+            container.addView(this, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
+        } else previous
+        row.addView(card, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { if (index % 2 == 0) marginEnd = dp(8) })
+        return row
+    }
+
     private fun buildPeerRow(pal: OpalCastPalette, title: String, subtitle: String, host: String, port: Int): LinearLayout {
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = OpalCastTheme.roundedDrawable(this@CastHomeActivity, pal.bgElevated, 14, pal.border, 0.9f)
-            setPadding(dp(12), dp(11), dp(12), dp(11))
+            background = OpalCastTheme.roundedDrawable(this@CastHomeActivity, pal.bgElevated, 18, pal.border, 1f)
+            val inset = if (deviceLayout == 2) 20 else 12
+            setPadding(dp(inset), dp(inset), dp(inset), dp(inset))
         }
         card.addView(TextView(this).apply {
-            text = title
+            text = "$title  ›"
+            contentDescription = title + ", " + getString(R.string.workspace_details)
             setTextColor(pal.inkPrimary)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            isFocusable = true
+            setOnClickListener { showDeviceWorkspace(title, host, port) }
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
         })
@@ -669,29 +854,92 @@ class CastHomeActivity : Activity() {
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
         })
-        val btnRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val btnRow = LinearLayout(this).apply { orientation = if (useStackedActions() || usesDeviceGrid()) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL }
         btnRow.addView(
             OpalCastTheme.buildPillButton(this, getString(R.string.home_action_cast_desktop), pal.accent, Color.WHITE) {
                 launchViewer(host, port, title, OpalCastClient.DISPLAY_MODE_DEX)
             },
-            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(7) },
+            actionParams(7),
         )
         btnRow.addView(
             OpalCastTheme.buildPillButton(this, getString(R.string.home_action_mirror), pal.secondarySoft, pal.secondaryAccent, pal.secondaryAccent) {
                 launchViewer(host, port, title, OpalCastClient.DISPLAY_MODE_MIRROR)
             },
-            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(7) },
+            actionParams(7),
         )
         btnRow.addView(
             OpalCastTheme.buildPillButton(this, getString(R.string.home_action_app_window), pal.chipBg, pal.inkPrimary, pal.border) {
                 RemoteAppPickerDialog(this, host, port, title).show()
             },
-            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+            actionParams(),
         )
         card.addView(btnRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             topMargin = dp(9)
         })
         return card
+    }
+
+    private fun useStackedActions(): Boolean =
+        resources.configuration.screenWidthDp < 580 || resources.configuration.screenWidthDp >= 720 ||
+            resources.configuration.fontScale > 1.15f || usesDeviceGrid()
+
+    private fun actionParams(gap: Int = 0): LinearLayout.LayoutParams =
+        if (useStackedActions()) LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(gap) }
+        else LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(gap) }
+
+    private fun showDeviceWorkspace(title: String, host: String, port: Int) {
+        val device = WorkspaceDevice(title, host, port)
+        selectedDevice = device
+        renderDeviceWorkspace(device)
+        selectPage(0)
+        rootScroll.scrollTo(0, 0)
+        deviceDetail.getChildAt(0)?.requestFocus()
+    }
+
+    private fun renderDeviceWorkspace(device: WorkspaceDevice) {
+        val (title, host, port) = device
+        val pal = OpalCastTheme.resolve(this)
+        deviceDetail.removeAllViews()
+        deviceDetail.addView(OpalCastTheme.buildPillButton(this, getString(R.string.workspace_back_devices), pal.chipBg, pal.inkPrimary, pal.border) {
+            selectedDevice = null
+            selectPage(0)
+            rootScroll.scrollTo(0, 0)
+        }, cardMargins())
+        val panel = buildSectionCard(pal, title, Ipv6PairingLink.formatEndpoint(host, port))
+        deviceDetail.addView(panel, cardMargins())
+        listOf(
+            R.string.home_action_cast_desktop to OpalCastClient.DISPLAY_MODE_DEX,
+            R.string.home_action_mirror to OpalCastClient.DISPLAY_MODE_MIRROR,
+        ).forEach { (label, mode) ->
+            panel.addView(OpalCastTheme.buildPillButton(this, getString(label), pal.accent, Color.WHITE) {
+                launchViewer(host, port, title, mode)
+            }, cardMargins())
+        }
+        panel.addView(OpalCastTheme.buildPillButton(this, getString(R.string.home_action_app_window), pal.accentSoft, pal.accent) {
+            RemoteAppPickerDialog(this, host, port, title, onLaunched = { renderDeviceWorkspace(device) }, onFavoritesChanged = { renderDeviceWorkspace(device) }).show()
+        }, cardMargins())
+        val apps = ReceiverPrefs.getWorkspaceApps(this, host, port)
+        val appPanel = buildSectionCard(pal, getString(R.string.workspace_recent_apps), getString(R.string.workspace_recent_apps_hint))
+        if (apps.isEmpty()) appPanel.addView(TextView(this).apply {
+            text = getString(R.string.workspace_no_recent_apps)
+            setTextColor(pal.inkMuted)
+        }, cardMargins())
+        apps.take(16).forEach { app ->
+            val favorite = ReceiverPrefs.isWorkspaceFavorite(this, host, port, app.appKey)
+            appPanel.addView(OpalCastTheme.buildPillButton(this, (if (favorite) "★  " else "") + app.label, pal.bgElevated, pal.inkPrimary, pal.border) {
+                RemoteAppPickerDialog(this, host, port, title, onLaunched = { renderDeviceWorkspace(device) }, quickLaunchAppKey = app.appKey).show()
+            }, cardMargins())
+        }
+        deviceDetail.addView(appPanel, cardMargins())
+    }
+
+    @Deprecated("Retained for older Android versions")
+    override fun onBackPressed() {
+        if (workspacePage == 0 && selectedDevice != null) {
+            selectedDevice = null
+            selectPage(0)
+        } else if (workspacePage != 0) selectPage(0)
+        else super.onBackPressed()
     }
 
     private fun connectManual(displayMode: Int) {
@@ -725,7 +973,9 @@ class CastHomeActivity : Activity() {
 
     private fun rebuildUi() {
         val typed = manualInput.text?.toString().orEmpty()
+        val scrollY = rootScroll.scrollY
         buildContent()
+        rootScroll.post { rootScroll.scrollTo(0, scrollY) }
         if (typed.isNotEmpty()) {
             manualInput.setText(typed)
             manualInput.setSelection(typed.length)

@@ -547,6 +547,7 @@ class OpalCastWebApp {
     $('tabCastBtn').addEventListener('click', () => this.selectLobbyTab('cast'));
     $('tabActivateBtn').addEventListener('click', () => this.selectLobbyTab('activate'));
     $('tabLogsBtn')?.addEventListener('click', () => this.selectLobbyTab('logs'));
+    $('tabSettingsBtn')?.addEventListener('click', () => this.selectLobbyTab('settings'));
     this.diagnostics.bindEvents();
     this.standalone.bindEvents();
     this.fileBrowser.bindEvents();
@@ -688,11 +689,12 @@ class OpalCastWebApp {
   }
 
   selectLobbyTab(tab) {
-    const activeTab = tab === 'activate' ? 'activate' : tab === 'logs' ? 'logs' : 'cast';
+    const activeTab = ['activate', 'logs', 'settings'].includes(tab) ? tab : 'cast';
     const tabs = [
       { key: 'cast', btn: $('tabCastBtn'), pane: $('paneCast') },
       { key: 'activate', btn: $('tabActivateBtn'), pane: $('paneActivate') },
       { key: 'logs', btn: $('tabLogsBtn'), pane: $('paneLogs') },
+      { key: 'settings', btn: $('tabSettingsBtn'), pane: $('paneSettings') },
     ];
     for (const item of tabs) {
       const sel = item.key === activeTab;

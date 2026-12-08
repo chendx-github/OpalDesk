@@ -25,6 +25,7 @@ import {
 } from './protocol.js';
 import { loadSavedDevices, REVEAL_HANDLE_HOVER_DELAY_MS } from './cast_storage.js';
 import { t } from './i18n.js';
+import { attachDeviceWorkspace, workspaceRouteKey } from './workspace_ui.js';
 import { moveToolbar, toolbarOffset, toolbarPopover } from './toolbar_position.js';
 
 const $ = (id) => document.getElementById(id);
@@ -453,6 +454,7 @@ function bindGlobalShortcuts(app) {
       if (e.key === '1') { consumeShortcutEvent(e); app.selectLobbyTab('cast'); return; }
       if (e.key === '2') { consumeShortcutEvent(e); app.selectLobbyTab('activate'); return; }
       if (e.key === '3') { consumeShortcutEvent(e); app.selectLobbyTab('logs'); return; }
+      if (e.key === '4') { consumeShortcutEvent(e); app.selectLobbyTab('settings'); return; }
     }
 
     if (!isTyping && (e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && e.code === 'KeyF') {
@@ -523,7 +525,10 @@ export function updateTelemetry(app) {
   }
   if (app.injectStatus === 2) parts.push('UHID');
   else if (app.injectStatus === -1) parts.push(t('stage.telemetryTouchLimited'));
-  $('stageTelemetry').textContent = parts.join(' · ');
+  const telemetry = parts.join(' · ');
+  $('stageTelemetry').textContent = telemetry;
+  const hud = $('workspaceStatsText');
+  if (hud) hud.textContent = telemetry;
 }
 
 export function toggleBlackout(app) {
@@ -716,7 +721,7 @@ export function bumpToolbarVisibility(app) {
     const qualityHidden = $('qualityPopover')?.hidden !== false;
     const appsHidden = $('appsPopover')?.hidden !== false;
     const hovered = typeof tb.matches === 'function' && tb.matches(':hover');
-    if (qualityHidden && appsHidden && !hovered && !app.toolbarDragging) {
+    if (qualityHidden && appsHidden && !hovered && !tb.matches(':focus-within') && !app.toolbarDragging) {
       tb.classList.add('dimmed');
     }
   }, holdMs);
@@ -827,6 +832,7 @@ export function renderRecentDevices(app) {
       });
 
       group.append(btn, appBtn, revokeBtn);
+      attachDeviceWorkspace(group, dev.displayName || dev.host, `${dev.host}:${dev.port}`, [btn, appBtn], t('workspace.details'), workspaceRouteKey('wifi', dev.host, dev.port || 19878), container.id, dev.certFingerprint);
       container.appendChild(group);
     }
     return;
@@ -851,6 +857,10 @@ export function renderRecentDevices(app) {
       $('castPortInput').value = String(dev.port || 19878);
       app.startCastConnection();
     });
-    container.appendChild(btn);
+    const group = document.createElement('div');
+    group.className = 'recent-chip-group';
+    group.append(btn);
+    attachDeviceWorkspace(group, dev.deviceName || dev.host, `${dev.host}:${dev.port}`, [btn], t('workspace.details'), workspaceRouteKey('wifi', dev.host, dev.port || 19878), container.id);
+    container.appendChild(group);
   }
 }
