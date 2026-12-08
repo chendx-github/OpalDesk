@@ -123,7 +123,19 @@ object BridgeProtocol {
         const val PREPARE_UNINSTALL = 66
         const val AUTOMATION_TAP = 67
         const val SET_APP_RESOLUTION_LOCK = 68
+        const val SET_APP_ORIENTATION_MODE = 69
         const val SHUTDOWN = 99
+    }
+
+    /** Per-app orientation semantics ([Tx.SET_APP_ORIENTATION_MODE]); IGNORE is the legacy default. */
+    object Orientation {
+        const val IGNORE = 0
+        const val FOLLOW_APP = 1
+        const val LANDSCAPE = 2
+        const val PORTRAIT = 3
+
+        fun normalize(mode: Int): Int =
+            if (mode == FOLLOW_APP || mode == LANDSCAPE || mode == PORTRAIT) mode else IGNORE
     }
 
     /** [Tx.SET_APP_RESOLUTION_LOCK] ops: one package toggle, or replace the whole locked set. */

@@ -88,7 +88,12 @@ final class AndroidImePolicyHelper {
         return false;
     }
 
-    void configureVirtualDisplayWindowing(int displayId, int imePolicy) {
+    /**
+     * @param ignoreOrientationRequest {@code true} (legacy default) freezes the display direction so a
+     *     portrait-locked app cannot twist the desktop; {@code false} lets the platform rotate this
+     *     display when the hosted app requests it (paired with {@code ROTATES_WITH_CONTENT}).
+     */
+    void configureVirtualDisplayWindowing(int displayId, int imePolicy, boolean ignoreOrientationRequest) {
         if (displayId <= 0 || services.iWindowManager == null) return;
         if (services.shouldShowSystemDecorsMethod != null) {
             try {
@@ -99,7 +104,8 @@ final class AndroidImePolicyHelper {
         setDisplayImePolicy(displayId, imePolicy);
         if (services.setIgnoreOrientationRequestMethod != null) {
             try {
-                services.setIgnoreOrientationRequestMethod.invoke(services.iWindowManager, displayId, true);
+                services.setIgnoreOrientationRequestMethod.invoke(
+                        services.iWindowManager, displayId, ignoreOrientationRequest);
             } catch (ReflectiveOperationException | RuntimeException ignored) {
             }
         }

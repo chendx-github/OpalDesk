@@ -158,6 +158,17 @@ internal object ProfileConfigCodec {
             }
             append(']')
 
+            append(",\"appOrientationModes\":{")
+            var firstO = true
+            p.appOrientationModes.forEach { (k, v) ->
+                if (k.isNotBlank()) {
+                    if (!firstO) append(',')
+                    firstO = false
+                    append(MiniJson.quote(k)).append(':').append(v)
+                }
+            }
+            append('}')
+
             append(",\"appTopCropDps\":{")
             var firstC = true
             p.appTopCropDps.forEach { (k, v) ->
@@ -230,6 +241,15 @@ internal object ProfileConfigCodec {
                         }
                     }
 
+                    val orientationMap = LinkedHashMap<String, Int>()
+                    val orientationObj = po.obj("appOrientationModes")
+                    if (orientationObj != null) {
+                        for ((k, rawV) in orientationObj) {
+                            val mode = BridgeProtocol.Orientation.normalize((rawV as? Number)?.toInt() ?: 0)
+                            if (k.isNotBlank() && mode != BridgeProtocol.Orientation.IGNORE) orientationMap[k] = mode
+                        }
+                    }
+
                     val topCropMap = LinkedHashMap<String, Int>()
                     val topCropObj = po.obj("appTopCropDps")
                     if (topCropObj != null) {
@@ -297,6 +317,7 @@ internal object ProfileConfigCodec {
                         boundTargets = boundTargetsList,
                         appCustomDpis = dpisMap,
                         appResolutionLocks = lockSet,
+                        appOrientationModes = orientationMap,
                         appTopCropDps = topCropMap,
                         appWindowBounds = boundsMap,
                         savedLayout = layoutList,

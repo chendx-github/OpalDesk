@@ -77,6 +77,7 @@ data class WorkspaceProfileConfig(
     val boundTargets: List<String> = emptyList(),
     val appCustomDpis: Map<String, Int> = emptyMap(),
     val appResolutionLocks: Set<String> = emptySet(),
+    val appOrientationModes: Map<String, Int> = emptyMap(),
     val appTopCropDps: Map<String, Int> = emptyMap(),
     val appWindowBounds: Map<String, SavedAppWindowBounds> = emptyMap(),
     val savedLayout: List<SavedLayoutWindow> = emptyList(),
@@ -97,6 +98,12 @@ data class WorkspaceProfileConfig(
         appWindowBounds.entries
             .filter { it.key.isNotBlank() }
             .joinToString("\n") { (pkg, b) -> b.toDaemonLine(pkg) }
+
+    /** {@code pkg=mode} lines for the daemon's orientation sync (IGNORE entries are omitted). */
+    fun formatAppOrientationModesForDaemon(): String =
+        appOrientationModes.entries
+            .filter { it.key.isNotBlank() && BridgeProtocol.Orientation.normalize(it.value) != BridgeProtocol.Orientation.IGNORE }
+            .joinToString("\n") { (pkg, mode) -> "$pkg=${BridgeProtocol.Orientation.normalize(mode)}" }
 
     /** {@code pkg=1} lines for the daemon's replace-all locked-resolution sync. */
     fun formatAppResolutionLocksForDaemon(): String =
@@ -656,6 +663,22 @@ object ProfileConfigStore {
         val enable = !isWorkingAppResolutionLocked(pkg)
         setWorkingAppResolutionLock(pkg, enable)
         return enable
+    }
+
+    /** Per-app orientation semantics; [BridgeProtocol.Orientation.IGNORE] keeps the legacy behavior. */
+    fun appOrientationMode(pkg: String): Int =
+        BridgeProtocol.Orientation.normalize(workingConfig.appOrientationModes[pkg.trim()] ?: BridgeProtocol.Orientation.IGNORE)
+
+    fun setWorkingAppOrientationMode(pkg: String, mode: Int): WorkspaceProfileConfig {
+        val cleanPkg = pkg.trim()
+        if (cleanPkg.isEmpty()) return workingConfig
+        val normalized = BridgeProtocol.Orientation.normalize(mode)
+        return updateWorkingConfig { prof ->
+            val nextMap = LinkedHashMap(prof.appOrientationModes)
+            if (normalized == BridgeProtocol.Orientation.IGNORE) nextMap.remove(cleanPkg)
+            else nextMap[cleanPkg] = normalized
+            prof.copy(appOrientationModes = nextMap)
+        }
     }
 
     fun setWorkingAppTopCropDp(pkg: String, dp: Int): WorkspaceProfileConfig {

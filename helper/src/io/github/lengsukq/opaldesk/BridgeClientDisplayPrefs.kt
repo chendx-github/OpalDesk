@@ -221,6 +221,25 @@ internal fun BridgeClient.setAppResolutionLockAsyncImpl(ctx: Context?, pkg: Stri
     }
 }
 
+internal fun BridgeClient.setAppOrientationModeAsyncImpl(ctx: Context?, pkg: String, mode: Int) {
+    bindAppContext(ctx)
+    val normalized = BridgeProtocol.Orientation.normalize(mode)
+    ProfileConfigStore.setWorkingAppOrientationMode(pkg, normalized)
+    ioExec.execute {
+        val svc = getService() ?: return@execute
+        transact(
+            svc,
+            BridgeProtocol.Tx.SET_APP_ORIENTATION_MODE,
+            oneway = false,
+            writeArgs = { d ->
+                d.writeString(pkg)
+                d.writeInt(normalized)
+            },
+        ) { it.readInt() }
+        refreshSceneSnapshot()
+    }
+}
+
 internal fun BridgeClient.syncProfileToDaemonAsyncImpl(
     profile: WorkspaceProfileConfig,
     onDone: (() -> Unit)?,
@@ -419,6 +438,19 @@ internal fun BridgeClient.syncProfileToDaemonSync(
         oneway = false,
         writeArgs = { d -> d.writeString(profile.formatAppBoundsForDaemon()) },
     ) { it.readInt() }
+    profile.appOrientationModes.forEach { (pkg, mode) ->
+        if (pkg.isNotBlank() && BridgeProtocol.Orientation.normalize(mode) != BridgeProtocol.Orientation.IGNORE) {
+            transact(
+                svc,
+                BridgeProtocol.Tx.SET_APP_ORIENTATION_MODE,
+                oneway = false,
+                writeArgs = { d ->
+                    d.writeString(pkg)
+                    d.writeInt(BridgeProtocol.Orientation.normalize(mode))
+                },
+            ) { it.readInt() }
+        }
+    }
     transact(
         svc,
         BridgeProtocol.Tx.SET_APP_RESOLUTION_LOCK,

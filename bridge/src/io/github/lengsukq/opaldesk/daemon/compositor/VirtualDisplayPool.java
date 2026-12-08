@@ -31,8 +31,14 @@ public final class VirtualDisplayPool {
             }
         }
 
+        /**
+         * @param orientationMode {@code BridgeProtocol.ORIENTATION_*}; only "follow the app" adds
+         *     {@code ROTATES_WITH_CONTENT} (1<<7) to the display flags, so the hosted app can request
+         *     its own direction. Every other mode leaves the flags exactly as before.
+         */
         CreatedDisplay createVirtualDisplay(
-                String name, int width, int height, int dpi, float fps, Object surface, boolean allowSecure);
+                String name, int width, int height, int dpi, int orientationMode,
+                float fps, Object surface, boolean allowSecure);
 
         void resizeVirtualDisplay(Object handle, int width, int height, int dpi);
 
@@ -235,7 +241,7 @@ public final class VirtualDisplayPool {
 
         String vdName = "OpalWin-" + target.windowId;
         DisplayDriver.CreatedDisplay created = driver.createVirtualDisplay(
-                vdName, width, height, dpi, fps, surface, allowSecureFlag);
+                vdName, width, height, dpi, target.orientationMode, fps, surface, allowSecureFlag);
 
         // Dynamic OEM quota adaptation: if creation failed while >= 2 displays are active,
         // tighten dynamicRuntimeCeiling, hibernate one more LRU window, and retry once.
@@ -251,7 +257,7 @@ public final class VirtualDisplayPool {
                     + " active=" + activeLeases.size());
             if (evictOldestBackgroundLocked(target.windowId, allSessions, evictionListener)) {
                 created = driver.createVirtualDisplay(
-                        vdName, width, height, dpi, fps, surface, allowSecureFlag);
+                        vdName, width, height, dpi, target.orientationMode, fps, surface, allowSecureFlag);
             }
         }
 
@@ -289,7 +295,7 @@ public final class VirtualDisplayPool {
             driver.setVirtualDisplaySurface(oldLease.handle, null);
             String vdName = "OpalWin-" + target.windowId;
             DisplayDriver.CreatedDisplay created = driver.createVirtualDisplay(
-                    vdName, width, height, dpi, fps, surface, allowSecureFlag);
+                    vdName, width, height, dpi, target.orientationMode, fps, surface, allowSecureFlag);
             if (created == null || created.displayId <= 0) {
                 System.err.println("OPALDESK_VD_RECREATE_ROLLBACK wid=" + target.windowId
                         + " oldDisplayId=" + oldLease.displayId);
@@ -366,6 +372,11 @@ public final class VirtualDisplayPool {
         }
     }
 
+    /**
+     * Suspends rendering only: detaches the {@code Surface} while keeping the display, its task and its
+     * committed geometry alive. Deliberately separate from {@link #reserveResize}/{@link #applyResize}
+     * so "minimize" can never be mistaken for "rebuild the display" (which would reload the app).
+     */
     public void detachSurfaceOnly(int windowId) {
         Lease lease;
         synchronized (this) {

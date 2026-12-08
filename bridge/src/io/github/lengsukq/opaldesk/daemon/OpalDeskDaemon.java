@@ -55,6 +55,12 @@ import java.util.concurrent.atomic.AtomicLong;
  */
 public final class OpalDeskDaemon implements Runnable {
     private static final long RECONCILE_TICK_MS = 2000L;
+    /**
+     * Rotation poll cadence for "follow the app" windows. Layout only runs for windows that are being
+     * drawn, so a static/occluded window must be polled independently or it never notices that the app
+     * rotated its own VirtualDisplay. {@code Display.getRotation()} is a cached read; 250ms is cheap.
+     */
+    private static final long ROTATION_POLL_TICK_MS = 250L;
     private static final int TASK_RECONCILE_EVERY_N_TICKS = 5;
     private static final long NEED_BINDER_DEBOUNCE_MS = 500L;
 
@@ -449,7 +455,21 @@ public final class OpalDeskDaemon implements Runnable {
 
         bgExec.execute(helperBridge::grantHelperPrivileges);
         mainHandler.postDelayed(this, RECONCILE_TICK_MS);
+        mainHandler.postDelayed(rotationPollTick, ROTATION_POLL_TICK_MS);
     }
+
+    /** Cheap 250ms rotation poll; exits immediately when no window follows its app's direction. */
+    private final Runnable rotationPollTick = new Runnable() {
+        @Override
+        public void run() {
+            try {
+                if (!config.shuttingDown) compositor.pollDisplayRotations();
+            } catch (Throwable t) {
+                System.err.println("OPALDESK_ROTATION_POLL_WARN: " + t.getMessage());
+            }
+            if (!config.shuttingDown) mainHandler.postDelayed(this, ROTATION_POLL_TICK_MS);
+        }
+    };
 
     private int reconcileTickCounter = 0;
 

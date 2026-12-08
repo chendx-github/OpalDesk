@@ -817,6 +817,14 @@ public final class BridgeBinderService extends Binder {
                 if (reply != null) reply.writeInt(1);
                 return true;
             }
+            case BridgeProtocol.TX_SET_APP_ORIENTATION_MODE: {
+                String pkg = data.readString();
+                int mode = BridgeProtocol.normalizeOrientationMode(data.readInt());
+                config.setAppOrientationMode(pkg, mode);
+                compositor.reapplyAppOrientationMode(pkg);
+                if (reply != null) reply.writeInt(1);
+                return true;
+            }
             case BridgeProtocol.TX_GET_ADVANCED_CONFIG_STATE: {
                 if (reply != null) reply.writeString(config.toAdvancedStateJson());
                 return true;

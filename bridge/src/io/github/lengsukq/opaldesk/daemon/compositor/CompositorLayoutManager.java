@@ -4,6 +4,7 @@ import io.github.lengsukq.opaldesk.daemon.DaemonConfig;
 import io.github.lengsukq.opaldesk.daemon.DisplayGeometryUtil;
 import io.github.lengsukq.opaldesk.daemon.DisplayGeometryUtil.IntRect;
 import io.github.lengsukq.opaldesk.daemon.WindowSnapGeometry;
+import io.github.lengsukq.opaldesk.daemon.platform.DisplayOrientationPolicy;
 import io.github.lengsukq.opaldesk.daemon.ipc.BridgeProtocol;
 
 import java.util.ArrayList;
@@ -107,10 +108,17 @@ final class CompositorLayoutManager {
 
     private void recordDisplaySpecLocked(
             WindowSession ws, int[] spec, long now, List<PendingDisplayResize> outResizes) {
+        ws.resolutionLocked = config.isAppResolutionLocked(ws.pkg);
+        if (DisplayOrientationPolicy.shouldFreezeGeometry(ws.orientationMode, ws.displayRotation)) {
+            // Rotation freeze: a "follow the app" display is currently rotated, so the resolution keeps
+            // being derived from the unrotated geometry. Re-deriving it from the now-landscape host
+            // frame changes bounds, which makes the platform reset rotation and bounce back forever.
+            ws.markResized(now);
+            return;
+        }
         ws.contentWidth = spec[0];
         ws.contentHeight = spec[1];
         ws.contentDpi = spec[2];
-        ws.resolutionLocked = config.isAppResolutionLocked(ws.pkg);
         ws.markResized(now);
         if (outResizes != null) {
             outResizes.add(new PendingDisplayResize(ws.windowId, spec[0], spec[1], spec[2]));
@@ -155,6 +163,27 @@ final class CompositorLayoutManager {
                 changed = true;
             } else if (ws.resolutionLocked != config.isAppResolutionLocked(ws.pkg)) {
                 ws.resolutionLocked = config.isAppResolutionLocked(ws.pkg);
+                changed = true;
+            }
+        }
+        return changed;
+    }
+
+    /**
+     * Re-derives geometry for windows whose rotation just changed. Mirrors what a frame update does,
+     * but is driven by the rotation poll: the freeze (or its release) has to be applied even when the
+     * host frame itself did not move.
+     */
+    boolean reapplyRotationGeometryLocked(
+            Collection<WindowSession> sessions, java.util.Set<Integer> windowIds, List<PendingDisplayResize> outResizes) {
+        long now = System.currentTimeMillis();
+        boolean changed = false;
+        for (WindowSession ws : sessions) {
+            if (ws == null || !windowIds.contains(ws.windowId)) continue;
+            boolean isFs = BridgeProtocol.PRES_FULLSCREEN.equals(ws.presentation);
+            int[] spec = computeResizeWindowSpecLocked(ws, ws.frame, isFs, ws.profile);
+            if (spec[0] != ws.contentWidth || spec[1] != ws.contentHeight || spec[2] != ws.contentDpi) {
+                recordDisplaySpecLocked(ws, spec, now, outResizes);
                 changed = true;
             }
         }

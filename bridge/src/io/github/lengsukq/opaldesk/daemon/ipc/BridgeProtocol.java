@@ -230,6 +230,24 @@ public final class BridgeProtocol {
      */
     public static final int REMOVE_CONTENT_MODE_DESTROY = 2;
 
+    // ---- Per-App Orientation Semantics (TX_SET_APP_ORIENTATION_MODE) ----
+    /**
+     * Legacy default: {@code ignoreOrientationRequest(true)} and no {@code ROTATES_WITH_CONTENT}, so a
+     * portrait-locked app can never twist the desktop sideways. Unchanged pre-existing behavior.
+     */
+    public static final int ORIENTATION_IGNORE = 0;
+    /** Follow the hosted app: {@code ignoreOrientationRequest=false} + {@code ROTATES_WITH_CONTENT}. */
+    public static final int ORIENTATION_FOLLOW_APP = 1;
+    /** Pin this window's VirtualDisplay to landscape via {@code cmd window fixed-to-user-rotation/user-rotation}. */
+    public static final int ORIENTATION_LANDSCAPE = 2;
+    /** Pin this window's VirtualDisplay to portrait via {@code cmd window fixed-to-user-rotation/user-rotation}. */
+    public static final int ORIENTATION_PORTRAIT = 3;
+
+    public static int normalizeOrientationMode(int mode) {
+        return (mode == ORIENTATION_FOLLOW_APP || mode == ORIENTATION_LANDSCAPE || mode == ORIENTATION_PORTRAIT)
+                ? mode : ORIENTATION_IGNORE;
+    }
+
     // ---- Window Profiles (Per-Window Independent Resolution & DPI) ----
     public static final int PROFILE_AUTO = 0;
     public static final int PROFILE_DESKTOP = 1;

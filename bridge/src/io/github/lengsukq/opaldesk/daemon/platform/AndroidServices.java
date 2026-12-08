@@ -221,7 +221,13 @@ public final class AndroidServices {
 
     public int getDisplayImePolicy(int displayId) { return imePolicyHelper.getDisplayImePolicy(displayId); }
     public boolean setDisplayImePolicy(int displayId, int imePolicy) { return imePolicyHelper.setDisplayImePolicy(displayId, imePolicy); }
-    public void configureVirtualDisplayWindowing(int displayId, int imePolicy) { imePolicyHelper.configureVirtualDisplayWindowing(displayId, imePolicy); }
+    public void configureVirtualDisplayWindowing(int displayId, int imePolicy) {
+        imePolicyHelper.configureVirtualDisplayWindowing(displayId, imePolicy, true);
+    }
+
+    public void configureVirtualDisplayWindowing(int displayId, int imePolicy, boolean ignoreOrientationRequest) {
+        imePolicyHelper.configureVirtualDisplayWindowing(displayId, imePolicy, ignoreOrientationRequest);
+    }
     public void verifyVirtualDisplayDecorPolicy(int displayId) { imePolicyHelper.verifyVirtualDisplayDecorPolicy(displayId); }
     static int resolveRemoveContentModeDestroy() { return AndroidImePolicyHelper.resolveRemoveContentModeDestroy(); }
     public void focusDisplay(int displayId) { imePolicyHelper.focusDisplay(displayId); }

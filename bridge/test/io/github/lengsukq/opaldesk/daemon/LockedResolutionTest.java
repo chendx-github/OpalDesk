@@ -30,7 +30,8 @@ public class LockedResolutionTest {
     private static final class RecordingDriver implements VirtualDisplayPool.DisplayDriver {
         @Override
         public CreatedDisplay createVirtualDisplay(
-                String name, int width, int height, int dpi, float fps, Object surface, boolean allowSecure) {
+                String name, int width, int height, int dpi, int orientationMode,
+                float fps, Object surface, boolean allowSecure) {
             return new CreatedDisplay("vd-" + name, 300, "uid-" + name);
         }
 

@@ -34,6 +34,7 @@ public final class DaemonConfig {
     public static final String DEFAULT_APP_DPIS_PATH = DaemonStorage.CONFIG + "/opaldesk_app_dpis.conf";
     public static final String DEFAULT_APP_BOUNDS_PATH = DaemonStorage.CONFIG + "/opaldesk_app_bounds.conf";
     public static final String DEFAULT_APP_RES_LOCK_PATH = DaemonStorage.CONFIG + "/opaldesk_app_res_lock.conf";
+    public static final String DEFAULT_APP_ORIENTATION_PATH = DaemonStorage.CONFIG + "/opaldesk_app_orientation.conf";
     public static final String DEFAULT_IME_CONF_PATH = DaemonStorage.CONFIG + "/opaldesk_ime.conf";
     public static final String DEFAULT_IME_BACKUP_PATH = DaemonStorage.BACKUP + "/opaldesk_ime_backup.conf";
     public static final String DEFAULT_COMPAT_BACKUP_PATH = DaemonStorage.BACKUP + "/opaldesk_compat_backup.conf";
@@ -197,6 +198,8 @@ public final class DaemonConfig {
     private final Map<String, SavedWindowBounds> appWindowBounds = new LinkedHashMap<>();
     /** Packages whose VirtualDisplay pixels/dpi stay pinned to their profile preset while the window resizes. */
     private final java.util.Set<String> appResolutionLocks = new java.util.LinkedHashSet<>();
+    /** Per-app orientation semantics: {@link BridgeProtocol#ORIENTATION_IGNORE} keeps legacy behavior. */
+    private final Map<String, Integer> appOrientationModes = new LinkedHashMap<>();
 
     public volatile boolean shuttingDown = false;
     private int canvasWidth = 1920;
@@ -248,6 +251,8 @@ public final class DaemonConfig {
         File appDpisFile = deriveSiblingFile(this.confFile, "opaldesk_app_dpis.conf", DEFAULT_APP_DPIS_PATH);
         File appBoundsFile = deriveSiblingFile(this.confFile, "opaldesk_app_bounds.conf", DEFAULT_APP_BOUNDS_PATH);
         File appResLockFile = deriveSiblingFile(this.confFile, "opaldesk_app_res_lock.conf", DEFAULT_APP_RES_LOCK_PATH);
+        File appOrientationFile = deriveSiblingFile(
+                this.confFile, "opaldesk_app_orientation.conf", DEFAULT_APP_ORIENTATION_PATH);
         File imeConfFile = deriveSiblingFile(this.confFile, "opaldesk_ime.conf", DEFAULT_IME_CONF_PATH);
         File inputBindingsFile = deriveSiblingFile(
                 this.confFile, "opaldesk_input_bindings.json", DEFAULT_INPUT_BINDINGS_PATH);
@@ -264,7 +269,7 @@ public final class DaemonConfig {
                 this.confFile, "opaldesk_root_enhance_backup.conf", DEFAULT_ROOT_ENHANCE_BACKUP_PATH);
         this.profileStore = new WindowProfileStore(
                 lock, ioLock, resolvedProfileFile, resolvedCountsFile,
-                appDpisFile, appBoundsFile, imeConfFile, inputBindingsFile, appResLockFile);
+                appDpisFile, appBoundsFile, imeConfFile, inputBindingsFile, appResLockFile, appOrientationFile);
     }
 
     private static File deriveSiblingFile(File confFile, String fileName, String defaultPath) {
@@ -282,6 +287,7 @@ public final class DaemonConfig {
         profileStore.loadAppCustomDpis(appCustomDpis);
         profileStore.loadAppWindowBounds(appWindowBounds);
         profileStore.loadAppResolutionLocks(appResolutionLocks);
+        profileStore.loadAppOrientationModes(appOrientationModes);
         WindowProfileStore.ImeConfSnapshot imeSnap = profileStore.loadImeConf();
         if (imeSnap != null) {
             synchronized (lock) {
@@ -604,6 +610,57 @@ public final class DaemonConfig {
             }
         }
         profileStore.saveAppResolutionLocks(appResolutionLocks);
+    }
+
+    /** Effective per-app orientation semantics; {@code ORIENTATION_IGNORE} is the legacy default. */
+    public int resolveEffectiveOrientationMode(String pkg) {
+        if (!PackagePolicy.isValidPackageName(pkg)) return BridgeProtocol.ORIENTATION_IGNORE;
+        synchronized (lock) {
+            Integer mode = appOrientationModes.get(pkg);
+            return BridgeProtocol.normalizeOrientationMode(
+                    mode != null ? mode : BridgeProtocol.ORIENTATION_IGNORE);
+        }
+    }
+
+    public boolean setAppOrientationMode(String pkg, int mode) {
+        if (!PackagePolicy.isValidPackageName(pkg)) return false;
+        int normalized = BridgeProtocol.normalizeOrientationMode(mode);
+        boolean changed;
+        synchronized (lock) {
+            int previous = BridgeProtocol.normalizeOrientationMode(
+                    appOrientationModes.getOrDefault(pkg, BridgeProtocol.ORIENTATION_IGNORE));
+            if (previous == normalized) return false;
+            if (normalized == BridgeProtocol.ORIENTATION_IGNORE) {
+                changed = appOrientationModes.remove(pkg) != null;
+            } else {
+                changed = appOrientationModes.size() < 512 || appOrientationModes.containsKey(pkg);
+                if (changed) appOrientationModes.put(pkg, normalized);
+            }
+        }
+        if (changed) profileStore.saveAppOrientationModes(appOrientationModes);
+        return changed;
+    }
+
+    public Map<String, Integer> getAllAppOrientationModesSnapshot() {
+        synchronized (lock) {
+            return new LinkedHashMap<>(appOrientationModes);
+        }
+    }
+
+    /** Replaces the whole orientation map (helper sync on reconnect) so stale modes cannot linger. */
+    public void replaceAllAppOrientationModes(Map<String, Integer> next) {
+        synchronized (lock) {
+            appOrientationModes.clear();
+            if (next != null) {
+                for (Map.Entry<String, Integer> e : next.entrySet()) {
+                    if (appOrientationModes.size() >= 512) break;
+                    if (!PackagePolicy.isValidPackageName(e.getKey()) || e.getValue() == null) continue;
+                    int mode = BridgeProtocol.normalizeOrientationMode(e.getValue());
+                    if (mode != BridgeProtocol.ORIENTATION_IGNORE) appOrientationModes.put(e.getKey(), mode);
+                }
+            }
+        }
+        profileStore.saveAppOrientationModes(appOrientationModes);
     }
 
     public SavedWindowBounds getSavedWindowBounds(String pkg) {

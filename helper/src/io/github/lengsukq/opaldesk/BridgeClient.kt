@@ -571,6 +571,10 @@ object BridgeClient {
     fun setAppResolutionLockAsync(ctx: Context?, pkg: String, locked: Boolean) =
         setAppResolutionLockAsyncImpl(ctx, pkg, locked)
 
+    /** Per-app direction: IGNORE (legacy), FOLLOW_APP, LANDSCAPE or PORTRAIT. */
+    fun setAppOrientationModeAsync(ctx: Context?, pkg: String, mode: Int) =
+        setAppOrientationModeAsyncImpl(ctx, pkg, mode)
+
     fun syncProfileToDaemonAsync(
         profile: io.github.lengsukq.opaldesk.prefs.WorkspaceProfileConfig,
         onDone: (() -> Unit)? = null,

@@ -41,7 +41,8 @@ public class CompositorEngineTest {
 
         @Override
         public CreatedDisplay createVirtualDisplay(
-                String name, int width, int height, int dpi, float fps, Object surface, boolean allowSecure) {
+                String name, int width, int height, int dpi, int orientationMode,
+                float fps, Object surface, boolean allowSecure) {
             int id = nextDisplayId.getAndIncrement();
             events.add("createVd:" + id);
             return new CreatedDisplay("vd-" + id, id, "uid-" + id);
