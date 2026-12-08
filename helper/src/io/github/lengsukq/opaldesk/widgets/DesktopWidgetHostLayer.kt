@@ -525,6 +525,11 @@ private fun DesktopWidgetCardSlot(
                     isZh = isZh,
                     modifier = Modifier.fillMaxSize(),
                 )
+                DesktopWidgetType.DISPLAY_CARD -> DisplayCardContent(
+                    isZh = isZh, compact = sizeClass == WidgetSizeClass.COMPACT,
+                    preferDensity = options.optBoolean("preferDensity", false),
+                    copyEnabled = !isEditMode, onCopy = callbacks.onCopyText,
+                )
                 DesktopWidgetType.MEDIA_PLAYER -> MediaPlayerWidgetContent(
                     instance = instance,
                     sizeClass = sizeClass,

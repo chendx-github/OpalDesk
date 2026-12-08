@@ -26,6 +26,7 @@ enum class DesktopWidgetType {
     CALENDAR_MONTH,
     QUICK_ACTION_TILES,
     SYSTEM_APP_WIDGET,
+    DISPLAY_CARD,
 }
 
 enum class WidgetSizeClass {
@@ -263,6 +264,18 @@ object DesktopWidgetCatalog {
             maxRowSpan = 4,
             accentColorHex = 0xFF38BDF8L,
             allowMultiple = true,
+        ),
+        DesktopWidgetSpec(
+            type = DesktopWidgetType.DISPLAY_CARD,
+            category = DesktopWidgetCategory.SYSTEM,
+            titleZh = "显示器名片",
+            titleEn = "Display Card",
+            subtitleZh = "查看此桌面的分辨率、刷新率与逻辑密度，一键复制用于排障",
+            subtitleEn = "See and copy this desktop display’s resolution, refresh rate and logical density",
+            defaultColSpan = 4, defaultRowSpan = 2,
+            minColSpan = 2, minRowSpan = 2, maxColSpan = 6, maxRowSpan = 4,
+            accentColorHex = 0xFF5B8DEFL,
+            allowMultiple = false,
         ),
         DesktopWidgetSpec(
             type = DesktopWidgetType.SYSTEM_MONITOR,
