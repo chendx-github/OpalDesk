@@ -660,14 +660,13 @@ object BridgeClient {
     fun openWindow(
         pkg: String,
         activityClass: String = "",
-        profileCode: Int = BridgeProtocol.Profile.AUTO,
         left: Int = 0,
         top: Int = 0,
         right: Int = 0,
         bottom: Int = 0,
         userId: Int = 0,
         independent: Boolean = false,
-    ): Int = openWindowImpl(pkg, activityClass, profileCode, left, top, right, bottom, userId, independent)
+    ): Int = openWindowImpl(pkg, activityClass, left, top, right, bottom, userId, independent)
 
     fun attachWindowSurface(
         windowId: Int,

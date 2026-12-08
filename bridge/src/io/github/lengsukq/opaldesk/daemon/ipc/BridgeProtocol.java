@@ -71,7 +71,8 @@ public final class BridgeProtocol {
     // ---- Universal Compositor Binder Transaction Codes ----
     public static final int TX_GET_DAEMON_STATUS = 10;
     public static final int TX_GET_SCENE_SNAPSHOT = 11;
-    public static final int TX_OPEN_WINDOW = 12;
+    // Transaction 12 retired: old window-profile parcel layout.
+    public static final int TX_OPEN_WINDOW = 68;
     public static final int TX_ATTACH_WINDOW_SURFACE = 13;
     public static final int TX_DETACH_WINDOW_SURFACE = 14;
     public static final int TX_UPDATE_WINDOW_FRAME = 15;
@@ -107,8 +108,9 @@ public final class BridgeProtocol {
     public static final int TX_SET_CAST_AUDIO_BITRATE = 80;
     public static final int TX_SET_PSEUDO_BLACKOUT_MODE = 81;
     public static final int TX_HOST_BLACKOUT_DISMISSED = 82;
-    public static final int TX_SET_BETA_PERIPHERAL_LOCK = 83;
-    public static final int TX_GET_BETA_PERIPHERAL_STATE = 84;
+    // 83/84 retired: old parcel layout. Never reuse those transaction IDs.
+    public static final int TX_SET_BETA_PERIPHERAL_LOCK = 93;
+    public static final int TX_GET_BETA_PERIPHERAL_STATE = 94;
     public static final int TX_GET_GAMESTREAM_STATE = 85;
     public static final int TX_GAMESTREAM_COMMAND = 86;
     public static final int TX_OFFICIAL_PLUGIN_STATE = 87;
@@ -133,7 +135,8 @@ public final class BridgeProtocol {
     public static final int TX_INPUT_BINDING_CAPTURE = 57;
     public static final int TX_SET_FORCE_PHONE_SPEAKER = 58;
     public static final int TX_SET_WIRED_DISPLAY_ROTATION = 59;
-    public static final int TX_OPEN_INDEPENDENT_WINDOW = 60;
+    // Transaction 60 retired: old independent-window parcel layout.
+    public static final int TX_OPEN_INDEPENDENT_WINDOW = 69;
     public static final int TX_HOLD_RESOURCE_RECLAIM = 61;
     public static final int TX_RELEASE_LOCAL_INPUT = 62;
     public static final int TX_PREPARE_WIDGET_ACTION = 65;
@@ -223,13 +226,6 @@ public final class BridgeProtocol {
      */
     public static final int REMOVE_CONTENT_MODE_DESTROY = 2;
 
-    // ---- Window Profiles (Per-Window Independent Resolution & DPI) ----
-    public static final int PROFILE_AUTO = 0;
-    public static final int PROFILE_DESKTOP = 1;
-    public static final int PROFILE_PORTRAIT = 2;
-    public static final int PROFILE_TABLET = 3;
-    public static final int PROFILE_RESPONSIVE = 4;
-
     // ---- Window Lifecycle States ----
     public static final String STATE_LIVE = "LIVE";
     public static final String STATE_HIBERNATED = "HIBERNATED";
@@ -256,13 +252,10 @@ public final class BridgeProtocol {
     public static final int WIN_ACTION_CLOSE = 4;
     public static final int WIN_ACTION_SEND_BACK = 5;
     public static final int WIN_ACTION_WAKE = 6;
-    public static final int WIN_ACTION_SET_PROFILE_DESKTOP = 7;
-    public static final int WIN_ACTION_SET_PROFILE_PORTRAIT = 8;
-    public static final int WIN_ACTION_SET_PROFILE_TABLET = 9;
+    // Actions 7, 8, 9 and 13 are retired; do not reuse them.
     public static final int WIN_ACTION_RELOAD_APP = 10;
     public static final int WIN_ACTION_TOGGLE_FULLSCREEN = 11;
     public static final int WIN_ACTION_TOGGLE_ORIENTATION = 12;
-    public static final int WIN_ACTION_SET_PROFILE_RESPONSIVE = 13;
 
     // ---- Input Backends & Status ----
     public static final int INPUT_BACKEND_AUTO = 0;

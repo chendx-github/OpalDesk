@@ -369,8 +369,6 @@ data class CompositorWindow(
     val pkg: String,
     val activityClass: String,
     val title: String,
-    val profileName: String,
-    val profileCode: Int,
     val state: String,
     val presentation: String,
     val frame: WindowRect,
@@ -394,7 +392,6 @@ data class CompositorWindow(
     val isMinimized: Boolean get() = state == BridgeProtocol.WinState.MINIMIZED
     val isMaximized: Boolean get() = presentation == BridgeProtocol.Presentation.MAXIMIZED
     val isFullscreen: Boolean get() = presentation == BridgeProtocol.Presentation.FULLSCREEN
-    val isPortraitProfile: Boolean get() = profileCode == BridgeProtocol.Profile.PORTRAIT
     val isSecondaryProfile: Boolean get() = userId > 0
     val appKey: String get() = AppProfileKey.format(pkg, userId)
 }
@@ -464,8 +461,6 @@ object CompositorSceneParser {
                             pkg = o.optString("pkg", ""),
                             activityClass = o.optString("cls", ""),
                             title = o.optString("title", ""),
-                            profileName = o.optString("profile", "DESKTOP"),
-                            profileCode = o.optInt("profileCode", BridgeProtocol.Profile.DESKTOP),
                             state = o.optString("state", BridgeProtocol.WinState.HIBERNATED),
                             presentation = o.optString("presentation", BridgeProtocol.Presentation.FLOATING),
                             frame = WindowRect(

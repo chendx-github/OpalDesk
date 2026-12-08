@@ -11,8 +11,7 @@ import kotlinx.coroutines.flow.StateFlow
  * appearance theme (Light Frosted Glass / Follow System / Dark), wallpapers, pinned apps,
  * external monitor UI scaling, stepless trackpad pointer speed, and activation preferences.
  *
- * Aggregates [DisplayAndInputPrefs] and [CastAndCompanionPrefs] behind a single
- * backward-compatible facade.
+ * Aggregates [DisplayAndInputPrefs] and [CastAndCompanionPrefs] behind a single preference API.
  */
 object AppPrefs {
     const val THEME_LIGHT = 0

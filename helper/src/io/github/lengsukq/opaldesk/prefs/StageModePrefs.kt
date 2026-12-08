@@ -16,27 +16,23 @@ data class StageModeConfig(val top: StageBarVisibility = StageBarVisibility.FOLL
     fun dockOrbMode(active: Boolean, normal: Boolean) = !active && normal
 }
 
-/** Legacy global preferences remain a fallback for older slots. */
+/** Stage settings belong to the active workspace slot. */
 object StageModePrefs {
-    private fun legacy(ctx: Context): StageModeConfig {
-        val p = ctx.applicationContext.getSharedPreferences("stage_mode_v1", Context.MODE_PRIVATE)
-        fun get(key: String, fallback: StageBarVisibility) =
-            StageBarVisibility.entries.firstOrNull { it.name == p.getString(key, "") } ?: fallback
-        return StageModeConfig(get("top", StageBarVisibility.FOLLOW), get("dock", StageBarVisibility.AUTO_HIDE), p.getBoolean("autoHideRail", false))
+
+    fun current(ctx: Context): StageModeConfig {
+        ProfileConfigStore.hydrate(ctx)
+        return ProfileConfigStore.workingConfig.stageWorkspace?.config ?: StageModeConfig()
     }
 
-    fun current(ctx: Context): StageModeConfig = ProfileConfigStore.workingConfig.stageWorkspace?.config ?: legacy(ctx)
-
     fun observe(ctx: Context): kotlinx.coroutines.flow.Flow<StageModeConfig> {
-        val fallback = legacy(ctx)
-        return ProfileConfigStore.stateFlow.map { it.workingConfig.stageWorkspace?.config ?: fallback }.distinctUntilChanged()
+        ProfileConfigStore.hydrate(ctx)
+        return ProfileConfigStore.stateFlow.map { it.workingConfig.stageWorkspace?.config ?: StageModeConfig() }.distinctUntilChanged()
     }
 
     fun update(ctx: Context, transform: (StageModeConfig) -> StageModeConfig) {
         ProfileConfigStore.hydrate(ctx)
-        val fallback = legacy(ctx)
         ProfileConfigStore.updateWorkingConfig {
-            val stage = it.stageWorkspace ?: SavedStageWorkspace(config = fallback)
+            val stage = it.stageWorkspace ?: SavedStageWorkspace()
             it.copy(stageWorkspace = stage.copy(config = transform(stage.config)))
         }
     }

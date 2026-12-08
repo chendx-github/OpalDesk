@@ -1,7 +1,6 @@
 package io.github.lengsukq.opaldesk.daemon;
 
 import io.github.lengsukq.opaldesk.daemon.DisplayGeometryUtil.IntRect;
-import io.github.lengsukq.opaldesk.daemon.compositor.WindowProfile;
 import io.github.lengsukq.opaldesk.daemon.ipc.BridgeProtocol;
 import io.github.lengsukq.opaldesk.input.DisplayGeometryCore;
 
@@ -178,26 +177,26 @@ public final class WindowSnapGeometry {
     }
 
     public static IntRect computeInitialWindowFrame(
-            WindowProfile profile, int cascadeIndex, int canvasW, int canvasH, int canvasDpi) {
+            int cascadeIndex, int canvasW, int canvasH, int canvasDpi) {
         return computeInitialWindowFrame(
-                profile, cascadeIndex, canvasW, canvasH, canvasDpi,
+                cascadeIndex, canvasW, canvasH, canvasDpi,
                 DisplayGeometryUtil.DOCK_RESERVED_BOTTOM_DP, DisplayGeometryUtil.TOP_BAR_HEIGHT_DP);
     }
 
     public static IntRect computeInitialWindowFrame(
-            WindowProfile profile, int cascadeIndex, int canvasW, int canvasH, int canvasDpi, int dockInsetDp) {
+            int cascadeIndex, int canvasW, int canvasH, int canvasDpi, int dockInsetDp) {
         return computeInitialWindowFrame(
-                profile, cascadeIndex, canvasW, canvasH, canvasDpi, dockInsetDp, DisplayGeometryUtil.TOP_BAR_HEIGHT_DP);
+                cascadeIndex, canvasW, canvasH, canvasDpi, dockInsetDp, DisplayGeometryUtil.TOP_BAR_HEIGHT_DP);
     }
 
     public static IntRect computeInitialWindowFrame(
-            WindowProfile profile, int cascadeIndex, int canvasW, int canvasH, int canvasDpi,
+            int cascadeIndex, int canvasW, int canvasH, int canvasDpi,
             int dockInsetDp, int topBarInsetDp) {
-        return computeInitialWindowFrame(profile, cascadeIndex, canvasW, canvasH, canvasDpi, dockInsetDp, topBarInsetDp, 0, 0);
+        return computeInitialWindowFrame(cascadeIndex, canvasW, canvasH, canvasDpi, dockInsetDp, topBarInsetDp, 0, 0);
     }
 
     public static IntRect computeInitialWindowFrame(
-            WindowProfile profile, int cascadeIndex, int canvasW, int canvasH, int canvasDpi,
+            int cascadeIndex, int canvasW, int canvasH, int canvasDpi,
             int dockInsetDp, int topBarInsetDp, int leftDockInsetDp, int rightDockInsetDp) {
         IntRect work = computeWorkArea(canvasW, canvasH, canvasDpi, dockInsetDp, topBarInsetDp,
                 leftDockInsetDp, rightDockInsetDp);
@@ -207,25 +206,8 @@ public final class WindowSnapGeometry {
 
         int targetW, targetH;
         if (portraitCanvas) {
-            if (profile == WindowProfile.PORTRAIT) {
-                targetW = Math.min(workW - DisplayGeometryUtil.dpToPx(12, canvasDpi), Math.round(workW * 0.90f));
-                targetH = Math.min(workH - DisplayGeometryUtil.dpToPx(16, canvasDpi), Math.round(workH * 0.72f));
-            } else if (profile == WindowProfile.TABLET) {
-                targetW = Math.min(workW - DisplayGeometryUtil.dpToPx(12, canvasDpi), Math.round(workW * 0.94f));
-                targetH = Math.min(workH - DisplayGeometryUtil.dpToPx(20, canvasDpi), Math.round(workH * 0.62f));
-            } else {
-                targetW = Math.min(workW - DisplayGeometryUtil.dpToPx(12, canvasDpi), Math.round(workW * 0.92f));
-                targetH = Math.min(workH - DisplayGeometryUtil.dpToPx(20, canvasDpi), Math.round(workH * 0.54f));
-            }
-        } else if (profile == WindowProfile.PORTRAIT) {
-            targetH = Math.min(workH - DisplayGeometryUtil.dpToPx(16, canvasDpi),
-                    Math.max(DisplayGeometryUtil.dpToPx(420, canvasDpi), Math.round(workH * 0.86f)));
-            int contentH = Math.max(240, targetH - DisplayGeometryUtil.dpToPx(DisplayGeometryUtil.WINDOW_CHROME_HEADER_DP, canvasDpi));
-            targetW = Math.min(workW - DisplayGeometryUtil.dpToPx(24, canvasDpi),
-                    Math.max(DisplayGeometryUtil.dpToPx(280, canvasDpi), Math.round(contentH * 0.486f)));
-        } else if (profile == WindowProfile.TABLET) {
-            targetH = Math.min(workH - DisplayGeometryUtil.dpToPx(24, canvasDpi), Math.round(workH * 0.80f));
-            targetW = Math.min(workW - DisplayGeometryUtil.dpToPx(32, canvasDpi), Math.round(targetH * 1.33f));
+            targetW = Math.min(workW - DisplayGeometryUtil.dpToPx(12, canvasDpi), Math.round(workW * 0.92f));
+            targetH = Math.min(workH - DisplayGeometryUtil.dpToPx(20, canvasDpi), Math.round(workH * 0.54f));
         } else {
             targetW = Math.min(workW - DisplayGeometryUtil.dpToPx(36, canvasDpi),
                     Math.max(DisplayGeometryUtil.dpToPx(520, canvasDpi), Math.round(workW * 0.64f)));

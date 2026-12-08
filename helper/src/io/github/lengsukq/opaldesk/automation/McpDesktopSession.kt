@@ -107,7 +107,7 @@ internal class McpDesktopSession(val grants: McpGrants = McpGrants()) {
         withContext(Dispatchers.IO) {
             if (!available()) return@withContext result("denied")
             AppPrefs.recordAppLaunch(ctx, app.pkg)
-            val id = BridgeClient.openWindow(app.pkg, app.activityClass, BridgeProtocol.Profile.AUTO, userId = app.userId)
+            val id = BridgeClient.openWindow(app.pkg, app.activityClass, userId = app.userId)
             if (id > 0) accepted().put("windowId", id) else result("rejected")
         }
     }

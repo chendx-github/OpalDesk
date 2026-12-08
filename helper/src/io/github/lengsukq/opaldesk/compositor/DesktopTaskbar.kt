@@ -845,7 +845,7 @@ fun DexAppDrawerPopover(
     apps: List<InstalledAppEntry>,
     desktopPkgs: List<String>,
     dockPinnedPkgs: List<String>,
-    onLaunch: (InstalledAppEntry, Int) -> Unit,
+    onLaunch: (InstalledAppEntry) -> Unit,
     onContextApp: (InstalledAppEntry, Offset) -> Unit,
     maxHeight: Dp = 460.dp,
     modifier: Modifier = Modifier,
@@ -881,7 +881,7 @@ fun DexAppDrawerPopover(
         onSelectApp = { item ->
             val entry = byKey[item.appKey]
                 ?: InstalledAppEntry(item.pkg, item.activityClass, item.label, item.userId, item.profileType)
-            onLaunch(entry, BridgeProtocol.Profile.AUTO)
+            onLaunch(entry)
         },
         headerContent = if (stageAddMode || stageDragEnabled) ({
             if (stageAddMode) OpalText(stringResource(if (stageNewGroupMode) R.string.stage_new_group_title else R.string.stage_add_app_title), fontSize = 16.sp, fontWeight = FontWeight.SemiBold)

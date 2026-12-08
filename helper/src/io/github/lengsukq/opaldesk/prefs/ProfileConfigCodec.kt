@@ -20,7 +20,6 @@ internal object ProfileConfigCodec {
             SavedLayoutWindow(
                 pkg = w.pkg,
                 activityClass = w.activityClass,
-                profileCode = w.profileCode,
                 leftRatio = (w.frame.left / cw).coerceIn(-0.5f, 0.95f),
                 topRatio = (w.frame.top / ch).coerceIn(0f, 0.95f),
                 rightRatio = (w.frame.right / cw).coerceIn(0.1f, 1.5f),
@@ -39,7 +38,6 @@ internal object ProfileConfigCodec {
             if (idx > 0) sb.append(',')
             sb.append("{\"pkg\":").append(MiniJson.quote(w.pkg))
             sb.append(",\"cls\":").append(MiniJson.quote(w.activityClass))
-            sb.append(",\"profileCode\":").append(w.profileCode)
             sb.append(",\"l\":").append((w.leftRatio * 10000f).roundToInt())
             sb.append(",\"t\":").append((w.topRatio * 10000f).roundToInt())
             sb.append(",\"r\":").append((w.rightRatio * 10000f).roundToInt())
@@ -66,7 +64,6 @@ internal object ProfileConfigCodec {
                 SavedLayoutWindow(
                     pkg = pkg,
                     activityClass = wo.str("cls", ""),
-                    profileCode = wo.int("profileCode", BridgeProtocol.Profile.AUTO),
                     leftRatio = wo.int("l", 1000) / 10000f,
                     topRatio = wo.int("t", 1000) / 10000f,
                     rightRatio = wo.int("r", 7000) / 10000f,
@@ -102,7 +99,6 @@ internal object ProfileConfigCodec {
         append("{\"version\":3")
         append(",\"activeProfileId\":").append(state.activeSlotId.coerceIn(0, ProfileConfigStore.SLOT_COUNT - 1))
         append(",\"autoMatchTargetSlot\":").append(state.autoMatchTargetSlot)
-        append(",\"migratedLegacyResolution\":").append(state.migratedLegacyResolution)
         append(",\"profiles\":[")
         state.slots.forEachIndexed { idx, p ->
             if (idx > 0) append(',')
@@ -111,7 +107,6 @@ internal object ProfileConfigCodec {
             append(",\"globalCustomDpi\":").append(p.globalCustomDpi)
             append(",\"windowDpiScalePct\":").append(p.windowDpiScalePct)
             append(",\"targetFps\":").append(p.targetFps)
-            append(",\"externalUiScale\":").append(String.format(Locale.US, "%.4f", p.externalUiScale.toDouble()))
             append(",\"maxVdCount\":").append(p.maxVdCount)
             append(",\"inputBackendMode\":").append(p.inputBackendMode)
             append(",\"keepLayoutOnExit\":").append(p.keepLayoutOnExit)
@@ -185,10 +180,8 @@ internal object ProfileConfigCodec {
         if (raw.isNullOrBlank()) return null
         return try {
             val root = MiniJson.parseObject(raw) ?: return null
-            val version = root.int("version", 1)
             val activeId = root.int("activeProfileId", 0).coerceIn(0, ProfileConfigStore.SLOT_COUNT - 1)
             val autoMatch = root.bool("autoMatchTargetSlot", true)
-            val migratedLegacyRes = root.bool("migratedLegacyResolution", version >= 2)
             val defaults = ProfileConfigStore.defaultSlots()
             val byId = LinkedHashMap<Int, WorkspaceProfileConfig>()
             defaults.forEach { byId[it.id] = it }
@@ -264,7 +257,6 @@ internal object ProfileConfigCodec {
                         globalCustomDpi = ProfileConfigStore.clampDpiOrAuto(po.int("globalCustomDpi", 0)),
                         windowDpiScalePct = io.github.lengsukq.opaldesk.input.DisplayTuningBounds.clampDpiScalePercent(po.int("windowDpiScalePct", 100)),
                         targetFps = po.int("targetFps", 0).let { if (it == 0 || it in 30..165) it else 0 },
-                        externalUiScale = DesktopScalePolicy.sanitize(po.double("externalUiScale", 1.25).toFloat(), external = true),
                         maxVdCount = po.int("maxVdCount", 6).coerceIn(2, 12),
                         inputBackendMode = po.int("inputBackendMode", BridgeProtocol.InputBackend.AUTO)
                             .coerceIn(BridgeProtocol.InputBackend.AUTO, BridgeProtocol.InputBackend.UHID),
@@ -289,7 +281,6 @@ internal object ProfileConfigCodec {
                 workingConfig = list[activeId],
                 hasUnsavedChanges = false,
                 autoMatchTargetSlot = autoMatch,
-                migratedLegacyResolution = migratedLegacyRes,
             )
         } catch (_: Throwable) {
             null

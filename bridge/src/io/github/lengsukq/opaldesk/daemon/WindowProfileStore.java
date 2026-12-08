@@ -2,7 +2,6 @@ package io.github.lengsukq.opaldesk.daemon;
 
 import io.github.lengsukq.opaldesk.daemon.DaemonConfig.PackagePolicy;
 import io.github.lengsukq.opaldesk.daemon.DaemonConfig.SavedWindowBounds;
-import io.github.lengsukq.opaldesk.daemon.compositor.WindowProfile;
 import io.github.lengsukq.opaldesk.daemon.ipc.BridgeProtocol;
 import io.github.lengsukq.opaldesk.daemon.stream.SimpleJson;
 import io.github.lengsukq.opaldesk.daemon.util.AtomicFiles;
@@ -19,7 +18,7 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Persistence serializer for per-app {@link WindowProfile}, launch counts, custom DPI overrides,
+ * Persistence serializer for per-app launch counts, custom DPI overrides,
  * normalized {@link SavedWindowBounds}, DeX IME config, and input binding rules for {@link DaemonConfig}.
  */
 public final class WindowProfileStore {
@@ -43,7 +42,6 @@ public final class WindowProfileStore {
 
     private final Object lock;
     private final Object ioLock;
-    private final File profileFile;
     private final File launchCountsFile;
     private final File appDpisFile;
     private final File appBoundsFile;
@@ -53,7 +51,6 @@ public final class WindowProfileStore {
     WindowProfileStore(
             Object lock,
             Object ioLock,
-            File profileFile,
             File launchCountsFile,
             File appDpisFile,
             File appBoundsFile,
@@ -61,50 +58,11 @@ public final class WindowProfileStore {
             File inputBindingsFile) {
         this.lock = lock;
         this.ioLock = ioLock;
-        this.profileFile = profileFile;
         this.launchCountsFile = launchCountsFile;
         this.appDpisFile = appDpisFile;
         this.appBoundsFile = appBoundsFile;
         this.imeConfFile = imeConfFile;
         this.inputBindingsFile = inputBindingsFile;
-    }
-
-    void loadAppProfiles(Map<String, WindowProfile> appProfiles) {
-        if (!profileFile.isFile()) return;
-        synchronized (lock) {
-            appProfiles.clear();
-            try (BufferedReader br = new BufferedReader(
-                    new InputStreamReader(new FileInputStream(profileFile), StandardCharsets.UTF_8))) {
-                String ln;
-                while ((ln = br.readLine()) != null) {
-                    int eq = ln.indexOf('=');
-                    if (eq <= 0) continue;
-                    String pkg = ln.substring(0, eq).trim();
-                    WindowProfile p = WindowProfile.fromName(ln.substring(eq + 1).trim());
-                    if (PackagePolicy.isValidPackageName(pkg) && p != null) {
-                        appProfiles.put(pkg, WindowProfile.RESPONSIVE);
-                    }
-                }
-            } catch (IOException e) {
-                System.err.println("OPALDESK_PROFILES_LOAD_WARN: " + e.getMessage());
-            }
-        }
-    }
-
-    void saveAppProfiles(Map<String, WindowProfile> appProfiles) {
-        synchronized (ioLock) {
-            StringBuilder sb = new StringBuilder();
-            synchronized (lock) {
-                for (Map.Entry<String, WindowProfile> e : appProfiles.entrySet()) {
-                    sb.append(e.getKey()).append('=').append(e.getValue().name()).append('\n');
-                }
-            }
-            try {
-                AtomicFiles.writeAtomicUtf8(profileFile, sb.toString(), AtomicFiles.MODE_OWNER_RW);
-            } catch (IOException e) {
-                System.err.println("OPALDESK_PROFILES_SAVE_WARN: " + e.getMessage());
-            }
-        }
     }
 
     void loadAppLaunchCounts(Map<String, Integer> appLaunchCounts) {

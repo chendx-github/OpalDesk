@@ -43,7 +43,6 @@ internal fun BridgeClient.fetchSecondaryUserAppsJsonImpl(): String {
 internal fun BridgeClient.openWindowImpl(
     pkg: String,
     activityClass: String,
-    profileCode: Int,
     left: Int,
     top: Int,
     right: Int,
@@ -63,14 +62,11 @@ internal fun BridgeClient.openWindowImpl(
         writeArgs = { d ->
             d.writeString(pkg)
             d.writeString(activityClass)
-            d.writeInt(profileCode)
             d.writeInt(left)
             d.writeInt(top)
             d.writeInt(right)
             d.writeInt(bottom)
-            if (safeUserId > 0) {
-                d.writeInt(safeUserId)
-            }
+            d.writeInt(safeUserId)
         },
     ) { it.readInt() } ?: -1
     if (winId > 0) {
@@ -446,7 +442,7 @@ internal fun BridgeClient.restoreLayoutWindowsAsync(
             val t = (entry.topRatio * h).toInt()
             val r = (entry.rightRatio * w).toInt()
             val b = (entry.bottomRatio * h).toInt()
-            val winId = openWindow(entry.pkg, entry.activityClass, entry.profileCode, l, t, r, b, entry.userId)
+            val winId = openWindow(entry.pkg, entry.activityClass, l, t, r, b, entry.userId)
             if (winId > 0) {
                 restored++
                 if (forceSyncBounds || entry.presentation != BridgeProtocol.Presentation.FLOATING) {

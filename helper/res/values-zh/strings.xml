@@ -796,9 +796,6 @@
     <string name="taskbar_dnd_short">勿扰</string>
     <string name="taskbar_drawer_search">搜索应用（点击启动 · 右键 / 长按固定）</string>
     <string name="taskbar_profile_auto">自动记忆</string>
-    <string name="taskbar_profile_desktop">桌面横屏</string>
-    <string name="taskbar_profile_portrait">手机竖屏</string>
-    <string name="taskbar_profile_tablet">平板 4:3</string>
     <string name="taskbar_tiling_title">快速分屏布局</string>
     <string name="taskbar_tiling_sub_count">当前 %1$d 窗可排列</string>
     <string name="taskbar_tiling_sub_empty">打开应用后一键排列</string>

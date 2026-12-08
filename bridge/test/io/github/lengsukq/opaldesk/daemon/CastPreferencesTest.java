@@ -22,20 +22,20 @@ public class CastPreferencesTest {
     @Test public void newPreferencesPersistAndLegacyConfigRetainsDefaults() throws Exception {
         File main = temp.newFile("main.conf");
         File profiles = temp.newFile("profiles.conf");
-        DaemonConfig config = new DaemonConfig(main, profiles);
+        DaemonConfig config = new DaemonConfig(main);
         assertEquals(256_000, config.getCastAudioBitrate());
         assertFalse(config.isPseudoBlackoutPreferred());
         config.saveMainConf();
         String[] fields = new String(Files.readAllBytes(main.toPath()), StandardCharsets.UTF_8).trim().split(",");
         assertEquals(18, fields.length);
         Files.write(main.toPath(), String.join(",", java.util.Arrays.copyOf(fields, 16)).getBytes(StandardCharsets.UTF_8));
-        DaemonConfig legacy = new DaemonConfig(main, profiles);
+        DaemonConfig legacy = new DaemonConfig(main);
         legacy.loadAll();
         assertEquals(256_000, legacy.getCastAudioBitrate());
         assertFalse(legacy.isPseudoBlackoutPreferred());
         legacy.setCastAudioBitrate(320_000);
         legacy.setPseudoBlackoutPreferred(true);
-        DaemonConfig restored = new DaemonConfig(main, profiles);
+        DaemonConfig restored = new DaemonConfig(main);
         restored.loadAll();
         assertEquals(320_000, restored.getCastAudioBitrate());
         assertTrue(restored.isPseudoBlackoutPreferred());

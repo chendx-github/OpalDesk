@@ -3,7 +3,6 @@ package io.github.lengsukq.opaldesk.daemon;
 import io.github.lengsukq.opaldesk.daemon.DisplayGeometryUtil.IntRect;
 import io.github.lengsukq.opaldesk.daemon.compositor.CompositorEngine;
 import io.github.lengsukq.opaldesk.daemon.compositor.VirtualDisplayPool;
-import io.github.lengsukq.opaldesk.daemon.compositor.WindowProfile;
 import io.github.lengsukq.opaldesk.daemon.compositor.WindowSession;
 import io.github.lengsukq.opaldesk.daemon.ipc.BridgeProtocol;
 
@@ -220,7 +219,7 @@ public class CompositorEngineTest {
 
     @Test
     public void testWidgetActionAllocatesDisplayWithoutLaunchingHomeOrForceStopping() throws Exception {
-        DaemonConfig cfg = new DaemonConfig(new File(tmpDir.getRoot(), "c.conf"), new File(tmpDir.getRoot(), "p.conf"));
+        DaemonConfig cfg = new DaemonConfig(new File(tmpDir.getRoot(), "c.conf"));
         cfg.updateRuntimeConfig(BridgeProtocol.INPUT_BACKEND_AUTO, 4, 1920, 1200, 240);
         RecordingDriver driver = new RecordingDriver();
         FakeRuntime runtime = new FakeRuntime();
@@ -242,11 +241,11 @@ public class CompositorEngineTest {
 
     @Test
     public void testUnattachedWidgetWindowExpiresWithoutAffectingOtherApps() throws Exception {
-        DaemonConfig cfg = new DaemonConfig(new File(tmpDir.getRoot(), "c.conf"), new File(tmpDir.getRoot(), "p.conf"));
+        DaemonConfig cfg = new DaemonConfig(new File(tmpDir.getRoot(), "c.conf"));
         cfg.updateRuntimeConfig(BridgeProtocol.INPUT_BACKEND_AUTO, 4, 1920, 1200, 240);
         FakeRuntime runtime = new FakeRuntime();
         CompositorEngine engine = new CompositorEngine(cfg, new VirtualDisplayPool(new RecordingDriver(), 4, false), runtime, null);
-        int normal = engine.openOrFocusWindow("com.example.normal", "", BridgeProtocol.PROFILE_DESKTOP, 0, 0, 0, 0);
+        int normal = engine.openOrFocusWindow("com.example.normal", "", 0, 0, 0, 0);
         int wid = engine.prepareWidgetActionWindow("org.mozilla.firefox", 0);
         engine.reconcileWithSystemTasks(engine.getWindowSnapshot(wid).widgetActionUntilMs + 1L);
         assertNull(engine.getWindowSnapshot(wid));
@@ -257,12 +256,12 @@ public class CompositorEngineTest {
 
     @Test
     public void testFreshRejectedLaunchClosesOnlyItsWindowWithoutForceStop() throws Exception {
-        DaemonConfig cfg = new DaemonConfig(new File(tmpDir.getRoot(), "c.conf"), new File(tmpDir.getRoot(), "p.conf"));
+        DaemonConfig cfg = new DaemonConfig(new File(tmpDir.getRoot(), "c.conf"));
         cfg.updateRuntimeConfig(BridgeProtocol.INPUT_BACKEND_AUTO, 4, 1920, 1200, 240);
         RecordingDriver driver = new RecordingDriver();
         FakeRuntime runtime = new FakeRuntime();
         CompositorEngine engine = new CompositorEngine(cfg, new VirtualDisplayPool(driver, 4, false), runtime, () -> {});
-        int wid = engine.openOrFocusWindow("org.mozilla.firefox", "", BridgeProtocol.PROFILE_DESKTOP, 0, 0, 0, 0);
+        int wid = engine.openOrFocusWindow("org.mozilla.firefox", "", 0, 0, 0, 0);
         runtime.forcedLaunchResult = CompositorEngine.LAUNCH_REJECTED;
         assertEquals(-1, engine.attachWindowSurface(wid, new Object(), 0, 0, 0, 60f));
         assertNull(engine.getWindowSnapshot(wid));
@@ -270,18 +269,18 @@ public class CompositorEngineTest {
         assertTrue(runtime.forceStoppedPackages.isEmpty());
         assertTrue(runtime.removedTasks.isEmpty());
         runtime.forcedLaunchResult = -1;
-        int pending = engine.openOrFocusWindow("org.mozilla.firefox", "", BridgeProtocol.PROFILE_DESKTOP, 0, 0, 0, 0);
+        int pending = engine.openOrFocusWindow("org.mozilla.firefox", "", 0, 0, 0, 0);
         assertTrue(engine.attachWindowSurface(pending, new Object(), 0, 0, 0, 60f) > 0);
         assertNotNull(engine.getWindowSnapshot(pending));
     }
 
     @Test
     public void testAsyncSurfaceAttachUsesLatestCommittedGeometry() throws Exception {
-        DaemonConfig cfg = new DaemonConfig(new File(tmpDir.getRoot(), "c.conf"), new File(tmpDir.getRoot(), "p.conf"));
+        DaemonConfig cfg = new DaemonConfig(new File(tmpDir.getRoot(), "c.conf"));
         cfg.updateRuntimeConfig(BridgeProtocol.INPUT_BACKEND_AUTO, 4, 1920, 1200, 240);
         RecordingDriver driver = new RecordingDriver();
         CompositorEngine engine = new CompositorEngine(cfg, new VirtualDisplayPool(driver, 4, false), new FakeRuntime(), () -> {});
-        int wid = engine.openOrFocusWindow("org.mozilla.firefox", "", BridgeProtocol.PROFILE_DESKTOP, 0, 0, 0, 0);
+        int wid = engine.openOrFocusWindow("org.mozilla.firefox", "", 0, 0, 0, 0);
         assertTrue(engine.resizeWindowDisplay(wid, 800, 600, 260));
         assertTrue(engine.attachWindowSurface(wid, new Object(), 0, 0, 0, 60f) > 0);
         WindowSession current = engine.getWindowSnapshot(wid);
@@ -292,13 +291,13 @@ public class CompositorEngineTest {
 
     @Test
     public void testTransientStageLayoutRestoresNormalGeometryAndDoesNotStealFocus() throws Exception {
-        DaemonConfig cfg = new DaemonConfig(new File(tmpDir.getRoot(), "stage.conf"), new File(tmpDir.getRoot(), "stage-profiles.conf"));
+        DaemonConfig cfg = new DaemonConfig(new File(tmpDir.getRoot(), "stage.conf"));
         cfg.updateRuntimeConfig(BridgeProtocol.INPUT_BACKEND_AUTO, 4, 1920, 1200, 240);
         CompositorEngine engine = new CompositorEngine(cfg, new VirtualDisplayPool(new RecordingDriver(), 4, false), new FakeRuntime(), null);
-        int w1 = engine.openOrFocusWindow("com.example.notes", "", BridgeProtocol.PROFILE_DESKTOP, 0, 0, 0, 0);
+        int w1 = engine.openOrFocusWindow("com.example.notes", "", 0, 0, 0, 0);
         engine.updateWindowFrame(w1, 200, 160, 1000, 760, BridgeProtocol.PRES_FLOATING);
         IntRect original = engine.getWindowSnapshot(w1).frame;
-        int w2 = engine.openOrFocusWindow("com.example.browser", "", BridgeProtocol.PROFILE_DESKTOP, 0, 0, 0, 0);
+        int w2 = engine.openOrFocusWindow("com.example.browser", "", 0, 0, 0, 0);
         assertTrue(engine.getWindowSnapshot(w2).focused);
         assertTrue(engine.updateWindowFrame(w1, 300, 100, 1900, 1100, BridgeProtocol.PRES_STAGE_AREA));
         assertEquals(new IntRect(300, 100, 1900, 1100), engine.getWindowSnapshot(w1).frame);
@@ -313,10 +312,10 @@ public class CompositorEngineTest {
 
     @Test
     public void testStageRestorePreservesMaximizedPresentationAndFloatingRestoreFrame() throws Exception {
-        DaemonConfig cfg = new DaemonConfig(new File(tmpDir.getRoot(), "stage2.conf"), new File(tmpDir.getRoot(), "stage2-profiles.conf"));
+        DaemonConfig cfg = new DaemonConfig(new File(tmpDir.getRoot(), "stage2.conf"));
         cfg.updateRuntimeConfig(BridgeProtocol.INPUT_BACKEND_AUTO, 4, 1920, 1200, 240);
         CompositorEngine engine = new CompositorEngine(cfg, new VirtualDisplayPool(new RecordingDriver(), 4, false), new FakeRuntime(), null);
-        int w = engine.openOrFocusWindow("com.example.notes", "", BridgeProtocol.PROFILE_DESKTOP, 0, 0, 0, 0);
+        int w = engine.openOrFocusWindow("com.example.notes", "", 0, 0, 0, 0);
         engine.updateWindowFrame(w, 200, 160, 1000, 760, BridgeProtocol.PRES_FLOATING);
         IntRect floating = engine.getWindowSnapshot(w).frame;
         engine.performWindowAction(w, BridgeProtocol.WIN_ACTION_TOGGLE_MAXIMIZE, null);
@@ -332,7 +331,7 @@ public class CompositorEngineTest {
 
     @Test
     public void testMoveWithoutSizeChangePerformsZeroVirtualDisplayResizes() throws Exception {
-        DaemonConfig cfg = new DaemonConfig(new File(tmpDir.getRoot(), "c.conf"), new File(tmpDir.getRoot(), "p.conf"));
+        DaemonConfig cfg = new DaemonConfig(new File(tmpDir.getRoot(), "c.conf"));
         cfg.updateRuntimeConfig(BridgeProtocol.INPUT_BACKEND_AUTO, 4, 1920, 1200, 240);
         RecordingDriver driver = new RecordingDriver();
         VirtualDisplayPool pool = new VirtualDisplayPool(driver, 4, false);
@@ -340,7 +339,7 @@ public class CompositorEngineTest {
         AtomicInteger dirtyEvents = new AtomicInteger();
         CompositorEngine engine = new CompositorEngine(cfg, pool, runtime, dirtyEvents::incrementAndGet);
 
-        int w1 = engine.openOrFocusWindow("org.mozilla.firefox", "", BridgeProtocol.PROFILE_DESKTOP, 0, 0, 0, 0);
+        int w1 = engine.openOrFocusWindow("org.mozilla.firefox", "", 0, 0, 0, 0);
         assertTrue(w1 > 0);
         int dispId = engine.attachWindowSurface(w1, new Object(), 1000, 700, 200, 120f);
         assertTrue(dispId >= 200);
@@ -382,21 +381,21 @@ public class CompositorEngineTest {
     public void testProfilePersistenceLruHibernationWakeAndDeadTaskCleanup() throws Exception {
         File confF = new File(tmpDir.getRoot(), "main.conf");
         File profF = new File(tmpDir.getRoot(), "profiles.conf");
-        DaemonConfig cfg = new DaemonConfig(confF, profF);
+        DaemonConfig cfg = new DaemonConfig(confF);
         RecordingDriver driver = new RecordingDriver();
         VirtualDisplayPool pool = new VirtualDisplayPool(driver, 2, false);
         FakeRuntime runtime = new FakeRuntime();
         CompositorEngine engine = new CompositorEngine(cfg, pool, runtime, null);
 
         // Reject blocked system packages
-        assertEquals(-1, engine.openOrFocusWindow("com.android.systemui", "", 0, 0, 0, 0, 0));
-        assertEquals(-1, engine.openOrFocusWindow(BridgeBuildConfig.HELPER_PACKAGE, "", 0, 0, 0, 0, 0));
+        assertEquals(-1, engine.openOrFocusWindow("com.android.systemui", "", 0, 0, 0, 0));
+        assertEquals(-1, engine.openOrFocusWindow(BridgeBuildConfig.HELPER_PACKAGE, "", 0, 0, 0, 0));
 
-        int w1 = engine.openOrFocusWindow("com.tiktok.lite", "", BridgeProtocol.PROFILE_PORTRAIT, 0, 0, 0, 0);
-        int w2 = engine.openOrFocusWindow("com.Slack", "", BridgeProtocol.PROFILE_DESKTOP, 0, 0, 0, 0);
-        int w3 = engine.openOrFocusWindow("org.telegram.messenger", "", BridgeProtocol.PROFILE_TABLET, 0, 0, 0, 0);
+        int w1 = engine.openOrFocusWindow("com.tiktok.lite", "", 0, 0, 0, 0);
+        int w2 = engine.openOrFocusWindow("com.Slack", "", 0, 0, 0, 0);
+        int w3 = engine.openOrFocusWindow("org.telegram.messenger", "", 0, 0, 0, 0);
 
-        assertEquals(WindowProfile.RESPONSIVE, cfg.getSavedProfile("com.tiktok.lite"));
+        assertFalse("Obsolete window profile file must not be created", profF.exists());
         assertTrue(engine.attachWindowSurface(w1, "surf1", 540, 1080, 320, 60f) > 0);
         Thread.sleep(5L);
         assertTrue(engine.attachWindowSurface(w2, "surf2", 1200, 800, 200, 60f) > 0);
@@ -420,7 +419,7 @@ public class CompositorEngineTest {
         // Minimizing and restoring w2 via openOrFocusWindow must also transition back to LIVE
         assertTrue(engine.performWindowAction(w2, BridgeProtocol.WIN_ACTION_MINIMIZE, null));
         assertEquals(BridgeProtocol.STATE_MINIMIZED, engine.getWindowSnapshot(w2).state);
-        assertEquals(w2, engine.openOrFocusWindow("com.Slack", "", BridgeProtocol.PROFILE_AUTO, 0, 0, 0, 0));
+        assertEquals(w2, engine.openOrFocusWindow("com.Slack", "", 0, 0, 0, 0));
         assertEquals(BridgeProtocol.STATE_LIVE, engine.getWindowSnapshot(w2).state);
 
         // Simulate w3's underlying Android task exiting on its own -> reconcile cleans up window w3
@@ -434,14 +433,14 @@ public class CompositorEngineTest {
 
     @Test
     public void testFullscreenMinimizeKeepsVirtualDisplayAliveAndCloseRemovesTaskBeforeDisplay() throws Exception {
-        DaemonConfig cfg = new DaemonConfig(new File(tmpDir.getRoot(), "c2.conf"), new File(tmpDir.getRoot(), "p2.conf"));
+        DaemonConfig cfg = new DaemonConfig(new File(tmpDir.getRoot(), "c2.conf"));
         cfg.updateRuntimeConfig(BridgeProtocol.INPUT_BACKEND_AUTO, 4, 2560, 1600, 360);
         RecordingDriver driver = new RecordingDriver();
         VirtualDisplayPool pool = new VirtualDisplayPool(driver, 4, false);
         FakeRuntime runtime = new FakeRuntime(driver.events);
         CompositorEngine engine = new CompositorEngine(cfg, pool, runtime, null);
 
-        int w1 = engine.openOrFocusWindow("tv.danmaku.bili", "", BridgeProtocol.PROFILE_PORTRAIT, 0, 0, 0, 0);
+        int w1 = engine.openOrFocusWindow("tv.danmaku.bili", "", 0, 0, 0, 0);
         int dispId = engine.attachWindowSurface(w1, new Object(), 788, 1078, 306, 60f);
         assertEquals(1, runtime.launchCount);
         WindowSession floating = engine.getWindowSnapshot(w1);
@@ -485,7 +484,7 @@ public class CompositorEngineTest {
 
     @Test
     public void testBackAtRootPreventsBlankWindowOnMoveToBackAndFinish() throws Exception {
-        DaemonConfig cfg = new DaemonConfig(new File(tmpDir.getRoot(), "c3.conf"), new File(tmpDir.getRoot(), "p3.conf"));
+        DaemonConfig cfg = new DaemonConfig(new File(tmpDir.getRoot(), "c3.conf"));
         cfg.updateRuntimeConfig(BridgeProtocol.INPUT_BACKEND_AUTO, 4, 2560, 1600, 360);
         RecordingDriver driver = new RecordingDriver();
         VirtualDisplayPool pool = new VirtualDisplayPool(driver, 4, false);
@@ -493,7 +492,7 @@ public class CompositorEngineTest {
         CompositorEngine engine = new CompositorEngine(cfg, pool, runtime, null);
 
         // 1. Sub-page Back: task remains visible -> window stays LIVE
-        int w1 = engine.openOrFocusWindow("com.tencent.mm", "", BridgeProtocol.PROFILE_PORTRAIT, 0, 0, 0, 0);
+        int w1 = engine.openOrFocusWindow("com.tencent.mm", "", 0, 0, 0, 0);
         int d1 = engine.attachWindowSurface(w1, new Object(), 720, 1280, 280, 60f);
         engine.reconcileWindowAfterBack(w1);
         assertEquals(BridgeProtocol.STATE_LIVE, engine.getWindowSnapshot(w1).state);
@@ -522,14 +521,14 @@ public class CompositorEngineTest {
 
     @Test
     public void reloadWindowRefreshesLaunchGracePeriodAndPreservesDisplay() throws Exception {
-        DaemonConfig cfg = new DaemonConfig(new File(tmpDir.getRoot(), "c4.conf"), new File(tmpDir.getRoot(), "p4.conf"));
+        DaemonConfig cfg = new DaemonConfig(new File(tmpDir.getRoot(), "c4.conf"));
         cfg.updateRuntimeConfig(BridgeProtocol.INPUT_BACKEND_AUTO, 4, 2560, 1600, 360);
         RecordingDriver driver = new RecordingDriver();
         VirtualDisplayPool pool = new VirtualDisplayPool(driver, 4, false);
         FakeRuntime runtime = new FakeRuntime(driver.events);
         CompositorEngine engine = new CompositorEngine(cfg, pool, runtime, null);
 
-        int w1 = engine.openOrFocusWindow("com.tencent.mm", "", BridgeProtocol.PROFILE_PORTRAIT, 0, 0, 0, 0);
+        int w1 = engine.openOrFocusWindow("com.tencent.mm", "", 0, 0, 0, 0);
         int d1 = engine.attachWindowSurface(w1, new Object(), 1236, 1738, 480, 60f);
         WindowSession before = engine.getWindowSnapshot(w1);
         before.lastLaunchAtMs = 1L;
@@ -548,14 +547,14 @@ public class CompositorEngineTest {
 
     @Test
     public void transientFullscreenActivityHandoffDoesNotPrematurelyMinimizeOrCloseWindow() throws Exception {
-        DaemonConfig cfg = new DaemonConfig(new File(tmpDir.getRoot(), "c5.conf"), new File(tmpDir.getRoot(), "p5.conf"));
+        DaemonConfig cfg = new DaemonConfig(new File(tmpDir.getRoot(), "c5.conf"));
         cfg.updateRuntimeConfig(BridgeProtocol.INPUT_BACKEND_AUTO, 4, 2560, 1600, 360);
         RecordingDriver driver = new RecordingDriver();
         VirtualDisplayPool pool = new VirtualDisplayPool(driver, 4, false);
         FakeRuntime runtime = new FakeRuntime(driver.events);
         CompositorEngine engine = new CompositorEngine(cfg, pool, runtime, null);
 
-        int w1 = engine.openOrFocusWindow("com.limelight", "", BridgeProtocol.PROFILE_DESKTOP, 0, 0, 0, 0);
+        int w1 = engine.openOrFocusWindow("com.limelight", "", 0, 0, 0, 0);
         int d1 = engine.attachWindowSurface(w1, new Object(), 1920, 1080, 240, 120f);
         assertTrue(engine.performWindowAction(w1, BridgeProtocol.WIN_ACTION_TOGGLE_FULLSCREEN, null));
 
@@ -631,7 +630,7 @@ public class CompositorEngineTest {
     public void testCustomGlobalAndPerAppDpiOverridesAndReapply() throws Exception {
         File confF = new File(tmpDir.getRoot(), "dpi_main.conf");
         File profF = new File(tmpDir.getRoot(), "dpi_prof.conf");
-        DaemonConfig cfg = new DaemonConfig(confF, profF);
+        DaemonConfig cfg = new DaemonConfig(confF);
         cfg.updateRuntimeConfig(BridgeProtocol.INPUT_BACKEND_AUTO, 4, 1920, 1200, 240);
         cfg.setGlobalCustomDpi(260);
         cfg.setAppCustomDpi("com.tencent.mm", 340);
@@ -641,10 +640,10 @@ public class CompositorEngineTest {
         FakeRuntime runtime = new FakeRuntime();
         CompositorEngine engine = new CompositorEngine(cfg, pool, runtime, null);
 
-        int w1 = engine.openOrFocusWindow("org.mozilla.firefox", "", BridgeProtocol.PROFILE_DESKTOP, 0, 0, 0, 0);
+        int w1 = engine.openOrFocusWindow("org.mozilla.firefox", "", 0, 0, 0, 0);
         assertEquals(260, engine.getWindowSnapshot(w1).contentDpi);
 
-        int w2 = engine.openOrFocusWindow("com.tencent.mm", "", BridgeProtocol.PROFILE_PORTRAIT, 0, 0, 0, 0);
+        int w2 = engine.openOrFocusWindow("com.tencent.mm", "", 0, 0, 0, 0);
         assertEquals(340, engine.getWindowSnapshot(w2).contentDpi);
 
         engine.attachWindowSurface(w2, new Object(), 0, 0, 0, 60f);
@@ -654,7 +653,7 @@ public class CompositorEngineTest {
         assertEquals(300, engine.getWindowSnapshot(w2).contentDpi);
         assertTrue(driver.resizeCount >= 1);
 
-        DaemonConfig reloaded = new DaemonConfig(confF, profF);
+        DaemonConfig reloaded = new DaemonConfig(confF);
         reloaded.loadAll();
         assertEquals(260, reloaded.getGlobalCustomDpi());
         assertEquals(300, reloaded.getAppCustomDpi("com.tencent.mm"));
@@ -666,7 +665,7 @@ public class CompositorEngineTest {
     public void testPerAppLastClosedWindowBoundsPersistenceAndRestore() throws Exception {
         File confF = new File(tmpDir.getRoot(), "bounds_main.conf");
         File profF = new File(tmpDir.getRoot(), "bounds_prof.conf");
-        DaemonConfig cfg = new DaemonConfig(confF, profF);
+        DaemonConfig cfg = new DaemonConfig(confF);
         cfg.updateRuntimeConfig(BridgeProtocol.INPUT_BACKEND_AUTO, 4, 2000, 1000, 240);
 
         RecordingDriver driver = new RecordingDriver();
@@ -674,15 +673,15 @@ public class CompositorEngineTest {
         FakeRuntime runtime = new FakeRuntime();
         CompositorEngine engine = new CompositorEngine(cfg, pool, runtime, null);
 
-        int w1 = engine.openOrFocusWindow("com.example.notes", "", BridgeProtocol.PROFILE_DESKTOP, 0, 0, 0, 0);
+        int w1 = engine.openOrFocusWindow("com.example.notes", "", 0, 0, 0, 0);
         assertTrue(engine.updateWindowFrame(w1, 200, 120, 1000, 720, BridgeProtocol.PRES_FLOATING));
         assertTrue(engine.performWindowAction(w1, BridgeProtocol.WIN_ACTION_CLOSE, null));
         assertNull(engine.getWindowSnapshot(w1));
 
-        DaemonConfig reloaded = new DaemonConfig(confF, profF);
+        DaemonConfig reloaded = new DaemonConfig(confF);
         reloaded.loadAll();
         CompositorEngine engine2 = new CompositorEngine(reloaded, new VirtualDisplayPool(driver, 4, false), runtime, null);
-        int w2 = engine2.openOrFocusWindow("com.example.notes", "", BridgeProtocol.PROFILE_AUTO, 0, 0, 0, 0);
+        int w2 = engine2.openOrFocusWindow("com.example.notes", "", 0, 0, 0, 0);
         IntRect restored = engine2.getWindowSnapshot(w2).frame;
         assertEquals(200, restored.left);
         assertEquals(120, restored.top);
@@ -694,7 +693,7 @@ public class CompositorEngineTest {
     public void testOpenOrFocusWindowSwitchesSettingsSubActivityInPlace() throws Exception {
         File confF = new File(tmpDir.getRoot(), "settings_main.conf");
         File profF = new File(tmpDir.getRoot(), "settings_prof.conf");
-        DaemonConfig cfg = new DaemonConfig(confF, profF);
+        DaemonConfig cfg = new DaemonConfig(confF);
         cfg.updateRuntimeConfig(BridgeProtocol.INPUT_BACKEND_AUTO, 4, 1920, 1200, 240);
 
         List<String> events = new ArrayList<>();
@@ -705,20 +704,20 @@ public class CompositorEngineTest {
 
         String wifiCls = "com.android.settings.Settings$WifiSettingsActivity";
         String btCls = "com.android.settings.Settings$BluetoothSettingsActivity";
-        int w1 = engine.openOrFocusWindow("com.android.settings", wifiCls, BridgeProtocol.PROFILE_AUTO, 0, 0, 0, 0);
+        int w1 = engine.openOrFocusWindow("com.android.settings", wifiCls, 0, 0, 0, 0);
         int dispId = engine.attachWindowSurface(w1, new Object(), 900, 700, 240, 60f);
         assertTrue(dispId > 0);
         assertEquals(wifiCls, engine.getWindowSnapshot(w1).activityClass);
 
         // Switching an already-live Settings window to Bluetooth should dispatch explicit activity launch on same display.
-        int w2 = engine.openOrFocusWindow("com.android.settings", btCls, BridgeProtocol.PROFILE_AUTO, 0, 0, 0, 0);
+        int w2 = engine.openOrFocusWindow("com.android.settings", btCls, 0, 0, 0, 0);
         assertEquals(w1, w2);
         assertEquals(btCls, engine.getWindowSnapshot(w1).activityClass);
         assertTrue(events.contains("explicit:" + btCls + "@d" + dispId));
 
         // Minimize, then open Wi-Fi again: re-attaching surface must launch the updated Wi-Fi activity.
         assertTrue(engine.performWindowAction(w1, BridgeProtocol.WIN_ACTION_MINIMIZE, null));
-        int w3 = engine.openOrFocusWindow("com.android.settings", wifiCls, BridgeProtocol.PROFILE_AUTO, 0, 0, 0, 0);
+        int w3 = engine.openOrFocusWindow("com.android.settings", wifiCls, 0, 0, 0, 0);
         assertEquals(w1, w3);
         int dispId2 = engine.attachWindowSurface(w1, new Object(), 900, 700, 240, 60f);
         assertEquals(dispId, dispId2);
@@ -732,7 +731,7 @@ public class CompositorEngineTest {
 
         File confF = new File(tmpDir.getRoot(), "close_all_tasks_main.conf");
         File profF = new File(tmpDir.getRoot(), "close_all_tasks_prof.conf");
-        DaemonConfig cfg = new DaemonConfig(confF, profF);
+        DaemonConfig cfg = new DaemonConfig(confF);
         cfg.updateRuntimeConfig(BridgeProtocol.INPUT_BACKEND_AUTO, 4, 1920, 1200, 240);
 
         RecordingDriver driver = new RecordingDriver();
@@ -744,7 +743,7 @@ public class CompositorEngineTest {
         int wSettings = engine.openOrFocusWindow(
                 "com.android.settings",
                 "com.android.settings.Settings$WifiSettingsActivity",
-                BridgeProtocol.PROFILE_AUTO, 0, 0, 0, 0);
+                0, 0, 0, 0);
         int dSettings = engine.attachWindowSurface(wSettings, new Object(), 900, 700, 240, 60f);
         int primaryTid = engine.getWindowSnapshot(wSettings).taskId;
         int secondaryTid = 8966;
@@ -765,7 +764,7 @@ public class CompositorEngineTest {
                 runtime.forceStoppedPackages.contains("com.android.settings"));
 
         // 2. Normal third-party media app MUST still be force-stopped on explicit close
-        int wMedia = engine.openOrFocusWindow("tv.danmaku.bili", "", BridgeProtocol.PROFILE_DESKTOP, 0, 0, 0, 0);
+        int wMedia = engine.openOrFocusWindow("tv.danmaku.bili", "", 0, 0, 0, 0);
         engine.attachWindowSurface(wMedia, new Object(), 1200, 800, 240, 60f);
         assertTrue(engine.performWindowAction(wMedia, BridgeProtocol.WIN_ACTION_CLOSE, null));
         assertTrue("Closing third-party media app should still force-stop background playback",
@@ -776,7 +775,7 @@ public class CompositorEngineTest {
     public void testToggleOrientationRotatesLandscapeWindowToFullHeightPortraitAndBack() {
         File confF = new File(tmpDir.getRoot(), "orient_main.conf");
         File profF = new File(tmpDir.getRoot(), "orient_prof.conf");
-        DaemonConfig cfg = new DaemonConfig(confF, profF);
+        DaemonConfig cfg = new DaemonConfig(confF);
         cfg.updateRuntimeConfig(BridgeProtocol.INPUT_BACKEND_AUTO, 4, 1920, 1080, 240);
 
         RecordingDriver driver = new RecordingDriver();
@@ -784,7 +783,7 @@ public class CompositorEngineTest {
         FakeRuntime runtime = new FakeRuntime();
         CompositorEngine engine = new CompositorEngine(cfg, pool, runtime, null);
 
-        int wid = engine.openOrFocusWindow("com.ss.android.ugc.aweme", "", BridgeProtocol.PROFILE_DESKTOP, 0, 0, 0, 0);
+        int wid = engine.openOrFocusWindow("com.ss.android.ugc.aweme", "", 0, 0, 0, 0);
         engine.attachWindowSurface(wid, new Object(), 1200, 720, 240, 60f);
 
         WindowSession before = engine.getWindowSnapshot(wid);
@@ -793,14 +792,12 @@ public class CompositorEngineTest {
         // Rotate landscape -> tall portrait (eliminates side letterboxing for vertical short-video apps)
         assertTrue(engine.performWindowAction(wid, BridgeProtocol.WIN_ACTION_TOGGLE_ORIENTATION, null));
         WindowSession portrait = engine.getWindowSnapshot(wid);
-        assertEquals(WindowProfile.RESPONSIVE, portrait.profile);
         assertEquals(BridgeProtocol.PRES_FLOATING, portrait.presentation);
         assertTrue("Rotated portrait window must be taller than wide", portrait.contentHeight > portrait.contentWidth);
 
         // Rotate portrait -> landscape desktop
         assertTrue(engine.performWindowAction(wid, BridgeProtocol.WIN_ACTION_TOGGLE_ORIENTATION, null));
         WindowSession landscape = engine.getWindowSnapshot(wid);
-        assertEquals(WindowProfile.RESPONSIVE, landscape.profile);
         assertTrue("Second toggle restores landscape orientation", landscape.contentWidth > landscape.contentHeight);
     }
 
@@ -808,7 +805,7 @@ public class CompositorEngineTest {
     public void testUpdateWindowFrameDoesNotChurnZOrderWhenAlreadyTopFocused() {
         File confF = new File(tmpDir.getRoot(), "zorder_main.conf");
         File profF = new File(tmpDir.getRoot(), "zorder_prof.conf");
-        DaemonConfig cfg = new DaemonConfig(confF, profF);
+        DaemonConfig cfg = new DaemonConfig(confF);
         cfg.updateRuntimeConfig(BridgeProtocol.INPUT_BACKEND_AUTO, 4, 1440, 3200, 560);
 
         RecordingDriver driver = new RecordingDriver();
@@ -816,8 +813,8 @@ public class CompositorEngineTest {
         FakeRuntime runtime = new FakeRuntime();
         CompositorEngine engine = new CompositorEngine(cfg, pool, runtime, null);
 
-        int w1 = engine.openOrFocusWindow("com.example.one", "", BridgeProtocol.PROFILE_PORTRAIT, 0, 0, 0, 0);
-        int w2 = engine.openOrFocusWindow("com.example.two", "", BridgeProtocol.PROFILE_PORTRAIT, 0, 0, 0, 0);
+        int w1 = engine.openOrFocusWindow("com.example.one", "", 0, 0, 0, 0);
+        int w2 = engine.openOrFocusWindow("com.example.two", "", 0, 0, 0, 0);
         WindowSession s1Before = engine.getWindowSnapshot(w1);
         WindowSession s2Before = engine.getWindowSnapshot(w2);
         assertTrue("Second opened window must start above first", s2Before.zOrder > s1Before.zOrder);
@@ -840,7 +837,7 @@ public class CompositorEngineTest {
     public void testSnapFocusedWindowQuickSplitTwoAndSwitchNextWindow() {
         File confF = new File(tmpDir.getRoot(), "snap_main.conf");
         File profF = new File(tmpDir.getRoot(), "snap_prof.conf");
-        DaemonConfig cfg = new DaemonConfig(confF, profF);
+        DaemonConfig cfg = new DaemonConfig(confF);
         cfg.updateRuntimeConfig(BridgeProtocol.INPUT_BACKEND_AUTO, 4, 1920, 1200, 240);
 
         RecordingDriver driver = new RecordingDriver();
@@ -854,7 +851,7 @@ public class CompositorEngineTest {
         assertFalse(engine.switchNextWindow());
 
         // Single window: snap right, snap left, and quick split -> snaps left
-        int w1 = engine.openOrFocusWindow("com.example.alpha", "", BridgeProtocol.PROFILE_DESKTOP, 0, 0, 0, 0);
+        int w1 = engine.openOrFocusWindow("com.example.alpha", "", 0, 0, 0, 0);
         engine.attachWindowSurface(w1, new Object(), 1000, 700, 240, 60f);
 
         DisplayGeometryUtil.IntRect expectedLeft =
@@ -880,7 +877,7 @@ public class CompositorEngineTest {
         assertEquals(BridgeProtocol.PRES_SNAP_LEFT, engine.getWindowSnapshot(w1).presentation);
 
         // Two windows applyQuickSplitTwo places focused window left and second window right
-        int w2 = engine.openOrFocusWindow("com.example.beta", "", BridgeProtocol.PROFILE_DESKTOP, 0, 0, 0, 0);
+        int w2 = engine.openOrFocusWindow("com.example.beta", "", 0, 0, 0, 0);
         engine.attachWindowSurface(w2, new Object(), 1000, 700, 240, 60f);
         assertTrue(engine.applyQuickSplitTwo());
         WindowSession s2Split = engine.getWindowSnapshot(w2);
@@ -903,7 +900,7 @@ public class CompositorEngineTest {
     public void responsiveLayoutResizesAndScalesWithoutForceStop() throws Exception {
         File confF = new File(tmpDir.getRoot(), "responsive_main.conf");
         File profF = new File(tmpDir.getRoot(), "responsive_prof.conf");
-        DaemonConfig cfg = new DaemonConfig(confF, profF);
+        DaemonConfig cfg = new DaemonConfig(confF);
         cfg.updateRuntimeConfig(BridgeProtocol.INPUT_BACKEND_AUTO, 4, 2560, 1600, 240);
         cfg.updateDisplayPrefs(cfg.getTargetFps(), 100, DisplayGeometryUtil.WINDOW_SUPERSAMPLE_NATIVE_1X);
         RecordingDriver driver = new RecordingDriver();
@@ -911,7 +908,7 @@ public class CompositorEngineTest {
         FakeRuntime runtime = new FakeRuntime(driver.events);
         CompositorEngine engine = new CompositorEngine(cfg, pool, runtime, null);
 
-        int w1 = engine.openOrFocusWindow("com.tencent.mm", "", BridgeProtocol.PROFILE_PORTRAIT,
+        int w1 = engine.openOrFocusWindow("com.tencent.mm", "",
                 100, 100, 700, 1000);
         int d1 = engine.attachWindowSurface(w1, new Object(), 0, 0, 0, 60f);
         WindowSession before = engine.getWindowSnapshot(w1);
@@ -919,12 +916,12 @@ public class CompositorEngineTest {
         int originalFrameHeight = before.frame.height();
         int oldTid = before.taskId;
         int launchesBefore = runtime.launchCount;
-        assertEquals(WindowProfile.RESPONSIVE, before.profile);
         assertEquals(240, before.contentDpi);
+        assertEquals(w1, engine.openOrFocusWindow("com.tencent.mm", "",
+                100, 100, 700, 1000));
         // A removed profile command must not select a different layout or change window geometry.
-        assertTrue(engine.performWindowAction(w1, BridgeProtocol.WIN_ACTION_SET_PROFILE_TABLET, null));
+        assertFalse(engine.performWindowAction(w1, 9, null)); // retired profile action
         WindowSession afterLegacy = engine.getWindowSnapshot(w1);
-        assertEquals(WindowProfile.RESPONSIVE, afterLegacy.profile);
         assertEquals(originalFrameWidth, afterLegacy.frame.width());
         assertEquals(originalFrameHeight, afterLegacy.frame.height());
 
@@ -947,25 +944,24 @@ public class CompositorEngineTest {
         assertEquals(300, maximized.contentDpi);
         assertTrue(maximized.contentWidth > scaledContentWidth);
         assertEquals(d1, maximized.displayId);
-        DaemonConfig reloaded = new DaemonConfig(confF, profF);
+        DaemonConfig reloaded = new DaemonConfig(confF);
         reloaded.loadAll();
         assertEquals(125, reloaded.resolveEffectiveWindowScalePct("com.tencent.mm"));
         assertEquals(0, reloaded.resolveEffectiveCustomDpi("com.tencent.mm"));
 
-        int settings = engine.openOrFocusWindow("com.android.settings", "", BridgeProtocol.PROFILE_TABLET, 0, 0, 0, 0);
+        int settings = engine.openOrFocusWindow("com.android.settings", "", 0, 0, 0, 0);
         engine.attachWindowSurface(settings, new Object(), 0, 0, 0, 60f);
         cfg.setAppCustomDpi("com.android.settings",
                 io.github.lengsukq.opaldesk.input.DisplayTuningBounds.encodeAppScalePercent(90));
         engine.reapplyAppDpi("com.android.settings");
-        assertEquals(WindowProfile.RESPONSIVE, engine.getWindowSnapshot(settings).profile);
         assertFalse(runtime.forceStoppedPackages.contains("com.android.settings"));
     }
 
     @Test
-    public void repeatedProfileSwitchesDuringOffSurfaceResizeTransientNeverAutoMinimize() throws Exception {
+    public void repeatedOrientationChangesDuringOffSurfaceResizeTransientNeverAutoMinimize() throws Exception {
         File confF = new File(tmpDir.getRoot(), "profile_switch_grace_main.conf");
         File profF = new File(tmpDir.getRoot(), "profile_switch_grace_prof.conf");
-        DaemonConfig cfg = new DaemonConfig(confF, profF);
+        DaemonConfig cfg = new DaemonConfig(confF);
         cfg.updateRuntimeConfig(BridgeProtocol.INPUT_BACKEND_AUTO, 4, 1920, 1200, 240);
 
         RecordingDriver driver = new RecordingDriver();
@@ -973,7 +969,7 @@ public class CompositorEngineTest {
         FakeRuntime runtime = new FakeRuntime(driver.events);
         CompositorEngine engine = new CompositorEngine(cfg, pool, runtime, null);
 
-        int wSettings = engine.openOrFocusWindow("com.android.settings", "", BridgeProtocol.PROFILE_PORTRAIT, 0, 0, 0, 0);
+        int wSettings = engine.openOrFocusWindow("com.android.settings", "", 0, 0, 0, 0);
         int dSettings = engine.attachWindowSurface(wSettings, new Object(), 618, 1274, 240, 60f);
         WindowSession ws = engine.getWindowSnapshot(wSettings);
         int tid = ws.taskId;
@@ -983,18 +979,12 @@ public class CompositorEngineTest {
         ws.lastLaunchAtMs = now - 10_000L;
         ws.lastActiveAtMs = now - 5_000L;
 
-        // Simulate consecutive mode switches where TaskStackObserver fires reconcile while
+        // Simulate consecutive orientation changes where TaskStackObserver fires reconcile while
         // off-surface resize momentarily drops the visible task (runningBg remains true).
-        int[] actions = new int[] {
-                BridgeProtocol.WIN_ACTION_SET_PROFILE_DESKTOP,
-                BridgeProtocol.WIN_ACTION_SET_PROFILE_TABLET,
-                BridgeProtocol.WIN_ACTION_SET_PROFILE_PORTRAIT,
-                BridgeProtocol.WIN_ACTION_SET_PROFILE_TABLET
-        };
-        for (int i = 0; i < actions.length; i++) {
-            assertTrue(engine.performWindowAction(wSettings, actions[i], null));
+        for (int i = 0; i < 4; i++) {
+            assertTrue(engine.performWindowAction(wSettings, BridgeProtocol.WIN_ACTION_TOGGLE_ORIENTATION, null));
             long resizeTs = engine.getWindowSnapshot(wSettings).lastResizeAtMs;
-            assertTrue("Profile switch must record lastResizeAtMs", resizeTs > 0L);
+            assertTrue("Orientation change must record lastResizeAtMs", resizeTs > 0L);
             assertEquals(0, engine.getWindowSnapshot(wSettings).emptyDisplayTicks);
             assertEquals(0L, engine.getWindowSnapshot(wSettings).emptySinceMs);
 
@@ -1004,8 +994,8 @@ public class CompositorEngineTest {
             engine.reconcileWithSystemTasks(resizeTs + CompositorEngine.EMPTY_DISPLAY_SETTLE_MS + 100L);
 
             WindowSession after = engine.getWindowSnapshot(wSettings);
-            assertNotNull("Repeated profile switch must never close window", after);
-            assertEquals("Repeated profile switch must never auto-minimize during resize grace window",
+            assertNotNull("Repeated orientation change must never close window", after);
+            assertEquals("Repeated orientation change must never auto-minimize during resize grace window",
                     BridgeProtocol.STATE_LIVE, after.state);
             assertEquals(0, after.emptyDisplayTicks);
         }
@@ -1036,12 +1026,12 @@ public class CompositorEngineTest {
         FakeRuntime runtime = new FakeRuntime();
         File confF = new File(tmpDir.getRoot(), "resize_nonblock_main.conf");
         File profF = new File(tmpDir.getRoot(), "resize_nonblock_prof.conf");
-        DaemonConfig cfg = new DaemonConfig(confF, profF);
+        DaemonConfig cfg = new DaemonConfig(confF);
         cfg.updateRuntimeConfig(BridgeProtocol.INPUT_BACKEND_AUTO, 4, 1920, 1200, 240);
         VirtualDisplayPool pool = new VirtualDisplayPool(blockingDriver, 4, false);
         CompositorEngine engine = new CompositorEngine(cfg, pool, runtime, null);
 
-        int w1 = engine.openOrFocusWindow("com.tencent.mm", "", BridgeProtocol.PROFILE_DESKTOP, 0, 0, 0, 0);
+        int w1 = engine.openOrFocusWindow("com.tencent.mm", "", 0, 0, 0, 0);
         assertTrue(engine.attachWindowSurface(w1, new Object(), 1000, 700, 240, 60f) > 0);
 
         java.util.concurrent.atomic.AtomicBoolean resizeResult = new java.util.concurrent.atomic.AtomicBoolean(false);
@@ -1077,17 +1067,17 @@ public class CompositorEngineTest {
     }
     @Test
     public void independentWindowsUseDistinctDisplaysAndClosingOneKeepsTheOther() throws Exception {
-        DaemonConfig cfg = new DaemonConfig(new File(tmpDir.getRoot(), "multi.conf"), new File(tmpDir.getRoot(), "multi-p.conf"));
+        DaemonConfig cfg = new DaemonConfig(new File(tmpDir.getRoot(), "multi.conf"));
         cfg.updateRuntimeConfig(BridgeProtocol.INPUT_BACKEND_AUTO, 4, 1920, 1200, 240);
         RecordingDriver driver = new RecordingDriver();
         FakeRuntime runtime = new FakeRuntime();
         runtime.independentSupported = true;
         CompositorEngine engine = new CompositorEngine(cfg, new VirtualDisplayPool(driver, 4, false), runtime, null);
         String pkg = "com.example.multi";
-        int first = engine.openOrFocusWindow(pkg, "", 0, BridgeProtocol.PROFILE_DESKTOP, 0,0,0,0);
+        int first = engine.openOrFocusWindow(pkg, "", 0, 0,0,0,0);
         int d1 = engine.attachWindowSurface(first, new Object(), 800,600,240,60);
         int t1 = runtime.topTaskByDisplay.get(d1);
-        int second = engine.openOrFocusWindow(pkg, "", 0, BridgeProtocol.PROFILE_DESKTOP, 0,0,0,0,true);
+        int second = engine.openOrFocusWindow(pkg, "", 0, 0,0,0,0,true);
         int d2 = engine.attachWindowSurface(second, new Object(), 800,600,240,60);
         int t2 = runtime.topTaskByDisplay.get(d2);
         assertTrue(first != second);
@@ -1105,29 +1095,29 @@ public class CompositorEngineTest {
 
     @Test
     public void incompatibleIndependentLaunchDoesNotReuseOrCloseOriginal() throws Exception {
-        DaemonConfig cfg = new DaemonConfig(new File(tmpDir.getRoot(), "deny.conf"), new File(tmpDir.getRoot(), "deny-p.conf"));
+        DaemonConfig cfg = new DaemonConfig(new File(tmpDir.getRoot(), "deny.conf"));
         cfg.updateRuntimeConfig(BridgeProtocol.INPUT_BACKEND_AUTO, 4, 1920, 1200, 240);
         FakeRuntime runtime = new FakeRuntime();
         CompositorEngine engine = new CompositorEngine(cfg, new VirtualDisplayPool(new RecordingDriver(), 4, false), runtime, null);
         String pkg = "com.example.single";
-        int original = engine.openOrFocusWindow(pkg, "", 0, BridgeProtocol.PROFILE_DESKTOP, 0,0,0,0);
-        assertEquals(CompositorEngine.LAUNCH_REJECTED, engine.openOrFocusWindow(pkg, "", 0, BridgeProtocol.PROFILE_DESKTOP, 0,0,0,0,true));
-        assertEquals(original,engine.openOrFocusWindow(pkg, "", 0, BridgeProtocol.PROFILE_DESKTOP, 0,0,0,0));
+        int original = engine.openOrFocusWindow(pkg, "", 0, 0,0,0,0);
+        assertEquals(CompositorEngine.LAUNCH_REJECTED, engine.openOrFocusWindow(pkg, "", 0, 0,0,0,0,true));
+        assertEquals(original,engine.openOrFocusWindow(pkg, "", 0, 0,0,0,0));
         assertTrue(runtime.removedTasks.isEmpty());
     }
 
     @Test
     public void independentReloadFailureDoesNotReportSuccessOrStopSibling() throws Exception {
-        DaemonConfig cfg = new DaemonConfig(new File(tmpDir.getRoot(), "reload-fail.conf"), new File(tmpDir.getRoot(), "reload-fail-p.conf"));
+        DaemonConfig cfg = new DaemonConfig(new File(tmpDir.getRoot(), "reload-fail.conf"));
         cfg.updateRuntimeConfig(BridgeProtocol.INPUT_BACKEND_AUTO, 4, 1920, 1200, 240);
         FakeRuntime runtime = new FakeRuntime();
         runtime.independentSupported = true;
         CompositorEngine engine = new CompositorEngine(cfg, new VirtualDisplayPool(new RecordingDriver(), 4, false), runtime, null);
         String pkg = "com.example.multi";
-        int first = engine.openOrFocusWindow(pkg, "", 0, BridgeProtocol.PROFILE_DESKTOP, 0,0,0,0);
+        int first = engine.openOrFocusWindow(pkg, "", 0, 0,0,0,0);
         int d1 = engine.attachWindowSurface(first, new Object(), 800,600,240,60);
         int t1 = runtime.topTaskByDisplay.get(d1);
-        int second = engine.openOrFocusWindow(pkg, "", 0, BridgeProtocol.PROFILE_DESKTOP, 0,0,0,0,true);
+        int second = engine.openOrFocusWindow(pkg, "", 0, 0,0,0,0,true);
         engine.attachWindowSurface(second, new Object(), 800,600,240,60);
         runtime.forcedLaunchResult = CompositorEngine.LAUNCH_REJECTED;
         assertFalse(engine.performWindowAction(second, BridgeProtocol.WIN_ACTION_RELOAD_APP, null));

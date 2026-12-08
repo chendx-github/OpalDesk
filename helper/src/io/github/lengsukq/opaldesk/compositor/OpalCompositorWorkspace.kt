@@ -792,7 +792,6 @@ private fun WorkspaceSpotlightHost(
                         BridgeClient.openWindow(
                             entry.pkg,
                             entry.activityClass,
-                            io.github.lengsukq.opaldesk.protocol.BridgeProtocol.Profile.AUTO,
                             userId = entry.userId,
                         )
                     }

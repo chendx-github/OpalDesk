@@ -1,6 +1,5 @@
 package io.github.lengsukq.opaldesk.daemon;
 
-import io.github.lengsukq.opaldesk.daemon.compositor.WindowProfile;
 import io.github.lengsukq.opaldesk.daemon.ipc.BridgeProtocol;
 
 /**
@@ -217,11 +216,10 @@ public final class DisplayGeometryUtil {
             IntRect windowFrame,
             int canvasDpi,
             boolean fullscreen,
-            WindowProfile profile,
             int dpiScalePct,
             int hostDisplayDpi) {
         return resolveWindowBufferSpec(
-                windowFrame, canvasDpi, fullscreen, profile, dpiScalePct, hostDisplayDpi, 0, WINDOW_SUPERSAMPLE_COMPAT);
+                windowFrame, canvasDpi, fullscreen, dpiScalePct, hostDisplayDpi, 0, WINDOW_SUPERSAMPLE_COMPAT);
     }
 
     /**
@@ -235,28 +233,23 @@ public final class DisplayGeometryUtil {
             IntRect windowFrame,
             int canvasDpi,
             boolean fullscreen,
-            WindowProfile profile,
             int dpiScalePct,
             int hostDisplayDpi,
             int customDpiOverride) {
         return resolveWindowBufferSpec(
-                windowFrame, canvasDpi, fullscreen, profile, dpiScalePct, hostDisplayDpi,
+                windowFrame, canvasDpi, fullscreen, dpiScalePct, hostDisplayDpi,
                 customDpiOverride, WINDOW_SUPERSAMPLE_COMPAT);
     }
-
-    /** Minimum short-edge buffer px for TABLET profile so even MIN_DPI (120) guarantees >= 600dp. */
-    public static final int TABLET_MIN_SHORT_EDGE_PX = 480;
 
     public static int[] resolveWindowBufferSpec(
             IntRect windowFrame,
             int canvasDpi,
             boolean fullscreen,
-            WindowProfile profile,
             int dpiScalePct,
             int hostDisplayDpi,
             int customDpiOverride,
             int supersampleMode) {
-        return resolveWindowBufferSpec(windowFrame, canvasDpi, fullscreen, profile, dpiScalePct,
+        return resolveWindowBufferSpec(windowFrame, canvasDpi, fullscreen, dpiScalePct,
                 hostDisplayDpi, customDpiOverride, supersampleMode, canvasDpi);
     }
 
@@ -282,7 +275,6 @@ public final class DisplayGeometryUtil {
             IntRect windowFrame,
             int canvasDpi,
             boolean fullscreen,
-            WindowProfile profile,
             int dpiScalePct,
             int hostDisplayDpi,
             int customDpiOverride,
@@ -291,23 +283,10 @@ public final class DisplayGeometryUtil {
         int[] raw = computeContentBufferSize(windowFrame, canvasDpi, fullscreen);
         int rawW = raw[0];
         int rawH = raw[1];
-        WindowProfile effProfile = (profile != null) ? profile : WindowProfile.RESPONSIVE;
         if (customDpiOverride >= MIN_DPI && customDpiOverride <= MAX_DPI) {
             return new int[]{rawW, rawH, clampDpi(customDpiOverride)};
         }
-        // For TABLET dual-pane / Activity Embedding, ensure buffer short edge is tall enough (>= 480px)
-        // that even MIN_DPI (120) yields >= 600dp smallestScreenWidthDp while keeping exact aspect ratio.
-        if (effProfile == WindowProfile.TABLET) {
-            int rawShort = Math.min(rawW, rawH);
-            if (rawShort > 0 && rawShort < TABLET_MIN_SHORT_EDGE_PX) {
-                float upRatio = (float) TABLET_MIN_SHORT_EDGE_PX / (float) rawShort;
-                rawW = alignEven(Math.round(rawW * upRatio), 240, MAX_WINDOW_EDGE_PX);
-                rawH = alignEven(Math.round(rawH * upRatio), 200, MAX_WINDOW_EDGE_PX);
-            }
-        }
-        int baseDpi = effProfile == WindowProfile.RESPONSIVE
-                ? io.github.lengsukq.opaldesk.input.DisplayTuningBounds.resolveResponsiveDpi(responsiveWorkspaceDpi, dpiScalePct)
-                : effProfile.resolveContentDpi(rawW, rawH, dpiScalePct);
+        int baseDpi = io.github.lengsukq.opaldesk.input.DisplayTuningBounds.resolveResponsiveDpi(responsiveWorkspaceDpi, dpiScalePct);
         int mode = clampWindowSupersampleMode(supersampleMode);
         if (mode == WINDOW_SUPERSAMPLE_NATIVE_1X) {
             return new int[]{rawW, rawH, baseDpi};
@@ -327,65 +306,10 @@ public final class DisplayGeometryUtil {
                 int upH = alignEven(Math.round(rawH * scale), 200, MAX_WINDOW_EDGE_PX);
                 float actualScale = (float) upW / (float) rawW;
                 int upDpi = Math.max(MIN_DPI, Math.min(MAX_DPI, Math.round(baseDpi * actualScale)));
-                if (effProfile == WindowProfile.TABLET) {
-                    int maxSw600Dpi = WindowProfile.maxDpiForSmallestWidthDp(
-                            upW, upH, WindowProfile.TABLET_MIN_SMALLEST_WIDTH_DP);
-                    upDpi = Math.max(MIN_DPI, Math.min(upDpi, maxSw600Dpi));
-                }
                 return new int[]{upW, upH, upDpi};
             }
         }
         return new int[]{rawW, rawH, baseDpi};
-    }
-
-    /**
-     * Stabilizes VirtualDisplay {@code densityDpi} during live window resize / maximize / fullscreen
-     * transitions so apps that cache {@code DisplayMetrics} (e.g. video player quality drawers) do not
-     * suffer sudden 2x DPI jumps or spurious density reconfigurations on minor border drags.
-     */
-    public static int[] stabilizeResizeBufferSpec(int[] nextSpec, int prevDpi, int customDpiOverride) {
-        return stabilizeResizeBufferSpec(nextSpec, prevDpi, customDpiOverride, null);
-    }
-
-    public static int[] stabilizeResizeBufferSpec(
-            int[] nextSpec, int prevDpi, int customDpiOverride, WindowProfile profile) {
-        if (nextSpec == null || nextSpec.length < 3) return nextSpec;
-        // Responsive buffers already pair render scale and density. Reusing an old
-        // supersampled density with a newly sized buffer would change logical dp.
-        if (profile == WindowProfile.RESPONSIVE) return nextSpec;
-        if (customDpiOverride >= MIN_DPI && customDpiOverride <= MAX_DPI) return nextSpec;
-        if (prevDpi < MIN_DPI || prevDpi > MAX_DPI) return nextSpec;
-        int nextW = nextSpec[0];
-        int nextH = nextSpec[1];
-        int nextDpi = nextSpec[2];
-        int maxTabletDpi = (profile == WindowProfile.TABLET)
-                ? WindowProfile.maxDpiForSmallestWidthDp(nextW, nextH, WindowProfile.TABLET_MIN_SMALLEST_WIDTH_DP)
-                : MAX_DPI;
-        if (nextDpi == prevDpi) {
-            return (profile == WindowProfile.TABLET && prevDpi > maxTabletDpi)
-                    ? new int[]{nextW, nextH, Math.max(MIN_DPI, maxTabletDpi)}
-                    : nextSpec;
-        }
-
-        int deadband = Math.max(16, Math.round(prevDpi * 0.12f));
-        if (Math.abs(nextDpi - prevDpi) <= deadband) {
-            int chosen = (profile == WindowProfile.TABLET) ? Math.max(MIN_DPI, Math.min(prevDpi, maxTabletDpi)) : prevDpi;
-            return new int[]{nextW, nextH, chosen};
-        }
-        int minEdge = Math.min(nextW, nextH);
-        int logicalMinDpAtPrev = (prevDpi > 0) ? Math.round((minEdge * 160f) / prevDpi) : 0;
-        int minHealthyDp = (profile == WindowProfile.TABLET) ? WindowProfile.TABLET_MIN_SMALLEST_WIDTH_DP : 320;
-        if (prevDpi >= 180 && prevDpi <= 420 && logicalMinDpAtPrev >= minHealthyDp && logicalMinDpAtPrev <= 1080) {
-            int chosen = (profile == WindowProfile.TABLET) ? Math.max(MIN_DPI, Math.min(prevDpi, maxTabletDpi)) : prevDpi;
-            return new int[]{nextW, nextH, chosen};
-        }
-        int minAllowed = Math.max(MIN_DPI, Math.round(prevDpi * 0.80f));
-        int maxAllowed = Math.min(MAX_DPI, Math.round(prevDpi * 1.20f));
-        int stabilized = Math.max(minAllowed, Math.min(maxAllowed, nextDpi));
-        if (profile == WindowProfile.TABLET) {
-            stabilized = Math.max(MIN_DPI, Math.min(stabilized, maxTabletDpi));
-        }
-        return new int[]{nextW, nextH, stabilized};
     }
 
     private static float computeSupersampleScale(
@@ -850,13 +774,13 @@ public final class DisplayGeometryUtil {
     }
 
     public static IntRect computeInitialWindowFrame(
-            WindowProfile profile, int cascadeIndex, int canvasW, int canvasH, int canvasDpi) {
-        return WindowSnapGeometry.computeInitialWindowFrame(profile, cascadeIndex, canvasW, canvasH, canvasDpi);
+            int cascadeIndex, int canvasW, int canvasH, int canvasDpi) {
+        return WindowSnapGeometry.computeInitialWindowFrame(cascadeIndex, canvasW, canvasH, canvasDpi);
     }
 
     public static IntRect computeInitialWindowFrame(
-            WindowProfile profile, int cascadeIndex, int canvasW, int canvasH, int canvasDpi, int dockInsetDp) {
-        return WindowSnapGeometry.computeInitialWindowFrame(profile, cascadeIndex, canvasW, canvasH, canvasDpi, dockInsetDp);
+            int cascadeIndex, int canvasW, int canvasH, int canvasDpi, int dockInsetDp) {
+        return WindowSnapGeometry.computeInitialWindowFrame(cascadeIndex, canvasW, canvasH, canvasDpi, dockInsetDp);
     }
 
     public static IntRect clampWindowFrame(IntRect raw, int canvasW, int canvasH, int canvasDpi) {

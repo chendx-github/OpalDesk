@@ -221,16 +221,16 @@ internal fun DesktopModeSurface(
                 val entry = ui.allApps.firstOrNull { it.pkg == pkg }
                 AppPrefs.recordAppLaunch(ctx, entry?.appKey ?: pkg)
                 scope.launch(Dispatchers.IO) {
-                    BridgeClient.openWindow(pkg, entry?.activityClass.orEmpty(), BridgeProtocol.Profile.AUTO, userId = entry?.userId ?: 0)
+                    BridgeClient.openWindow(pkg, entry?.activityClass.orEmpty(), userId = entry?.userId ?: 0)
                 }
             },
             onSplitLaunchApps = { pkg1, pkg2 ->
                 val e1 = ui.allApps.firstOrNull { it.pkg == pkg1 }
                 val e2 = ui.allApps.firstOrNull { it.pkg == pkg2 }
                 scope.launch(Dispatchers.IO) {
-                    BridgeClient.openWindow(pkg1, e1?.activityClass.orEmpty(), BridgeProtocol.Profile.AUTO, userId = e1?.userId ?: 0)
+                    BridgeClient.openWindow(pkg1, e1?.activityClass.orEmpty(), userId = e1?.userId ?: 0)
                     delay(180L)
-                    BridgeClient.openWindow(pkg2, e2?.activityClass.orEmpty(), BridgeProtocol.Profile.AUTO, userId = e2?.userId ?: 0)
+                    BridgeClient.openWindow(pkg2, e2?.activityClass.orEmpty(), userId = e2?.userId ?: 0)
                 }
             },
             onUpdateWidgetConfig = { id, json -> DesktopWidgetStore.updateWidgetConfig(ctx, id, json) },
@@ -285,7 +285,7 @@ internal fun DesktopModeSurface(
             AppPrefs.recordAppLaunch(ctx, entry.appKey)
             scope.launch(Dispatchers.IO) {
                 BridgeClient.openWindow(
-                    entry.pkg, entry.activityClass, BridgeProtocol.Profile.AUTO, userId = entry.userId,
+                    entry.pkg, entry.activityClass, userId = entry.userId,
                 )
             }
         },

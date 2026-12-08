@@ -9,7 +9,6 @@ import org.junit.Test
 class WidgetActionRouterTest {
     private val window = CompositorWindow(
         windowId = 7, pkg = "example.widget", activityClass = "", title = "Widget",
-        profileName = "Desktop", profileCode = BridgeProtocol.Profile.DESKTOP,
         state = BridgeProtocol.WinState.LIVE, presentation = BridgeProtocol.Presentation.FLOATING,
         frame = WindowRect(0, 0, 800, 600), contentWidth = 800, contentHeight = 600, contentDpi = 240,
         displayId = 12, taskId = 51, zOrder = 1, focused = true,

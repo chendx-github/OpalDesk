@@ -33,7 +33,6 @@ data class SavedAppWindowBounds(
 data class SavedLayoutWindow(
     val pkg: String,
     val activityClass: String = "",
-    val profileCode: Int = BridgeProtocol.Profile.AUTO,
     val leftRatio: Float = 0.1f,
     val topRatio: Float = 0.1f,
     val rightRatio: Float = 0.7f,
@@ -64,8 +63,6 @@ data class WorkspaceProfileConfig(
     val globalCustomDpi: Int = 0, // 0 = auto, 120..560 = fixed global custom DPI
     val windowDpiScalePct: Int = 100, // 50..200 when globalCustomDpi == 0
     val targetFps: Int = 0, // 0 = auto, 60/90/100/120
-    // Retained for v1 JSON compatibility; live UI scale is persisted globally in AppPrefs.
-    val externalUiScale: Float = 1.25f,
     val maxVdCount: Int = 6,
     val inputBackendMode: Int = BridgeProtocol.InputBackend.AUTO,
     val keepLayoutOnExit: Boolean = true,
@@ -103,7 +100,6 @@ data class ProfileStoreState(
     val workingConfig: WorkspaceProfileConfig = ProfileConfigStore.defaultSlots().first(),
     val hasUnsavedChanges: Boolean = false,
     val autoMatchTargetSlot: Boolean = true,
-    val migratedLegacyResolution: Boolean = false,
     val loadRevision: Long = 0L, // in-memory load event; saving is not a load
     val stageRestoreRequested: Boolean = false,
     val pendingStageTemplate: SavedStageWorkspace? = null,
@@ -246,22 +242,11 @@ object ProfileConfigStore {
 
     /**
      * Resolves which slot (`0..4`) matches [target]: prefers any slot explicitly bound to
-     * [DisplayTargetIdentity.key], falls back to same-monitor prefix match for legacy
-     * logical-dimension bindings, and finally falls back to [DisplayTargetIdentity.defaultSlotId].
+     * [DisplayTargetIdentity.key], then uses [DisplayTargetIdentity.defaultSlotId].
      */
     fun resolveSlotIdForTarget(target: DisplayTargetIdentity, state: ProfileStoreState = _stateFlow.value): Int {
         val exact = state.slots.firstOrNull { slot -> slot.boundTargets.contains(target.key) }
         if (exact != null) return exact.id.coerceIn(0, SLOT_COUNT - 1)
-        if (target.key.startsWith("ext:")) {
-            val namePart = target.key.substringBefore('@')
-            if (namePart != "ext:external" && namePart.length > "ext:".length) {
-                val prefix = "$namePart@"
-                val legacyMatched = state.slots.firstOrNull { slot ->
-                    slot.boundTargets.any { it == namePart || it.startsWith(prefix) }
-                }
-                if (legacyMatched != null) return legacyMatched.id.coerceIn(0, SLOT_COUNT - 1)
-            }
-        }
         return target.defaultSlotId.coerceIn(0, SLOT_COUNT - 1)
     }
 
@@ -306,66 +291,10 @@ object ProfileConfigStore {
             if (loaded != null) {
                 _stateFlow.value = loaded
             }
-            if (!_stateFlow.value.migratedLegacyResolution) {
-                val legacy = DisplayAndInputPrefs.readLegacyResolutionSnapshot(ctx)
-                val migratedState = migrateLegacyResolutionState(
-                    state = _stateFlow.value,
-                    autoCustomEnabled = legacy?.autoCustomEnabled == true,
-                    native1To1Enabled = legacy?.native1To1Enabled == true,
-                    spec = legacy?.spec,
-                    hasCustomizedSpec = legacy?.hasCustomizedSpec == true,
-                )
-                persistSlotsLocked(ctx, migratedState)
-            }
             _stateFlow.value = _stateFlow.value.copy(loadRevision = _stateFlow.value.loadRevision + 1)
             hydrated = true
             DesktopWidgetStore.switchSlot(ctx, _stateFlow.value.activeSlotId)
         }
-    }
-
-    internal fun migrateLegacyResolutionState(
-        state: ProfileStoreState,
-        autoCustomEnabled: Boolean,
-        native1To1Enabled: Boolean,
-        spec: CustomResolutionSpec?,
-        hasCustomizedSpec: Boolean,
-    ): ProfileStoreState {
-        if (state.migratedLegacyResolution) return state
-        val shouldMigrate = autoCustomEnabled || native1To1Enabled || hasCustomizedSpec
-        if (!shouldMigrate) {
-            return state.copy(migratedLegacyResolution = true)
-        }
-        val targetSlotId = if (state.activeSlotId in 1 until SLOT_COUNT) state.activeSlotId else 1
-        val sanitizedSpec = spec?.let {
-            CustomResolutionPolicy.sanitize(it.width, it.height, it.fps, it.label)
-        }
-        val nextSlots = state.slots.map { slot ->
-            if (slot.id != targetSlotId) {
-                slot
-            } else {
-                slot.copy(
-                    autoCustomResolutionEnabled = slot.autoCustomResolutionEnabled || autoCustomEnabled,
-                    externalNative1To1 = slot.externalNative1To1 || native1To1Enabled,
-                    customResolution = slot.customResolution
-                        ?: if (autoCustomEnabled || hasCustomizedSpec) sanitizedSpec else null,
-                )
-            }
-        }
-        val nextWorking = if (state.activeSlotId == targetSlotId) {
-            state.workingConfig.copy(
-                autoCustomResolutionEnabled = state.workingConfig.autoCustomResolutionEnabled || autoCustomEnabled,
-                externalNative1To1 = state.workingConfig.externalNative1To1 || native1To1Enabled,
-                customResolution = state.workingConfig.customResolution
-                    ?: if (autoCustomEnabled || hasCustomizedSpec) sanitizedSpec else null,
-            )
-        } else {
-            state.workingConfig
-        }
-        return state.copy(
-            slots = nextSlots,
-            workingConfig = nextWorking,
-            migratedLegacyResolution = true,
-        )
     }
 
     private fun persistSlotsLocked(ctx: Context?, next: ProfileStoreState) {

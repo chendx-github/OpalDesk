@@ -558,7 +558,7 @@ public class ExternalMouseRouterTest {
     @Test
     public void explicitSetMouseTargetForcesRebindEvenWhenSameTargetCached() throws Exception {
         File tmpDir = java.nio.file.Files.createTempDirectory("opal_mouse_router_test").toFile();
-        DaemonConfig cfg = new DaemonConfig(new File(tmpDir, "v2.conf"), new File(tmpDir, "profiles.conf"));
+        DaemonConfig cfg = new DaemonConfig(new File(tmpDir, "v2.conf"));
         final int[] bindCount = {0};
         final int[] unbindCount = {0};
 
@@ -656,7 +656,7 @@ public class ExternalMouseRouterTest {
 
         // Repeated MOUSE_TARGET_PIN_LOCAL_DISPLAY0 (e.g. DesktopActivity onStart + onResume) must not churn
         File tmpDir = java.nio.file.Files.createTempDirectory("opal_mouse_pin_test").toFile();
-        DaemonConfig cfg = new DaemonConfig(new File(tmpDir, "v2.conf"), new File(tmpDir, "profiles.conf"));
+        DaemonConfig cfg = new DaemonConfig(new File(tmpDir, "v2.conf"));
         final int[] bindCount = {0};
         final int[] unbindCount = {0};
         ExternalMouseEventSynthesizer fakeSynth = new ExternalMouseEventSynthesizer(null) {
@@ -702,7 +702,7 @@ public class ExternalMouseRouterTest {
         // End-to-end router check on BOTH external monitor (displayId=2) and Display 0:
         // Mouse binds; pure keyboard AND composite BT mechanical keyboard (T88-BT2) never bind!
         File tmpDir = java.nio.file.Files.createTempDirectory("opal_mouse_only_test").toFile();
-        DaemonConfig cfg = new DaemonConfig(new File(tmpDir, "v2.conf"), new File(tmpDir, "profiles.conf"));
+        DaemonConfig cfg = new DaemonConfig(new File(tmpDir, "v2.conf"));
         java.util.List<String> boundDescriptors = new java.util.ArrayList<>();
         ExternalMouseEventSynthesizer fakeSynth = new ExternalMouseEventSynthesizer(null) {
             @Override boolean isReady() { return true; }
@@ -747,7 +747,7 @@ public class ExternalMouseRouterTest {
     @Test
     public void externalDisplayImePolicyOverridePersistsAndRecoversAfterCrash() throws Exception {
         File tmpDir = java.nio.file.Files.createTempDirectory("opal_ext_ime_recover_test").toFile();
-        DaemonConfig cfg = new DaemonConfig(new File(tmpDir, "v2.conf"), new File(tmpDir, "profiles.conf"));
+        DaemonConfig cfg = new DaemonConfig(new File(tmpDir, "v2.conf"));
         java.util.List<String> policyCalls = new java.util.ArrayList<>();
 
         ExternalMouseEventSynthesizer synth1 = new ExternalMouseEventSynthesizer(null) {

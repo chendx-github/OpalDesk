@@ -1,6 +1,5 @@
 package io.github.lengsukq.opaldesk.daemon;
 
-import io.github.lengsukq.opaldesk.daemon.compositor.WindowProfile;
 import io.github.lengsukq.opaldesk.daemon.util.AtomicFiles;
 import io.github.lengsukq.opaldesk.daemon.util.CryptoHex;
 import io.github.lengsukq.opaldesk.daemon.util.ShellCommand;
@@ -119,7 +118,7 @@ public class UtilTest {
         assertTrue(work.height() > work.width());
 
         DisplayGeometryUtil.IntRect frame = DisplayGeometryUtil.computeInitialWindowFrame(
-                WindowProfile.DESKTOP, 0, canvasW, canvasH, dpi);
+                0, canvasW, canvasH, dpi);
         int fw = frame.width();
         int fh = frame.height();
         assertEquals(0, fw % 2);
@@ -165,18 +164,16 @@ public class UtilTest {
         // Shrunk portrait window (480x700px) on a 1920x1080 cast canvas hosted by a 560dpi phone
         DisplayGeometryUtil.IntRect shrunk = new DisplayGeometryUtil.IntRect(100, 100, 580, 800);
         int[] spec = DisplayGeometryUtil.resolveWindowBufferSpec(
-                shrunk, 240, false, WindowProfile.PORTRAIT, 100, 560);
+                shrunk, 240, false, 100, 560);
         assertTrue("Shrunk window VD DPI must supersample near host 560dpi, got " + spec[2], spec[2] >= 520);
         float normalLogicalW = spec[0] * 160f / spec[2];
         float wechatCompatW = spec[0] * 160f / 560f;
-        assertTrue("Normal app logical width must remain ~412dp, got " + normalLogicalW,
-                normalLogicalW >= 400f && normalLogicalW <= 425f);
-        assertTrue("WeChat compat=560dpi logical width must stay >= 385dp (never giant!), got " + wechatCompatW,
-                wechatCompatW >= 385f);
+        assertEquals(480 * 160f / 240, normalLogicalW, 4f);
+        assertEquals(normalLogicalW, wechatCompatW, 4f);
 
         // Tablet host (440dpi) shrunk window must match 440dpi compat 1:1
         int[] tabSpec = DisplayGeometryUtil.resolveWindowBufferSpec(
-                shrunk, 240, false, WindowProfile.PORTRAIT, 100, 440);
+                shrunk, 240, false, 100, 440);
         assertTrue("Tablet shrunk window VD DPI must match 440dpi, got " + tabSpec[2],
                 tabSpec[2] >= 432 && tabSpec[2] <= 448);
 
@@ -190,13 +187,13 @@ public class UtilTest {
         File dir = tmpDir.newFolder("cfg_counts");
         File conf = new File(dir, "main.conf");
         File prof = new File(dir, "profiles.conf");
-        DaemonConfig cfg1 = new DaemonConfig(conf, prof);
+        DaemonConfig cfg1 = new DaemonConfig(conf);
         assertEquals(0, cfg1.getAppLaunchCount("com.tencent.mm"));
         assertEquals(1, cfg1.recordAppLaunch("com.tencent.mm"));
         assertEquals(2, cfg1.recordAppLaunch("com.tencent.mm"));
         assertEquals(1, cfg1.recordAppLaunch("tv.danmaku.bili"));
 
-        DaemonConfig cfg2 = new DaemonConfig(conf, prof);
+        DaemonConfig cfg2 = new DaemonConfig(conf);
         cfg2.loadAll();
         assertEquals(2, cfg2.getAppLaunchCount("com.tencent.mm"));
         assertEquals(1, cfg2.getAppLaunchCount("tv.danmaku.bili"));
@@ -340,16 +337,16 @@ public class UtilTest {
         java.io.File dir = java.nio.file.Files.createTempDirectory("opaldesk_audio_pref").toFile();
         java.io.File conf = new java.io.File(dir, "opaldesk_v2.conf");
         java.io.File prof = new java.io.File(dir, "opaldesk_profiles.conf");
-        DaemonConfig original = new DaemonConfig(conf, prof);
+        DaemonConfig original = new DaemonConfig(conf);
         original.setForcePhoneSpeaker(true);
         String saved = java.nio.file.Files.readString(conf.toPath()).trim();
         java.nio.file.Files.writeString(conf.toPath(), saved.substring(0, saved.lastIndexOf(',')) + "\n");
-        DaemonConfig migrated = new DaemonConfig(conf, prof);
+        DaemonConfig migrated = new DaemonConfig(conf);
         migrated.loadAll();
         assertTrue(migrated.isForcePhoneSpeaker());
         assertFalse(migrated.isPreferLocalAudio());
         migrated.setHostAudioPreference(true, true);
-        DaemonConfig reloaded = new DaemonConfig(conf, prof);
+        DaemonConfig reloaded = new DaemonConfig(conf);
         reloaded.loadAll();
         assertTrue(reloaded.isForcePhoneSpeaker());
         assertTrue(reloaded.isPreferLocalAudio());
@@ -360,7 +357,7 @@ public class UtilTest {
         java.io.File tmpDir = java.nio.file.Files.createTempDirectory("opaldesk_cfg_test").toFile();
         java.io.File conf = new java.io.File(tmpDir, "opaldesk_v2.conf");
         java.io.File prof = new java.io.File(tmpDir, "opaldesk_profiles.conf");
-        DaemonConfig cfg = new DaemonConfig(conf, prof);
+        DaemonConfig cfg = new DaemonConfig(conf);
         java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(4);
         try {
             java.util.List<java.util.concurrent.Future<?>> futs = new java.util.ArrayList<>();
@@ -372,7 +369,7 @@ public class UtilTest {
                 f.get();
             }
             cfg.updateDisplayPrefs(120, 115);
-            DaemonConfig reloaded = new DaemonConfig(conf, prof);
+            DaemonConfig reloaded = new DaemonConfig(conf);
             reloaded.loadAll();
             assertEquals(120, reloaded.getTargetFps());
             assertEquals(115, reloaded.getWindowDpiScalePct());
@@ -411,7 +408,7 @@ public class UtilTest {
 
         // DaemonConfig updates topBarReservedDp on >= 0 and preserves it when slot sync passes -1
         File dir = tmpDir.newFolder("cfg_topbar");
-        DaemonConfig cfg = new DaemonConfig(new File(dir, "main.conf"), new File(dir, "profiles.conf"));
+        DaemonConfig cfg = new DaemonConfig(new File(dir, "main.conf"));
         assertEquals(0, cfg.getTopBarReservedDp());
         cfg.updateRuntimeConfig(
                 io.github.lengsukq.opaldesk.daemon.ipc.BridgeProtocol.INPUT_BACKEND_AUTO,

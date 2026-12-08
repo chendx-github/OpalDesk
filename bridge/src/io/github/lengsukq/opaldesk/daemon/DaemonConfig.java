@@ -1,7 +1,6 @@
 package io.github.lengsukq.opaldesk.daemon;
 
 import io.github.lengsukq.opaldesk.daemon.DisplayGeometryUtil.IntRect;
-import io.github.lengsukq.opaldesk.daemon.compositor.WindowProfile;
 import io.github.lengsukq.opaldesk.daemon.input.InputBindingRule;
 import io.github.lengsukq.opaldesk.daemon.ipc.BridgeProtocol;
 import io.github.lengsukq.opaldesk.daemon.util.AtomicFiles;
@@ -22,14 +21,13 @@ import java.util.regex.Pattern;
 
 /**
  * OEM-agnostic persistent daemon configuration ({@code /data/local/tmp/opaldesk/config/opaldesk_v2.conf},
- * {@code /data/local/tmp/opaldesk/config/opaldesk_profiles.conf}, {@code /data/local/tmp/opaldesk/config/opaldesk_app_dpis.conf},
+ * {@code /data/local/tmp/opaldesk/config/opaldesk_app_dpis.conf},
  * and {@code /data/local/tmp/opaldesk/config/opaldesk_app_bounds.conf}) and package safety policy.
  *
  * <p>Contains zero vendor-specific (MIUI/HyperOS/ColorOS/OneUI) package hardcodes.
  */
 public final class DaemonConfig {
     public static final String DEFAULT_CONF_PATH = DaemonStorage.CONFIG + "/opaldesk_v2.conf";
-    public static final String DEFAULT_PROFILE_CONF_PATH = DaemonStorage.CONFIG + "/opaldesk_profiles.conf";
     public static final String DEFAULT_LAUNCH_COUNTS_PATH = DaemonStorage.CONFIG + "/opaldesk_app_counts.conf";
     public static final String DEFAULT_APP_DPIS_PATH = DaemonStorage.CONFIG + "/opaldesk_app_dpis.conf";
     public static final String DEFAULT_APP_BOUNDS_PATH = DaemonStorage.CONFIG + "/opaldesk_app_bounds.conf";
@@ -190,7 +188,6 @@ public final class DaemonConfig {
     private final File blackoutBackupFile;
     private final File rootEnhanceBackupFile;
     private final WindowProfileStore profileStore;
-    private final Map<String, WindowProfile> appProfiles = new HashMap<>();
     private final Map<String, Integer> appLaunchCounts = new HashMap<>();
     private final Map<String, Integer> appCustomDpis = new LinkedHashMap<>();
     private final Map<String, SavedWindowBounds> appWindowBounds = new LinkedHashMap<>();
@@ -231,17 +228,12 @@ public final class DaemonConfig {
     private String inputBindingsJson = InputBindingRule.toJsonList(InputBindingRule.defaultRules());
 
     public DaemonConfig() {
-        this(new File(DEFAULT_CONF_PATH), new File(DEFAULT_PROFILE_CONF_PATH), new File(DEFAULT_LAUNCH_COUNTS_PATH));
+        this(new File(DEFAULT_CONF_PATH));
     }
 
-    public DaemonConfig(File confFile, File profileFile) {
-        this(confFile, profileFile, deriveSiblingFile(confFile, "opaldesk_app_counts.conf", DEFAULT_LAUNCH_COUNTS_PATH));
-    }
-
-    public DaemonConfig(File confFile, File profileFile, File launchCountsFile) {
+    public DaemonConfig(File confFile) {
         this.confFile = (confFile != null) ? confFile : new File(DEFAULT_CONF_PATH);
-        File resolvedProfileFile = (profileFile != null) ? profileFile : new File(DEFAULT_PROFILE_CONF_PATH);
-        File resolvedCountsFile = (launchCountsFile != null) ? launchCountsFile : new File(DEFAULT_LAUNCH_COUNTS_PATH);
+        File resolvedCountsFile = deriveSiblingFile(this.confFile, "opaldesk_app_counts.conf", DEFAULT_LAUNCH_COUNTS_PATH);
         File appDpisFile = deriveSiblingFile(this.confFile, "opaldesk_app_dpis.conf", DEFAULT_APP_DPIS_PATH);
         File appBoundsFile = deriveSiblingFile(this.confFile, "opaldesk_app_bounds.conf", DEFAULT_APP_BOUNDS_PATH);
         File imeConfFile = deriveSiblingFile(this.confFile, "opaldesk_ime.conf", DEFAULT_IME_CONF_PATH);
@@ -259,7 +251,7 @@ public final class DaemonConfig {
         this.rootEnhanceBackupFile = deriveSiblingFile(
                 this.confFile, "opaldesk_root_enhance_backup.conf", DEFAULT_ROOT_ENHANCE_BACKUP_PATH);
         this.profileStore = new WindowProfileStore(
-                lock, ioLock, resolvedProfileFile, resolvedCountsFile,
+                lock, ioLock, resolvedCountsFile,
                 appDpisFile, appBoundsFile, imeConfFile, inputBindingsFile);
     }
 
@@ -273,7 +265,6 @@ public final class DaemonConfig {
 
     public void loadAll() {
         loadMainConf();
-        profileStore.loadAppProfiles(appProfiles);
         profileStore.loadAppLaunchCounts(appLaunchCounts);
         profileStore.loadAppCustomDpis(appCustomDpis);
         profileStore.loadAppWindowBounds(appWindowBounds);
@@ -756,23 +747,6 @@ public final class DaemonConfig {
             if (matchingCanvas && rightDockInsetDp >= 0) this.dockReservedRightDp = Math.min(200, rightDockInsetDp);
         }
         saveMainConf();
-    }
-
-    public WindowProfile getSavedProfile(String pkg) {
-        if (!PackagePolicy.isValidPackageName(pkg)) return null;
-        synchronized (lock) {
-            return appProfiles.get(pkg);
-        }
-    }
-
-    public void rememberProfile(String pkg, WindowProfile profile) {
-        if (!PackagePolicy.isValidPackageName(pkg) || profile == null) return;
-        synchronized (lock) {
-            if (appProfiles.size() < 512 || appProfiles.containsKey(pkg)) {
-                appProfiles.put(pkg, profile);
-            }
-        }
-        profileStore.saveAppProfiles(appProfiles);
     }
 
     public int getAppLaunchCount(String pkg) {

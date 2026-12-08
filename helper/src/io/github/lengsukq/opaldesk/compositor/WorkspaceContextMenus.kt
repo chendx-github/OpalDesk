@@ -259,7 +259,6 @@ internal fun WorkspaceContextMenusHost(
                         BridgeClient.openWindow(
                             targetPkg,
                             appEntry?.activityClass.orEmpty(),
-                            BridgeProtocol.Profile.AUTO,
                             userId = targetUserId,
                         )
                     }

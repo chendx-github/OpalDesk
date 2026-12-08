@@ -23,7 +23,7 @@ internal object StageSlotPolicy {
 
     fun entry(win: CompositorWindow, frame: WindowRect, area: WindowRect): SavedLayoutWindow {
         val rect = StageWorkspaceLayout.clamp(frame, area)
-        return SavedLayoutWindow(pkg = win.pkg, activityClass = win.activityClass, profileCode = win.profileCode,
+        return SavedLayoutWindow(pkg = win.pkg, activityClass = win.activityClass,
             leftRatio = (rect.left - area.left).toFloat() / area.width,
             topRatio = (rect.top - area.top).toFloat() / area.height,
             rightRatio = (rect.right - area.left).toFloat() / area.width,

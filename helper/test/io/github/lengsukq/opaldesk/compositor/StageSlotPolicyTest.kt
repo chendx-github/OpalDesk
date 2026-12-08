@@ -18,7 +18,7 @@ class StageSlotPolicyTest {
 
     private fun window(id: Int, entry: SavedLayoutWindow, rect: WindowRect = area, minimized: Boolean = false) =
         CompositorWindow(windowId = id, displayId = id, taskId = id, pkg = entry.pkg,
-            activityClass = entry.activityClass, title = entry.pkg, profileName = "Desktop", profileCode = entry.profileCode,
+            activityClass = entry.activityClass, title = entry.pkg,
             presentation = BridgeProtocol.Presentation.FLOATING,
             state = if (minimized) BridgeProtocol.WinState.MINIMIZED else BridgeProtocol.WinState.LIVE,
             focused = false, zOrder = id, frame = rect, contentWidth = rect.width, contentHeight = rect.height,

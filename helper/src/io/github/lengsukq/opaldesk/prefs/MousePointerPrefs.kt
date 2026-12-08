@@ -4,7 +4,7 @@ import android.content.Context
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-/** Separate physical mouse settings; migrate the old shared slider once. */
+/** Separate physical mouse settings. */
 data class MousePointerConfig(
     val precision: Boolean = false,
     val nativeSpeed: Float = AppPrefs.DEFAULT_TRACKPAD_SENSITIVITY,
@@ -28,11 +28,10 @@ object MousePointerPrefs {
     internal fun hydrate(p: android.content.SharedPreferences) {
         state.value = MousePointerConfig(
             p.getBoolean(KEY_PRECISION, false),
-            p.getFloat(KEY_NATIVE, p.getFloat("trackpad_sensitivity", AppPrefs.DEFAULT_TRACKPAD_SENSITIVITY)),
+            p.getFloat(KEY_NATIVE, AppPrefs.DEFAULT_TRACKPAD_SENSITIVITY),
             p.getFloat(KEY_GAIN, 1f),
             p.getBoolean(KEY_ACCELERATION, false),
         ).normalized()
-        if (!p.contains(KEY_NATIVE)) p.edit().putFloat(KEY_NATIVE, state.value.nativeSpeed).apply()
     }
 
     fun update(ctx: Context, transform: (MousePointerConfig) -> MousePointerConfig) {

@@ -223,31 +223,31 @@ public final class CompositorEngine {
     public WindowSession getFocusedLiveWindow() { synchronized (lock) { return CompositorSceneSerializer.getFocusedLiveWindow(sessionsById.values()); } }
 
     public int openOrFocusWindow(
-            String pkg, String activityClass, int requestedProfileCode,
+            String pkg, String activityClass,
             int reqLeft, int reqTop, int reqRight, int reqBottom) {
         return openOrFocusWindow(pkg, activityClass, UserProfileAppPolicy.PRIMARY_USER_ID,
-                requestedProfileCode, reqLeft, reqTop, reqRight, reqBottom);
+                reqLeft, reqTop, reqRight, reqBottom);
     }
 
     public int openOrFocusWindow(
-            String pkg, String activityClass, int userId, int requestedProfileCode,
+            String pkg, String activityClass, int userId,
             int reqLeft, int reqTop, int reqRight, int reqBottom) {
-        return openOrFocusWindow(pkg, activityClass, userId, requestedProfileCode, reqLeft, reqTop, reqRight, reqBottom, false);
+        return openOrFocusWindow(pkg, activityClass, userId, reqLeft, reqTop, reqRight, reqBottom, false);
     }
 
     public int openOrFocusWindow(
-            String pkg, String activityClass, int userId, int requestedProfileCode,
+            String pkg, String activityClass, int userId,
             int reqLeft, int reqTop, int reqRight, int reqBottom, boolean independent) {
-        return openOrFocusWindow(pkg, activityClass, userId, requestedProfileCode, reqLeft, reqTop, reqRight, reqBottom, independent, false);
+        return openOrFocusWindow(pkg, activityClass, userId, reqLeft, reqTop, reqRight, reqBottom, independent, false);
     }
 
     /** Allocate/focus a normal managed window, but let the original widget action start its task. */
     public int prepareWidgetActionWindow(String pkg, int userId) {
-        return openOrFocusWindow(pkg, "", userId, BridgeProtocol.PROFILE_AUTO, 0, 0, 0, 0, false, true);
+        return openOrFocusWindow(pkg, "", userId, 0, 0, 0, 0, false, true);
     }
 
     private int openOrFocusWindow(
-            String pkg, String activityClass, int userId, int requestedProfileCode,
+            String pkg, String activityClass, int userId,
             int reqLeft, int reqTop, int reqRight, int reqBottom, boolean independent, boolean widgetAction) {
         if (PackagePolicy.isBlockedWindowPkg(pkg)) return -1;
         int safeUserId = Math.max(0, userId);
@@ -257,7 +257,6 @@ public final class CompositorEngine {
 
         int existingWinId = -1;
         int liveSwitchDisplayId = -1;
-        List<CompositorLayoutManager.PendingDisplayResize> pendingResizes = new ArrayList<>(1);
         synchronized (lock) {
             WindowSession existing = independent ? null : findByPackageAndUserLocked(pkg, safeUserId);
             if (existing != null) {
@@ -273,12 +272,6 @@ public final class CompositorEngine {
                     existing.activityClass = safeCls;
                     existing.pendingActivitySwitch = true;
                 }
-                if (requestedProfileCode != BridgeProtocol.PROFILE_AUTO) {
-                    WindowProfile nextProf = WindowProfile.fromCode(requestedProfileCode, existing.profile);
-                    if (nextProf != existing.profile) {
-                        layoutManager.applyProfileChangeLocked(existing, nextProf, now, pendingResizes);
-                    }
-                }
                 if (wasHidden) {
                     existing.state = BridgeProtocol.STATE_LIVE;
                     existing.minimizedAtMs = 0L;
@@ -293,7 +286,6 @@ public final class CompositorEngine {
             }
         }
         if (existingWinId > 0) {
-            flushPendingResizes(pendingResizes);
             notifySceneDirty();
             if (liveSwitchDisplayId > 0) {
                 int tid = runtimeBridge.launchExplicitActivityOnDisplay(pkg, safeCls, safeUserId, liveSwitchDisplayId);
@@ -309,9 +301,6 @@ public final class CompositorEngine {
             int canvasW = config.getCanvasWidth();
             int canvasH = config.getCanvasHeight();
             int canvasDpi = config.getCanvasDpi();
-            // The current desktop uses one responsive layout. The old profile
-            // values in saved layouts and older clients no longer select a density policy.
-            WindowProfile profile = WindowProfile.RESPONSIVE;
 
             boolean hasSiblingSamePkg = hasAnyWindowForPackageLocked(pkg);
             IntRect initialFrame;
@@ -337,16 +326,16 @@ public final class CompositorEngine {
                     }
                 } else {
                     initialFrame = WindowSnapGeometry.computeInitialWindowFrame(
-                            profile, sessionsById.size(), canvasW, canvasH, canvasDpi, dockInsetDp, topBarInsetDp,
+                            sessionsById.size(), canvasW, canvasH, canvasDpi, dockInsetDp, topBarInsetDp,
                             config.getDockReservedLeftDp(), config.getDockReservedRightDp());
                 }
             } else {
                 initialFrame = WindowSnapGeometry.computeInitialWindowFrame(
-                        profile, sessionsById.size(), canvasW, canvasH, canvasDpi, dockInsetDp, topBarInsetDp,
+                        sessionsById.size(), canvasW, canvasH, canvasDpi, dockInsetDp, topBarInsetDp,
                         config.getDockReservedLeftDp(), config.getDockReservedRightDp());
             }
 
-            int[] spec = layoutManager.computeWindowSpecLocked(initialFrame, false, profile, pkg);
+            int[] spec = layoutManager.computeWindowSpecLocked(initialFrame, false, pkg);
             int winId = nextWindowId.getAndIncrement();
             String label = runtimeBridge.resolveAppLabel(pkg, safeUserId);
             String profileType = (safeUserId > 0)
@@ -354,7 +343,7 @@ public final class CompositorEngine {
                     : UserProfileAppPolicy.PROFILE_PRIMARY;
 
             WindowSession created = new WindowSession(
-                    winId, pkg, safeUserId, profileType, safeCls, label, profile, initialFrame,
+                    winId, pkg, safeUserId, profileType, safeCls, label, initialFrame,
                     spec[0], spec[1], spec[2], now);
             created.presentation = initialPres;
             created.independentTask = independent;
@@ -373,7 +362,6 @@ public final class CompositorEngine {
             }
             sessionsById.put(winId, created);
             layoutManager.focusWindowLocked(sessionsById.values(), created, now);
-            config.rememberProfile(pkg, profile);
             config.recordAppLaunch(pkg);
             markDirtyAndNotifyLocked();
             return winId;
@@ -669,17 +657,6 @@ public final class CompositorEngine {
                     allSurfacesNowDetached = attachedSurfaces.isEmpty();
                     markDirtyAndNotifyLocked();
                     break;
-                case BridgeProtocol.WIN_ACTION_SET_PROFILE_DESKTOP:
-                case BridgeProtocol.WIN_ACTION_SET_PROFILE_PORTRAIT:
-                case BridgeProtocol.WIN_ACTION_SET_PROFILE_RESPONSIVE:
-                case BridgeProtocol.WIN_ACTION_SET_PROFILE_TABLET: {
-                    WindowProfile nextProfile = WindowProfile.RESPONSIVE;
-                    layoutManager.applyProfileChangeLocked(ws, nextProfile, now, pendingResizes);
-                    layoutManager.focusWindowLocked(sessionsById.values(), ws, now);
-                    stateSeq.incrementAndGet();
-                    notifyDirtyAfterResize = true;
-                    break;
-                }
                 case BridgeProtocol.WIN_ACTION_TOGGLE_ORIENTATION:
                     layoutManager.applyToggleOrientationLocked(sessionsById.values(), ws, now, pendingResizes);
                     stateSeq.incrementAndGet();

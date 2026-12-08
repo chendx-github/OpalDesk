@@ -1075,7 +1075,7 @@ public final class OpalCastCompositorBridge implements RemoteStreamServer.Sessio
         String act = msg.action.toLowerCase(Locale.ROOT);
         if ("launch".equals(act) || "focus".equals(act) || "open".equals(act)) {
             if (!msg.pkg.isEmpty()) {
-                compositor.openOrFocusWindow(msg.pkg, msg.cls, msg.userId, BridgeProtocol.PROFILE_AUTO, 0, 0, 0, 0);
+                compositor.openOrFocusWindow(msg.pkg, msg.cls, msg.userId, 0, 0, 0, 0);
             }
         } else if ("close_all".equals(act)) {
             compositor.closeAllWindows(true);

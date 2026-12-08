@@ -235,7 +235,7 @@ internal fun launchSystemSettingsInDex(
     }
     val (pkg, cls) = resolved
     scope.launch(Dispatchers.IO) {
-        val winId = BridgeClient.openWindow(pkg, cls, BridgeProtocol.Profile.AUTO)
+        val winId = BridgeClient.openWindow(pkg, cls)
         if (winId <= 0) {
             withContext(Dispatchers.Main) { openFallbackDirect() }
         }

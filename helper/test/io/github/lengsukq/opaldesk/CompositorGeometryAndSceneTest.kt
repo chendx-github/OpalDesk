@@ -447,8 +447,6 @@ class CompositorGeometryAndSceneTest {
         pkg = "com.example.w$id",
         activityClass = "",
         title = "Win $id",
-        profileName = "DESKTOP",
-        profileCode = BridgeProtocol.Profile.DESKTOP,
         state = state,
         presentation = BridgeProtocol.Presentation.FLOATING,
         frame = WindowRect(100, 100, 900, 700),

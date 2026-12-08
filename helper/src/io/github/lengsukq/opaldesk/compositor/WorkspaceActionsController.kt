@@ -97,7 +97,7 @@ internal fun openNotificationAppAction(
     val cls = entry?.activityClass.orEmpty()
     AppPrefs.recordAppLaunch(ctx, pkg)
     scope.launch(Dispatchers.IO) {
-        BridgeClient.openWindow(pkg, cls, BridgeProtocol.Profile.AUTO)
+        BridgeClient.openWindow(pkg, cls)
     }
 }
 
@@ -148,7 +148,7 @@ internal fun launchOrToggleDockAppAction(
     } else {
         AppPrefs.recordAppLaunch(ctx, appKey)
         scope.launch(Dispatchers.IO) {
-            BridgeClient.openWindow(pkg, cls, BridgeProtocol.Profile.AUTO, userId = userId)
+            BridgeClient.openWindow(pkg, cls, userId = userId)
         }
     }
 }
@@ -242,7 +242,6 @@ internal fun handleWorkspaceSpotlightSelection(
                     BridgeClient.openWindow(
                         pkg,
                         entry?.activityClass.orEmpty(),
-                        BridgeProtocol.Profile.AUTO,
                         userId = userId,
                     )
                 }

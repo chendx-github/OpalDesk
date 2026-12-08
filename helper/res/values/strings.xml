@@ -796,9 +796,6 @@
     <string name="taskbar_dnd_short">DND</string>
     <string name="taskbar_drawer_search">Search apps (Tap to launch · Right-click/hold to pin)</string>
     <string name="taskbar_profile_auto">Auto</string>
-    <string name="taskbar_profile_desktop">Desktop</string>
-    <string name="taskbar_profile_portrait">Portrait</string>
-    <string name="taskbar_profile_tablet">Tablet 4:3</string>
     <string name="taskbar_tiling_title">Quick Window Tiling</string>
     <string name="taskbar_tiling_sub_count">%1$d window(s) ready to arrange</string>
     <string name="taskbar_tiling_sub_empty">Open apps to arrange in one tap</string>

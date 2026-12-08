@@ -348,13 +348,13 @@ public final class BridgeBinderService extends Binder {
             case BridgeProtocol.TX_OPEN_WINDOW: {
                 String pkg = data.readString();
                 String cls = data.readString();
-                int profileCode = data.readInt();
+                if (data.dataAvail() != 20) return false;
                 int left = data.readInt();
                 int top = data.readInt();
                 int right = data.readInt();
                 int bottom = data.readInt();
-                int userId = (data.dataAvail() >= 4) ? Math.max(0, data.readInt()) : 0;
-                int winId = compositor.openOrFocusWindow(pkg, cls, userId, profileCode, left, top, right, bottom, code == BridgeProtocol.TX_OPEN_INDEPENDENT_WINDOW);
+                int userId = Math.max(0, data.readInt());
+                int winId = compositor.openOrFocusWindow(pkg, cls, userId, left, top, right, bottom, code == BridgeProtocol.TX_OPEN_INDEPENDENT_WINDOW);
                 if (reply != null) reply.writeInt(winId);
                 return true;
             }
@@ -738,10 +738,9 @@ public final class BridgeBinderService extends Binder {
                 boolean enabled = data.readInt() != 0;
                 boolean active = data.readInt() != 0;
                 long generation = data.readLong();
-                // Retain the former compatibility field on the wire, but there is no strict mode.
-                if (data.dataAvail() >= 4) data.readInt();
-                boolean penExternal = data.dataAvail() < 4 || data.readInt() != 0;
-                boolean touchExternal = data.dataAvail() < 4 || data.readInt() != 0;
+                if (data.dataAvail() != 8) return false;
+                boolean penExternal = data.readInt() != 0;
+                boolean touchExternal = data.readInt() != 0;
                 BetaPeripheralRouter beta = this.betaPeripheralRouter;
                 long identity = Binder.clearCallingIdentity();
                 boolean ok = false;
@@ -768,7 +767,6 @@ public final class BridgeBinderService extends Binder {
                 if (reply != null) {
                     reply.writeInt(ok ? 1 : 0);
                     reply.writeString(beta != null ? beta.status() : "");
-                    reply.writeInt(beta != null && beta.isEnabled() ? 1 : 0); // legacy compatibility slot
                     reply.writeInt(beta != null && beta.isPenExternal() ? 1 : 0);
                     reply.writeInt(beta != null && beta.isTouchExternal() ? 1 : 0);
                 }
@@ -796,7 +794,6 @@ public final class BridgeBinderService extends Binder {
                     } finally {
                         Binder.restoreCallingIdentity(identity);
                     }
-                    reply.writeInt(beta != null && beta.isEnabled() ? 1 : 0); // legacy compatibility slot
                     reply.writeInt(beta != null && beta.isPenExternal() ? 1 : 0);
                     reply.writeInt(beta != null && beta.isTouchExternal() ? 1 : 0);
                 }

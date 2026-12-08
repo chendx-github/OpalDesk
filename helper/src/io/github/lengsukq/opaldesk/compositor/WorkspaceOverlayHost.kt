@@ -264,7 +264,7 @@ internal fun BoxScope.WorkspaceOverlayHost(
             stageAddMode = ui.stageRequested && ui.stage.addAppPicker,
             stageNewGroupMode = ui.stageRequested && ui.stage.newGroupPicker,
             stageDragEnabled = stageDragEnabled,
-            onLaunch = { entry, profileCode ->
+            onLaunch = { entry ->
                 val stageGroup = ui.stage.pickerTargetGroupId()?.takeIf { ui.stageRequested }
                 val assist = ui.stage.pickerSplitAssist ?: ui.stage.splitAssist
                 if (ui.stageRequested) {
@@ -274,12 +274,12 @@ internal fun BoxScope.WorkspaceOverlayHost(
                         ui.stage.splitAssist = assist
                         if (WorkspaceWindowActions.selectSplitCompanion(ui, entry.appKey, scene)) return@DexAppDrawerPopover
                     }
-                    ui.stage.catalogDrop = StageCatalogDrop(entry.appKey, stageGroup, profileCode = profileCode)
+                    ui.stage.catalogDrop = StageCatalogDrop(entry.appKey, stageGroup)
                 } else {
                     ui.showAppDrawer = false
                     AppPrefs.recordAppLaunch(ctx, entry.appKey)
                     scope.launch(Dispatchers.IO) {
-                        BridgeClient.openWindow(entry.pkg, entry.activityClass, profileCode, userId = entry.userId)
+                        BridgeClient.openWindow(entry.pkg, entry.activityClass, userId = entry.userId)
                     }
                 }
             },
