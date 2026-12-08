@@ -49,6 +49,8 @@ public final class WindowProfileStore {
     private final File appBoundsFile;
     private final File imeConfFile;
     private final File inputBindingsFile;
+    private final File appResLockFile;
+    private final File appOrientationFile;
 
     WindowProfileStore(
             Object lock,
@@ -58,7 +60,9 @@ public final class WindowProfileStore {
             File appDpisFile,
             File appBoundsFile,
             File imeConfFile,
-            File inputBindingsFile) {
+            File inputBindingsFile,
+            File appResLockFile,
+            File appOrientationFile) {
         this.lock = lock;
         this.ioLock = ioLock;
         this.profileFile = profileFile;
@@ -67,6 +71,8 @@ public final class WindowProfileStore {
         this.appBoundsFile = appBoundsFile;
         this.imeConfFile = imeConfFile;
         this.inputBindingsFile = inputBindingsFile;
+        this.appResLockFile = appResLockFile;
+        this.appOrientationFile = appOrientationFile;
     }
 
     void loadAppProfiles(Map<String, WindowProfile> appProfiles) {
@@ -194,8 +200,7 @@ public final class WindowProfileStore {
         }
     }
 
-    void loadAppWindowBounds(Map<String, SavedWindowBounds> appWindowBounds) {
-        if (!appBoundsFile.isFile()) return;
+    void loadAppWindowBounds(Map<String, SavedWindowBounds> appWindowBounds) {        if (!appBoundsFile.isFile()) return;
         synchronized (lock) {
             appWindowBounds.clear();
             try (BufferedReader br = new BufferedReader(
@@ -326,6 +331,126 @@ public final class WindowProfileStore {
                 System.err.println("OPALDESK_INPUT_BINDINGS_SAVE_WARN: " + e.getMessage());
             }
         }
+    }
+
+    /**
+     * Loads packages that opted into "locked resolution" ({@code pkg=1} lines). Any non-empty value
+     * counts as enabled so future flags can reuse the same file layout without breaking old builds.
+     */
+    void loadAppResolutionLocks(java.util.Set<String> appResolutionLocks) {
+        if (appResLockFile == null || !appResLockFile.isFile()) return;
+        synchronized (lock) {
+            appResolutionLocks.clear();
+            try (BufferedReader br = new BufferedReader(
+                    new InputStreamReader(new FileInputStream(appResLockFile), StandardCharsets.UTF_8))) {
+                String ln;
+                while ((ln = br.readLine()) != null) {
+                    int eq = ln.indexOf('=');
+                    if (eq <= 0) continue;
+                    String pkg = ln.substring(0, eq).trim();
+                    if (!PackagePolicy.isValidPackageName(pkg)) continue;
+                    String value = ln.substring(eq + 1).trim();
+                    if (!value.isEmpty() && !"0".equals(value)) appResolutionLocks.add(pkg);
+                }
+            } catch (IOException e) {
+                System.err.println("OPALDESK_APP_RES_LOCK_LOAD_WARN: " + e.getMessage());
+            }
+        }
+    }
+
+    void saveAppResolutionLocks(java.util.Set<String> appResolutionLocks) {
+        if (appResLockFile == null) return;
+        synchronized (ioLock) {
+            StringBuilder sb = new StringBuilder();
+            synchronized (lock) {
+                for (String pkg : appResolutionLocks) {
+                    if (PackagePolicy.isValidPackageName(pkg)) sb.append(pkg).append("=1\n");
+                }
+            }
+            try {
+                if (sb.length() == 0) Files.deleteIfExists(appResLockFile.toPath());
+                else AtomicFiles.writeAtomicUtf8(appResLockFile, sb.toString(), AtomicFiles.MODE_OWNER_RW);
+            } catch (IOException e) {
+                System.err.println("OPALDESK_APP_RES_LOCK_SAVE_WARN: " + e.getMessage());
+            }
+        }
+    }
+
+    void loadAppOrientationModes(Map<String, Integer> appOrientationModes) {
+        if (appOrientationFile == null || !appOrientationFile.isFile()) return;
+        synchronized (lock) {
+            appOrientationModes.clear();
+            try (BufferedReader br = new BufferedReader(
+                    new InputStreamReader(new FileInputStream(appOrientationFile), StandardCharsets.UTF_8))) {
+                String ln;
+                while ((ln = br.readLine()) != null) {
+                    int eq = ln.indexOf('=');
+                    if (eq <= 0) continue;
+                    String pkg = ln.substring(0, eq).trim();
+                    if (!PackagePolicy.isValidPackageName(pkg)) continue;
+                    try {
+                        int mode = BridgeProtocol.normalizeOrientationMode(
+                                Integer.parseInt(ln.substring(eq + 1).trim()));
+                        if (mode != BridgeProtocol.ORIENTATION_IGNORE) appOrientationModes.put(pkg, mode);
+                    } catch (NumberFormatException ignored) {
+                    }
+                }
+            } catch (IOException e) {
+                System.err.println("OPALDESK_APP_ORIENTATION_LOAD_WARN: " + e.getMessage());
+            }
+        }
+    }
+
+    void saveAppOrientationModes(Map<String, Integer> appOrientationModes) {
+        if (appOrientationFile == null) return;
+        synchronized (ioLock) {
+            StringBuilder sb = new StringBuilder();
+            synchronized (lock) {
+                for (Map.Entry<String, Integer> e : appOrientationModes.entrySet()) {
+                    if (!PackagePolicy.isValidPackageName(e.getKey()) || e.getValue() == null) continue;
+                    int mode = BridgeProtocol.normalizeOrientationMode(e.getValue());
+                    if (mode == BridgeProtocol.ORIENTATION_IGNORE) continue;
+                    sb.append(e.getKey()).append('=').append(mode).append('\n');
+                }
+            }
+            try {
+                if (sb.length() == 0) Files.deleteIfExists(appOrientationFile.toPath());
+                else AtomicFiles.writeAtomicUtf8(appOrientationFile, sb.toString(), AtomicFiles.MODE_OWNER_RW);
+            } catch (IOException e) {
+                System.err.println("OPALDESK_APP_ORIENTATION_SAVE_WARN: " + e.getMessage());
+            }
+        }
+    }
+
+    /** Parses {@code pkg=mode} lines from {@code TX_SET_APP_ORIENTATION_MODE} replace-all payloads. */
+    public static Map<String, Integer> parseAppOrientationPayload(String raw) {
+        Map<String, Integer> out = new LinkedHashMap<>();
+        if (raw == null || raw.isEmpty()) return out;
+        for (String line : raw.split("\r?\n")) {
+            int eq = line.indexOf('=');
+            if (eq <= 0) continue;
+            String pkg = line.substring(0, eq).trim();
+            if (!PackagePolicy.isValidPackageName(pkg)) continue;
+            try {
+                int mode = BridgeProtocol.normalizeOrientationMode(Integer.parseInt(line.substring(eq + 1).trim()));
+                if (mode != BridgeProtocol.ORIENTATION_IGNORE) out.put(pkg, mode);
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        return out;
+    }
+
+    /** Parses {@code pkg=1} lines from {@code TX_SET_APP_RESOLUTION_LOCK} replace-all payloads. */
+    public static java.util.Set<String> parseAppResolutionLockPayload(String raw) {
+        java.util.Set<String> out = new java.util.LinkedHashSet<>();
+        if (raw == null || raw.isEmpty()) return out;
+        for (String line : raw.split("\\r?\\n")) {
+            int eq = line.indexOf('=');
+            String pkg = (eq > 0 ? line.substring(0, eq) : line).trim();
+            if (!PackagePolicy.isValidPackageName(pkg)) continue;
+            if (eq <= 0 || !"0".equals(line.substring(eq + 1).trim())) out.add(pkg);
+        }
+        return out;
     }
 
     static String toAdvancedStateJson(

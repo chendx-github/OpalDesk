@@ -132,7 +132,15 @@ public final class BridgeProtocol {
     public static final int TX_PREPARE_WIDGET_ACTION = 65;
     public static final int TX_PREPARE_UNINSTALL = 66;
     public static final int TX_AUTOMATION_TAP = 67;
+    public static final int TX_SET_APP_RESOLUTION_LOCK = 68;
+    public static final int TX_SET_APP_ORIENTATION_MODE = 69;
     public static final int TX_SHUTDOWN = 99;
+
+    /** {@code TX_SET_APP_RESOLUTION_LOCK} / {@code TX_SET_APP_ORIENTATION_MODE} ops. */
+    public static final int APP_DISPLAY_OP_SET_ONE = 0;
+    public static final int APP_DISPLAY_OP_REPLACE_ALL = 1;
+    public static final int APP_RES_LOCK_OP_SET_ONE = APP_DISPLAY_OP_SET_ONE;
+    public static final int APP_RES_LOCK_OP_REPLACE_ALL = APP_DISPLAY_OP_REPLACE_ALL;
 
     // ---- Input Binding Capture Mode Ops (TX_INPUT_BINDING_CAPTURE) ----
     public static final int INPUT_CAPTURE_OP_STOP = 0;
@@ -206,7 +214,15 @@ public final class BridgeProtocol {
     public static final int VD_FLAGS_TRUSTED_FOCUS = 0x04449;
     /** DisplayManager.VIRTUAL_DISPLAY_FLAG_TRUSTED (1<<10): permits local IME & system input policies. */
     public static final int VD_FLAG_TRUSTED = 1 << 10;
+    /** DisplayManager.VIRTUAL_DISPLAY_FLAG_SECURE (1<<2). */
     public static final int VD_FLAG_SECURE = 0x0004;
+    /**
+     * DisplayManager.VIRTUAL_DISPLAY_FLAG_ROTATES_WITH_CONTENT (1<<7): lets the platform rotate this
+     * VirtualDisplay when the hosted app requests a landscape/portrait orientation. Without it,
+     * {@code Display.getRotation()} stays 0 forever and {@code setRequestedOrientation()} is inert.
+     * Only added for apps whose orientation mode is {@link #ORIENTATION_FOLLOW_APP}.
+     */
+    public static final int VD_FLAG_ROTATES_WITH_CONTENT = 1 << 7;
     /** DisplayManager.VIRTUAL_DISPLAY_FLAG_DESTROY_CONTENT_ON_REMOVAL (1<<8): never dump tasks onto Display 0. */
     public static final int VD_FLAG_DESTROY_CONTENT_ON_REMOVAL = 1 << 8;
     /**
@@ -215,6 +231,24 @@ public final class BridgeProtocol {
      * destroys residual tasks on VirtualDisplay removal instead of migrating them onto Display 0.
      */
     public static final int REMOVE_CONTENT_MODE_DESTROY = 2;
+
+    // ---- Per-App Orientation Semantics (TX_SET_APP_ORIENTATION_MODE) ----
+    /**
+     * Legacy default: {@code ignoreOrientationRequest(true)} and no {@code ROTATES_WITH_CONTENT}, so a
+     * portrait-locked app can never twist the desktop sideways. Unchanged pre-existing behavior.
+     */
+    public static final int ORIENTATION_IGNORE = 0;
+    /** Follow the hosted app: {@code ignoreOrientationRequest=false} + {@code ROTATES_WITH_CONTENT}. */
+    public static final int ORIENTATION_FOLLOW_APP = 1;
+    /** Pin this window's VirtualDisplay to landscape via {@code cmd window fixed-to-user-rotation/user-rotation}. */
+    public static final int ORIENTATION_LANDSCAPE = 2;
+    /** Pin this window's VirtualDisplay to portrait via {@code cmd window fixed-to-user-rotation/user-rotation}. */
+    public static final int ORIENTATION_PORTRAIT = 3;
+
+    public static int normalizeOrientationMode(int mode) {
+        return (mode == ORIENTATION_FOLLOW_APP || mode == ORIENTATION_LANDSCAPE || mode == ORIENTATION_PORTRAIT)
+                ? mode : ORIENTATION_IGNORE;
+    }
 
     // ---- Window Profiles (Per-Window Independent Resolution & DPI) ----
     public static final int PROFILE_AUTO = 0;

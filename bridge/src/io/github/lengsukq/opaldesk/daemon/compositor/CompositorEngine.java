@@ -6,6 +6,7 @@ import io.github.lengsukq.opaldesk.daemon.DisplayGeometryUtil;
 import io.github.lengsukq.opaldesk.daemon.DisplayGeometryUtil.IntRect;
 import io.github.lengsukq.opaldesk.daemon.WindowSnapGeometry;
 import io.github.lengsukq.opaldesk.daemon.ipc.BridgeProtocol;
+import io.github.lengsukq.opaldesk.daemon.platform.DisplayOrientationPolicy;
 import io.github.lengsukq.opaldesk.daemon.platform.UserProfileAppPolicy;
 
 import java.util.ArrayList;
@@ -97,6 +98,12 @@ public final class CompositorEngine {
         void onDisplayReleased(int displayId);
         void releaseSurfaceHandle(Object surface);
         default int getHostDisplayDpi() { return 0; }
+        /** Primary panel {@code [width, height]} in real pixels, or {@code null} when unknown. */
+        default int[] getHostDisplaySize() { return null; }
+        /** Pins/releases this display's direction via {@code cmd window ...}; no-op by default. */
+        default void applyDisplayOrientation(int displayId, int orientationMode) {}
+        /** Live {@code Display.getRotation()} of {@code displayId}, or {@code -1} when unknown. */
+        default int pollDisplayRotation(int displayId) { return -1; }
     }
 
     public static final long EMPTY_DISPLAY_SETTLE_MS = 900L;
@@ -200,6 +207,134 @@ public final class CompositorEngine {
         }
         flushPendingResizes(pending);
         if (changed) notifySceneDirty();
+    }
+
+    /**
+     * Re-resolves geometry for every window of {@code pkg} after its locked-resolution flag flipped.
+     * Toggling the flag rides the same atomic {@code VirtualDisplay.resize(w, h, dpi)} path as any
+     * other geometry change: never {@code release()} + re-create, which would migrate the task back
+     * onto Display 0.
+     */
+    public void reapplyAppResolutionLock(String pkg) {
+        if (pkg == null || pkg.isEmpty()) return;
+        List<CompositorLayoutManager.PendingDisplayResize> pending = new ArrayList<>();
+        boolean changed;
+        synchronized (lock) {
+            changed = layoutManager.reapplyAppResolutionLockLocked(sessionsById.values(), pkg, pending);
+            if (changed) stateSeq.incrementAndGet();
+        }
+        flushPendingResizes(pending);
+        if (changed) notifySceneDirty();
+    }
+
+    /**
+     * Re-applies a per-app orientation mode to every open window of {@code pkg}.
+     *
+     * <p>Forced direction only needs the two {@code cmd window} calls, which take effect immediately.
+     * The {@code ROTATES_WITH_CONTENT} flag is baked into the VirtualDisplay at creation time, so
+     * switching "ignore" ⇄ "follow the app" only fully applies from the next app launch — recreating a
+     * live display for it would migrate the task back to Display 0.
+     */
+    public void reapplyAppOrientationMode(String pkg) {
+        if (pkg == null || pkg.isEmpty()) return;
+        int mode = config.resolveEffectiveOrientationMode(pkg);
+        boolean changed = false;
+        List<int[]> displays = new ArrayList<>();
+        synchronized (lock) {
+            for (WindowSession ws : sessionsById.values()) {
+                if (!pkg.equals(ws.pkg)) continue;
+                if (ws.orientationMode != mode) {
+                    ws.orientationMode = mode;
+                    ws.displayRotation = 0;
+                    changed = true;
+                }
+                if (ws.displayId > 0) displays.add(new int[]{ws.windowId, ws.displayId});
+            }
+        }
+        for (int[] entry : displays) {
+            runtimeBridge.applyDisplayOrientation(entry[1], mode);
+        }
+        System.out.println("OPALDESK_APP_ORIENTATION_REAPPLIED pkg=" + pkg
+                + " mode=" + mode + " windows=" + displays.size());
+        if (changed) {
+            synchronized (lock) {
+                stateSeq.incrementAndGet();
+            }
+            notifySceneDirty();
+        }
+    }
+
+    /**
+     * Polls the platform rotation of every "follow the app" window. Independent of drawing: a static
+     * or occluded window still has to notice that the app rotated its own display.
+     */
+    public void pollDisplayRotations() {
+        List<int[]> targets = new ArrayList<>();
+        synchronized (lock) {
+            for (WindowSession ws : sessionsById.values()) {
+                if (ws.orientationMode != BridgeProtocol.ORIENTATION_FOLLOW_APP) continue;
+                if (ws.displayId <= 0) continue;
+                targets.add(new int[]{ws.windowId, ws.displayId});
+            }
+        }
+        java.util.Set<Integer> rotatedWindows = new java.util.LinkedHashSet<>();
+        for (int[] target : targets) {
+            int rotation = runtimeBridge.pollDisplayRotation(target[1]);
+            if (rotation < 0) continue;
+            synchronized (lock) {
+                WindowSession ws = sessionsById.get(target[0]);
+                if (ws == null || ws.displayRotation == rotation) continue;
+                ws.displayRotation = rotation;
+                rotatedWindows.add(ws.windowId);
+                System.out.println("OPALDESK_VD_ROTATION wid=" + ws.windowId + " pkg=" + ws.pkg
+                        + " displayId=" + ws.displayId + " rotation=" + rotation
+                        + " freeze=" + (DisplayOrientationPolicy.shouldFreezeGeometry(
+                                ws.orientationMode, rotation) ? 1 : 0));
+            }
+        }
+        boolean changed = false;
+        if (!rotatedWindows.isEmpty()) {
+            List<CompositorLayoutManager.PendingDisplayResize> pending = new ArrayList<>();
+            synchronized (lock) {
+                changed = layoutManager.reapplyRotationGeometryLocked(
+                        sessionsById.values(), rotatedWindows, pending);
+                stateSeq.incrementAndGet();
+            }
+            flushPendingResizes(pending);
+        }
+        if (changed || !rotatedWindows.isEmpty()) notifySceneDirty();
+    }
+
+    /** Re-applies orientation for every open window after a helper full-sync replaced the map. */
+    public void reapplyAllAppOrientationModes() {
+        List<String> packages = new ArrayList<>();
+        synchronized (lock) {
+            for (WindowSession ws : sessionsById.values()) {
+                if (ws.pkg != null && !ws.pkg.isEmpty() && !packages.contains(ws.pkg)) packages.add(ws.pkg);
+            }
+        }
+        for (String pkg : packages) reapplyAppOrientationMode(pkg);
+    }
+
+    /** {@code true} when at least one open window follows its app's orientation requests. */
+    public boolean hasFollowOrientationWindows() {
+        synchronized (lock) {
+            for (WindowSession ws : sessionsById.values()) {
+                if (ws.orientationMode == BridgeProtocol.ORIENTATION_FOLLOW_APP && ws.displayId > 0) return true;
+            }
+        }
+        return false;
+    }
+
+    /** Re-resolves every open window after a helper full-sync replaced the whole lock set. */
+    public void reapplyAllAppResolutionLocks() {
+        List<String> packages = new ArrayList<>();
+        synchronized (lock) {
+            for (WindowSession ws : sessionsById.values()) {
+                if (ws.pkg != null && !ws.pkg.isEmpty() && !packages.contains(ws.pkg)) packages.add(ws.pkg);
+            }
+        }
+        for (String pkg : packages) reapplyAppResolutionLock(pkg);
     }
 
     public void reapplyTargetFps(float autoFallbackFps) {
@@ -356,6 +491,8 @@ public final class CompositorEngine {
             WindowSession created = new WindowSession(
                     winId, pkg, safeUserId, profileType, safeCls, label, profile, initialFrame,
                     spec[0], spec[1], spec[2], now);
+            created.resolutionLocked = config.isAppResolutionLocked(pkg);
+            created.orientationMode = config.resolveEffectiveOrientationMode(pkg);
             created.presentation = initialPres;
             created.independentTask = independent;
             if (widgetAction) {
@@ -403,6 +540,13 @@ public final class CompositorEngine {
                     : (useCommittedGeometry && ws.contentDpi > 0 ? DisplayGeometryUtil.clampDpi(ws.contentDpi)
                     : (customDpi > 0 ? customDpi : io.github.lengsukq.opaldesk.input.DisplayTuningBounds.resolveResponsiveDpi(
                             layoutManager.responsiveWorkspaceDpiLocked(), config.resolveEffectiveWindowScalePct(ws.pkg))));
+            if (config.isAppResolutionLocked(ws.pkg)) {
+                // Locked resolution owns the VirtualDisplay spec; any host-reported size is ignored.
+                int[] lockedSpec = layoutManager.computeWindowSpecLocked(ws.frame, false, ws.profile, ws.pkg);
+                cw = lockedSpec[0];
+                ch = lockedSpec[1];
+                dpi = lockedSpec[2];
+            }
             int cfgFps = config.getTargetFps();
             float effFps = DisplayGeometryUtil.clampFps(cfgFps > 0 ? cfgFps : fps, 60f);
 
@@ -570,6 +714,12 @@ public final class CompositorEngine {
             dpi = (reqDpi > 0) ? DisplayGeometryUtil.clampDpi(reqDpi)
                     : (customDpi > 0 ? customDpi : io.github.lengsukq.opaldesk.input.DisplayTuningBounds.resolveResponsiveDpi(
                             layoutManager.responsiveWorkspaceDpiLocked(), config.resolveEffectiveWindowScalePct(ws.pkg)));
+            if (config.isAppResolutionLocked(ws.pkg)) {
+                int[] lockedSpec = layoutManager.computeWindowSpecLocked(ws.frame, false, ws.profile, ws.pkg);
+                cw = lockedSpec[0];
+                ch = lockedSpec[1];
+                dpi = lockedSpec[2];
+            }
             needResize = (cw != ws.contentWidth || ch != ws.contentHeight || dpi != ws.contentDpi);
             if (needResize || vdPool.hasUnconfirmedResize(windowId)) {
                 ws.contentWidth = cw;

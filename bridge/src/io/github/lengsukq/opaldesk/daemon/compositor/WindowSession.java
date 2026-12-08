@@ -36,6 +36,12 @@ public final class WindowSession {
     public int contentWidth;      // VirtualDisplay internal pixel width
     public int contentHeight;     // VirtualDisplay internal pixel height
     public int contentDpi;        // VirtualDisplay internal densityDpi
+    /** VirtualDisplay pixels are pinned to the profile preset (dragging only scales the client view). */
+    public boolean resolutionLocked = false;
+    /** {@code BridgeProtocol.ORIENTATION_*}: who decides this window's direction. */
+    public int orientationMode = BridgeProtocol.ORIENTATION_IGNORE;
+    /** Live {@code Display.getRotation()} of this window's VirtualDisplay (0..3). */
+    public int displayRotation = 0;
 
     public int displayId = -1;
     public String vdUniqueId = "";
@@ -148,6 +154,9 @@ public final class WindowSession {
                 .put("contentW", contentWidth)
                 .put("contentH", contentHeight)
                 .put("contentDpi", contentDpi)
+                .put("resolutionLocked", resolutionLocked)
+                .put("orientationMode", orientationMode)
+                .put("displayRotation", displayRotation)
                 .put("displayId", displayId)
                 .put("displayUniqueId", vdUniqueId)
                 .put("taskId", taskId)

@@ -1097,6 +1097,14 @@
     <string name="app_display_editor_done">完成</string>
     <string name="app_display_editor_follow_global">跟随全局</string>
     <string name="app_display_editor_custom">自定义</string>
+    <string name="app_display_editor_orientation">应用方向</string>
+    <string name="app_display_editor_orientation_ignored">桌面</string>
+    <string name="app_display_editor_orientation_follow">跟随应用</string>
+    <string name="app_display_editor_orientation_landscape">横屏</string>
+    <string name="app_display_editor_orientation_portrait">竖屏</string>
+    <string name="app_display_editor_orientation_hint">「桌面」固定方向，锁竖屏的应用不会把窗口掰横；「跟随应用」让应用自己转屏；横屏/竖屏则强制钉住。</string>
+    <string name="app_display_editor_lock_resolution">锁定分辨率</string>
+    <string name="app_display_editor_lock_resolution_hint">固定该应用的档位分辨率：拖动窗口或切全屏只缩放画面，应用不会重新排版。</string>
     <string name="app_display_editor_crop">顶部空间裁切</string>
     <string name="app_display_editor_crop_hint">拖动时实时预览顶部裁切</string>
     <string name="app_display_editor_crop_height">裁切高度</string>

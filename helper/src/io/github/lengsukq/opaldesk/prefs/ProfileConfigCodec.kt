@@ -4,6 +4,7 @@ import io.github.lengsukq.opaldesk.external.CustomResolutionPolicy
 import io.github.lengsukq.opaldesk.external.CustomResolutionSpec
 import io.github.lengsukq.opaldesk.protocol.BridgeProtocol
 import io.github.lengsukq.opaldesk.protocol.CompositorScene
+import java.util.LinkedHashSet
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -146,6 +147,28 @@ internal object ProfileConfigCodec {
             }
             append('}')
 
+            append(",\"appResolutionLocks\":[")
+            var firstL = true
+            p.appResolutionLocks.forEach { pkg ->
+                if (pkg.isNotBlank()) {
+                    if (!firstL) append(',')
+                    firstL = false
+                    append(MiniJson.quote(pkg))
+                }
+            }
+            append(']')
+
+            append(",\"appOrientationModes\":{")
+            var firstO = true
+            p.appOrientationModes.forEach { (k, v) ->
+                if (k.isNotBlank()) {
+                    if (!firstO) append(',')
+                    firstO = false
+                    append(MiniJson.quote(k)).append(':').append(v)
+                }
+            }
+            append('}')
+
             append(",\"appTopCropDps\":{")
             var firstC = true
             p.appTopCropDps.forEach { (k, v) ->
@@ -206,6 +229,24 @@ internal object ProfileConfigCodec {
                         for ((k, rawV) in dpisObj) {
                             val v = ProfileConfigStore.normalizeAppDisplayPreference((rawV as? Number)?.toInt() ?: 0)
                             if (k.isNotBlank() && v > 0) dpisMap[k] = v
+                        }
+                    }
+
+                    val lockSet = LinkedHashSet<String>()
+                    val lockArr = po.arr("appResolutionLocks")
+                    if (lockArr != null) {
+                        for (rawPkg in lockArr) {
+                            val pkg = (rawPkg as? String)?.trim().orEmpty()
+                            if (pkg.isNotEmpty()) lockSet.add(pkg)
+                        }
+                    }
+
+                    val orientationMap = LinkedHashMap<String, Int>()
+                    val orientationObj = po.obj("appOrientationModes")
+                    if (orientationObj != null) {
+                        for ((k, rawV) in orientationObj) {
+                            val mode = BridgeProtocol.Orientation.normalize((rawV as? Number)?.toInt() ?: 0)
+                            if (k.isNotBlank() && mode != BridgeProtocol.Orientation.IGNORE) orientationMap[k] = mode
                         }
                     }
 
@@ -275,6 +316,8 @@ internal object ProfileConfigCodec {
                         externalNative1To1 = native1To1,
                         boundTargets = boundTargetsList,
                         appCustomDpis = dpisMap,
+                        appResolutionLocks = lockSet,
+                        appOrientationModes = orientationMap,
                         appTopCropDps = topCropMap,
                         appWindowBounds = boundsMap,
                         savedLayout = layoutList,

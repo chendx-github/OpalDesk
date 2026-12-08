@@ -770,6 +770,16 @@ private fun BoxScope.WorkspaceUtilityModalsHost(
                 onDismiss = {
                     if (ui.editingAppDpiTarget == dpiTarget) ui.editingAppDpiTarget = null
                 },
+                resolutionLocked = working.appResolutionLocks.contains(pkg),
+                onToggleResolutionLock = { locked ->
+                    BridgeClient.setAppResolutionLockAsync(ctx, pkg, locked)
+                },
+                orientationMode = io.github.lengsukq.opaldesk.protocol.BridgeProtocol.Orientation.normalize(
+                    working.appOrientationModes[pkg] ?: io.github.lengsukq.opaldesk.protocol.BridgeProtocol.Orientation.IGNORE,
+                ),
+                onSelectOrientationMode = { mode ->
+                    BridgeClient.setAppOrientationModeAsync(ctx, pkg, mode)
+                },
                 isOpen = dpiTarget != null,
                 panelModifier = Modifier.animateEnterExit(
                     enter = fadeIn(tween(160)) + scaleIn(tween(160), initialScale = 0.98f),

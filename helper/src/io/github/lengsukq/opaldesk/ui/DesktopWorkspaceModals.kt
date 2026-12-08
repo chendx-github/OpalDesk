@@ -46,6 +46,7 @@ import io.github.lengsukq.opaldesk.R
 import io.github.lengsukq.opaldesk.compositor.AppCatalogRepository
 import io.github.lengsukq.opaldesk.compositor.InstalledAppEntry
 import io.github.lengsukq.opaldesk.prefs.ProfileConfigStore
+import io.github.lengsukq.opaldesk.protocol.BridgeProtocol
 import io.github.lengsukq.opaldesk.prefs.WorkspaceProfileConfig
 import io.github.lengsukq.opaldesk.protocol.CompositorWindow
 import kotlin.math.roundToInt
@@ -287,6 +288,10 @@ fun PerAppDpiEditorModal(
     modifier: Modifier = Modifier,
     isOpen: Boolean = true,
     panelModifier: Modifier = Modifier,
+    resolutionLocked: Boolean = false,
+    onToggleResolutionLock: (Boolean) -> Unit = {},
+    orientationMode: Int = BridgeProtocol.Orientation.IGNORE,
+    onSelectOrientationMode: (Int) -> Unit = {},
 ) {
     val scale = ProfileConfigStore.appScalePercent(currentCustomDpi, baseDpi, globalScalePercent)
     var draft by remember(pkg) { mutableStateOf<Float?>(null) }
@@ -349,6 +354,40 @@ fun PerAppDpiEditorModal(
                             fontSize = 11.sp, color = OpalPalette.TextSecondary)
                     }
                 }
+                val orientationOptions = listOf(
+                    stringResource(R.string.app_display_editor_orientation_ignored),
+                    stringResource(R.string.app_display_editor_orientation_follow),
+                    stringResource(R.string.app_display_editor_orientation_landscape),
+                    stringResource(R.string.app_display_editor_orientation_portrait),
+                )
+                val orientationCodes = listOf(
+                    BridgeProtocol.Orientation.IGNORE,
+                    BridgeProtocol.Orientation.FOLLOW_APP,
+                    BridgeProtocol.Orientation.LANDSCAPE,
+                    BridgeProtocol.Orientation.PORTRAIT,
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OpalText(stringResource(R.string.app_display_editor_orientation), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    OpalSegmentedRow(
+                        options = orientationOptions,
+                        selectedIndex = orientationCodes.indexOf(BridgeProtocol.Orientation.normalize(orientationMode)).coerceAtLeast(0),
+                        onSelect = { idx -> if (isOpen) onSelectOrientationMode(orientationCodes[idx]) },
+                        disabledIndices = if (isOpen) emptySet() else orientationCodes.indices.toSet(),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OpalText(
+                        stringResource(R.string.app_display_editor_orientation_hint),
+                        fontSize = 11.sp,
+                        color = OpalPalette.TextSecondary,
+                    )
+                }
+                OpalSwitchRow(
+                    title = stringResource(R.string.app_display_editor_lock_resolution),
+                    subtitle = stringResource(R.string.app_display_editor_lock_resolution_hint),
+                    checked = resolutionLocked,
+                    enabled = isOpen,
+                    onCheckedChange = { if (isOpen) onToggleResolutionLock(it) },
+                )
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     OpalButton(label = stringResource(R.string.app_display_editor_reset), enabled = isOpen,
                         compact = true, filled = false, onClick = { onChange(0) }, modifier = Modifier.weight(1f))

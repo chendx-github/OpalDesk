@@ -202,6 +202,45 @@ internal fun BridgeClient.setAppCustomDpiAsyncImpl(ctx: Context?, pkg: String, c
     }
 }
 
+internal fun BridgeClient.setAppResolutionLockAsyncImpl(ctx: Context?, pkg: String, locked: Boolean) {
+    bindAppContext(ctx)
+    ProfileConfigStore.setWorkingAppResolutionLock(pkg, locked)
+    ioExec.execute {
+        val svc = getService() ?: return@execute
+        transact(
+            svc,
+            BridgeProtocol.Tx.SET_APP_RESOLUTION_LOCK,
+            oneway = false,
+            writeArgs = { d ->
+                d.writeInt(BridgeProtocol.APP_DISPLAY_OP_SET_ONE)
+                d.writeString(pkg)
+                d.writeInt(if (locked) 1 else 0)
+            },
+        ) { it.readInt() }
+        refreshSceneSnapshot()
+    }
+}
+
+internal fun BridgeClient.setAppOrientationModeAsyncImpl(ctx: Context?, pkg: String, mode: Int) {
+    bindAppContext(ctx)
+    val normalized = BridgeProtocol.Orientation.normalize(mode)
+    ProfileConfigStore.setWorkingAppOrientationMode(pkg, normalized)
+    ioExec.execute {
+        val svc = getService() ?: return@execute
+        transact(
+            svc,
+            BridgeProtocol.Tx.SET_APP_ORIENTATION_MODE,
+            oneway = false,
+            writeArgs = { d ->
+                d.writeInt(BridgeProtocol.APP_DISPLAY_OP_SET_ONE)
+                d.writeString(pkg)
+                d.writeInt(normalized)
+            },
+        ) { it.readInt() }
+        refreshSceneSnapshot()
+    }
+}
+
 internal fun BridgeClient.syncProfileToDaemonAsyncImpl(
     profile: WorkspaceProfileConfig,
     onDone: (() -> Unit)?,
@@ -399,6 +438,24 @@ internal fun BridgeClient.syncProfileToDaemonSync(
         BridgeProtocol.Tx.SYNC_APP_WINDOW_BOUNDS,
         oneway = false,
         writeArgs = { d -> d.writeString(profile.formatAppBoundsForDaemon()) },
+    ) { it.readInt() }
+    transact(
+        svc,
+        BridgeProtocol.Tx.SET_APP_ORIENTATION_MODE,
+        oneway = false,
+        writeArgs = { d ->
+            d.writeInt(BridgeProtocol.APP_DISPLAY_OP_REPLACE_ALL)
+            d.writeString(profile.formatAppOrientationModesForDaemon())
+        },
+    ) { it.readInt() }
+    transact(
+        svc,
+        BridgeProtocol.Tx.SET_APP_RESOLUTION_LOCK,
+        oneway = false,
+        writeArgs = { d ->
+            d.writeInt(BridgeProtocol.APP_DISPLAY_OP_REPLACE_ALL)
+            d.writeString(profile.formatAppResolutionLocksForDaemon())
+        },
     ) { it.readInt() }
     transact(
         svc,

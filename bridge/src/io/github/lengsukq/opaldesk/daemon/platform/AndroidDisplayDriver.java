@@ -12,6 +12,7 @@ import android.view.Display;
 import android.view.Surface;
 
 import io.github.lengsukq.opaldesk.daemon.DaemonConfig.PackagePolicy;
+import io.github.lengsukq.opaldesk.daemon.DisplayGeometryUtil;
 import io.github.lengsukq.opaldesk.daemon.compositor.CompositorEngine;
 import io.github.lengsukq.opaldesk.daemon.compositor.VirtualDisplayPool;
 import io.github.lengsukq.opaldesk.daemon.input.PerDisplayInputRouter;
@@ -45,6 +46,8 @@ public final class AndroidDisplayDriver
     private final VirtualDisplayStatusBarInset statusBarInset;
     private final TaskLocalStatusInset taskLocalStatusInset;
     private final Map<Integer, Integer> ownedDisplayWidths = new ConcurrentHashMap<>();
+    /** Live VirtualDisplay handles by displayId, used to poll {@code Display.getRotation()}. */
+    private final Map<Integer, VirtualDisplay> virtualDisplaysById = new ConcurrentHashMap<>();
     private final AppOrientationCompatHelper orientationCompat;
     private final Map<Integer, Boolean> trustedByDisplayId = new ConcurrentHashMap<>();
     private volatile int desiredWindowImePolicy = BridgeProtocol.DISPLAY_IME_POLICY_FALLBACK_DISPLAY;
@@ -122,9 +125,36 @@ public final class AndroidDisplayDriver
         return "FALLBACK";
     }
 
+    private static String orientationModeName(int mode) {
+        switch (BridgeProtocol.normalizeOrientationMode(mode)) {
+            case BridgeProtocol.ORIENTATION_FOLLOW_APP: return "FOLLOW_APP";
+            case BridgeProtocol.ORIENTATION_LANDSCAPE: return "LANDSCAPE";
+            case BridgeProtocol.ORIENTATION_PORTRAIT: return "PORTRAIT";
+            default: return "IGNORE";
+        }
+    }
+
+    /**
+     * Applies {@code cmd window fixed-to-user-rotation} + {@code cmd window user-rotation} for the
+     * forced-direction modes. "Follow the app" and the legacy ignore mode issue no command at all, so
+     * the platform keeps whatever behavior it already had.
+     */
+    public void applyOrientationCommands(int displayId, int orientationMode) {
+        String[][] commands = DisplayOrientationPolicy.rotationCommands(displayId, orientationMode);
+        if (commands == null) return;
+        for (String[] argv : commands) {
+            ShellCommand.Result result = ShellCommand.runWithTimeout(argv, 2000L);
+            System.out.println("OPALDESK_DISPLAY_ORIENTATION displayId=" + displayId
+                    + " mode=" + orientationModeName(orientationMode)
+                    + " cmd=" + String.join(" ", argv)
+                    + " ok=" + (result != null && result.isSuccess()));
+        }
+    }
+
     public void shutdown() {
         taskLocalStatusInset.detachAll();
         ownedDisplayWidths.clear();
+        virtualDisplaysById.clear();
         trustedByDisplayId.clear();
         statusBarInset.detachAll();
         orientationCompat.resetAllApplied(Build.VERSION.SDK_INT);
@@ -134,7 +164,8 @@ public final class AndroidDisplayDriver
 
     @Override
     public CreatedDisplay createVirtualDisplay(
-            String name, int width, int height, int dpi, float fps, Object surfaceObj, boolean allowSecure) {
+            String name, int width, int height, int dpi, int orientationMode,
+            float fps, Object surfaceObj, boolean allowSecure) {
         if (!(surfaceObj instanceof Surface) || services.displayManager == null) return null;
         Surface surface = (Surface) surfaceObj;
         if (!surface.isValid()) return null;
@@ -173,6 +204,13 @@ public final class AndroidDisplayDriver
                         BridgeProtocol.VD_FLAGS_BASE_PUBLIC
                 };
 
+        // Only "follow the app" adds VIRTUAL_DISPLAY_FLAG_ROTATES_WITH_CONTENT so the hosted app's
+        // setRequestedOrientation() can rotate its own display; the legacy default keeps today's
+        // frozen-direction desktop behavior bit-for-bit.
+        for (int i = 0; i < candidates.length; i++) {
+            candidates[i] = DisplayOrientationPolicy.vdFlagsForMode(candidates[i], orientationMode);
+        }
+
         float vdRefreshRate = (fps > 60.5f) ? fps : 0f;
         int[] chosenFlags = new int[1];
         VirtualDisplay vd = null;
@@ -208,17 +246,22 @@ public final class AndroidDisplayDriver
                 : BridgeProtocol.DISPLAY_IME_POLICY_FALLBACK_DISPLAY;
         trustedByDisplayId.put(displayId, isTrusted);
         ownedDisplayWidths.put(displayId, width);
+        virtualDisplaysById.put(displayId, vd);
         System.out.println("OPALDESK_VD_CREATED name=" + name
                 + " displayId=" + displayId
                 + " size=" + width + "x" + height + "@" + dpi + "dpi"
                 + " flags=0x" + Integer.toHexString(chosenFlags[0])
                 + " trusted=" + isTrusted + " imePolicy=" + imePolicyName(effectiveImePolicy)
-                + " uid=" + (uniqueId != null ? uniqueId : ""));
+                + " uid=" + (uniqueId != null ? uniqueId : "")
+                + " orientation=" + orientationModeName(orientationMode));
         // Use DISPLAY_IME_POLICY_LOCAL on physical external monitors, physical keyboards, ALWAYS_LOCAL,
         // or cast bridge IME so the system IME renders natively inside the trusted OpalWin-* display;
         // use DISPLAY_IME_POLICY_FALLBACK_DISPLAY for Display 0 touch-only local DeX or explicit FALLBACK_HOST.
-        services.configureVirtualDisplayWindowing(displayId, effectiveImePolicy);
+        services.configureVirtualDisplayWindowing(
+                displayId, effectiveImePolicy,
+                DisplayOrientationPolicy.shouldIgnoreOrientationRequest(orientationMode));
         statusBarInset.attach(disp, 1);
+        applyOrientationCommands(displayId, orientationMode);
         return new CreatedDisplay(vd, displayId, uniqueId);
     }
 
@@ -357,6 +400,7 @@ public final class AndroidDisplayDriver
     @Override
     public void releaseVirtualDisplay(Object handle, int displayId) {
         ownedDisplayWidths.remove(displayId);
+        virtualDisplaysById.remove(displayId);
         taskLocalStatusInset.detach(displayId);
         trustedByDisplayId.remove(displayId);
         statusBarInset.detach(displayId);
@@ -787,6 +831,36 @@ public final class AndroidDisplayDriver
     public int getHostDisplayDpi() {
         int[] metrics = services.getPrimaryDisplayMetrics();
         return (metrics != null && metrics.length >= 3 && metrics[2] > 0) ? metrics[2] : 0;
+    }
+
+    @Override
+    public void applyDisplayOrientation(int displayId, int orientationMode) {
+        applyOrientationCommands(displayId, orientationMode);
+    }
+
+    /**
+     * Reads the live rotation of one managed VirtualDisplay. {@code DisplayInfo} is a cached read, so
+     * polling it from a timer is cheap — and necessary, because layout only runs for windows that are
+     * actually being drawn (a static or occluded window would otherwise never notice the app's
+     * rotation request and its picture would stay stretched).
+     */
+    @Override
+    public int pollDisplayRotation(int displayId) {
+        VirtualDisplay vd = virtualDisplaysById.get(displayId);
+        Display disp = (vd != null) ? vd.getDisplay() : null;
+        if (disp == null) return -1;
+        try {
+            return DisplayGeometryUtil.normalizeRotation(disp.getRotation());
+        } catch (RuntimeException ignored) {
+            return -1;
+        }
+    }
+
+    @Override
+    public int[] getHostDisplaySize() {
+        int[] metrics = services.getPrimaryDisplayMetrics();
+        if (metrics == null || metrics.length < 2 || metrics[0] <= 0 || metrics[1] <= 0) return null;
+        return new int[]{metrics[0], metrics[1]};
     }
 
     private static final class ResolvedLaunchIntent {

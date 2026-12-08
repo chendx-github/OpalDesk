@@ -225,8 +225,14 @@ fun WindowSurfaceHost(
                 container.fadeOutResizeBridge(ResizeBridgePolicy.FADE_OUT_MS)
             }
 
+            // Locked-resolution windows keep their preset pixel aspect while the frame changes, so the
+            // picture is letterboxed inside the content box instead of being stretched. Unlocked
+            // windows report null here and keep the historic fill-the-box behavior.
+            val lockedAspect = WindowContentFit.lockedAspectOrNull(
+                window.resolutionLocked, window.contentWidth, window.contentHeight,
+            )
             AndroidView(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().fitContentAspect(lockedAspect),
                 factory = { ctx ->
                     WindowSurfaceContainerView(ctx).apply {
                         surfaceContainer = this

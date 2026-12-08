@@ -134,7 +134,8 @@ public class UserProfileMultiWindowTest {
         VirtualDisplayPool pool = new VirtualDisplayPool(new VirtualDisplayPool.DisplayDriver() {
             @Override
             public VirtualDisplayPool.DisplayDriver.CreatedDisplay createVirtualDisplay(
-                    String name, int width, int height, int dpi, float fps, Object surface, boolean allowSecure) {
+                    String name, int width, int height, int dpi, int orientationMode,
+                    float fps, Object surface, boolean allowSecure) {
                 int id = nextDisplay[0]++;
                 return new VirtualDisplayPool.DisplayDriver.CreatedDisplay(new Object(), id, "vd:" + id);
             }
