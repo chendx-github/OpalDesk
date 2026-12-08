@@ -139,6 +139,37 @@ public class LockedResolutionTest {
     }
 
     @Test
+    public void unlockingAFullscreenWindowRestoresTheFullscreenBufferSpec() throws Exception {
+        DaemonConfig cfg = newConfig("unlock-fullscreen");
+        CompositorEngine engine = new CompositorEngine(
+                cfg, new VirtualDisplayPool(new RecordingDriver(), 4, false), new FakeRuntime(), null);
+        int wid = engine.openOrFocusWindow("com.example.player", "", BridgeProtocol.PROFILE_DESKTOP, 0, 0, 0, 0);
+        engine.performWindowAction(wid, BridgeProtocol.WIN_ACTION_TOGGLE_FULLSCREEN, null);
+        WindowSession fullscreen = engine.getWindowSnapshot(wid);
+        assertEquals(BridgeProtocol.PRES_FULLSCREEN, fullscreen.presentation);
+        // A fullscreen window owns the whole canvas, so its VirtualDisplay is 1:1 with it.
+        assertEquals(cfg.getCanvasWidth(), fullscreen.contentWidth);
+        assertEquals(cfg.getCanvasHeight(), fullscreen.contentHeight);
+
+        cfg.setAppResolutionLocked("com.example.player", true);
+        engine.reapplyAppResolutionLock("com.example.player");
+        WindowSession locked = engine.getWindowSnapshot(wid);
+        assertTrue(locked.resolutionLocked);
+        assertNotEquals("precondition: the preset buffer is not the fullscreen one",
+                cfg.getCanvasWidth(), locked.contentWidth);
+
+        // Unlocking must re-derive from the *fullscreen* presentation: passing a constant `false` here
+        // re-applied the floating spec (header-stripped, scale-scaled) to a fullscreen window.
+        cfg.setAppResolutionLocked("com.example.player", false);
+        engine.reapplyAppResolutionLock("com.example.player");
+        WindowSession unlocked = engine.getWindowSnapshot(wid);
+        assertFalse(unlocked.resolutionLocked);
+        assertEquals(BridgeProtocol.PRES_FULLSCREEN, unlocked.presentation);
+        assertEquals(cfg.getCanvasWidth(), unlocked.contentWidth);
+        assertEquals(cfg.getCanvasHeight(), unlocked.contentHeight);
+    }
+
+    @Test
     public void lockFlagRoundTripsThroughDisk() throws Exception {
         File conf = new File(tmpDir.getRoot(), "roundtrip.conf");
         File profiles = new File(tmpDir.getRoot(), "roundtrip-profiles.conf");

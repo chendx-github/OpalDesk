@@ -197,7 +197,11 @@ final class CompositorLayoutManager {
         boolean changed = false;
         for (WindowSession ws : sessions) {
             if (!pkg.equals(ws.pkg)) continue;
-            int[] spec = computeWindowSpecLocked(ws.frame, false, ws.profile, ws.pkg);
+            // The presentation, not a constant: unlocking a fullscreen window has to fall back to the
+            // fullscreen spec (1:1 with the canvas). Passing `false` here re-derived the *floating*
+            // spec instead, so the window shrank to a scaled buffer after every unlock.
+            boolean isFs = BridgeProtocol.PRES_FULLSCREEN.equals(ws.presentation);
+            int[] spec = computeWindowSpecLocked(ws.frame, isFs, ws.profile, ws.pkg);
             boolean lockChanged = ws.resolutionLocked != config.isAppResolutionLocked(ws.pkg);
             if (spec[0] != ws.contentWidth || spec[1] != ws.contentHeight || spec[2] != ws.contentDpi) {
                 recordDisplaySpecLocked(ws, spec, now, outResizes);
@@ -209,6 +213,7 @@ final class CompositorLayoutManager {
             System.out.println("OPALDESK_APP_RES_LOCK_REAPPLIED wid=" + ws.windowId
                     + " pkg=" + ws.pkg
                     + " lock=" + (config.isAppResolutionLocked(ws.pkg) ? 1 : 0)
+                    + " fs=" + (isFs ? 1 : 0)
                     + " buf=" + spec[0] + "x" + spec[1] + "@" + spec[2] + "dpi");
         }
         return changed;
