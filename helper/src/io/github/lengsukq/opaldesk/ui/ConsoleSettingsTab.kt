@@ -62,6 +62,7 @@ fun ConsoleEngineSettingsTab(
     val sortByUsage by AppPrefs.sortAppsByUsageFlow.collectAsState()
     val showDesktopGuideIcon by AppPrefs.showDesktopGuideIconFlow.collectAsState()
     val swapWindowHeaderButtons by AppPrefs.swapWindowHeaderButtonsFlow.collectAsState()
+    val ctrlWheelPinchEnabled by AppPrefs.ctrlWheelPinchEnabledFlow.collectAsState()
     val autoCheckUpdate by AppPrefs.autoCheckUpdateFlow.collectAsState()
     val updateState by AppUpdateManager.stateFlow.collectAsState()
     val remoteMicEnabled by AppPrefs.remoteMicEnabledFlow.collectAsState()
@@ -268,6 +269,12 @@ fun ConsoleEngineSettingsTab(
                 subtitle = stringResource(R.string.settings_swap_win_btns_sub),
                 checked = swapWindowHeaderButtons,
                 onCheckedChange = { enabled -> AppPrefs.setSwapWindowHeaderButtons(ctx, enabled) },
+            )
+            OpalSwitchRow(
+                title = stringResource(R.string.settings_ctrl_wheel_pinch_title),
+                subtitle = stringResource(R.string.settings_ctrl_wheel_pinch_sub),
+                checked = ctrlWheelPinchEnabled,
+                onCheckedChange = { enabled -> AppPrefs.setCtrlWheelPinchEnabled(ctx, enabled) },
             )
         }
 

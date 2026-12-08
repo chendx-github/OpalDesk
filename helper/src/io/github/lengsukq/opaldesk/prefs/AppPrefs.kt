@@ -81,6 +81,7 @@ object AppPrefs {
     val disabledShortcutIdsFlow: StateFlow<Set<String>> = DisplayAndInputPrefs.disabledShortcutIdsFlow
     val showDesktopGuideIconFlow: StateFlow<Boolean> = DisplayAndInputPrefs.showDesktopGuideIconFlow
     val swapWindowHeaderButtonsFlow: StateFlow<Boolean> = DisplayAndInputPrefs.swapWindowHeaderButtonsFlow
+    val ctrlWheelPinchEnabledFlow: StateFlow<Boolean> = DisplayAndInputPrefs.ctrlWheelPinchEnabledFlow
     val customResolutionPresetsFlow: StateFlow<List<CustomResolutionSpec>> = DisplayAndInputPrefs.customResolutionPresetsFlow
     val usbTetherCastEnabledFlow: StateFlow<Boolean> = CastAndCompanionPrefs.usbTetherCastEnabledFlow
     val dexImeDisplayModeFlow: StateFlow<Int> = DisplayAndInputPrefs.dexImeDisplayModeFlow
@@ -372,6 +373,12 @@ object AppPrefs {
 
     fun setSwapWindowHeaderButtons(ctx: Context?, enabled: Boolean) =
         DisplayAndInputPrefs.setSwapWindowHeaderButtons(ctx, enabled)
+
+    fun isCtrlWheelPinchEnabled(ctx: Context?): Boolean =
+        DisplayAndInputPrefs.isCtrlWheelPinchEnabled(ctx)
+
+    fun setCtrlWheelPinchEnabled(ctx: Context?, enabled: Boolean) =
+        DisplayAndInputPrefs.setCtrlWheelPinchEnabled(ctx, enabled)
 
     fun getCustomResolutionPresets(ctx: Context?): List<CustomResolutionSpec> =
         DisplayAndInputPrefs.getCustomResolutionPresets(ctx)

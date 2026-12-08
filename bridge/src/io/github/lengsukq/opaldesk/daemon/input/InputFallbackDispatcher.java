@@ -16,9 +16,24 @@ import java.lang.reflect.InvocationTargetException;
 public final class InputFallbackDispatcher {
     private static final long INJECT_WARN_COOLDOWN_MS = 3_000L;
 
+    /** {@code IInputManager.INJECT_INPUT_EVENT_MODE_ASYNC}: the default for every event. */
+    public static final int INJECT_MODE_ASYNC = 0;
+    /**
+     * {@code IInputManager.INJECT_INPUT_EVENT_MODE_WAIT_FOR_FINISH}: blocks until the target app has
+     * consumed the event. Required for multi-pointer events whose loss would desynchronize the
+     * guest's pointer set; never used for {@code ACTION_MOVE}.
+     */
+    public static final int INJECT_MODE_WAIT_FOR_FINISH = 1;
+
     public interface BackendAdapter {
         boolean isSystemInjectorAvailable();
         boolean injectViaSystem(Object ev, int displayId) throws Exception;
+
+        /** Mode-aware overload; backends that cannot honor a mode fall back to the async path. */
+        default boolean injectViaSystem(Object ev, int displayId, int injectMode) throws Exception {
+            return injectViaSystem(ev, displayId);
+        }
+
         boolean injectViaUhid(Object ev, int displayId, String vdUniqueId, int dispW, int dispH);
     }
 
@@ -80,6 +95,17 @@ public final class InputFallbackDispatcher {
             int dispW,
             int dispH,
             boolean allowAutoUhidFallback) {
+        return dispatch(ev, displayId, vdUniqueId, dispW, dispH, allowAutoUhidFallback, INJECT_MODE_ASYNC);
+    }
+
+    public boolean dispatch(
+            Object ev,
+            int displayId,
+            String vdUniqueId,
+            int dispW,
+            int dispH,
+            boolean allowAutoUhidFallback,
+            int injectMode) {
         int backend = config.getInputBackendMode();
         boolean uhidTried = false;
         if (backend == BridgeProtocol.INPUT_BACKEND_UHID
@@ -103,7 +129,7 @@ public final class InputFallbackDispatcher {
         String systemFailureReason;
         if (adapter.isSystemInjectorAvailable()) {
             try {
-                if (adapter.injectViaSystem(ev, displayId)) {
+                if (adapter.injectViaSystem(ev, displayId, injectMode)) {
                     updateInjectStatus(BridgeProtocol.INJECT_STATUS_SYSTEM);
                     return true;
                 }
