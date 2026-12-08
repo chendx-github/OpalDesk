@@ -422,6 +422,24 @@ public final class WindowProfileStore {
         }
     }
 
+    /** Parses {@code pkg=mode} lines from {@code TX_SET_APP_ORIENTATION_MODE} replace-all payloads. */
+    public static Map<String, Integer> parseAppOrientationPayload(String raw) {
+        Map<String, Integer> out = new LinkedHashMap<>();
+        if (raw == null || raw.isEmpty()) return out;
+        for (String line : raw.split("\r?\n")) {
+            int eq = line.indexOf('=');
+            if (eq <= 0) continue;
+            String pkg = line.substring(0, eq).trim();
+            if (!PackagePolicy.isValidPackageName(pkg)) continue;
+            try {
+                int mode = BridgeProtocol.normalizeOrientationMode(Integer.parseInt(line.substring(eq + 1).trim()));
+                if (mode != BridgeProtocol.ORIENTATION_IGNORE) out.put(pkg, mode);
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        return out;
+    }
+
     /** Parses {@code pkg=1} lines from {@code TX_SET_APP_RESOLUTION_LOCK} replace-all payloads. */
     public static java.util.Set<String> parseAppResolutionLockPayload(String raw) {
         java.util.Set<String> out = new java.util.LinkedHashSet<>();

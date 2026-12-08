@@ -212,7 +212,7 @@ internal fun BridgeClient.setAppResolutionLockAsyncImpl(ctx: Context?, pkg: Stri
             BridgeProtocol.Tx.SET_APP_RESOLUTION_LOCK,
             oneway = false,
             writeArgs = { d ->
-                d.writeInt(BridgeProtocol.APP_RES_LOCK_OP_SET_ONE)
+                d.writeInt(BridgeProtocol.APP_DISPLAY_OP_SET_ONE)
                 d.writeString(pkg)
                 d.writeInt(if (locked) 1 else 0)
             },
@@ -232,6 +232,7 @@ internal fun BridgeClient.setAppOrientationModeAsyncImpl(ctx: Context?, pkg: Str
             BridgeProtocol.Tx.SET_APP_ORIENTATION_MODE,
             oneway = false,
             writeArgs = { d ->
+                d.writeInt(BridgeProtocol.APP_DISPLAY_OP_SET_ONE)
                 d.writeString(pkg)
                 d.writeInt(normalized)
             },
@@ -438,25 +439,21 @@ internal fun BridgeClient.syncProfileToDaemonSync(
         oneway = false,
         writeArgs = { d -> d.writeString(profile.formatAppBoundsForDaemon()) },
     ) { it.readInt() }
-    profile.appOrientationModes.forEach { (pkg, mode) ->
-        if (pkg.isNotBlank() && BridgeProtocol.Orientation.normalize(mode) != BridgeProtocol.Orientation.IGNORE) {
-            transact(
-                svc,
-                BridgeProtocol.Tx.SET_APP_ORIENTATION_MODE,
-                oneway = false,
-                writeArgs = { d ->
-                    d.writeString(pkg)
-                    d.writeInt(BridgeProtocol.Orientation.normalize(mode))
-                },
-            ) { it.readInt() }
-        }
-    }
+    transact(
+        svc,
+        BridgeProtocol.Tx.SET_APP_ORIENTATION_MODE,
+        oneway = false,
+        writeArgs = { d ->
+            d.writeInt(BridgeProtocol.APP_DISPLAY_OP_REPLACE_ALL)
+            d.writeString(profile.formatAppOrientationModesForDaemon())
+        },
+    ) { it.readInt() }
     transact(
         svc,
         BridgeProtocol.Tx.SET_APP_RESOLUTION_LOCK,
         oneway = false,
         writeArgs = { d ->
-            d.writeInt(BridgeProtocol.APP_RES_LOCK_OP_REPLACE_ALL)
+            d.writeInt(BridgeProtocol.APP_DISPLAY_OP_REPLACE_ALL)
             d.writeString(profile.formatAppResolutionLocksForDaemon())
         },
     ) { it.readInt() }

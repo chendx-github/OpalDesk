@@ -136,9 +136,11 @@ public final class BridgeProtocol {
     public static final int TX_SET_APP_ORIENTATION_MODE = 69;
     public static final int TX_SHUTDOWN = 99;
 
-    /** {@code TX_SET_APP_RESOLUTION_LOCK} ops: toggle one package, or replace the whole set. */
-    public static final int APP_RES_LOCK_OP_SET_ONE = 0;
-    public static final int APP_RES_LOCK_OP_REPLACE_ALL = 1;
+    /** {@code TX_SET_APP_RESOLUTION_LOCK} / {@code TX_SET_APP_ORIENTATION_MODE} ops. */
+    public static final int APP_DISPLAY_OP_SET_ONE = 0;
+    public static final int APP_DISPLAY_OP_REPLACE_ALL = 1;
+    public static final int APP_RES_LOCK_OP_SET_ONE = APP_DISPLAY_OP_SET_ONE;
+    public static final int APP_RES_LOCK_OP_REPLACE_ALL = APP_DISPLAY_OP_REPLACE_ALL;
 
     // ---- Input Binding Capture Mode Ops (TX_INPUT_BINDING_CAPTURE) ----
     public static final int INPUT_CAPTURE_OP_STOP = 0;

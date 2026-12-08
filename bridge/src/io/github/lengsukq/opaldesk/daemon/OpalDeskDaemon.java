@@ -463,7 +463,9 @@ public final class OpalDeskDaemon implements Runnable {
         @Override
         public void run() {
             try {
-                if (!config.shuttingDown) compositor.pollDisplayRotations();
+                if (!config.shuttingDown && compositor.hasFollowOrientationWindows()) {
+                    compositor.pollDisplayRotations();
+                }
             } catch (Throwable t) {
                 System.err.println("OPALDESK_ROTATION_POLL_WARN: " + t.getMessage());
             }

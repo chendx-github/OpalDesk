@@ -6,6 +6,7 @@ import io.github.lengsukq.opaldesk.daemon.DisplayGeometryUtil;
 import io.github.lengsukq.opaldesk.daemon.DisplayGeometryUtil.IntRect;
 import io.github.lengsukq.opaldesk.daemon.WindowSnapGeometry;
 import io.github.lengsukq.opaldesk.daemon.ipc.BridgeProtocol;
+import io.github.lengsukq.opaldesk.daemon.platform.DisplayOrientationPolicy;
 import io.github.lengsukq.opaldesk.daemon.platform.UserProfileAppPolicy;
 
 import java.util.ArrayList;
@@ -287,8 +288,8 @@ public final class CompositorEngine {
                 rotatedWindows.add(ws.windowId);
                 System.out.println("OPALDESK_VD_ROTATION wid=" + ws.windowId + " pkg=" + ws.pkg
                         + " displayId=" + ws.displayId + " rotation=" + rotation
-                        + " freeze=" + (io.github.lengsukq.opaldesk.daemon.platform.DisplayOrientationPolicy
-                                .shouldFreezeGeometry(ws.orientationMode, rotation) ? 1 : 0));
+                        + " freeze=" + (DisplayOrientationPolicy.shouldFreezeGeometry(
+                                ws.orientationMode, rotation) ? 1 : 0));
             }
         }
         boolean changed = false;
@@ -301,8 +302,18 @@ public final class CompositorEngine {
             }
             flushPendingResizes(pending);
         }
-        if (changed) notifySceneDirty();
-        else if (!rotatedWindows.isEmpty()) notifySceneDirty();
+        if (changed || !rotatedWindows.isEmpty()) notifySceneDirty();
+    }
+
+    /** Re-applies orientation for every open window after a helper full-sync replaced the map. */
+    public void reapplyAllAppOrientationModes() {
+        List<String> packages = new ArrayList<>();
+        synchronized (lock) {
+            for (WindowSession ws : sessionsById.values()) {
+                if (ws.pkg != null && !ws.pkg.isEmpty() && !packages.contains(ws.pkg)) packages.add(ws.pkg);
+            }
+        }
+        for (String pkg : packages) reapplyAppOrientationMode(pkg);
     }
 
     /** {@code true} when at least one open window follows its app's orientation requests. */

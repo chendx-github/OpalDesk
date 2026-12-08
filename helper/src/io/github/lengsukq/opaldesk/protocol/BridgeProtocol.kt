@@ -138,9 +138,9 @@ object BridgeProtocol {
             if (mode == FOLLOW_APP || mode == LANDSCAPE || mode == PORTRAIT) mode else IGNORE
     }
 
-    /** [Tx.SET_APP_RESOLUTION_LOCK] ops: one package toggle, or replace the whole locked set. */
-    const val APP_RES_LOCK_OP_SET_ONE = 0
-    const val APP_RES_LOCK_OP_REPLACE_ALL = 1
+    /** Ops shared by [Tx.SET_APP_RESOLUTION_LOCK] and [Tx.SET_APP_ORIENTATION_MODE]. */
+    const val APP_DISPLAY_OP_SET_ONE = 0
+    const val APP_DISPLAY_OP_REPLACE_ALL = 1
 
     const val TX_GET_INPUT_BINDINGS = Tx.GET_INPUT_BINDINGS
     const val TX_SET_INPUT_BINDINGS = Tx.SET_INPUT_BINDINGS

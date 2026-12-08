@@ -818,10 +818,18 @@ public final class BridgeBinderService extends Binder {
                 return true;
             }
             case BridgeProtocol.TX_SET_APP_ORIENTATION_MODE: {
-                String pkg = data.readString();
-                int mode = BridgeProtocol.normalizeOrientationMode(data.readInt());
-                config.setAppOrientationMode(pkg, mode);
-                compositor.reapplyAppOrientationMode(pkg);
+                // op 0 = single package mode (pkg, mode); op 1 = helper full-sync replace (pkg=mode lines).
+                int op = data.readInt();
+                if (op == BridgeProtocol.APP_DISPLAY_OP_REPLACE_ALL) {
+                    String raw = data.readString();
+                    config.replaceAllAppOrientationModes(WindowProfileStore.parseAppOrientationPayload(raw));
+                    compositor.reapplyAllAppOrientationModes();
+                } else {
+                    String pkg = data.readString();
+                    int mode = BridgeProtocol.normalizeOrientationMode(data.readInt());
+                    config.setAppOrientationMode(pkg, mode);
+                    compositor.reapplyAppOrientationMode(pkg);
+                }
                 if (reply != null) reply.writeInt(1);
                 return true;
             }

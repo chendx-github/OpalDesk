@@ -39,7 +39,7 @@ public final class WindowSession {
     /** VirtualDisplay pixels are pinned to the profile preset (dragging only scales the client view). */
     public boolean resolutionLocked = false;
     /** {@code BridgeProtocol.ORIENTATION_*}: who decides this window's direction. */
-    public int orientationMode = io.github.lengsukq.opaldesk.daemon.ipc.BridgeProtocol.ORIENTATION_IGNORE;
+    public int orientationMode = BridgeProtocol.ORIENTATION_IGNORE;
     /** Live {@code Display.getRotation()} of this window's VirtualDisplay (0..3). */
     public int displayRotation = 0;
 
