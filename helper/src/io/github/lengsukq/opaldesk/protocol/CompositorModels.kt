@@ -389,6 +389,13 @@ data class CompositorWindow(
     val widgetActionPending: Boolean = false,
     /** VirtualDisplay spec is pinned to the profile preset; the window only rescales the picture. */
     val resolutionLocked: Boolean = false,
+    /** Per-app orientation mode ([BridgeProtocol.Orientation]); `FOLLOW_APP` lets the app rotate. */
+    val orientationMode: Int = BridgeProtocol.Orientation.IGNORE,
+    /**
+     * Platform rotation of this window's VirtualDisplay (`Surface.ROTATION_*`), polled by the daemon.
+     * Non-zero only while the app drives its own orientation; the display geometry stays frozen.
+     */
+    val displayRotation: Int = 0,
 ) {
     val isLive: Boolean get() = state == BridgeProtocol.WinState.LIVE && displayId > 0
     val isHibernated: Boolean get() = state == BridgeProtocol.WinState.HIBERNATED
@@ -484,6 +491,8 @@ object CompositorSceneParser {
                             displayUniqueId = o.optString("displayUniqueId", ""),
                             widgetActionPending = o.optBoolean("widgetActionPending", false),
                             resolutionLocked = o.optBoolean("resolutionLocked", false),
+                            orientationMode = BridgeProtocol.Orientation.normalize(o.optInt("orientationMode", 0)),
+                            displayRotation = o.optInt("displayRotation", 0),
                             zOrder = o.optInt("zOrder", 0),
                             focused = o.optBoolean("focused", false),
                             snapshotVersion = o.optLong("snapshotVer", 0L),

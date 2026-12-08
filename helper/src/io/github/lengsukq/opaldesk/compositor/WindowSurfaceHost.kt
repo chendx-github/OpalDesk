@@ -76,6 +76,17 @@ fun WindowSurfaceHost(
     val currentHeaderPx by rememberUpdatedState(headerHeightPx)
     val currentFocusCb by rememberUpdatedState(onTouchFocusRequested)
     val currentCropTopPx by rememberUpdatedState(cropTopDisplayPx)
+    // Presentation math for an app that rotated its own VirtualDisplay; `null` for every other
+    // orientation mode, which keeps those windows on the historic draw + pointer paths.
+    val rotationTransform = remember(
+        window.displayRotation,
+        window.orientationMode,
+        window.contentWidth,
+        window.contentHeight,
+        window.resolutionLocked,
+        cropTopDisplayPx,
+    ) { RotationTransform.forWindow(window, cropTopDisplayPx) }
+    val currentRotation by rememberUpdatedState(rotationTransform)
 
     var hibernateBitmap by remember(window.windowId) { mutableStateOf<Bitmap?>(null) }
     var hasRenderedLiveFrame by remember(window.windowId) { mutableStateOf(false) }
@@ -148,6 +159,7 @@ fun WindowSurfaceHost(
                 getCurrentWindow = { currentWin },
                 getCurrentHeaderPx = { currentHeaderPx },
                 getCurrentCropTopPx = { currentCropTopPx },
+                getCurrentRotation = { currentRotation },
                 hoverInputState = hoverInputState,
                 visualGeometry = visualGeometry,
             ),
@@ -212,7 +224,7 @@ fun WindowSurfaceHost(
                 val ch = currentWin.contentHeight.coerceAtLeast(200)
                 container.textureView.forceSyncBufferSize(cw, ch)
                 holderState.updateBufferSize(cw, ch)
-                applyTopCropTransform(container.textureView, currentCropTopPx, ch)
+                applyTopCropTransform(container.textureView, currentCropTopPx, ch, currentRotation, window.windowId)
                 val framesAtSettle = liveFrameCounter.get()
                 val deadlineMs = SystemClock.uptimeMillis() + ResizeBridgePolicy.POST_SETTLE_FRAME_WAIT_MS
                 while (liveFrameCounter.get() <= framesAtSettle && SystemClock.uptimeMillis() < deadlineMs) {
@@ -227,10 +239,15 @@ fun WindowSurfaceHost(
 
             // Locked-resolution windows keep their preset pixel aspect while the frame changes, so the
             // picture is letterboxed inside the content box instead of being stretched. Unlocked
-            // windows report null here and keep the historic fill-the-box behavior.
-            val lockedAspect = WindowContentFit.lockedAspectOrNull(
-                window.resolutionLocked, window.contentWidth, window.contentHeight,
-            )
+            // windows report null here and keep the historic fill-the-box behavior. A rotated window
+            // is letterboxed by its rotation matrix instead (same letterbox, one transform).
+            val lockedAspect = if (rotationTransform != null) {
+                null
+            } else {
+                WindowContentFit.lockedAspectOrNull(
+                    window.resolutionLocked, window.contentWidth, window.contentHeight,
+                )
+            }
             AndroidView(
                 modifier = Modifier.fillMaxSize().fitContentAspect(lockedAspect),
                 factory = { ctx ->
@@ -259,7 +276,7 @@ fun WindowSurfaceHost(
                                         val latestW = currentWin.contentWidth.coerceAtLeast(240)
                                         val latestH = currentWin.contentHeight.coerceAtLeast(200)
                                         tv.forceSyncBufferSize(latestW, latestH)
-                                        applyTopCropTransform(tv, currentCropTopPx, latestH)
+                                        applyTopCropTransform(tv, currentCropTopPx, latestH, currentRotation, currentWin.windowId)
                                     }
                                 }
                                 holderState.attachAsync(st, activeFps)
@@ -277,7 +294,7 @@ fun WindowSurfaceHost(
                                         val latestW = currentWin.contentWidth.coerceAtLeast(240)
                                         val latestH = currentWin.contentHeight.coerceAtLeast(200)
                                         tv.forceSyncBufferSize(latestW, latestH)
-                                        applyTopCropTransform(tv, currentCropTopPx, latestH)
+                                        applyTopCropTransform(tv, currentCropTopPx, latestH, currentRotation, currentWin.windowId)
                                     }
                                 }
                                 holderState.updateBufferSize(cw, ch)
@@ -338,13 +355,13 @@ fun WindowSurfaceHost(
                             }
                             forwardMotionEventToWindow(
                                 v.width, v.height, ev, currentWin, currentHeaderPx, currentCropTopPx,
-                                currentFocusCb, hoverInputState, visualGeometry,
+                                currentRotation, currentFocusCb, hoverInputState, visualGeometry,
                             )
                         }
                         tv.setOnGenericMotionListener { v, ev ->
                             handleGenericMotionForWindow(
                                 v.width, v.height, ev, currentWin, currentHeaderPx, currentCropTopPx,
-                                hoverInputState, currentFocusCb, visualGeometry,
+                                currentRotation, hoverInputState, currentFocusCb, visualGeometry,
                             )
                         }
                     }
@@ -354,7 +371,7 @@ fun WindowSurfaceHost(
                     val cw = window.contentWidth.coerceAtLeast(240)
                     val ch = window.contentHeight.coerceAtLeast(200)
                     container.textureView.syncBufferSize(cw, ch)
-                    applyTopCropTransform(container.textureView, cropTopDisplayPx, ch)
+                    applyTopCropTransform(container.textureView, cropTopDisplayPx, ch, rotationTransform, window.windowId)
                     // Draw order and touch hit-testing across overlapping AndroidViews are driven
                     // strictly by Compose Modifier.zIndex (AndroidViewsHandler.dispatchDraw is a
                     // no-op and dispatchTouchEvent returns true) plus geometric occlusion guards.
@@ -495,6 +512,7 @@ internal class FixedBufferTextureView(context: android.content.Context) : Textur
     private var targetBufferHeight: Int = 0
 
     internal var hasCustomTopCropTransform: Boolean = false
+    internal var lastAppliedRotationTurns: Int = 0
     internal var lastAppliedCropPx: Int = 0
     internal var lastAppliedCropContentH: Int = 0
     internal var lastAppliedCropViewH: Int = 0
