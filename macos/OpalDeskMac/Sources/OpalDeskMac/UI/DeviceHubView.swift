@@ -131,7 +131,7 @@ public struct DeviceHubView: View {
         .tint(OpalFluidPalette.brandBlue)
         .animation(OpalMotion.animation(OpalMotion.smooth, reduceMotion: reduceMotion), value: model.toastNotice)
         .animation(OpalMotion.animation(OpalMotion.navigation, reduceMotion: reduceMotion), value: sidebarExpanded)
-        .background(OpalFluidPalette.canvasTop)
+        .background(OpalAmbientBackdrop())
         .background(WindowChromeConfigurator(
             isImmersiveCanvas: false,
             onWindowChanged: { window in
@@ -241,8 +241,7 @@ public struct DeviceHubView: View {
         }
         .padding(9)
         .frame(width: sidebarExpanded ? Layout.expandedRailWidth : Layout.collapsedRailWidth)
-        .background(OpalFluidPalette.cardTop, in: RoundedRectangle(cornerRadius: 18))
-        .overlay { RoundedRectangle(cornerRadius: 18).strokeBorder(OpalFluidPalette.rim, lineWidth: 1) }
+        .opalGlassSurface(.floatingBar, cornerRadius: OpalRadius.panel)
         .frame(maxHeight: .infinity, alignment: .top)
     }
 
@@ -354,13 +353,15 @@ public struct DeviceHubView: View {
 
             headerStatusCapsule
 
-            Button {
-                openFileBrowserWindow()
-            } label: {
-                Label(OpalL10n.text("hub.companion.files"), systemImage: "folder.fill")
+            if activeSection != .devices || workspaceDevice == nil {
+                Button {
+                    openFileBrowserWindow()
+                } label: {
+                    Label(OpalL10n.text("hub.companion.files"), systemImage: "folder.fill")
+                }
+                .buttonStyle(OpalLiquidButtonStyle(variant: .secondary, size: .regular, isPill: true))
+                .help(OpalL10n.text("hub.tool.files_help"))
             }
-            .buttonStyle(OpalLiquidButtonStyle(variant: .prominent, size: .regular, isPill: true))
-            .help(OpalL10n.text("hub.tool.files_help"))
         }
     }
 
@@ -537,8 +538,37 @@ public struct DeviceHubView: View {
             case .tether: usbTetherSection
             case .bonjour: wirelessLANSection
             }
+            // The general Files window can point to another peer. This shortcut only
+            // opens a window bound to the verified, connected management target.
+            if let fingerprint = onlineFileTarget(for: selection) {
+                Button {
+                    openWindow(id: "device-files", value: fingerprint)
+                } label: {
+                    Label(OpalL10n.text("hub.companion.files"), systemImage: "folder")
+                }
+                .buttonStyle(OpalLiquidButtonStyle(variant: .secondary, size: .regular, isPill: true))
+            }
             standaloneHistorySectionForSelection(selection)
         }
+    }
+
+    private func onlineFileTarget(for selection: WorkspaceDeviceSelection) -> String? {
+        let online = model.backgroundDevices.filter { $0.state.isConnected }.map(\.id)
+        let matches: [String]
+        switch selection {
+        case .adb(let id):
+            guard let device = model.discovery.usbDevices.first(where: { $0.id == id }) else { return nil }
+            matches = online.filter { model.backgroundAdbForwards[$0]?.serial == device.serial }
+        case .tether(let id):
+            guard let device = model.discovery.usbTetherDevices.first(where: { $0.id == id }) else { return nil }
+            matches = online.filter { $0 == device.certFingerprint }
+        case .bonjour(let id):
+            guard let device = model.discovery.bonjourDevices.first(where: { $0.id == id }) else { return nil }
+            return DeviceHubFileDestination.bonjour(
+                prefix: device.fingerprintPrefix, known: model.fileDeviceChoices.map(\.id), online: Set(online)
+            )
+        }
+        return matches.count == 1 ? matches.first : nil
     }
 
     private var workspaceDevices: some View {
@@ -554,8 +584,7 @@ public struct DeviceHubView: View {
                 }
             }
             .padding(12)
-            .background(OpalFluidPalette.cardTop, in: RoundedRectangle(cornerRadius: 12))
-            .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(OpalFluidPalette.rim) }
+            .opalGlassSurface(.card, cornerRadius: OpalRadius.tile)
             Picker(OpalL10n.text("workspace.layout"), selection: $workspaceLayout) {
                 Text(OpalL10n.text("workspace.list")).tag("list")
                 Text(OpalL10n.text("workspace.grid")).tag("grid")

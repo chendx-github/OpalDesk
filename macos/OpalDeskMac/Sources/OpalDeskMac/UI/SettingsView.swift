@@ -6,6 +6,7 @@ enum OpalSettingsCategory: String, CaseIterable, Identifiable {
     case display
     case companion
     case devices
+    case updates
 
     var id: String { rawValue }
 
@@ -14,6 +15,7 @@ enum OpalSettingsCategory: String, CaseIterable, Identifiable {
         case .display: return OpalL10n.text("settings.cat.display")
         case .companion: return OpalL10n.text("settings.cat.companion")
         case .devices: return OpalL10n.text("settings.cat.devices")
+        case .updates: return OpalL10n.text("settings.cat.updates")
         }
     }
 
@@ -22,6 +24,7 @@ enum OpalSettingsCategory: String, CaseIterable, Identifiable {
         case .display: return "display"
         case .companion: return "iphone.radiowaves.left.and.right"
         case .devices: return "lock.shield"
+        case .updates: return "arrow.down.circle"
         }
     }
 }
@@ -65,6 +68,7 @@ struct OpalSettingsContentView: View {
             case .display: keys = ["lang.title", "settings.codec.label", "settings.fps.label", "settings.bitrate.label", "settings.display_mode.label", "settings.dpi.label", "settings.audio.toggle", "settings.hud.title"]
             case .companion: keys = ["settings.companion.toggle", "settings.notifications.toggle", "settings.otp.toggle", "settings.section.calls", "settings.section.media", "settings.section.ble", "settings.direct_open.title", "settings.section.input_engine", "settings.cmd_ctrl.title", "settings.clipboard.title", "settings.section.gestures"]
             case .devices: keys = ["settings.adb.detected_title", "settings.adb.custom_title", "settings.usb_tether.toggle", "settings.trusted.empty_title"]
+            case .updates: keys = ["settings.cat.updates"]
             }
             let haystack = ([category.title] + keys.map { OpalL10n.text($0) }).joined(separator: " ")
             return terms.allSatisfy { haystack.localizedCaseInsensitiveContains(String($0)) }
@@ -124,6 +128,7 @@ struct OpalSettingsContentView: View {
         case .display: displaySettingsSections
         case .companion: inputAndCompanionSections
         case .devices: adbAndTrustedDevicesSections
+        case .updates: CastUpdateView()
         }
     }
 

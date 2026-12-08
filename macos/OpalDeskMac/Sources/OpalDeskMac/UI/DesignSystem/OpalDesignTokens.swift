@@ -23,18 +23,18 @@ enum OpalFluidPalette {
         })
     }
 
-    static let canvasTop = adaptive(light: (242, 244, 247), dark: (17, 21, 28))
-    static let canvasBottom = adaptive(light: (242, 244, 247), dark: (17, 21, 28))
+    static let canvasTop = adaptive(light: (239, 243, 251), dark: (15, 19, 28))
+    static let canvasBottom = adaptive(light: (231, 237, 248), dark: (21, 26, 38))
 
-    static let cardTop = adaptive(light: (255, 255, 255), dark: (35, 43, 56))
-    static let cardBottom = adaptive(light: (255, 255, 255), dark: (35, 43, 56))
-    static let cardHover = adaptive(light: (233, 238, 247), dark: (48, 61, 80))
+    static let cardTop = adaptive(light: (255, 255, 255), dark: (34, 42, 56))
+    static let cardBottom = adaptive(light: (247, 250, 255), dark: (26, 33, 45))
+    static let cardHover = adaptive(light: (233, 239, 250), dark: (46, 58, 78))
 
-    static let cardItemTop = adaptive(light: (246, 248, 251), dark: (29, 36, 48))
-    static let cardItemBottom = adaptive(light: (246, 248, 251), dark: (29, 36, 48))
+    static let cardItemTop = adaptive(light: (250, 252, 255), dark: (38, 47, 62))
+    static let cardItemBottom = adaptive(light: (242, 246, 253), dark: (30, 38, 51))
 
-    static let rim = adaptive(light: (220, 225, 232), dark: (55, 65, 81))
-    static let divider = adaptive(light: (220, 225, 232), dark: (55, 65, 81))
+    static let rim = adaptive(light: (204, 215, 234), dark: (72, 86, 110))
+    static let divider = adaptive(light: (214, 222, 236), dark: (58, 70, 90))
 
     static let brandBlue = adaptive(light: (69, 107, 180), dark: (145, 172, 237))
     static let brandCyan = adaptive(light: (8, 128, 168), dark: (90, 204, 238))
@@ -53,9 +53,9 @@ enum OpalFluidPalette {
 
     static let onAccent = Color.white
 
-    static let cardShadowOpacity: Double = 0.025
-    static let cardShadowRadius: CGFloat = 8
-    static let cardShadowY: CGFloat = 2
+    static let cardShadowOpacity: Double = 0.06
+    static let cardShadowRadius: CGFloat = 14
+    static let cardShadowY: CGFloat = 4
 }
 
 // MARK: - Section Accent Environment Key
@@ -76,19 +76,19 @@ extension EnvironmentValues {
 /// Continuous squircle corner radius scale shared across all macOS OpalDesk windows, cards, and controls.
 enum OpalRadius {
     /// Immersive overlay dialogs & floating call HUD banner.
-    static let stageOverlay: CGFloat = 28
+    static let stageOverlay: CGFloat = 30
     /// Primary elevated content panels & floating sidebar rail.
-    static let panel: CGFloat = 22
+    static let panel: CGFloat = 26
     /// Floating standalone popout window outer corner radius.
-    static let popoutWindow: CGFloat = 22
+    static let popoutWindow: CGFloat = 26
     /// Nested luminous cards, sheet hero blocks, grouped settings containers.
-    static let card: CGFloat = 18
+    static let card: CGFloat = 22
     /// Interactive tiles, history cards, file grid tiles, inline callout banners.
-    static let tile: CGFloat = 14
+    static let tile: CGFloat = 18
     /// Controls, buttons, search inputs, text editors, sidebar selection pills.
-    static let control: CGFloat = 11
+    static let control: CGFloat = 14
     /// Compact thumbnails, artwork icons, small inner indicators.
-    static let thumbnail: CGFloat = 8
+    static let thumbnail: CGFloat = 10
 }
 
 /// Consistent spacing rhythm derived from a 4pt layout grid.

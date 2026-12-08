@@ -1,4 +1,5 @@
 "hub.adb.background_connect" = "Connect in background";
+"settings.cat.updates" = "Software Update";
 /* Language & Locale */
 "lang.title" = "Language";
 "lang.section" = "Language & Region";
