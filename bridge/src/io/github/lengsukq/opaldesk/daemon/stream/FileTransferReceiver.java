@@ -66,6 +66,7 @@ public final class FileTransferReceiver {
     private final boolean triggerMediaScan;
     private final Object transferLock = new Object();
     private final Map<Integer, ActiveTransfer> transfers = new HashMap<>();
+    private final ResumableUploads resumable;
 
     public FileTransferReceiver(AckListener ackListener) {
         this(ackListener, new File(DEFAULT_DOWNLOAD_DIR), new File(DEFAULT_STORAGE_ROOT),
@@ -91,10 +92,43 @@ public final class FileTransferReceiver {
         this.storageRoot = storageRoot;
         this.apkStagingDir = apkStagingDir;
         this.triggerMediaScan = triggerMediaScan;
+        this.resumable = new ResumableUploads(this.downloadDir, ackListener, triggerMediaScan);
+    }
+
+    public void setResumeOwner(String clientId) { resumable.setOwner(clientId); }
+
+    public static void initializeUploadJournal(File directory) throws IOException {
+        ResumableUploads.configureJournal(directory);
+    }
+
+    public OpalCastProtocol.FileOpResponseMsg prepareResumableUpload(OpalCastProtocol.FileOpRequestMsg request) {
+        synchronized (transferLock) {
+            try {
+                if (transfers.containsKey(request.transferId) || transfers.size() + resumable.activeCount() >= MAX_CONCURRENT_TRANSFERS)
+                    throw new IOException("Transfer ID already used or limit reached");
+                ResolvedUploadTarget resolved = resolveUploadTarget(request.path);
+                if (resolved == null || request.path.startsWith(APK_STAGE_PREFIX))
+                    throw new IOException("Rejected unsafe resumable upload path");
+                File canonicalBase = resolved.baseDir.getCanonicalFile();
+                File targetDir = resolved.subDir.isEmpty() ? canonicalBase : new File(canonicalBase, resolved.subDir);
+                FileTransferPathGuard.verifyInsideOrEqualBaseDir(canonicalBase, targetDir);
+                if (!targetDir.isDirectory() && !targetDir.mkdirs()) throw new IOException("Cannot create directory");
+                File canonicalTarget = targetDir.getCanonicalFile();
+                FileTransferPathGuard.verifyInsideOrEqualBaseDir(canonicalBase, canonicalTarget);
+                return resumable.prepare(request, canonicalTarget, resolved.fileName, triggerMediaScan && resolved.allowMediaScan);
+            } catch (IOException | RuntimeException e) {
+                return new OpalCastProtocol.FileOpResponseMsg(request.requestId, "upload_prepare", false,
+                        e.getMessage(), "", java.util.Collections.emptyList(), null, 0, "");
+            }
+        }
     }
 
     public void onSessionEnded() {
-        abortAllTransfers();
+        synchronized (transferLock) {
+            resumable.disconnect(true);
+            for (ActiveTransfer tr : transfers.values()) cleanupTransferFiles(tr);
+            transfers.clear();
+        }
     }
 
     public void handleFileTransferChunk(OpalCastProtocol.FileTransferChunkMsg msg) {
@@ -103,6 +137,7 @@ public final class FileTransferReceiver {
         int flags = msg.chunkFlags;
 
         synchronized (transferLock) {
+            if (resumable.handle(msg)) return;
             if ((flags & OpalCastProtocol.FILE_FLAG_ABORT) != 0) {
                 ActiveTransfer tr = transfers.remove(tid);
                 cleanupTransferFiles(tr);
@@ -130,6 +165,7 @@ public final class FileTransferReceiver {
 
     public void abortAllTransfers() {
         synchronized (transferLock) {
+            resumable.disconnect(false);
             Iterator<ActiveTransfer> it = transfers.values().iterator();
             while (it.hasNext()) {
                 cleanupTransferFiles(it.next());
@@ -164,7 +200,7 @@ public final class FileTransferReceiver {
         ActiveTransfer prev = transfers.remove(tid);
         cleanupTransferFiles(prev);
 
-        if (transfers.size() >= MAX_CONCURRENT_TRANSFERS) {
+        if (transfers.size() + resumable.activeCount() >= MAX_CONCURRENT_TRANSFERS) {
             sendAck(tid, OpalCastProtocol.FILE_ACK_ERR, "Too many concurrent file transfers");
             return false;
         }

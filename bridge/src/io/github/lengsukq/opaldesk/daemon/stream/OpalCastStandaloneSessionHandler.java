@@ -287,6 +287,7 @@ final class OpalCastStandaloneSessionHandler {
         s.clipboard = createSessionClipboard(sessionId, s, standalone);
         s.fileReceiver = new FileTransferReceiver((transferId, status, pathOrError) ->
                 server.sendFileTransferAck(sessionId, transferId, status, pathOrError));
+        s.fileReceiver.setResumeOwner(hello.clientId);
         s.audioRequested = hello.audioEnabled;
 
         if (!callbacks.commitSessionIfAlive(sessionId, s)) {
@@ -404,6 +405,7 @@ final class OpalCastStandaloneSessionHandler {
         }, null, true);
         comp.fileReceiver = new FileTransferReceiver((transferId, status, pathOrError) ->
                 server.sendFileTransferAck(sessionId, transferId, status, pathOrError));
+        comp.fileReceiver.setResumeOwner(hello.clientId);
         if (!callbacks.commitSessionIfAlive(sessionId, comp)) {
             closeSessionResources(comp);
             return;
@@ -638,7 +640,7 @@ final class OpalCastStandaloneSessionHandler {
             try { clip.onSessionEnded(); } catch (RuntimeException ignored) {}
         }
         if (fr != null) {
-            try { fr.abortAllTransfers(); } catch (RuntimeException ignored) {}
+            try { fr.onSessionEnded(); } catch (RuntimeException ignored) {}
         }
         try {
             releaseVirtualDisplayResources(oldVd, oldDisplayId, s.standalone, s.appPackage, !wasMirror);

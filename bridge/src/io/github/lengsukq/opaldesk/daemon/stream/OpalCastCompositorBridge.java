@@ -1132,6 +1132,13 @@ public final class OpalCastCompositorBridge implements RemoteStreamServer.Sessio
     public void onFileOpRequest(int sessionId, OpalCastProtocol.FileOpRequestMsg msg) {
         ActiveRemoteSession s = sessions.get(sessionId);
         if (s == null || s.closed || msg == null) return;
+        if ("upload_prepare".equals(msg.op)) {
+            FileTransferReceiver receiver = s.fileReceiver;
+            if (receiver != null) fileIoWorker.execute(() -> {
+                if (!s.closed) server.sendFileOpResponse(sessionId, receiver.prepareResumableUpload(msg));
+            });
+            return;
+        }
         fileIoWorker.execute(() -> fileManager.executeRequest(
                 msg,
                 resp -> server.sendFileOpResponse(sessionId, resp),

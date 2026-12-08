@@ -331,6 +331,12 @@ public final class OpalDeskDaemon implements Runnable {
             }
             io.github.lengsukq.opaldesk.daemon.util.DaemonBuildIdentity.captureAtStartup();
             io.github.lengsukq.opaldesk.daemon.util.DaemonStorage.prepare();
+            try {
+                io.github.lengsukq.opaldesk.daemon.stream.FileTransferReceiver.initializeUploadJournal(
+                    new File(io.github.lengsukq.opaldesk.daemon.util.DaemonStorage.CACHE, "upload-journal"));
+            } catch (IOException e) {
+                System.err.println("OPALCAST_UPLOAD_JOURNAL_WARN " + e.getMessage());
+            }
             DaemonLogBuffer.installSystemStreamTee();
             int restoredPrevLines = DaemonLogBuffer.loadPreviousAbnormalLogFile(
                     new File(io.github.lengsukq.opaldesk.daemon.util.DaemonStorage.PREVIOUS_LOG),

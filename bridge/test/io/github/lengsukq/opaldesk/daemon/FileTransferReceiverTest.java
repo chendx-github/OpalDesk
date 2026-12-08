@@ -34,6 +34,34 @@ public class FileTransferReceiverTest {
     }
 
     @Test
+    public void testResumableUploadLeaseAndCompletedRetry() throws Exception {
+        File dir = tmpDir.newFolder("resume_upload");
+        List<RecordedAck> acks = new ArrayList<>();
+        String token = String.format("%064x", 123);
+        String digest = "bef57ec7f53a6d40beb640a780a639c83bc29ac8a9816f1fc6c5c6dcd93c4721";
+        String descriptor = token + ":6:" + digest;
+        OpalCastProtocol.FileOpRequestMsg req = new OpalCastProtocol.FileOpRequestMsg(
+                1, "upload_prepare", "resume.txt", descriptor, 10, 0);
+        FileTransferReceiver first = new FileTransferReceiver((id, status, msg) -> acks.add(new RecordedAck(id, status, msg)), dir, false);
+        first.setResumeOwner("owner-A");
+        assertTrue(first.prepareResumableUpload(req).ok);
+        first.handleFileTransferChunk(new OpalCastProtocol.FileTransferChunkMsg(10, OpalCastProtocol.FILE_FLAG_DATA, null, -1, "abc".getBytes(StandardCharsets.UTF_8)));
+        FileTransferReceiver second = new FileTransferReceiver((id, status, msg) -> acks.add(new RecordedAck(id, status, msg)), dir, false);
+        second.setResumeOwner("owner-A");
+        assertTrue(!second.prepareResumableUpload(req).ok);
+        first.onSessionEnded();
+        second.setResumeOwner("owner-B");
+        assertTrue(!second.prepareResumableUpload(req).ok);
+        second.setResumeOwner("owner-A");
+        assertEquals(3, second.prepareResumableUpload(req).totalSize);
+        second.handleFileTransferChunk(new OpalCastProtocol.FileTransferChunkMsg(10, OpalCastProtocol.FILE_FLAG_DATA | OpalCastProtocol.FILE_FLAG_END, null, -1, "def".getBytes(StandardCharsets.UTF_8)));
+        assertEquals(OpalCastProtocol.FILE_ACK_OK, acks.get(0).status);
+        assertEquals("abcdef", new String(Files.readAllBytes(new File(acks.get(0).pathOrError).toPath()), StandardCharsets.UTF_8));
+        assertEquals("upload_complete", second.prepareResumableUpload(req).op);
+        second.onSessionEnded();
+    }
+
+    @Test
     public void testChunkedTransferSuccessDuplicateAndAbortCleanup() throws Exception {
         File downloadDir = tmpDir.newFolder("downloads");
         List<RecordedAck> acks = new ArrayList<>();
