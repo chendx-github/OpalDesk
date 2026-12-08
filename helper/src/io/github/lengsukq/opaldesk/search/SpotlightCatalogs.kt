@@ -218,7 +218,7 @@ object ConsoleSearchCatalog {
             title = "完全退出 OpalDesk",
             subtitle = "保存当前槽位并停止多窗守护进程与后台服务后彻底退出",
             badge = "退出",
-            keywords = listOf("exit", "quit", "stop", "kill", "退出", "关闭", "停止引擎", "彻底退出"),
+            keywords = listOf("exit", "quit", "stop", "kill", "退出", "关闭", "彻底退出"),
             pinyinInitials = "wqtc,tc,tz,gb",
         ),
     )
@@ -465,10 +465,47 @@ object ConsoleSearchCatalog {
             title = "引擎底层：输入路由与虚拟屏配额",
             subtitle = "切换 IInputManager / Linux /dev/uhid 解决触摸拦截、调节虚拟屏并发数",
             badge = liveState.inputBackendSummary,
-            keywords = listOf("uhid", "input", "touch", "miui", "hyperos", "xiaomi", "vd", "quota", "pool", "小米", "澎湃", "点不动", "无法点击", "触摸", "输入路由", "虚拟屏", "配额", "休眠", "底层", "停止引擎"),
+            keywords = listOf("uhid", "input", "touch", "miui", "hyperos", "xiaomi", "vd", "quota", "pool", "小米", "澎湃", "点不动", "无法点击", "触摸", "输入路由", "虚拟屏", "配额", "休眠", "底层"),
             pinyinInitials = "yqdcsrlyyxnppe,uhid,xm,pp,dbd,cm,xnp,pe",
             tabIndex = 2,
             sectionKey = ConsoleSectionKeys.ENGINE_LOWLEVEL,
+        ),
+
+
+        SpotlightItem(
+            id = "section_${ConsoleSectionKeys.LANGUAGE}",
+            category = SpotlightCategory.CONSOLE_SECTION,
+            title = "应用语言",
+            subtitle = "跟随系统，或单独为 OpalDesk 选择简体中文或英语",
+            badge = "系统设置",
+            keywords = listOf("language", "locale", "English", "中文", "英语", "语言", "跟随系统"),
+            pinyinInitials = "yy,sjyy",
+            tabIndex = 2,
+            sectionKey = ConsoleSectionKeys.LANGUAGE,
+        ),
+
+        SpotlightItem(
+            id = "section_${ConsoleSectionKeys.AUTOMATION}",
+            category = SpotlightCategory.CONSOLE_SECTION,
+            title = "MCP 自动化",
+            subtitle = "管理本机自动化服务、权限和连接信息",
+            badge = "系统设置",
+            keywords = listOf("mcp", "automation", "自动化", "开发", "调试"),
+            pinyinInitials = "zdh,mcp",
+            tabIndex = 2,
+            sectionKey = ConsoleSectionKeys.AUTOMATION,
+        ),
+
+        SpotlightItem(
+            id = "section_${ConsoleSectionKeys.MAINTENANCE}",
+            category = SpotlightCategory.CONSOLE_SECTION,
+            title = "会话维护与卸载",
+            subtitle = "关闭所有窗口、停止引擎或准备卸载 OpalDesk",
+            badge = "系统设置",
+            keywords = listOf("maintenance", "uninstall", "stop engine", "close all windows", "维护", "停止引擎", "关闭所有窗口", "卸载", "清理"),
+            pinyinInitials = "wh,xz,tzyq",
+            tabIndex = 2,
+            sectionKey = ConsoleSectionKeys.MAINTENANCE,
         ),
 
         // === Tab 3: 诊断日志 ===

@@ -50,6 +50,30 @@ class OpalSpotlightEngineTest {
     }
 
     @Test
+    fun `settings search opens its canonical section without executing maintenance actions`() {
+        val sections = ConsoleSearchCatalog.buildSectionItems()
+        for ((query, key) in mapOf(
+            "uninstall" to ConsoleSectionKeys.MAINTENANCE,
+            "停止引擎" to ConsoleSectionKeys.MAINTENANCE,
+            "English" to ConsoleSectionKeys.LANGUAGE,
+            "MCP" to ConsoleSectionKeys.AUTOMATION,
+            "UHID" to ConsoleSectionKeys.ENGINE_LOWLEVEL,
+        )) {
+            val first = OpalSpotlightEngine.search(sections, query).first().item
+            assertEquals(query, key, first.sectionKey)
+            assertEquals(2, first.tabIndex)
+        }
+    }
+
+    @Test
+    fun `host action tiles stack for narrow windows and larger type`() {
+        assertTrue(io.github.lengsukq.opaldesk.ui.stackHostActions(320f, 1f))
+        assertFalse(io.github.lengsukq.opaldesk.ui.stackHostActions(340f, 1f))
+        assertTrue(io.github.lengsukq.opaldesk.ui.stackHostActions(400f, 1.3f))
+        assertFalse(io.github.lengsukq.opaldesk.ui.stackHostActions(720f, 2f))
+    }
+
+    @Test
     fun `matches pinyin initials both from catalog metadata and built-in Chinese lookup`() {
         val consoleItems = ConsoleSearchCatalog.buildItems()
         val fblResults = OpalSpotlightEngine.search(consoleItems, "fbl")

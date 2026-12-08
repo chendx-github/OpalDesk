@@ -129,11 +129,14 @@ internal fun InterconnectShareTab(
         )
     }
 
-    if (navController != null) OpalButton(
-        label = stringResource(R.string.nav_header_plugins_title),
-        compact = true, filled = false, modifier = Modifier.fillMaxWidth(),
-        onClick = { navController.selectedTab = 4 },
-    )
+    if (navController != null) {
+        Spacer(Modifier.height(9.dp))
+        OpalButton(
+            label = stringResource(R.string.nav_header_plugins_title),
+            compact = true, filled = false, modifier = Modifier.fillMaxWidth(),
+            onClick = { navController.selectedTab = 4 },
+        )
+    }
 
     Spacer(Modifier.height(9.dp))
     TrustedPeersCollapsible(

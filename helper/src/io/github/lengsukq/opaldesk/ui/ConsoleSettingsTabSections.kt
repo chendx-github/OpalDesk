@@ -7,7 +7,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -54,9 +53,11 @@ internal fun ConsoleNotificationAndCompanionCard(
     onBumpPermTick: () -> Unit,
 ) {
     val ctx = LocalContext.current
-    MacGlassSectionCard(
-        modifier = Modifier.consoleSearchAnchor(navController, ConsoleSectionKeys.NOTIFICATIONS_COMPANION),
-        contentPadding = PaddingValues(15.dp),
+    OpalCollapsibleSectionCard(
+        title = stringResource(R.string.console_companion_title),
+        subtitle = stringResource(R.string.console_companion_summary),
+        sectionKey = ConsoleSectionKeys.NOTIFICATIONS_COMPANION,
+        controller = navController,
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -359,7 +360,6 @@ internal fun ConsoleEngineLowLevelCard(
     effectiveQuota: Int,
     inputBlocked: Boolean,
     navController: ConsoleNavigationController?,
-    onStopEngine: () -> Unit,
 ) {
     val ctx = LocalContext.current
     val backendShort = when (status.inputBackendMode) {
@@ -432,9 +432,22 @@ internal fun ConsoleEngineLowLevelCard(
                 inputBlocked = false,
             )
         }
+    }
+}
 
+@Composable
+internal fun ConsoleSessionMaintenanceCard(
+    status: DaemonStatus,
+    navController: ConsoleNavigationController?,
+    onStopEngine: () -> Unit,
+) {
+    OpalCollapsibleSectionCard(
+        title = stringResource(R.string.console_maintenance_title),
+        subtitle = stringResource(R.string.console_maintenance_summary),
+        sectionKey = ConsoleSectionKeys.MAINTENANCE,
+        controller = navController,
+    ) {
         if (status.connected) {
-            Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                 OpalButton(
                     label = stringResource(R.string.dash_hero_close_all_windows),

@@ -1,10 +1,15 @@
 package io.github.lengsukq.opaldesk.ui
 
 import android.view.Display
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -82,22 +87,33 @@ internal fun RegisteredPluginSettings(id: String, version: Long, bundled: Boolea
             finally { saving = false }
         }
     }
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (!onPhone) OpalText(text = if (isZh) "配置修改请在手机主屏完成。" else "Change settings on the phone.", fontSize = 11.sp)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(OpalShapes.control)
+            .background(OpalPalette.ChipFill)
+            .border(0.75.dp, OpalPalette.BorderHairline, OpalShapes.control)
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (!onPhone) OpalText(text = if (isZh) "配置修改请在手机主屏完成。" else "Change settings on the phone.", fontSize = 11.5.sp, color = OpalPalette.AccentAmber)
         registered.forEach { option ->
             key(option.id) {
                 if (option.kind == "HOST_PANEL") {
-                    OpalText(text = option.title(isZh), fontSize = 13.sp)
-                    if (option.description(isZh).isNotBlank()) OpalText(text = option.description(isZh),
-                        fontSize = 11.sp, color = OpalPalette.TextMuted)
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        OpalText(text = option.title(isZh), fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                        if (option.description(isZh).isNotBlank()) {
+                            OpalText(text = option.description(isZh), fontSize = 11.5.sp, color = OpalPalette.TextMuted)
+                        }
+                    }
                     val renderer = panelRenderers["$id.${option.id}"]
                     if (renderer != null) renderer(connected, isZh, values)
-                    else OpalText(text = if (isZh) "当前版本不支持此设置" else "Unsupported setting", fontSize = 11.sp)
+                    else OpalText(text = if (isZh) "当前版本不支持此设置" else "Unsupported setting", fontSize = 11.5.sp, color = OpalPalette.TextMuted)
                 } else GenericPluginOption(option, isZh, connected && onPhone && !saving) { change(option, it) }
             }
         }
-        if (saving) OpalText(text = if (isZh) "正在保存…" else "Saving…", fontSize = 11.sp)
-        if (message.isNotBlank()) OpalText(text = message, fontSize = 12.sp, color = OpalPalette.TextMuted)
+        if (saving) OpalText(text = if (isZh) "正在保存…" else "Saving…", fontSize = 11.5.sp, color = OpalPalette.AccentBlue)
+        if (message.isNotBlank()) OpalText(text = message, fontSize = 12.sp, color = OpalPalette.TextSecondary)
     }
 }
 
