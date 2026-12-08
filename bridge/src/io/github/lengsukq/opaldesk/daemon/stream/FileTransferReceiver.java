@@ -228,8 +228,7 @@ public final class FileTransferReceiver {
             File canonicalTargetDir = targetDir.getCanonicalFile();
             FileTransferPathGuard.verifyInsideOrEqualBaseDir(canonicalBase, canonicalTargetDir);
 
-            File finalFile = FileTransferPathGuard.resolveUniqueSafeFile(
-                    canonicalBase, canonicalTargetDir, resolved.fileName);
+            File finalFile = new File(canonicalTargetDir, resolved.fileName);
             File tempFile = new File(canonicalTargetDir,
                     ".opaldesk_" + Integer.toUnsignedString(tid) + "_" + System.nanoTime() + ".part");
             FileTransferPathGuard.verifyInsideBaseDir(canonicalBase, finalFile);
@@ -375,15 +374,11 @@ public final class FileTransferReceiver {
                         "Size mismatch: expected " + tr.expectedSize + ", got " + tr.writtenBytes);
                 return;
             }
-            if (!tr.tempFile.renameTo(tr.finalFile)) {
-                deleteQuietly(tr.tempFile);
-                sendAck(tid, OpalCastProtocol.FILE_ACK_ERR, "Failed to finalize file");
-                return;
-            }
+            File saved = FileTransferPathGuard.publishUnique(tr.tempFile, tr.finalFile.getName(), null);
             if (tr.shouldMediaScan) {
-                triggerMediaScanAsync(tr.finalFile);
+                triggerMediaScanAsync(saved);
             }
-            sendAck(tid, OpalCastProtocol.FILE_ACK_OK, tr.finalFile.getAbsolutePath());
+            sendAck(tid, OpalCastProtocol.FILE_ACK_OK, saved.getAbsolutePath());
         } catch (IOException | RuntimeException t) {
             cleanupTransferFiles(tr);
             System.err.println("OPALDESK_XFER_FINALIZE_ERR tid=" + tid + ": " + t.getMessage());

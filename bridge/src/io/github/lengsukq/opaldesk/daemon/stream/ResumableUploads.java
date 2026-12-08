@@ -191,6 +191,17 @@ final class ResumableUploads {
     }
     synchronized void setOwner(String id) { owner = id == null ? "" : id; }
 
+    // Called with JOBS locked. Do not expose the checkpoint until its receipt is durable.
+    private static Job newCheckpoint(String token, String owner, String name, String hash,
+            File directory, long total, boolean scan) throws IOException {
+        File part = File.createTempFile(".opalcast-resume-", ".part", directory);
+        Job job = new Job(owner, name, hash, directory, part, total, scan);
+        try { persist(token, job); }
+        catch (IOException e) { deletePart(job); throw e; }
+        JOBS.put(token, job);
+        return job;
+    }
+
     synchronized OpalCastProtocol.FileOpResponseMsg prepare(OpalCastProtocol.FileOpRequestMsg req, File targetDir, String name, boolean scan) {
         Job job = null;
         String token = "";
@@ -212,30 +223,35 @@ final class ResumableUploads {
                 job = JOBS.get(token);
                 if (job == null) {
                     if (JOBS.size() >= MAX_JOBS) JOBS.entrySet().removeIf(e -> {
-                        if (e.getValue().completedPath == null) return false;
+                        if (e.getValue().completedPath == null || e.getValue().leased) return false;
                         deleteRecord(e.getKey()); return true;
                     });
                     if (JOBS.size() >= MAX_JOBS) throw new IOException("Too many retained uploads");
-                    File part = File.createTempFile(".opalcast-resume-", ".part", canonical);
-                    job = new Job(owner, name, fields[2], canonical, part, total, scan);
-                    try { persist(token, job); JOBS.put(token, job); }
-                    catch (IOException e) { deletePart(job); throw e; }
+                    job = newCheckpoint(token, owner, name, fields[2], canonical, total, scan);
                 }
                 if (!job.owner.equals(owner) || !job.root.equals(canonical) || !job.name.equals(name)
                         || job.total != total || !job.hash.equals(fields[2]) || job.leased)
                     throw new IOException("Upload identity or lease mismatch");
-                if (job.completedPath != null) {
-                    File completed = new File(job.completedPath);
-                    if (!Files.isRegularFile(completed.toPath(), LinkOption.NOFOLLOW_LINKS)
-                            || completed.length() != total) throw new IOException("Completed upload no longer exists");
-                    job.touched = System.currentTimeMillis();
-                    persist(token, job);
-                    return response(req, "upload_complete", true, "", job.completedPath, total);
-                }
                 job.leased = true;
                 job.touched = System.currentTimeMillis();
                 claimed = true;
-                persist(token, job);
+                if (job.completedPath == null) persist(token, job);
+            }
+            if (job.completedPath != null) {
+                // A completed receipt is only reusable if the current destination still
+                // contains this upload. Check outside the global registry lock.
+                File completed = new File(job.completedPath);
+                if (Files.isRegularFile(completed.toPath(), LinkOption.NOFOLLOW_LINKS)
+                        && completed.length() == total && job.hash.equals(hashFile(completed, total))) {
+                    retire(token, job, false);
+                    return response(req, "upload_complete", true, "", job.completedPath, total);
+                }
+                // The user moved or edited the file after the ACK was lost. Restart the
+                // original request without modifying the file that now owns that name.
+                synchronized (JOBS) {
+                    job = newCheckpoint(token, owner, name, fields[2], canonical, total, scan);
+                    job.leased = true;
+                }
             }
             FileTransferPathGuard.verifyInsideBaseDir(canonical, job.part);
             if (!job.part.isFile() || Files.isSymbolicLink(job.part.toPath())) throw new IOException("Missing upload checkpoint");
@@ -286,13 +302,13 @@ final class ResumableUploads {
                 // the stored bytes as well as the bytes received on the wire.
                 if (!job.hash.equals(hashFile(job.part, job.total)))
                     throw new IOException("Stored upload SHA-256 mismatch");
-                File target = FileTransferPathGuard.resolveUniqueSafeFile(job.root, job.name);
-                synchronized (JOBS) {
-                    job.finalizingPath = target.getAbsolutePath();
-                    job.touched = System.currentTimeMillis();
-                    persist(lease.token, job);
-                }
-                Files.move(job.part.toPath(), target.toPath());
+                File target = FileTransferPathGuard.publishUnique(job.part, job.name, candidate -> {
+                    synchronized (JOBS) {
+                        job.finalizingPath = candidate.getAbsolutePath();
+                        job.touched = System.currentTimeMillis();
+                        persist(lease.token, job);
+                    }
+                });
                 leases.remove(msg.transferId);
                 synchronized (JOBS) {
                     job.completedPath = target.getAbsolutePath();
@@ -330,7 +346,7 @@ final class ResumableUploads {
         synchronized (JOBS) {
             if (delete) {
                 JOBS.remove(token, job);
-                try { deletePart(job); } catch (IOException ignored) {}
+                if (job.completedPath == null) try { deletePart(job); } catch (IOException ignored) {}
                 deleteRecord(token);
             } else {
                 job.leased = false; job.touched = System.currentTimeMillis();

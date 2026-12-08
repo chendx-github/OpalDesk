@@ -133,6 +133,34 @@ struct RemoteFileBrowserClientTests {
         #expect(!FileManager.default.fileExists(atPath: part.path))
     }
 
+    @Test("A file saved by another task during a fresh or retried download is not overwritten",
+          arguments: [false, true])
+    func keepsDestinationCreatedDuringPull(retry: Bool) async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let dest = dir.appendingPathComponent("shared.txt")
+        let part = dir.appendingPathComponent(".retry.part")
+        if retry { try Data().write(to: part) }
+        let box = OSAllocatedUnfairLock<RemoteFileBrowserClient?>(initialState: nil)
+        let client = RemoteFileBrowserClient(defaultTimeoutSeconds: 2) { frame in
+            guard let req = try? FileOpRequestPayload.decode(from: frame.payload),
+                  req.op == .pull, let id = req.transferId else { return false }
+            do { try Data("keep".utf8).write(to: dest, options: .withoutOverwriting) }
+            catch { return false }
+            box.withLock { $0 }?.handleFilePullChunk(FilePullChunkPayload(
+                transferId: UInt32(id), chunkFlags: [.start, .data, .end],
+                totalSize: 3, data: Data("new".utf8)))
+            return true
+        }
+        box.withLock { $0 = client }
+        await #expect(throws: RemoteFileBrowserError.self) {
+            _ = try await client.pullFile(remotePath: "/sdcard/shared.txt", toLocalURL: dest,
+                                          checkpointURL: part, expectedResumeSize: retry ? 3 : nil)
+        }
+        #expect(try Data(contentsOf: dest) == Data("keep".utf8))
+    }
+
     @Test("Handles remote errors, request timeout cleanup, and task cancellation")
     func errorsTimeoutsAndCancellation() async throws {
         // 1. Not connected when sender is nil or returns false

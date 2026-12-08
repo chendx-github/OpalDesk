@@ -87,6 +87,7 @@ public final class RemoteFileBrowserClient: Sendable {
         let resumable: Bool
         let resumeOffset: Int64
         let resumeTotal: Int64?
+        let mayReplaceDestination: Bool
         let onProgress: (@Sendable (RemoteFilePullProgress) -> Void)?
 
         // Protected by parent `state` lock
@@ -111,6 +112,7 @@ public final class RemoteFileBrowserClient: Sendable {
             resumable: Bool,
             resumeOffset: Int64,
             resumeTotal: Int64?,
+            mayReplaceDestination: Bool,
             onProgress: (@Sendable (RemoteFilePullProgress) -> Void)?
         ) {
             self.transferId = transferId
@@ -121,6 +123,7 @@ public final class RemoteFileBrowserClient: Sendable {
             self.resumable = resumable
             self.resumeOffset = resumeOffset
             self.resumeTotal = resumeTotal
+            self.mayReplaceDestination = mayReplaceDestination
             self.receivedBytes = resumeOffset
             self.hasCreatedPartFile = resumeOffset > 0
             self.onProgress = onProgress
@@ -278,7 +281,8 @@ public final class RemoteFileBrowserClient: Sendable {
             throw RemoteFileBrowserError.localFileError("目标路径必须是本地文件 URL")
         }
         var isDir: ObjCBool = false
-        if FileManager.default.fileExists(atPath: destinationURL.path, isDirectory: &isDir), isDir.boolValue {
+        let destinationExisted = FileManager.default.fileExists(atPath: destinationURL.path, isDirectory: &isDir)
+        if destinationExisted && isDir.boolValue {
             throw RemoteFileBrowserError.localFileError("目标路径是目录而非文件：\(destinationURL.lastPathComponent)")
         }
 
@@ -338,6 +342,7 @@ public final class RemoteFileBrowserClient: Sendable {
             resumable: checkpointURL != nil,
             resumeOffset: offset,
             resumeTotal: offset > 0 ? expectedResumeSize : nil,
+            mayReplaceDestination: destinationExisted && expectedResumeSize == nil && offset == 0,
             onProgress: onProgress
         )
 
@@ -785,13 +790,12 @@ public final class RemoteFileBrowserClient: Sendable {
                 finished.continuation = nil
                 do {
                     let fm = FileManager.default
-                    if fm.fileExists(atPath: pull.destinationURL.path) {
-                        // Never overwrite a destination created while resuming.
-                        guard pull.resumeOffset == 0 else {
-                            throw RemoteFileBrowserError.localFileError("Destination already exists")
-                        }
+                    if pull.mayReplaceDestination && fm.fileExists(atPath: pull.destinationURL.path) {
+                        // Only the explicit target already present when a fresh pull began.
                         _ = try fm.replaceItemAt(pull.destinationURL, withItemAt: pull.partURL)
                     } else {
+                        // A retry (even at offset zero), or a fresh pull to a previously
+                        // unused name, must never replace a file published by another task.
                         try fm.moveItem(at: pull.partURL, to: pull.destinationURL)
                     }
                     let finalSize = max(pull.expectedTotalSize, pull.receivedBytes)
