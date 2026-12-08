@@ -34,7 +34,14 @@ private val windowPointerDropLog = PointerDropLogger()
  * the pointer position, which is the only shape app-side zoom detectors react to. Disabled until
  * the user turns on Ctrl+wheel zoom, so a wheel keeps scrolling exactly as before.
  */
-private fun dispatchCtrlWheelPinch(win: CompositorWindow, mappedX: Float, mappedY: Float, rawV: Float): Boolean {
+private fun dispatchCtrlWheelPinch(
+    win: CompositorWindow,
+    mappedX: Float,
+    mappedY: Float,
+    rawV: Float,
+    contentWidthPx: Int,
+    contentHeightPx: Int,
+): Boolean {
     if (rawV == 0f) return false
     if (!io.github.lengsukq.opaldesk.prefs.AppPrefs.ctrlWheelPinchEnabledFlow.value) return false
     WindowSmoothScrollDispatcher.cancelWindow(win.windowId)
@@ -42,11 +49,47 @@ private fun dispatchCtrlWheelPinch(win: CompositorWindow, mappedX: Float, mapped
         windowId = win.windowId,
         mappedX = mappedX,
         mappedY = mappedY,
-        contentWidthPx = win.contentWidth.coerceAtLeast(2).toFloat(),
-        contentHeightPx = win.contentHeight.coerceAtLeast(2).toFloat(),
+        contentWidthPx = contentWidthPx.coerceAtLeast(2).toFloat(),
+        contentHeightPx = contentHeightPx.coerceAtLeast(2).toFloat(),
         notches = if (rawV > 0f) 1 else -1,
     )
     return true
+}
+
+/**
+ * Per-event pointer mapping from the window surface view pixels to VirtualDisplay pixels.
+ *
+ * <p>When [rotation] is `null` (the default orientation modes) this is byte-for-byte the historic
+ * axis mapping. When the hosted app rotated its own display it delegates to the *same*
+ * [RotationTransform] that built the texture matrix, so a pointer can never land anywhere other than
+ * the pixel drawn under it, and coordinates are expressed in the display's upright (logical) space,
+ * which is what `IInputManager` expects after a rotation.
+ */
+internal class WindowViewPointerMap(
+    private val viewW: Int,
+    private val viewH: Int,
+    private val contentWidth: Int,
+    private val contentHeight: Int,
+    private val cropTopDisplayPx: Int,
+    private val rotation: RotationTransform?,
+) {
+    private val inverse: Affine2D? = rotation?.viewToContent(viewW, viewH)
+    private val maxX: Float = (((rotation?.uprightWidth ?: contentWidth) - 1).coerceAtLeast(0)).toFloat()
+    private val maxY: Float = (((rotation?.uprightHeight ?: contentHeight) - 1).coerceAtLeast(0)).toFloat()
+
+    /** Pixels to use for anything that needs the pointer space size (e.g. pinch spacing). */
+    val pointerWidth: Int get() = rotation?.uprightWidth ?: contentWidth
+    val pointerHeight: Int get() = rotation?.uprightHeight ?: contentHeight
+
+    fun x(viewX: Float, viewY: Float): Float {
+        val map = inverse ?: return CompositorGeometry.mapViewToDisplayCoord(viewX, viewW, contentWidth)
+        return map.mapX(viewX, viewY).coerceIn(0f, maxX)
+    }
+
+    fun y(viewX: Float, viewY: Float): Float {
+        val map = inverse ?: return mapViewYToDisplayY(viewY, viewH, contentHeight, cropTopDisplayPx)
+        return map.mapY(viewX, viewY).coerceIn(0f, maxY)
+    }
 }
 
 private fun isCtrlPressed(metaState: Int): Boolean = (metaState and META_CTRL_MASK) != 0
@@ -76,6 +119,7 @@ internal fun Modifier.windowSurfaceHoverAndScrollInput(
     getCurrentWindow: () -> CompositorWindow,
     getCurrentHeaderPx: () -> Int,
     getCurrentCropTopPx: () -> Int,
+    getCurrentRotation: () -> RotationTransform?,
     hoverInputState: WindowHoverInputState,
     visualGeometry: WindowVisualGeometryRegistry?,
 ): Modifier = pointerInput(windowId, "mouse_hover_and_scroll") {
@@ -107,19 +151,21 @@ internal fun Modifier.windowSurfaceHoverAndScrollInput(
                     if (!occluded && win.isLive && win.displayId > 0 &&
                         hoverInputState.tryClaimScroll(change.uptimeMillis)) {
                         change.consume()
-                        val mappedX = CompositorGeometry.mapViewToDisplayCoord(
-                            change.position.x,
-                            size.width,
-                            win.contentWidth.coerceAtLeast(2),
+                        val pointerMap = WindowViewPointerMap(
+                            viewW = size.width,
+                            viewH = size.height,
+                            contentWidth = win.contentWidth.coerceAtLeast(2),
+                            contentHeight = win.contentHeight.coerceAtLeast(2),
+                            cropTopDisplayPx = getCurrentCropTopPx(),
+                            rotation = getCurrentRotation(),
                         )
-                        val mappedY = mapViewYToDisplayY(
-                            change.position.y,
-                            size.height,
-                            win.contentHeight.coerceAtLeast(2),
-                            getCurrentCropTopPx(),
-                        )
+                        val mappedX = pointerMap.x(change.position.x, change.position.y)
+                        val mappedY = pointerMap.y(change.position.x, change.position.y)
                         if (ev.keyboardModifiers.isCtrlPressed &&
-                            dispatchCtrlWheelPinch(win, mappedX, mappedY, vScroll)
+                            dispatchCtrlWheelPinch(
+                                win, mappedX, mappedY, vScroll,
+                                pointerMap.pointerWidth, pointerMap.pointerHeight,
+                            )
                         ) {
                             continue
                         }
@@ -158,17 +204,16 @@ internal fun Modifier.windowSurfaceHoverAndScrollInput(
                         }
                         val evtTime = change.uptimeMillis.takeIf { it > 0L } ?: SystemClock.uptimeMillis()
                         if (!occluded && hoverInputState.tryClaimHover(isStylusOrEraser, hoverAction, evtTime, nativePenRoutingEnabled())) {
-                            val mappedX = CompositorGeometry.mapViewToDisplayCoord(
-                                change.position.x,
-                                size.width,
-                                win.contentWidth.coerceAtLeast(2),
+                            val pointerMap = WindowViewPointerMap(
+                                viewW = size.width,
+                                viewH = size.height,
+                                contentWidth = win.contentWidth.coerceAtLeast(2),
+                                contentHeight = win.contentHeight.coerceAtLeast(2),
+                                cropTopDisplayPx = getCurrentCropTopPx(),
+                                rotation = getCurrentRotation(),
                             )
-                            val mappedY = mapViewYToDisplayY(
-                                change.position.y,
-                                size.height,
-                                win.contentHeight.coerceAtLeast(2),
-                                getCurrentCropTopPx(),
-                            )
+                            val mappedX = pointerMap.x(change.position.x, change.position.y)
+                            val mappedY = pointerMap.y(change.position.x, change.position.y)
                             val toolType = when (change.type) {
                                 PointerType.Eraser -> MotionEvent.TOOL_TYPE_ERASER
                                 PointerType.Stylus -> MotionEvent.TOOL_TYPE_STYLUS
@@ -219,36 +264,75 @@ internal fun isMouseMotionEvent(ev: MotionEvent): Boolean =
 private fun nativePenRoutingEnabled(): Boolean =
     io.github.lengsukq.opaldesk.input.BetaPeripheralLockClient.state.value.enabled
 
-internal fun applyTopCropTransform(view: FixedBufferTextureView, cropTopDisplayPx: Int, contentH: Int) {
+/**
+ * The only writer of `TextureView#setTransform` for a window surface.
+ *
+ * <p>[rotation] `null` is the historic top-crop path and stays untouched. When the hosted app
+ * rotated its own display the rotation is <em>composed with</em> the top crop inside one matrix
+ * ([RotationTransform.textureMatrixValues]) instead of being applied on top of it, because
+ * `setTransform` keeps a single matrix: two writers would silently drop one of the two effects.
+ */
+internal fun applyTopCropTransform(
+    view: FixedBufferTextureView,
+    cropTopDisplayPx: Int,
+    contentH: Int,
+    rotation: RotationTransform? = null,
+    windowId: Int = -1,
+) {
     val viewH = view.height
-    if (cropTopDisplayPx <= 0 || contentH <= 2 || viewH <= 0 || cropTopDisplayPx >= contentH - 2) {
-        if (view.hasCustomTopCropTransform) {
-            view.hasCustomTopCropTransform = false
-            view.lastAppliedCropPx = 0
-            view.lastAppliedCropContentH = 0
-            view.lastAppliedCropViewH = 0
-            view.setTransform(null)
+    if (rotation == null) {
+        if (cropTopDisplayPx <= 0 || contentH <= 2 || viewH <= 0 || cropTopDisplayPx >= contentH - 2) {
+            if (view.hasCustomTopCropTransform) {
+                view.hasCustomTopCropTransform = false
+                view.lastAppliedCropPx = 0
+                view.lastAppliedCropContentH = 0
+                view.lastAppliedCropViewH = 0
+                view.lastAppliedRotationTurns = 0
+                view.setTransform(null)
+            }
+            return
         }
+        if (view.hasCustomTopCropTransform &&
+            view.lastAppliedRotationTurns == 0 &&
+            view.lastAppliedCropPx == cropTopDisplayPx &&
+            view.lastAppliedCropContentH == contentH &&
+            view.lastAppliedCropViewH == viewH
+        ) {
+            return
+        }
+        val cropRatio = cropTopDisplayPx.toFloat() / contentH.toFloat()
+        val scaleY = 1f / (1f - cropRatio)
+        val matrix = Matrix().apply {
+            setScale(1f, scaleY)
+            postTranslate(0f, -cropRatio * viewH * scaleY)
+        }
+        view.hasCustomTopCropTransform = true
+        view.lastAppliedCropPx = cropTopDisplayPx
+        view.lastAppliedCropContentH = contentH
+        view.lastAppliedCropViewH = viewH
+        view.lastAppliedRotationTurns = 0
+        view.setTransform(matrix)
         return
     }
+    val viewW = view.width
+    if (viewW <= 0 || viewH <= 0) return
     if (view.hasCustomTopCropTransform &&
+        view.lastAppliedRotationTurns == rotation.displayRotation &&
         view.lastAppliedCropPx == cropTopDisplayPx &&
         view.lastAppliedCropContentH == contentH &&
         view.lastAppliedCropViewH == viewH
     ) {
         return
     }
-    val cropRatio = cropTopDisplayPx.toFloat() / contentH.toFloat()
-    val scaleY = 1f / (1f - cropRatio)
-    val matrix = Matrix().apply {
-        setScale(1f, scaleY)
-        postTranslate(0f, -cropRatio * viewH * scaleY)
-    }
+    view.setTransform(Matrix().apply { setValues(rotation.textureMatrixValues(viewW, viewH)) })
     view.hasCustomTopCropTransform = true
+    view.lastAppliedRotationTurns = rotation.displayRotation
     view.lastAppliedCropPx = cropTopDisplayPx
     view.lastAppliedCropContentH = contentH
     view.lastAppliedCropViewH = viewH
-    view.setTransform(matrix)
+    if (windowId > 0) {
+        OpalLogStore.i("Display", rotation.logLine(windowId, viewW, viewH))
+    }
 }
 
 internal fun mapViewYToDisplayY(viewY: Float, viewH: Int, contentH: Int, cropTopDisplayPx: Int): Float {
@@ -262,6 +346,7 @@ internal fun handleGenericMotionForWindow(
     win: CompositorWindow,
     headerHeightPx: Int,
     cropTopDisplayPx: Int,
+    rotation: RotationTransform?,
     hoverInputState: WindowHoverInputState,
     onFocusRequested: () -> Unit,
     visualGeometry: WindowVisualGeometryRegistry? = null,
@@ -315,12 +400,12 @@ internal fun handleGenericMotionForWindow(
             return true
         }
         return forwardMotionEventToWindow(
-            viewW, viewH, ev, win, headerHeightPx, cropTopDisplayPx, onFocusRequested, hoverInputState, visualGeometry,
+            viewW, viewH, ev, win, headerHeightPx, cropTopDisplayPx, rotation, onFocusRequested, hoverInputState, visualGeometry,
         )
     }
     if (masked == MotionEvent.ACTION_SCROLL) {
         return forwardMotionEventToWindow(
-            viewW, viewH, ev, win, headerHeightPx, cropTopDisplayPx, onFocusRequested, hoverInputState, visualGeometry,
+            viewW, viewH, ev, win, headerHeightPx, cropTopDisplayPx, rotation, onFocusRequested, hoverInputState, visualGeometry,
         )
     }
     return false
@@ -361,6 +446,7 @@ internal fun forwardMotionEventToWindow(
     win: CompositorWindow,
     headerHeightPx: Int,
     cropTopDisplayPx: Int,
+    rotation: RotationTransform?,
     onFocusRequested: () -> Unit,
     hoverInputState: WindowHoverInputState? = null,
     visualGeometry: WindowVisualGeometryRegistry? = null,
@@ -425,15 +511,20 @@ internal fun forwardMotionEventToWindow(
 
     val cw = win.contentWidth.coerceAtLeast(2)
     val ch = win.contentHeight.coerceAtLeast(2)
-    val visibleHeight = if (cropTopDisplayPx in 1 until (ch - 2)) ch - cropTopDisplayPx else ch
-    val avgScale = ((cw.toFloat() / viewW.coerceAtLeast(1).toFloat()) +
+    val pointerMap = WindowViewPointerMap(viewW, viewH, cw, ch, cropTopDisplayPx, rotation)
+    // Touch-axis scaling must follow the pointer space, which is swapped after a quarter turn.
+    val pointerW = pointerMap.pointerWidth
+    val pointerH = pointerMap.pointerHeight
+    val pointerCrop = if (rotation != null) rotation.cropTopPx else cropTopDisplayPx
+    val visibleHeight = if (pointerCrop in 1 until (pointerH - 2)) pointerH - pointerCrop else pointerH
+    val avgScale = ((pointerW.toFloat() / viewW.coerceAtLeast(1).toFloat()) +
         (visibleHeight.toFloat() / viewH.coerceAtLeast(1).toFloat())) * 0.5f
     for (i in 0 until count) {
         ids[i] = ev.getPointerId(i)
         val tt = ev.getToolType(i)
         toolTypes[i] = tt
-        xs[i] = CompositorGeometry.mapViewToDisplayCoord(ev.getX(i), viewW, cw)
-        ys[i] = mapViewYToDisplayY(ev.getY(i), viewH, ch, cropTopDisplayPx)
+        xs[i] = pointerMap.x(ev.getX(i), ev.getY(i))
+        ys[i] = pointerMap.y(ev.getX(i), ev.getY(i))
         pressures[i] = ev.getPressure(i)
         touchMajors[i] = WindowStylusInputPolicy.scaleTouchAxisForDisplay(
             ev.getTouchMajor(i), tt, masked, avgScale,
@@ -484,7 +575,11 @@ internal fun forwardMotionEventToWindow(
     if (masked == MotionEvent.ACTION_SCROLL) {
         if (hoverInputState != null && !hoverInputState.tryClaimScroll(ev.eventTime)) return true
         val rawV = ev.getAxisValue(MotionEvent.AXIS_VSCROLL)
-        if (isCtrlPressed(ev.metaState) && dispatchCtrlWheelPinch(win, xs[0], ys[0], rawV)) return true
+        if (isCtrlPressed(ev.metaState) &&
+            dispatchCtrlWheelPinch(win, xs[0], ys[0], rawV, pointerW, pointerH)
+        ) {
+            return true
+        }
         WindowSmoothScrollDispatcher.enqueue(
             windowId = win.windowId,
             mappedX = xs[0],
@@ -512,8 +607,8 @@ internal fun forwardMotionEventToWindow(
         for (frame in 0 until historyCount) for (i in 0 until count) {
             val pos = historyStart + frame
             val base = (frame * count + i) * 6
-            samples[base] = CompositorGeometry.mapViewToDisplayCoord(ev.getHistoricalX(i, pos), viewW, cw)
-            samples[base + 1] = mapViewYToDisplayY(ev.getHistoricalY(i, pos), viewH, ch, cropTopDisplayPx)
+            samples[base] = pointerMap.x(ev.getHistoricalX(i, pos), ev.getHistoricalY(i, pos))
+            samples[base + 1] = pointerMap.y(ev.getHistoricalX(i, pos), ev.getHistoricalY(i, pos))
             samples[base + 2] = ev.getHistoricalPressure(i, pos)
             samples[base + 3] = ev.getHistoricalOrientation(i, pos)
             samples[base + 4] = ev.getHistoricalAxisValue(MotionEvent.AXIS_TILT, i, pos)
