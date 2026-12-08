@@ -36,6 +36,8 @@ public final class WindowSession {
     public int contentWidth;      // VirtualDisplay internal pixel width
     public int contentHeight;     // VirtualDisplay internal pixel height
     public int contentDpi;        // VirtualDisplay internal densityDpi
+    /** VirtualDisplay pixels are pinned to the profile preset (dragging only scales the client view). */
+    public boolean resolutionLocked = false;
 
     public int displayId = -1;
     public String vdUniqueId = "";
@@ -148,6 +150,7 @@ public final class WindowSession {
                 .put("contentW", contentWidth)
                 .put("contentH", contentHeight)
                 .put("contentDpi", contentDpi)
+                .put("resolutionLocked", resolutionLocked)
                 .put("displayId", displayId)
                 .put("displayUniqueId", vdUniqueId)
                 .put("taskId", taskId)

@@ -789,6 +789,13 @@ public final class AndroidDisplayDriver
         return (metrics != null && metrics.length >= 3 && metrics[2] > 0) ? metrics[2] : 0;
     }
 
+    @Override
+    public int[] getHostDisplaySize() {
+        int[] metrics = services.getPrimaryDisplayMetrics();
+        if (metrics == null || metrics.length < 2 || metrics[0] <= 0 || metrics[1] <= 0) return null;
+        return new int[]{metrics[0], metrics[1]};
+    }
+
     private static final class ResolvedLaunchIntent {
         final Intent intent;
         final boolean isExplicitSubActivity;

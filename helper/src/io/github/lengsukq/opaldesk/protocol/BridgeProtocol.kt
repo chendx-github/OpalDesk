@@ -122,8 +122,13 @@ object BridgeProtocol {
         const val PREPARE_WIDGET_ACTION = 65
         const val PREPARE_UNINSTALL = 66
         const val AUTOMATION_TAP = 67
+        const val SET_APP_RESOLUTION_LOCK = 68
         const val SHUTDOWN = 99
     }
+
+    /** [Tx.SET_APP_RESOLUTION_LOCK] ops: one package toggle, or replace the whole locked set. */
+    const val APP_RES_LOCK_OP_SET_ONE = 0
+    const val APP_RES_LOCK_OP_REPLACE_ALL = 1
 
     const val TX_GET_INPUT_BINDINGS = Tx.GET_INPUT_BINDINGS
     const val TX_SET_INPUT_BINDINGS = Tx.SET_INPUT_BINDINGS

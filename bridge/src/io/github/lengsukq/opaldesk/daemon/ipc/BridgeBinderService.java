@@ -800,6 +800,23 @@ public final class BridgeBinderService extends Binder {
                 if (reply != null) reply.writeInt(1);
                 return true;
             }
+            case BridgeProtocol.TX_SET_APP_RESOLUTION_LOCK: {
+                // op 0 = single package toggle (pkg, locked); op 1 = helper full-sync replace (pkg=1 lines).
+                int op = data.readInt();
+                if (op == BridgeProtocol.APP_RES_LOCK_OP_REPLACE_ALL) {
+                    String raw = data.readString();
+                    config.replaceAllAppResolutionLocks(
+                            WindowProfileStore.parseAppResolutionLockPayload(raw));
+                    compositor.reapplyAllAppResolutionLocks();
+                } else {
+                    String pkg = data.readString();
+                    boolean locked = data.readInt() != 0;
+                    config.setAppResolutionLocked(pkg, locked);
+                    compositor.reapplyAppResolutionLock(pkg);
+                }
+                if (reply != null) reply.writeInt(1);
+                return true;
+            }
             case BridgeProtocol.TX_GET_ADVANCED_CONFIG_STATE: {
                 if (reply != null) reply.writeString(config.toAdvancedStateJson());
                 return true;

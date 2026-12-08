@@ -770,6 +770,10 @@ private fun BoxScope.WorkspaceUtilityModalsHost(
                 onDismiss = {
                     if (ui.editingAppDpiTarget == dpiTarget) ui.editingAppDpiTarget = null
                 },
+                resolutionLocked = working.appResolutionLocks.contains(pkg),
+                onToggleResolutionLock = { locked ->
+                    BridgeClient.setAppResolutionLockAsync(ctx, pkg, locked)
+                },
                 isOpen = dpiTarget != null,
                 panelModifier = Modifier.animateEnterExit(
                     enter = fadeIn(tween(160)) + scaleIn(tween(160), initialScale = 0.98f),

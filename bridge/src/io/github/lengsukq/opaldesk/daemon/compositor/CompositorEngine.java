@@ -97,6 +97,8 @@ public final class CompositorEngine {
         void onDisplayReleased(int displayId);
         void releaseSurfaceHandle(Object surface);
         default int getHostDisplayDpi() { return 0; }
+        /** Primary panel {@code [width, height]} in real pixels, or {@code null} when unknown. */
+        default int[] getHostDisplaySize() { return null; }
     }
 
     public static final long EMPTY_DISPLAY_SETTLE_MS = 900L;
@@ -200,6 +202,35 @@ public final class CompositorEngine {
         }
         flushPendingResizes(pending);
         if (changed) notifySceneDirty();
+    }
+
+    /**
+     * Re-resolves geometry for every window of {@code pkg} after its locked-resolution flag flipped.
+     * Toggling the flag rides the same atomic {@code VirtualDisplay.resize(w, h, dpi)} path as any
+     * other geometry change: never {@code release()} + re-create, which would migrate the task back
+     * onto Display 0.
+     */
+    public void reapplyAppResolutionLock(String pkg) {
+        if (pkg == null || pkg.isEmpty()) return;
+        List<CompositorLayoutManager.PendingDisplayResize> pending = new ArrayList<>();
+        boolean changed;
+        synchronized (lock) {
+            changed = layoutManager.reapplyAppResolutionLockLocked(sessionsById.values(), pkg, pending);
+            if (changed) stateSeq.incrementAndGet();
+        }
+        flushPendingResizes(pending);
+        if (changed) notifySceneDirty();
+    }
+
+    /** Re-resolves every open window after a helper full-sync replaced the whole lock set. */
+    public void reapplyAllAppResolutionLocks() {
+        List<String> packages = new ArrayList<>();
+        synchronized (lock) {
+            for (WindowSession ws : sessionsById.values()) {
+                if (ws.pkg != null && !ws.pkg.isEmpty() && !packages.contains(ws.pkg)) packages.add(ws.pkg);
+            }
+        }
+        for (String pkg : packages) reapplyAppResolutionLock(pkg);
     }
 
     public void reapplyTargetFps(float autoFallbackFps) {
@@ -356,6 +387,7 @@ public final class CompositorEngine {
             WindowSession created = new WindowSession(
                     winId, pkg, safeUserId, profileType, safeCls, label, profile, initialFrame,
                     spec[0], spec[1], spec[2], now);
+            created.resolutionLocked = config.isAppResolutionLocked(pkg);
             created.presentation = initialPres;
             created.independentTask = independent;
             if (widgetAction) {
@@ -403,6 +435,13 @@ public final class CompositorEngine {
                     : (useCommittedGeometry && ws.contentDpi > 0 ? DisplayGeometryUtil.clampDpi(ws.contentDpi)
                     : (customDpi > 0 ? customDpi : io.github.lengsukq.opaldesk.input.DisplayTuningBounds.resolveResponsiveDpi(
                             layoutManager.responsiveWorkspaceDpiLocked(), config.resolveEffectiveWindowScalePct(ws.pkg))));
+            if (config.isAppResolutionLocked(ws.pkg)) {
+                // Locked resolution owns the VirtualDisplay spec; any host-reported size is ignored.
+                int[] lockedSpec = layoutManager.computeWindowSpecLocked(ws.frame, false, ws.profile, ws.pkg);
+                cw = lockedSpec[0];
+                ch = lockedSpec[1];
+                dpi = lockedSpec[2];
+            }
             int cfgFps = config.getTargetFps();
             float effFps = DisplayGeometryUtil.clampFps(cfgFps > 0 ? cfgFps : fps, 60f);
 
@@ -570,6 +609,12 @@ public final class CompositorEngine {
             dpi = (reqDpi > 0) ? DisplayGeometryUtil.clampDpi(reqDpi)
                     : (customDpi > 0 ? customDpi : io.github.lengsukq.opaldesk.input.DisplayTuningBounds.resolveResponsiveDpi(
                             layoutManager.responsiveWorkspaceDpiLocked(), config.resolveEffectiveWindowScalePct(ws.pkg)));
+            if (config.isAppResolutionLocked(ws.pkg)) {
+                int[] lockedSpec = layoutManager.computeWindowSpecLocked(ws.frame, false, ws.profile, ws.pkg);
+                cw = lockedSpec[0];
+                ch = lockedSpec[1];
+                dpi = lockedSpec[2];
+            }
             needResize = (cw != ws.contentWidth || ch != ws.contentHeight || dpi != ws.contentDpi);
             if (needResize || vdPool.hasUnconfirmedResize(windowId)) {
                 ws.contentWidth = cw;

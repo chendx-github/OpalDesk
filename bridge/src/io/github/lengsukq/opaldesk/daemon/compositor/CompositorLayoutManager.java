@@ -43,16 +43,47 @@ final class CompositorLayoutManager {
     }
 
     int[] computeWindowSpecLocked(IntRect frame, boolean fullscreen, WindowProfile profile, String pkg) {
-        return DisplayGeometryUtil.resolveWindowBufferSpec(
-                frame,
+        // Locked resolution: the VirtualDisplay is pinned to the profile preset, so the live frame and
+        // the fullscreen toggle only change host-side render scale (possible letterbox). Without this
+        // branch every border drag re-derives pixels *and* density, which makes the app re-flow
+        // mid-drag and desyncs the on-screen scale readout from the real buffer size.
+        boolean locked = config.isAppResolutionLocked(pkg);
+        IntRect specFrame = locked ? profilePresetFrameLocked(profile) : frame;
+        boolean specFullscreen = !locked && fullscreen;
+        int[] spec = DisplayGeometryUtil.resolveWindowBufferSpec(
+                specFrame,
                 config.getCanvasDpi(),
-                fullscreen,
+                specFullscreen,
                 profile,
                 config.resolveEffectiveWindowScalePct(pkg),
                 runtimeBridge.getHostDisplayDpi(),
                 config.resolveEffectiveCustomDpi(pkg),
                 config.getWindowSupersampleMode(),
                 responsiveWorkspaceDpiLocked());
+        return capToHostPixelBudgetLocked(spec);
+    }
+
+    /**
+     * The profile's own window size (cascade offset only moves it, never resizes it). This is the
+     * "preset" a locked-resolution window keeps while the user drags/re-snaps the host window.
+     */
+    IntRect profilePresetFrameLocked(WindowProfile profile) {
+        return WindowSnapGeometry.computeInitialWindowFrame(
+                profile, 0, config.getCanvasWidth(), config.getCanvasHeight(), config.getCanvasDpi(),
+                config.getDockReservedBottomDp(), config.getTopBarReservedDp(),
+                config.getDockReservedLeftDp(), config.getDockReservedRightDp());
+    }
+
+    /**
+     * Caps VirtualDisplay pixels at the primary panel's real pixel count. Pixels beyond the panel can
+     * never be displayed by the local TextureView, so they only cost SurfaceFlinger composition and
+     * buffer memory; a fullscreen window already equals the panel and therefore stays 1:1.
+     */
+    private int[] capToHostPixelBudgetLocked(int[] spec) {
+        if (spec == null || spec.length < 3) return spec;
+        int[] host = runtimeBridge.getHostDisplaySize();
+        if (host == null || host.length < 2 || host[0] <= 0 || host[1] <= 0) return spec;
+        return DisplayGeometryUtil.clampToPixelBudget(spec[0], spec[1], spec[2], (long) host[0] * (long) host[1]);
     }
 
     int responsiveWorkspaceDpiLocked() {
@@ -69,6 +100,7 @@ final class CompositorLayoutManager {
     private int[] computeResizeWindowSpecLocked(
             WindowSession ws, IntRect frame, boolean fullscreen, WindowProfile profile) {
         int[] rawSpec = computeWindowSpecLocked(frame, fullscreen, profile, ws.pkg);
+        if (config.isAppResolutionLocked(ws.pkg)) return rawSpec;
         return DisplayGeometryUtil.stabilizeResizeBufferSpec(
                 rawSpec, ws.contentDpi, config.resolveEffectiveCustomDpi(ws.pkg), profile);
     }
@@ -78,6 +110,7 @@ final class CompositorLayoutManager {
         ws.contentWidth = spec[0];
         ws.contentHeight = spec[1];
         ws.contentDpi = spec[2];
+        ws.resolutionLocked = config.isAppResolutionLocked(ws.pkg);
         ws.markResized(now);
         if (outResizes != null) {
             outResizes.add(new PendingDisplayResize(ws.windowId, spec[0], spec[1], spec[2]));
@@ -97,6 +130,7 @@ final class CompositorLayoutManager {
                 System.out.println("OPALDESK_WINDOW_DPI_REAPPLIED wid=" + ws.windowId
                         + " pkg=" + ws.pkg + " dpiPct=" + dpiPct
                         + " customDpi=" + config.resolveEffectiveCustomDpi(ws.pkg)
+                        + " lock=" + (config.isAppResolutionLocked(ws.pkg) ? 1 : 0)
                         + " buf=" + spec[0] + "x" + spec[1] + "@" + spec[2] + "dpi");
                 changed = true;
             }
@@ -116,9 +150,37 @@ final class CompositorLayoutManager {
                 recordDisplaySpecLocked(ws, spec, now, outResizes);
                 System.out.println("OPALDESK_APP_DPI_REAPPLIED wid=" + ws.windowId
                         + " pkg=" + ws.pkg + " customDpi=" + config.resolveEffectiveCustomDpi(ws.pkg)
+                        + " lock=" + (config.isAppResolutionLocked(ws.pkg) ? 1 : 0)
                         + " buf=" + spec[0] + "x" + spec[1] + "@" + spec[2] + "dpi");
                 changed = true;
+            } else if (ws.resolutionLocked != config.isAppResolutionLocked(ws.pkg)) {
+                ws.resolutionLocked = config.isAppResolutionLocked(ws.pkg);
+                changed = true;
             }
+        }
+        return changed;
+    }
+
+    /** Re-resolves the preset-pinned spec after a per-app locked-resolution toggle. */
+    boolean reapplyAppResolutionLockLocked(
+            Collection<WindowSession> sessions, String pkg, List<PendingDisplayResize> outResizes) {
+        long now = System.currentTimeMillis();
+        boolean changed = false;
+        for (WindowSession ws : sessions) {
+            if (!pkg.equals(ws.pkg)) continue;
+            int[] spec = computeWindowSpecLocked(ws.frame, false, ws.profile, ws.pkg);
+            boolean lockChanged = ws.resolutionLocked != config.isAppResolutionLocked(ws.pkg);
+            if (spec[0] != ws.contentWidth || spec[1] != ws.contentHeight || spec[2] != ws.contentDpi) {
+                recordDisplaySpecLocked(ws, spec, now, outResizes);
+                changed = true;
+            } else if (lockChanged) {
+                ws.resolutionLocked = config.isAppResolutionLocked(ws.pkg);
+                changed = true;
+            }
+            System.out.println("OPALDESK_APP_RES_LOCK_REAPPLIED wid=" + ws.windowId
+                    + " pkg=" + ws.pkg
+                    + " lock=" + (config.isAppResolutionLocked(ws.pkg) ? 1 : 0)
+                    + " buf=" + spec[0] + "x" + spec[1] + "@" + spec[2] + "dpi");
         }
         return changed;
     }

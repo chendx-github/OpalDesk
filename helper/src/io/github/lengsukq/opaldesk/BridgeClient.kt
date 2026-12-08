@@ -567,6 +567,10 @@ object BridgeClient {
     fun setAppCustomDpiAsync(ctx: Context?, pkg: String, customDpi: Int) =
         setAppCustomDpiAsyncImpl(ctx, pkg, customDpi)
 
+    /** Toggling rides the normal atomic VirtualDisplay.resize path; no display is recreated. */
+    fun setAppResolutionLockAsync(ctx: Context?, pkg: String, locked: Boolean) =
+        setAppResolutionLockAsyncImpl(ctx, pkg, locked)
+
     fun syncProfileToDaemonAsync(
         profile: io.github.lengsukq.opaldesk.prefs.WorkspaceProfileConfig,
         onDone: (() -> Unit)? = null,

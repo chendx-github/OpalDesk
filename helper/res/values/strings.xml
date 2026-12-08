@@ -1097,6 +1097,8 @@
     <string name="app_display_editor_done">Done</string>
     <string name="app_display_editor_follow_global">Follow global</string>
     <string name="app_display_editor_custom">Custom</string>
+    <string name="app_display_editor_lock_resolution">Lock resolution</string>
+    <string name="app_display_editor_lock_resolution_hint">Keep this app on its profile resolution: resizing or maximizing the window only rescales the picture, the app never re-flows.</string>
     <string name="app_display_editor_crop">Crop top space</string>
     <string name="app_display_editor_crop_hint">Preview the top crop while adjusting</string>
     <string name="app_display_editor_crop_height">Crop height</string>

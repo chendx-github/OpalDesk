@@ -387,6 +387,8 @@ data class CompositorWindow(
     val taskVerified: Boolean = taskId > 0 && displayId > 0,
     val displayUniqueId: String = "",
     val widgetActionPending: Boolean = false,
+    /** VirtualDisplay spec is pinned to the profile preset; the window only rescales the picture. */
+    val resolutionLocked: Boolean = false,
 ) {
     val isLive: Boolean get() = state == BridgeProtocol.WinState.LIVE && displayId > 0
     val isHibernated: Boolean get() = state == BridgeProtocol.WinState.HIBERNATED
@@ -481,6 +483,7 @@ object CompositorSceneParser {
                             taskVerified = o.optBoolean("taskVerified", o.optInt("taskId", -1) > 0 && o.optInt("displayId", -1) > 0),
                             displayUniqueId = o.optString("displayUniqueId", ""),
                             widgetActionPending = o.optBoolean("widgetActionPending", false),
+                            resolutionLocked = o.optBoolean("resolutionLocked", false),
                             zOrder = o.optInt("zOrder", 0),
                             focused = o.optBoolean("focused", false),
                             snapshotVersion = o.optLong("snapshotVer", 0L),

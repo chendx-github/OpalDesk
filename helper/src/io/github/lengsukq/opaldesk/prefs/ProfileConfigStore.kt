@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.io.File
 import java.nio.charset.StandardCharsets
+import java.util.LinkedHashSet
 import java.util.Locale
 
 /**
@@ -75,6 +76,7 @@ data class WorkspaceProfileConfig(
     val externalNative1To1: Boolean = false,
     val boundTargets: List<String> = emptyList(),
     val appCustomDpis: Map<String, Int> = emptyMap(),
+    val appResolutionLocks: Set<String> = emptySet(),
     val appTopCropDps: Map<String, Int> = emptyMap(),
     val appWindowBounds: Map<String, SavedAppWindowBounds> = emptyMap(),
     val savedLayout: List<SavedLayoutWindow> = emptyList(),
@@ -95,6 +97,12 @@ data class WorkspaceProfileConfig(
         appWindowBounds.entries
             .filter { it.key.isNotBlank() }
             .joinToString("\n") { (pkg, b) -> b.toDaemonLine(pkg) }
+
+    /** {@code pkg=1} lines for the daemon's replace-all locked-resolution sync. */
+    fun formatAppResolutionLocksForDaemon(): String =
+        appResolutionLocks
+            .filter { it.isNotBlank() }
+            .joinToString("\n") { "$it=1" }
 }
 
 data class ProfileStoreState(
@@ -628,6 +636,26 @@ object ProfileConfigStore {
             if (cleanDpi <= 0) nextMap.remove(cleanPkg) else nextMap[cleanPkg] = cleanDpi
             prof.copy(appCustomDpis = nextMap)
         }
+    }
+
+    /** Locked resolution: the app's VirtualDisplay stays at the profile preset while the window resizes. */
+    fun isWorkingAppResolutionLocked(pkg: String): Boolean =
+        workingConfig.appResolutionLocks.contains(pkg.trim())
+
+    fun setWorkingAppResolutionLock(pkg: String, locked: Boolean): WorkspaceProfileConfig {
+        val cleanPkg = pkg.trim()
+        if (cleanPkg.isEmpty()) return workingConfig
+        return updateWorkingConfig { prof ->
+            val next = LinkedHashSet(prof.appResolutionLocks)
+            if (locked) next.add(cleanPkg) else next.remove(cleanPkg)
+            prof.copy(appResolutionLocks = next)
+        }
+    }
+
+    fun toggleWorkingAppResolutionLock(pkg: String): Boolean {
+        val enable = !isWorkingAppResolutionLocked(pkg)
+        setWorkingAppResolutionLock(pkg, enable)
+        return enable
     }
 
     fun setWorkingAppTopCropDp(pkg: String, dp: Int): WorkspaceProfileConfig {

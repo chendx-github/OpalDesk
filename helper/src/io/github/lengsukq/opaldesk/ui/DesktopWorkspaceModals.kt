@@ -287,6 +287,8 @@ fun PerAppDpiEditorModal(
     modifier: Modifier = Modifier,
     isOpen: Boolean = true,
     panelModifier: Modifier = Modifier,
+    resolutionLocked: Boolean = false,
+    onToggleResolutionLock: (Boolean) -> Unit = {},
 ) {
     val scale = ProfileConfigStore.appScalePercent(currentCustomDpi, baseDpi, globalScalePercent)
     var draft by remember(pkg) { mutableStateOf<Float?>(null) }
@@ -349,6 +351,13 @@ fun PerAppDpiEditorModal(
                             fontSize = 11.sp, color = OpalPalette.TextSecondary)
                     }
                 }
+                OpalSwitchRow(
+                    title = stringResource(R.string.app_display_editor_lock_resolution),
+                    subtitle = stringResource(R.string.app_display_editor_lock_resolution_hint),
+                    checked = resolutionLocked,
+                    enabled = isOpen,
+                    onCheckedChange = { if (isOpen) onToggleResolutionLock(it) },
+                )
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     OpalButton(label = stringResource(R.string.app_display_editor_reset), enabled = isOpen,
                         compact = true, filled = false, onClick = { onChange(0) }, modifier = Modifier.weight(1f))

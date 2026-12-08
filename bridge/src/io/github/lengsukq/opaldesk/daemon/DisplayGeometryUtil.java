@@ -388,6 +388,29 @@ public final class DisplayGeometryUtil {
         return new int[]{nextW, nextH, stabilized};
     }
 
+    /**
+     * Caps a VirtualDisplay buffer at {@code budgetPx} total pixels using ONE coefficient on both
+     * axes, and scales {@code dpi} by that same coefficient so logical dp stays invariant.
+     *
+     * <p>Why one coefficient: pixels above the host panel's real resolution can never be shown, so
+     * they only burn SurfaceFlinger composition and memory. Clamping each axis on its own would
+     * change the aspect ratio and add black bars; clamping both by {@code sqrt(budget/px)} keeps the
+     * ratio (and therefore the host-side scaling) untouched. Fullscreen slots already equal the host
+     * panel, so the budget is a no-op there and 1:1 output is preserved without a fullscreen branch.
+     */
+    public static int[] clampToPixelBudget(int w, int h, int dpi, long budgetPx) {
+        if (w <= 0 || h <= 0) return new int[]{w, h, dpi};
+        if (budgetPx <= 0L) return new int[]{w, h, dpi};
+        long pixels = (long) w * (long) h;
+        if (pixels <= budgetPx) return new int[]{w, h, dpi};
+        double scale = Math.sqrt((double) budgetPx / (double) pixels);
+        int cappedW = alignEven((int) Math.floor(w * scale), 240, MAX_WINDOW_EDGE_PX);
+        int cappedH = alignEven((int) Math.floor(h * scale), 200, MAX_WINDOW_EDGE_PX);
+        if (cappedW <= 0 || cappedH <= 0) return new int[]{w, h, dpi};
+        int cappedDpi = clampDpi((int) Math.round(dpi * ((double) cappedW / (double) w)));
+        return new int[]{cappedW, cappedH, cappedDpi};
+    }
+
     private static float computeSupersampleScale(
             int w, int h, int baseDpi, int targetHostDpi, int maxLongEdge, long maxPixels) {
         if (w <= 0 || h <= 0 || baseDpi <= 0 || targetHostDpi <= baseDpi) return 1.0f;

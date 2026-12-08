@@ -132,7 +132,13 @@ public final class BridgeProtocol {
     public static final int TX_PREPARE_WIDGET_ACTION = 65;
     public static final int TX_PREPARE_UNINSTALL = 66;
     public static final int TX_AUTOMATION_TAP = 67;
+    public static final int TX_SET_APP_RESOLUTION_LOCK = 68;
+    public static final int TX_SET_APP_ORIENTATION_MODE = 69;
     public static final int TX_SHUTDOWN = 99;
+
+    /** {@code TX_SET_APP_RESOLUTION_LOCK} ops: toggle one package, or replace the whole set. */
+    public static final int APP_RES_LOCK_OP_SET_ONE = 0;
+    public static final int APP_RES_LOCK_OP_REPLACE_ALL = 1;
 
     // ---- Input Binding Capture Mode Ops (TX_INPUT_BINDING_CAPTURE) ----
     public static final int INPUT_CAPTURE_OP_STOP = 0;
@@ -206,7 +212,15 @@ public final class BridgeProtocol {
     public static final int VD_FLAGS_TRUSTED_FOCUS = 0x04449;
     /** DisplayManager.VIRTUAL_DISPLAY_FLAG_TRUSTED (1<<10): permits local IME & system input policies. */
     public static final int VD_FLAG_TRUSTED = 1 << 10;
+    /** DisplayManager.VIRTUAL_DISPLAY_FLAG_SECURE (1<<2). */
     public static final int VD_FLAG_SECURE = 0x0004;
+    /**
+     * DisplayManager.VIRTUAL_DISPLAY_FLAG_ROTATES_WITH_CONTENT (1<<7): lets the platform rotate this
+     * VirtualDisplay when the hosted app requests a landscape/portrait orientation. Without it,
+     * {@code Display.getRotation()} stays 0 forever and {@code setRequestedOrientation()} is inert.
+     * Only added for apps whose orientation mode is {@link #ORIENTATION_FOLLOW_APP}.
+     */
+    public static final int VD_FLAG_ROTATES_WITH_CONTENT = 1 << 7;
     /** DisplayManager.VIRTUAL_DISPLAY_FLAG_DESTROY_CONTENT_ON_REMOVAL (1<<8): never dump tasks onto Display 0. */
     public static final int VD_FLAG_DESTROY_CONTENT_ON_REMOVAL = 1 << 8;
     /**
