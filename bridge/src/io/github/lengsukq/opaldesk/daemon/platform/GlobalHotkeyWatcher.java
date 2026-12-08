@@ -38,7 +38,11 @@ import java.util.function.BooleanSupplier;
  * {@code /proc/bus/input/devices}.
  *
  * <p><b>Why one blocking thread per node</b>: evdev reads block, so one thread cannot wait on
- * several nodes. A blocked read burns no CPU: the thread sleeps inside the kernel.
+ * several nodes. A blocked read burns no CPU: the thread sleeps inside the kernel. The reader table
+ * ({@code readers}) is the only authority on how many threads exist, and every mutation of it —
+ * register, detach, self-remove — happens under one lock, so "at most one reader per node" holds
+ * structurally instead of by timing. {@link GlobalHotkeyWatcherLifecycleTest} drives that invariant
+ * through the {@link DeviceIo} seam with the real scanner/reader threads.
  *
  * <p>Log anchors are {@code key=value}: {@code hotkey: node-scan …}, {@code hotkey: node=… ok=…},
  * {@code hotkey: chord=…} and {@code hotkey: watch=…}. Failures (no permission, no node, no helper)
@@ -64,14 +68,123 @@ public final class GlobalHotkeyWatcher {
     private static final String DEVICES_PATH = "/proc/bus/input/devices";
     private static final String GETEVENT_BINARY = "/system/bin/getevent";
 
+    /**
+     * Everything the reader lifecycle needs from the outside world, so a JVM test can drive the real
+     * scanner/reader threads without {@code /dev/input}, {@code /proc} or a device clock.
+     */
+    interface DeviceIo {
+        /** @return the {@code /proc/bus/input/devices} text, or {@code null} when it cannot be read. */
+        String readProcDevices();
+
+        /** @return the {@code getevent -pl} table, or {@code ""} when the probe produced nothing. */
+        String runGeteventProbe();
+
+        /** Opens one {@code /dev/input/event*} node for the reader thread's blocking read. */
+        InputStream open(String path) throws IOException;
+
+        /** {@code struct input_event} width of this process ({@code Process.is64Bit()} on device). */
+        int inputEventBytes();
+
+        /** Kernel uid, only used for the log anchors ({@code Process.myUid()} on device). */
+        int uid();
+    }
+
+    /** Monotonic clock seam; {@code SystemClock.uptimeMillis()} on device. */
+    interface Clock {
+        long uptimeMillis();
+    }
+
+    /** Real device IO: direct {@code read()} on {@code /dev/input} plus the {@code getevent} fallback. */
+    private static final class RealDeviceIo implements DeviceIo {
+        @Override
+        public String readProcDevices() {
+            StringBuilder sb = new StringBuilder();
+            try (BufferedReader reader = new BufferedReader(new InputStreamReader(
+                    new FileInputStream(DEVICES_PATH), StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = reader.readLine()) != null) sb.append(line).append('\n');
+                return sb.toString();
+            } catch (IOException | RuntimeException unavailable) {
+                // Normal on ROMs that deny /proc to the shell domain; the caller falls back to getevent
+                // and only the aggregate discovery result is logged, so this never spams.
+                return null;
+            }
+        }
+
+        @Override
+        public String runGeteventProbe() {
+            final StringBuilder output = new StringBuilder();
+            java.lang.Process process = null; // android.os.Process is imported for myUid()/is64Bit()
+            try {
+                process = new ProcessBuilder(GETEVENT_BINARY, "-pl").redirectErrorStream(true).start();
+                final InputStream pipe = process.getInputStream();
+                Thread drain = new Thread(() -> {
+                    try (BufferedReader reader = new BufferedReader(
+                            new InputStreamReader(pipe, StandardCharsets.UTF_8))) {
+                        String line;
+                        while ((line = reader.readLine()) != null) {
+                            synchronized (output) {
+                                if (output.length() >= GETEVENT_MAX_CHARS) return;
+                                output.append(line).append('\n');
+                            }
+                        }
+                    } catch (IOException ignored) {
+                    }
+                }, "OpalHkProbe");
+                drain.setDaemon(true);
+                drain.start();
+                drain.join(GETEVENT_PROBE_TIMEOUT_MS);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            } catch (IOException | RuntimeException unavailable) {
+                System.out.println("hotkey: node-scan ok=false source=" + GETEVENT_BINARY
+                        + " reason=" + unavailable.getClass().getSimpleName());
+            } finally {
+                if (process != null) {
+                    try {
+                        process.destroyForcibly();
+                    } catch (RuntimeException ignored) {
+                    }
+                }
+            }
+            synchronized (output) {
+                return output.toString();
+            }
+        }
+
+        @Override
+        public InputStream open(String path) throws IOException {
+            return new FileInputStream(path);
+        }
+
+        @Override
+        public int inputEventBytes() {
+            // struct input_event is 24 bytes on 64-bit (16-byte timeval) and 16 bytes on 32-bit. Only
+            // the tail fields are read, so both layouts decode identically.
+            try {
+                return Process.is64Bit()
+                        ? GlobalHotkeyPolicy.RECORD_BYTES_64 : GlobalHotkeyPolicy.RECORD_BYTES_32;
+            } catch (RuntimeException unavailable) {
+                return GlobalHotkeyPolicy.RECORD_BYTES_64;
+            }
+        }
+
+        @Override
+        public int uid() {
+            return Process.myUid();
+        }
+    }
+
     /** The stream a reader thread is blocked on, so stop() can wake and release it. */
     private static final class Reader {
-        volatile FileInputStream stream;
+        volatile InputStream stream;
     }
 
     private final Object lock = new Object();
     private final Listener listener;
     private final BooleanSupplier helperConnected;
+    private final DeviceIo io;
+    private final Clock clock;
     /** path → reader, so {@link #stopReadersLocked()} can wake every blocked read and dedupe scans. */
     private final Map<String, Reader> readers = new LinkedHashMap<>();
     /** Nodes that cannot be opened (permission / SELinux); retried only after a restart. */
@@ -90,8 +203,14 @@ public final class GlobalHotkeyWatcher {
     private boolean rescanRequested;
 
     public GlobalHotkeyWatcher(Listener listener, BooleanSupplier helperConnected) {
+        this(listener, helperConnected, new RealDeviceIo(), SystemClock::uptimeMillis);
+    }
+
+    GlobalHotkeyWatcher(Listener listener, BooleanSupplier helperConnected, DeviceIo io, Clock clock) {
         this.listener = listener;
         this.helperConnected = helperConnected;
+        this.io = io;
+        this.clock = clock;
     }
 
     public boolean isRunning() {
@@ -119,7 +238,7 @@ public final class GlobalHotkeyWatcher {
             scanner.setDaemon(true);
             scanner.start();
         }
-        System.out.println("hotkey: watch=on uid=" + Process.myUid() + " source=" + DEVICES_PATH);
+        System.out.println("hotkey: watch=on uid=" + io.uid() + " source=" + DEVICES_PATH);
         return true;
     }
 
@@ -129,7 +248,7 @@ public final class GlobalHotkeyWatcher {
     }
 
     private void stop(String reason) {
-        List<FileInputStream> toClose;
+        List<InputStream> toClose;
         synchronized (lock) {
             if (!running) return;
             running = false;
@@ -154,7 +273,14 @@ public final class GlobalHotkeyWatcher {
             if (!isActive(gen)) return;
             if (!isHelperConnected()) {
                 // No helper to receive the chord: release every fd/thread now (the switch may stay on).
-                closeQuietly(stopReadersLocked());
+                // Detaching must happen under the lock: an unlocked `readers.clear()` can drop a reader
+                // that startReaders() registered in the meantime, and that orphaned thread then holds an
+                // fd nobody can ever close (plus a rescan opens a second reader on the same node).
+                List<InputStream> detach;
+                synchronized (lock) {
+                    detach = stopReadersLocked();
+                }
+                closeQuietly(detach);
                 if (!waitRescan(gen)) return;
                 continue;
             }
@@ -179,7 +305,7 @@ public final class GlobalHotkeyWatcher {
 
     /** @return the discovery source that produced {@code out}, for the log anchor. */
     private String collectEligibleNodes(List<GlobalHotkeyPolicy.DeviceNode> out) {
-        String procText = readProcBusInputDevices();
+        String procText = io.readProcDevices();
         String source;
         List<GlobalHotkeyPolicy.DeviceNode> nodes;
         if (procText != null) {
@@ -249,19 +375,23 @@ public final class GlobalHotkeyWatcher {
     }
 
     private void readLoop(GlobalHotkeyPolicy.DeviceNode node, long gen, Reader reader) {
-        int recordBytes = recordBytes();
-        FileInputStream stream = null;
+        int recordBytes = io.inputEventBytes();
+        InputStream stream = null;
         try {
-            stream = new FileInputStream(node.path);
+            stream = io.open(node.path);
             synchronized (lock) {
-                if (!running || generation != gen) {
+                // Identity, not just the generation: a helper disconnect detaches readers WITHOUT
+                // bumping the generation, so a reader whose open() was still in flight would otherwise
+                // attach its stream to a slot nobody owns and block on it forever — one leaked thread
+                // and fd, while the next rescan opens a second reader on the same node.
+                if (!running || generation != gen || readers.get(node.path) != reader) {
                     closeQuietly(stream);
                     return;
                 }
                 reader.stream = stream;
             }
             System.out.println("hotkey: node=" + node.path + " name=" + node.name
-                    + " ok=true fmt=" + recordBytes + "B uid=" + Process.myUid());
+                    + " ok=true fmt=" + recordBytes + "B uid=" + io.uid());
             GlobalHotkeyPolicy.Chord chord = new GlobalHotkeyPolicy.Chord();
             GlobalHotkeyPolicy.Record record = new GlobalHotkeyPolicy.Record();
             byte[] buf = new byte[recordBytes];
@@ -272,7 +402,7 @@ public final class GlobalHotkeyWatcher {
                 }
                 if (!GlobalHotkeyPolicy.decodeRecord(buf, 0, recordBytes, record)) continue;
                 if (record.type != GlobalHotkeyPolicy.EV_KEY) continue;
-                if (chord.onKey(record.code, record.value, SystemClock.uptimeMillis())) {
+                if (chord.onKey(record.code, record.value, clock.uptimeMillis())) {
                     fire(node);
                 }
             }
@@ -321,7 +451,7 @@ public final class GlobalHotkeyWatcher {
         Listener sink = listener;
         String name = BridgeProtocol.HOTKEY_SCREENSHOT;
         System.out.println("hotkey: chord=" + name + " keys=ctrl+alt+q node=" + node.path
-                + " dev=" + node.name + " uid=" + Process.myUid());
+                + " dev=" + node.name + " uid=" + io.uid());
         if (sink == null) return;
         try {
             sink.onHotkey(name);
@@ -331,9 +461,13 @@ public final class GlobalHotkeyWatcher {
         }
     }
 
-    /** Detaches every reader and returns the streams to close (which wakes the blocked reads). */
-    private List<FileInputStream> stopReadersLocked() {
-        List<FileInputStream> open = new ArrayList<>();
+    /**
+     * Detaches every reader and returns the streams to close, which wakes the blocked reads. Callers
+     * must hold {@link #lock}: a reader entry and the thread it names have to be dropped in one step,
+     * otherwise a concurrently registered reader survives the detach without an owner.
+     */
+    private List<InputStream> stopReadersLocked() {
+        List<InputStream> open = new ArrayList<>();
         for (Reader reader : readers.values()) {
             if (reader.stream != null) open.add(reader.stream);
         }
@@ -341,11 +475,11 @@ public final class GlobalHotkeyWatcher {
         return open;
     }
 
-    private static void closeQuietly(List<FileInputStream> toClose) {
-        for (FileInputStream stream : toClose) closeQuietly(stream);
+    private static void closeQuietly(List<InputStream> toClose) {
+        for (InputStream stream : toClose) closeQuietly(stream);
     }
 
-    private static void closeQuietly(FileInputStream stream) {
+    private static void closeQuietly(InputStream stream) {
         if (stream == null) return;
         try {
             // On Android a close() from another thread signals threads blocked on that fd
@@ -356,10 +490,10 @@ public final class GlobalHotkeyWatcher {
     }
 
     private boolean waitRescan(long gen) {
-        long deadline = SystemClock.uptimeMillis() + RESCAN_MS;
+        long deadline = clock.uptimeMillis() + RESCAN_MS;
         synchronized (lock) {
             while (running && generation == gen) {
-                long remaining = deadline - SystemClock.uptimeMillis();
+                long remaining = deadline - clock.uptimeMillis();
                 if (remaining <= 0L) return true;
                 try {
                     lock.wait(remaining);
@@ -387,85 +521,18 @@ public final class GlobalHotkeyWatcher {
 
     // ------------------------------------------------------------ node sources
 
-    /** @return the file text, or {@code null} when the shell domain may not read {@code /proc}. */
-    private static String readProcBusInputDevices() {
-        StringBuilder sb = new StringBuilder();
-        try (BufferedReader reader = new BufferedReader(new InputStreamReader(
-                new FileInputStream(DEVICES_PATH), StandardCharsets.UTF_8))) {
-            String line;
-            while ((line = reader.readLine()) != null) sb.append(line).append('\n');
-            return sb.toString();
-        } catch (IOException | RuntimeException unavailable) {
-            // Normal on ROMs that deny /proc to the shell domain; the caller falls back to getevent
-            // and only the aggregate discovery result is logged, so this never spams.
-            return null;
-        }
-    }
-
     /**
      * {@code getevent -pl} prints the whole device table and then keeps printing events, so the
      * probe is read on a throwaway thread and abandoned once the table had time to arrive.
      */
     private String readGeteventProbeCached() {
-        long now = SystemClock.uptimeMillis();
+        long now = clock.uptimeMillis();
         if (lastGeteventProbeMs > 0L && (now - lastGeteventProbeMs) < GETEVENT_RESCAN_MS) {
             return cachedGeteventProbe;
         }
         lastGeteventProbeMs = now;
-        cachedGeteventProbe = runGeteventProbe();
+        cachedGeteventProbe = io.runGeteventProbe();
         return cachedGeteventProbe;
-    }
-
-    private static String runGeteventProbe() {
-        final StringBuilder output = new StringBuilder();
-        java.lang.Process process = null; // android.os.Process is imported for myUid()/is64Bit()
-        try {
-            process = new ProcessBuilder(GETEVENT_BINARY, "-pl").redirectErrorStream(true).start();
-            final InputStream pipe = process.getInputStream();
-            Thread drain = new Thread(() -> {
-                try (BufferedReader reader = new BufferedReader(
-                        new InputStreamReader(pipe, StandardCharsets.UTF_8))) {
-                    String line;
-                    while ((line = reader.readLine()) != null) {
-                        synchronized (output) {
-                            if (output.length() >= GETEVENT_MAX_CHARS) return;
-                            output.append(line).append('\n');
-                        }
-                    }
-                } catch (IOException ignored) {
-                }
-            }, "OpalHkProbe");
-            drain.setDaemon(true);
-            drain.start();
-            drain.join(GETEVENT_PROBE_TIMEOUT_MS);
-        } catch (InterruptedException interrupted) {
-            Thread.currentThread().interrupt();
-        } catch (IOException | RuntimeException unavailable) {
-            System.out.println("hotkey: node-scan ok=false source=" + GETEVENT_BINARY
-                    + " reason=" + unavailable.getClass().getSimpleName());
-        } finally {
-            if (process != null) {
-                try {
-                    process.destroyForcibly();
-                } catch (RuntimeException ignored) {
-                }
-            }
-        }
-        synchronized (output) {
-            return output.toString();
-        }
-    }
-
-    /**
-     * {@code struct input_event} width: 24 bytes on 64-bit (16-byte {@code timeval}) and 16 bytes on
-     * 32-bit. Only the tail fields are read, so both layouts decode identically.
-     */
-    private static int recordBytes() {
-        try {
-            return Process.is64Bit() ? GlobalHotkeyPolicy.RECORD_BYTES_64 : GlobalHotkeyPolicy.RECORD_BYTES_32;
-        } catch (RuntimeException unavailable) {
-            return GlobalHotkeyPolicy.RECORD_BYTES_64;
-        }
     }
 
     @Override
