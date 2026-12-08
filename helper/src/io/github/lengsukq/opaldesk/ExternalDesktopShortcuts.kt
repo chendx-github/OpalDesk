@@ -170,19 +170,26 @@ internal fun DirectExtendedImeAndFocusEffects(
     defaultH: Int,
     getDirectComposeView: () -> ComposeView?,
     imeController: NativeImeHostController,
+    navigationEnabled: Boolean,
+    navigationEdgeDp: Int,
 ) {
     LaunchedEffect(status.targetFps) {
         applyPreferredPeakDisplayMode(activity.window, activity.display, status.targetFps)
     }
-    LaunchedEffect(overscanPct, curExtSession.isPhysicalDirectExtended, curExtSession.widthPx, curExtSession.heightPx) {
+    LaunchedEffect(overscanPct, curExtSession.isPhysicalDirectExtended, curExtSession.widthPx, curExtSession.heightPx,
+        curExtSession.isWirelessDisplay, navigationEnabled, navigationEdgeDp) {
         val targetView = getDirectComposeView() ?: return@LaunchedEffect
         val lp = targetView.layoutParams as? FrameLayout.LayoutParams ?: return@LaunchedEffect
         val effPct = if (curExtSession.isPhysicalDirectExtended) overscanPct else 0f
         val baseW = curExtSession.widthPx.takeIf { it > 0 } ?: defaultW
         val baseH = curExtSession.heightPx.takeIf { it > 0 } ?: defaultH
-        val (hPx, vPx) = ExternalDisplayPolicy.computeOverscanInsetsPx(baseW, baseH, effPct)
-        if (lp.leftMargin != hPx || lp.topMargin != vPx || lp.rightMargin != hPx || lp.bottomMargin != vPx) {
-            lp.setMargins(hPx, vPx, hPx, vPx)
+        val overscan = ExternalDisplayPolicy.computeOverscanInsetsPx(baseW, baseH, effPct)
+        val (hPx, vPx) = io.github.lengsukq.opaldesk.external.externalNavigationInsets(
+            baseW, baseH, activity.resources.displayMetrics.density,
+            overscan,
+            navigationEnabled && curExtSession.isPhysicalDirectExtended && !curExtSession.isWirelessDisplay, navigationEdgeDp)
+        if (lp.leftMargin != hPx || lp.topMargin != overscan.second || lp.rightMargin != hPx || lp.bottomMargin != vPx) {
+            lp.setMargins(hPx, overscan.second, hPx, vPx)
             targetView.layoutParams = lp
         }
     }

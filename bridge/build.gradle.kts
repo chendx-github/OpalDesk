@@ -11,9 +11,11 @@ import javax.inject.Inject
 import org.gradle.api.DefaultTask
 import org.gradle.api.GradleException
 import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.file.ConfigurableFileCollection
 import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.tasks.Input
+import org.gradle.api.tasks.Classpath
 import org.gradle.api.tasks.InputDirectory
 import org.gradle.api.tasks.OutputDirectory
 import org.gradle.api.tasks.OutputFile
@@ -24,6 +26,29 @@ import org.gradle.process.ExecOperations
 
 plugins {
     `java-library`
+}
+
+// Full opt-in soak is ten minutes; ordinary builds run neither this nor its
+// capture-vs-timer benchmark. Use -PgameStreamSoakSeconds=10 for a smoke run.
+tasks.register<Test>("testGameStreamAudioSoak") {
+    dependsOn(tasks.named("testClasses"), compileGameStreamEnetHost)
+    testClassesDirs = sourceSets["test"].output.classesDirs
+    classpath = sourceSets["test"].runtimeClasspath
+    filter { includeTestsMatching("*GameStreamAudioLoadTest") }
+    systemProperty("opal.gamestream.enet.lib", gameStreamHostLibrary.get().asFile.absolutePath)
+    systemProperty("opal.gamestream.soak.seconds", providers.gradleProperty("gameStreamSoakSeconds").orElse("600").get())
+    outputs.upToDateWhen { false }
+}
+
+val gameStreamTestPeer = layout.buildDirectory.file("gamestream/enet-test-peer")
+val compileGameStreamEnetTestPeer = tasks.register<Exec>("compileGameStreamEnetTestPeer") {
+    inputs.dir(gameStreamNativeDir)
+    outputs.file(gameStreamTestPeer)
+    val out = gameStreamTestPeer.get().asFile
+    doFirst { out.parentFile.mkdirs() }
+    commandLine(listOf("clang", "-O2", "-I${gameStreamNativeDir.resolve("enet/include").absolutePath}")
+        + enetDefines + gameStreamEnetSources.filter { it.name != "enet_transport.c" }.map { it.absolutePath }
+        + listOf(gameStreamNativeDir.resolve("enet_test_peer.c").absolutePath, "-o", out.absolutePath))
 }
 
 java {
@@ -110,6 +135,88 @@ val sdkDir = resolveSdkDir()
 val androidJar = resolveAndroidJar(sdkDir)
 val d8Executable = resolveD8Executable(sdkDir)
 
+// Moonlight's MIT-licensed ENet fork is vendored and revision-pinned. Native
+// compilation is isolated from the ordinary Java build until the host is wired.
+val gameStreamNativeDir = file("native")
+val opusSource = gameStreamNativeDir.resolve("opus-1.6.1")
+val opusHostDir = layout.buildDirectory.dir("gamestream/opus-host")
+val opusAndroidDir = layout.buildDirectory.dir("gamestream/opus-android")
+fun gameStreamAndroidClang(): File {
+    return sdkDir.resolve("ndk").listFiles()?.filter { it.isDirectory }.orEmpty()
+        .sortedByDescending { it.name }.flatMap { it.resolve("toolchains/llvm/prebuilt").listFiles()?.filter { it.isDirectory }.orEmpty() }
+        .map { it.resolve("bin/aarch64-linux-android30-clang") }.firstOrNull { it.isFile }
+        ?: throw GradleException("GameStream requires Android NDK arm64 API 30 clang")
+}
+val compileGameStreamOpusHost = tasks.register<Exec>("compileGameStreamOpusHost") {
+    inputs.dir(opusSource)
+    inputs.file(gameStreamNativeDir.resolve("build-opus.sh"))
+    outputs.file(opusHostDir.map { it.file(".libs/libopus.a") })
+    commandLine("bash", gameStreamNativeDir.resolve("build-opus.sh").absolutePath, opusSource.absolutePath,
+        opusHostDir.get().asFile.absolutePath, "clang")
+}
+val compileGameStreamOpusAndroid = tasks.register<Exec>("compileGameStreamOpusAndroid") {
+    inputs.dir(opusSource)
+    inputs.file(gameStreamNativeDir.resolve("build-opus.sh"))
+    outputs.file(opusAndroidDir.map { it.file(".libs/libopus.a") })
+    doFirst {
+        commandLine("bash", gameStreamNativeDir.resolve("build-opus.sh").absolutePath, opusSource.absolutePath,
+            opusAndroidDir.get().asFile.absolutePath, gameStreamAndroidClang().absolutePath)
+    }
+}
+val gameStreamEnetSources = listOf("callbacks", "compress", "host", "list", "packet", "peer", "protocol", "unix")
+    .map { gameStreamNativeDir.resolve("enet/$it.c") } + gameStreamNativeDir.resolve("enet_transport.c")
+val gameStreamFecSources = listOf("gamestream_fec.c","nanors/rs.c","nanors/deps/obl/oblas_common.c",
+    "nanors/deps/obl/oblas_lite.c").map { gameStreamNativeDir.resolve(it) }
+val gameStreamFecIncludes = listOf("-I${gameStreamNativeDir.resolve("nanors").absolutePath}",
+    "-I${gameStreamNativeDir.resolve("nanors/deps/obl").absolutePath}")
+val gameStreamHostLibrary = layout.buildDirectory.file(
+    "gamestream/" + if (System.getProperty("os.name").contains("Mac", true)) "libopal_enet.dylib" else "libopal_enet.so"
+)
+val gameStreamAndroidLibrary = layout.buildDirectory.file("gamestream/android/arm64-v8a/libopal_enet.so")
+val enetDefines = listOf("HAS_FCNTL", "HAS_IOCTL", "HAS_POLL", "HAS_GETADDRINFO",
+    "HAS_GETNAMEINFO", "HAS_INET_PTON", "HAS_INET_NTOP", "HAS_MSGHDR_FLAGS", "HAS_SOCKLEN_T")
+    .map { "-D$it=1" }
+
+val compileGameStreamEnetHost = tasks.register<Exec>("compileGameStreamEnetHost") {
+    dependsOn(compileGameStreamOpusHost)
+    inputs.file(opusHostDir.map { it.file(".libs/libopus.a") })
+    inputs.dir(gameStreamNativeDir)
+    outputs.file(gameStreamHostLibrary)
+    val mac = System.getProperty("os.name").contains("Mac", true)
+    val javaInclude = File(System.getProperty("java.home"), "include")
+    val out = gameStreamHostLibrary.get().asFile
+    doFirst { out.parentFile.mkdirs() }
+    commandLine(listOf("clang", if (mac) "-dynamiclib" else "-shared", "-fPIC", "-O2",
+        "-I${javaInclude.absolutePath}", "-I${javaInclude.resolve(if (mac) "darwin" else "linux").absolutePath}",
+        "-I${gameStreamNativeDir.resolve("enet/include").absolutePath}") + enetDefines +
+        gameStreamFecIncludes + (gameStreamEnetSources + gameStreamFecSources).map { it.absolutePath } +
+        listOf("-I${opusSource.resolve("include").absolutePath}", gameStreamNativeDir.resolve("gamestream_opus.c").absolutePath,
+            opusHostDir.get().file(".libs/libopus.a").asFile.absolutePath, "-lm", "-o", out.absolutePath))
+}
+
+val compileGameStreamEnetAndroid = tasks.register<Exec>("compileGameStreamEnetAndroid") {
+    dependsOn(compileGameStreamOpusAndroid)
+    inputs.file(opusAndroidDir.map { it.file(".libs/libopus.a") })
+    inputs.dir(gameStreamNativeDir)
+    outputs.file(gameStreamAndroidLibrary)
+    doFirst {
+        val out = gameStreamAndroidLibrary.get().asFile
+        val ndks = sdkDir.resolve("ndk").listFiles()?.filter { it.isDirectory }.orEmpty()
+        val hosts = ndks.sortedByDescending { it.name }.flatMap { ndk ->
+            ndk.resolve("toolchains/llvm/prebuilt").listFiles()?.filter { it.isDirectory }.orEmpty()
+        }
+        val clang = hosts.map { it.resolve("bin/aarch64-linux-android30-clang") }.firstOrNull { it.isFile }
+            ?: throw GradleException("GameStream ENet requires Android NDK with arm64 API 30 clang")
+        out.parentFile.mkdirs()
+        commandLine(listOf(clang.absolutePath, "-shared", "-fPIC", "-O2",
+            "-Wl,-z,max-page-size=16384", "-Wl,-z,relro", "-Wl,-z,now",
+            "-I${gameStreamNativeDir.resolve("enet/include").absolutePath}") + enetDefines +
+            gameStreamFecIncludes + (gameStreamEnetSources + gameStreamFecSources).map { it.absolutePath } +
+            listOf("-I${opusSource.resolve("include").absolutePath}", gameStreamNativeDir.resolve("gamestream_opus.c").absolutePath,
+                opusAndroidDir.get().file(".libs/libopus.a").asFile.absolutePath, "-lm", "-Wl,--exclude-libs,ALL", "-o", out.absolutePath))
+    }
+}
+
 abstract class GenerateBridgeBuildConfigTask : DefaultTask() {
     @get:Input
     abstract val expectedHelperCertSha256: Property<String>
@@ -158,6 +265,12 @@ abstract class DexBridgeJarTask : DefaultTask() {
     @get:PathSensitive(PathSensitivity.RELATIVE)
     abstract val classesDir: DirectoryProperty
 
+    @get:Classpath
+    abstract val runtimeJars: ConfigurableFileCollection
+
+    @get:Classpath
+    abstract val gameStreamNativeLibraries: ConfigurableFileCollection
+
     @get:Input
     abstract val d8ExecutablePath: Property<String>
 
@@ -197,6 +310,7 @@ abstract class DexBridgeJarTask : DefaultTask() {
             outFile.absolutePath,
         )
         command.addAll(relClassFiles)
+        command.addAll(runtimeJars.files.sortedBy { it.name }.map { it.absolutePath })
 
         execOperations.exec {
             workingDir(classesRoot)
@@ -223,6 +337,13 @@ abstract class DexBridgeJarTask : DefaultTask() {
                     entries.add(entry.name to zf.getInputStream(entry).readBytes())
                 }
             }
+        }
+        val nativeLibraries = gameStreamNativeLibraries.files
+        if (nativeLibraries.isNotEmpty()) {
+            require(nativeLibraries.size == 1) { "Expected one arm64 GameStream native library" }
+            val library = nativeLibraries.single()
+            require(library.isFile && library.length() in 1..4_194_304) { "Invalid GameStream library" }
+            entries.add("native/arm64-v8a/libopal_enet.so" to library.readBytes())
         }
         entries.sortBy { it.first }
         // Deterministic DOS date/time: 2026-01-01 00:00:00
@@ -353,17 +474,44 @@ sourceSets {
 
 dependencies {
     compileOnly(files(androidJar))
+    implementation("io.github.jaredmdobson:concentus:1.0.2")
     testCompileOnly(files(androidJar))
     testImplementation("junit:junit:4.13.2")
 }
 
 val compileJavaTask = tasks.named<JavaCompile>("compileJava")
 
+tasks.register<Test>("testGameStreamEnetNative") {
+    dependsOn(tasks.named("testClasses"), compileGameStreamEnetHost, compileGameStreamEnetTestPeer)
+    testClassesDirs = sourceSets["test"].output.classesDirs
+    classpath = sourceSets["test"].runtimeClasspath
+    filter { includeTestsMatching("*GameStreamEnetNativeTest"); includeTestsMatching("*GameStreamFecNativeTest"); includeTestsMatching("*GameStreamOpusNativeTest") }
+    systemProperty("opal.gamestream.enet.lib", gameStreamHostLibrary.get().asFile.absolutePath)
+    systemProperty("opal.gamestream.enet.peer", gameStreamTestPeer.get().asFile.absolutePath)
+}
+
+tasks.register<Test>("testGameStreamMoonlightCore") {
+    dependsOn(tasks.named("testClasses"), compileGameStreamEnetHost)
+    testClassesDirs = sourceSets["test"].output.classesDirs
+    classpath = sourceSets["test"].runtimeClasspath
+    filter { includeTestsMatching("*GameStreamMoonlightCoreTest") }
+    systemProperty("opal.gamestream.enet.lib", gameStreamHostLibrary.get().asFile.absolutePath)
+    systemProperty("opal.gamestream.core.client", layout.buildDirectory.file("gamestream/moonlight-core-test").get().asFile.absolutePath)
+    outputs.upToDateWhen { false }
+}
+
 val dexBridgeJar = tasks.register<DexBridgeJarTask>("dexBridgeJar") {
     group = "build"
     description = "Packages compiled :bridge classes into a DEX opaldesk.jar via Android SDK d8."
     dependsOn(compileJavaTask)
     classesDir.set(compileJavaTask.flatMap { it.destinationDirectory })
+    runtimeJars.from(configurations.runtimeClasspath)
+    // Opt-in only until device interoperability has been verified; legacy builds
+    // must not acquire an NDK dependency merely to use the original cast protocol.
+    if (providers.gradleProperty("gameStreamNative").orNull == "true") {
+        dependsOn(compileGameStreamEnetAndroid)
+        gameStreamNativeLibraries.from(gameStreamAndroidLibrary)
+    }
     d8ExecutablePath.set(d8Executable.absolutePath)
     javaHomePath.set(System.getProperty("java.home"))
     outputJar.set(layout.buildDirectory.file("libs/opaldesk.jar"))

@@ -109,6 +109,8 @@ public final class BridgeProtocol {
     public static final int TX_HOST_BLACKOUT_DISMISSED = 82;
     public static final int TX_SET_BETA_PERIPHERAL_LOCK = 83;
     public static final int TX_GET_BETA_PERIPHERAL_STATE = 84;
+    public static final int TX_GET_GAMESTREAM_STATE = 85;
+    public static final int TX_GAMESTREAM_COMMAND = 86;
     public static final int TX_LAUNCH_EXTERNAL_DESKTOP = 45;
     public static final int TX_SET_DEX_IME_CONFIG = 46;
     public static final int TX_SET_DEX_IME_SESSION_ACTIVE = 47;

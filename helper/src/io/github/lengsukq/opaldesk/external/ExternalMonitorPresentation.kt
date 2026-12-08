@@ -81,6 +81,7 @@ class ExternalMonitorPresentation(
     private val onPickCustomWallpaper: () -> Unit,
     private val onOpenConsole: () -> Unit,
     private val onExitDesktop: () -> Unit,
+    private val isWireless: Boolean = false,
 ) : Presentation(hostActivity, targetDisplay, android.R.style.Theme_DeviceDefault_NoActionBar_Fullscreen) {
 
     private var activeDisplay: Display = targetDisplay
@@ -94,6 +95,9 @@ class ExternalMonitorPresentation(
     val refreshRateHz: Int get() = refreshRateHzState
 
     private val ownLifecycle = PresentationLifecycleOwner()
+    private val navigationController = ExternalNavigationController()
+    private val navigationPrefs = io.github.lengsukq.opaldesk.prefs.DesktopThemePrefs.observe(context)
+    private fun navigationEnabled() = !isWireless && navigationPrefs.value.externalNavigationGestures
     private var rootContainer: HardwareMouseDetectingFrameLayout? = null
     private var composeView: ComposeView? = null
     private var imeVisible by mutableStateOf(false)
@@ -154,24 +158,27 @@ class ExternalMonitorPresentation(
         }
 
         val initialOverscan = AppPrefs.getExternalOverscanPct(context)
-        val (initInsetH, initInsetV) = ExternalDisplayPolicy.computeOverscanInsetsPx(
+        val initialInsets = ExternalDisplayPolicy.computeOverscanInsetsPx(
             widthPx = displayWidthPx,
             heightPx = displayHeightPx,
             overscanPct = initialOverscan,
         )
+        val (initInsetH, initInsetV) = externalNavigationInsets(displayWidthPx, displayHeightPx,
+            context.resources.displayMetrics.density, initialInsets, navigationEnabled(), navigationPrefs.value.externalNavigationEdgeDp)
         val view = ComposeView(context).apply {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
             layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                Gravity.CENTER,
+                Gravity.TOP or Gravity.CENTER_HORIZONTAL,
             ).apply {
-                setMargins(initInsetH, initInsetV, initInsetH, initInsetV)
+                setMargins(initInsetH, initialInsets.second, initInsetH, initInsetV)
             }
             setContent {
                 OpalTheme {
                     val uiScale by AppPrefs.externalUiScaleFlow.collectAsState()
                     val overscanPct by AppPrefs.externalOverscanPctFlow.collectAsState()
+                    val navPrefs by navigationPrefs.collectAsState()
                     val status by BridgeClient.statusFlow.collectAsState()
                     val imeState by BridgeClient.imeStateFlow.collectAsState()
                     val scene by BridgeClient.sceneFlow.collectAsState()
@@ -211,16 +218,18 @@ class ExternalMonitorPresentation(
                     LaunchedEffect(status.targetFps) {
                         applyPreferredRefreshRate(status.targetFps)
                     }
-                    LaunchedEffect(overscanPct, displayWidthPx, displayHeightPx) {
+                    LaunchedEffect(overscanPct, displayWidthPx, displayHeightPx, navPrefs.externalNavigationGestures, navPrefs.externalNavigationEdgeDp) {
                         val targetView = composeView ?: return@LaunchedEffect
                         val lp = targetView.layoutParams as? FrameLayout.LayoutParams ?: return@LaunchedEffect
-                        val (hPx, vPx) = ExternalDisplayPolicy.computeOverscanInsetsPx(
+                        val overscanInsets = ExternalDisplayPolicy.computeOverscanInsetsPx(
                             widthPx = displayWidthPx,
                             heightPx = displayHeightPx,
                             overscanPct = overscanPct,
                         )
-                        if (lp.leftMargin != hPx || lp.topMargin != vPx || lp.rightMargin != hPx || lp.bottomMargin != vPx) {
-                            lp.setMargins(hPx, vPx, hPx, vPx)
+                        val (hPx, vPx) = externalNavigationInsets(displayWidthPx, displayHeightPx,
+                            context.resources.displayMetrics.density, overscanInsets, navigationEnabled(), navPrefs.externalNavigationEdgeDp)
+                        if (lp.leftMargin != hPx || lp.topMargin != overscanInsets.second || lp.rightMargin != hPx || lp.bottomMargin != vPx) {
+                            lp.setMargins(hPx, overscanInsets.second, hPx, vPx)
                             targetView.layoutParams = lp
                         }
                     }
@@ -276,6 +285,7 @@ class ExternalMonitorPresentation(
                             )
                             OpalCompositorWorkspace(
                                 isExternalMonitor = true,
+                                externalNavigationController = navigationController,
                                 externalMonitorSummary = monitorSummary,
                                 imeActive = imeVisible,
                                 onToggleSoftKeyboard = {
@@ -327,6 +337,8 @@ class ExternalMonitorPresentation(
                 ViewGroup.LayoutParams.MATCH_PARENT,
             )
             addView(view)
+            bindExternalNavigation(navigationController, { navigationEnabled() && isShowing }, { composeView },
+                { navigationPrefs.value.externalNavigationEdgeDp }, { navigationPrefs.value.externalFourFingerExit })
             bindPrecisionPointer(pointerDispatcher, { composeView }) {
                 AppPrefs.mouseTargetFlow.value == AppPrefs.MOUSE_TARGET_EXTERNAL
             }

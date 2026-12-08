@@ -69,6 +69,15 @@ public final class DisplayGeometryUtil {
         }
     }
 
+    /** GameStream has no receiver DPI field: derive a desktop density from its
+     * negotiated pixel dimensions, independent of the local handset configuration.
+     * A 1080p landscape desktop has a 1080dp short edge before user UI scaling. */
+    public static int computeGameStreamDesktopDpi(int width, int height) {
+        int shortEdge = Math.max(240, Math.min(width, height));
+        int target = Math.round(shortEdge * 160f / 1080f);
+        return Math.max(MIN_DPI, Math.min(320, target));
+    }
+
     public static int dpToPx(float dp, int dpi) {
         if (dp <= 0f) return 0;
         int effDpi = clampDpi(dpi);

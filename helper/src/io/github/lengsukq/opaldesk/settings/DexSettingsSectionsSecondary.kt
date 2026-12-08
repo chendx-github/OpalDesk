@@ -350,6 +350,44 @@ internal fun DexInputImeSettingsSection(
             OpalText(text = if (isZh) "键盘沿用原有路由，手柄跟随焦点；同一复合 HID 接口无法拆分，优先使用数位笔目标屏。"
                 else "Keyboard routing is unchanged; gamepads follow focus. A composite HID interface uses one target, prioritizing the pen.", fontSize = 11.5.sp, color = OpalPalette.TextSecondary)
         }
+        val navigationPrefs by remember(ctx) { io.github.lengsukq.opaldesk.prefs.DesktopThemePrefs.observe(ctx) }.collectAsState()
+        OpalSwitchRow(
+            title = if (isZh) "外接屏导航手势（Beta）" else "External Navigation Gestures (Beta)",
+            subtitle = if (isZh) "默认关闭。左右边缘内滑返回，底部上滑回桌面，上滑停留打开任务总览，底部横滑切换窗口。"
+                else "Off by default. Swipe in to go back, up for desktop, hold for overview, sideways to switch windows.",
+            checked = navigationPrefs.externalNavigationGestures,
+            onCheckedChange = { enabled -> io.github.lengsukq.opaldesk.prefs.DesktopThemePrefs.update(ctx) { it.copy(externalNavigationGestures = enabled) } },
+        )
+        if (navigationPrefs.externalNavigationGestures) {
+            var edgeDraft by remember { mutableStateOf<Float?>(null) }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                OpalText(text = if (isZh) "边缘触发宽度" else "Edge Gesture Width", fontSize = 12.5.sp)
+                Spacer(Modifier.weight(1f))
+                OpalText(text = "${(edgeDraft ?: navigationPrefs.externalNavigationEdgeDp.toFloat()).toInt()} dp",
+                    fontSize = 12.5.sp, color = OpalPalette.TextSecondary)
+            }
+            OpalGlassSlider(
+                value = navigationPrefs.externalNavigationEdgeDp.toFloat(),
+                valueRange = 4f..24f,
+                onDraft = { edgeDraft = it },
+                onCommit = { width -> io.github.lengsukq.opaldesk.prefs.DesktopThemePrefs.update(ctx) {
+                    it.copy(externalNavigationEdgeDp = kotlin.math.round(width).toInt())
+                } },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OpalText(text = if (isZh) "宽度越小，留白越少，但更难从边缘触发。默认 8 dp；顶部不额外留白。"
+                else "Narrower rails save space but are harder to trigger. Default 8 dp; no extra top margin.",
+                fontSize = 11.5.sp, color = OpalPalette.TextSecondary)
+            OpalButton(label = if (isZh) "恢复默认宽度" else "Reset Width", compact = true, filled = false,
+                onClick = { io.github.lengsukq.opaldesk.prefs.DesktopThemePrefs.update(ctx) { it.copy(externalNavigationEdgeDp = 8) } })
+            OpalSwitchRow(
+                title = if (isZh) "四指下滑退出全屏" else "Four-finger Swipe Down to Exit Fullscreen",
+                subtitle = if (isZh) "仅在全屏窗口内生效，恢复原窗口，不关闭应用。可能与应用自己的四指手势冲突，默认关闭。"
+                    else "Only in fullscreen; restores the window without closing the app. May conflict with app four-finger gestures. Off by default.",
+                checked = navigationPrefs.externalFourFingerExit,
+                onCheckedChange = { enabled -> io.github.lengsukq.opaldesk.prefs.DesktopThemePrefs.update(ctx) { it.copy(externalFourFingerExit = enabled) } },
+            )
+        }
         var showInputDiagnostics by remember { mutableStateOf(false) }
         DexSettingsActionRow(
             title = if (isZh) "外接设备诊断" else "Peripheral Diagnostics",

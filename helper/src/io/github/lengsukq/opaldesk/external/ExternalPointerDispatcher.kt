@@ -222,6 +222,12 @@ class HardwareMouseDetectingFrameLayout(
     private var precisionCapture: PrecisionMouseCapture? = null
     private var precisionTarget: View? = null
     private var pointerLayoutListener: View.OnLayoutChangeListener? = null
+    private var navigationInput: ExternalNavigationInput? = null
+
+    internal fun bindExternalNavigation(controller: ExternalNavigationController, enabled: () -> Boolean, content: () -> View?,
+        edgeDp: () -> Int, fourEnabled: () -> Boolean) {
+        navigationInput = ExternalNavigationInput(enabled, content, controller, edgeDp, fourEnabled)
+    }
 
     internal fun bindPrecisionPointer(pointer: ExternalPointerDispatcher, target: () -> View?, allowed: () -> Boolean) {
         precisionCapture?.release()
@@ -251,10 +257,15 @@ class HardwareMouseDetectingFrameLayout(
 
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
         super.onWindowFocusChanged(hasWindowFocus)
-        if (!hasWindowFocus) releasePrecisionPointer()
+        if (!hasWindowFocus) {
+            navigationInput?.cancel()
+            invalidate()
+            releasePrecisionPointer()
+        }
     }
 
     override fun onDetachedFromWindow() {
+        navigationInput?.reset()
         releasePrecisionPointer()
         precisionCapture = null
         pointerLayoutListener?.let { precisionTarget?.removeOnLayoutChangeListener(it) }
@@ -293,12 +304,22 @@ class HardwareMouseDetectingFrameLayout(
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         if (!isHardwareMouseEvent(ev) && ev.actionMasked == MotionEvent.ACTION_DOWN) releasePrecisionPointer()
+        if (navigationInput?.dispatch(this, ev) { event ->
+            val cancelled = MotionEvent.obtain(event)
+            try { cancelled.action = MotionEvent.ACTION_CANCEL; super.dispatchTouchEvent(cancelled) }
+            finally { cancelled.recycle() }
+        } == true) return true
         if (isHardwareMouseEvent(ev)) {
             onHardwareMouseSeen()
             syncSystemPointerIcon()
         }
         if (super.dispatchTouchEvent(ev)) return true
         return io.github.lengsukq.opaldesk.input.LocalInputBindingExecutor.shouldConsumeDesktopFallbackMouseTouch(ev)
+    }
+
+    override fun dispatchDraw(canvas: android.graphics.Canvas) {
+        super.dispatchDraw(canvas)
+        navigationInput?.draw(this, canvas)
     }
 
     companion object {

@@ -15,6 +15,9 @@ class DesktopPersonalizationPolicyTest {
         assertEquals(DesktopIconStyle.NATIVE, config.iconStyle)
         assertEquals(1f, config.localUiScale, 0.0001f)
         assertFalse(config.desktopGestures)
+        assertFalse(config.externalNavigationGestures)
+        assertFalse(config.externalFourFingerExit)
+        assertEquals(8, config.externalNavigationEdgeDp)
     }
 
     @Test fun consolidatedSettingsSearchPointsToTheirSingleDesktopCategory() {
@@ -27,6 +30,7 @@ class DesktopPersonalizationPolicyTest {
         assertTrue(DexSettingsSearchIndex.search("启动时自动恢复布局").isEmpty())
         assertTrue(DexSettingsSearchIndex.search("连接外接屏自动进入 DeX").isEmpty())
         assertEquals(DexSettingsCategory.INPUT_IME, DexSettingsSearchIndex.search("原生外设路由").single().category)
+        assertEquals(DexSettingsCategory.INPUT_IME, DexSettingsSearchIndex.search("外接屏导航手势").single().category)
     }
 
     @Test fun scaleIsBoundedAndNonFiniteValuesFallBack() {

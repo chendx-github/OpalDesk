@@ -142,6 +142,18 @@ public final class BridgeBinderService extends Binder {
                 }
                 return true;
             }
+            case BridgeProtocol.TX_GET_GAMESTREAM_STATE: {
+                if (reply != null) reply.writeString(remoteBridge == null ? "{}" : remoteBridge.gameStreamStateJson());
+                return true;
+            }
+            case BridgeProtocol.TX_GAMESTREAM_COMMAND: {
+                int op = data.readInt();
+                String id = data.readString();
+                String pin = data.readString();
+                String result = remoteBridge == null ? "unavailable" : remoteBridge.gameStreamCommand(op, id, pin);
+                if (reply != null) reply.writeString(result);
+                return true;
+            }
             case BridgeProtocol.TX_HOST_BLACKOUT_DISMISSED: {
                 boolean ok = services != null && services.notifyHostBlackoutDismissed(data.readString());
                 if (reply != null) reply.writeInt(ok ? 1 : 0);
@@ -475,6 +487,8 @@ public final class BridgeBinderService extends Binder {
                     reply.writeString(st.wifiEnabled && st.tlsBindScope == BridgeProtocol.TLS_BIND_SCOPE_PUBLIC_IPV6
                             ? io.github.lengsukq.opaldesk.daemon.stream.PublicIpv6Policy.detectAddress() : "");
                     reply.writeString(remoteBridge != null ? remoteBridge.getPublicIpv6Invite() : "");
+                    reply.writeInt(remoteBridge != null && remoteBridge.isGameStreamEnabled() ? 1 : 0);
+                    reply.writeInt(remoteBridge != null && remoteBridge.isGameStreamActive() ? 1 : 0);
                 }
                 return true;
             }

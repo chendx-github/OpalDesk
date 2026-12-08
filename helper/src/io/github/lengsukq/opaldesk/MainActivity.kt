@@ -217,7 +217,7 @@ class MainActivity : ComponentActivity() {
             BridgeClient.refreshTrustedPeers()
             val pending = BridgeClient.refreshPendingPairing()
             BridgeService.updatePairingNotification(this, pending)
-            OpalPeerCastMutex.syncDaemonSendingState(r.connected, r.peerName)
+            OpalPeerCastMutex.syncDaemonSendingState(r.blocksPeerReceiving, if (r.moonlightEnabled || r.moonlightActive) "Moonlight" else r.peerName)
             val hasLocalNet = OpalPeerDiscovery.hasLocalNetworkPermission(this)
             runOnUiThread { localNetworkPermGranted = hasLocalNet }
             if (hasLocalNet) {
@@ -262,7 +262,7 @@ class MainActivity : ComponentActivity() {
             remote.lanIp
         }
         val check = OpalPeerCastMutex.validateStartReceiving(
-            daemonSending = remote.connected,
+            daemonSending = remote.blocksPeerReceiving,
             sendingPeerName = remote.peerName,
             targetHost = host,
             selfLanIp = selfIpToGuard,

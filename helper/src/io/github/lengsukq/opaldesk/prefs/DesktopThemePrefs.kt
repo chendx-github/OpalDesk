@@ -62,9 +62,13 @@ data class DesktopThemeConfig(
     val iconStyle: DesktopIconStyle = DesktopIconStyle.NATIVE,
     val localUiScale: Float = 1f,
     val desktopGestures: Boolean = false,
+    val externalNavigationGestures: Boolean = false,
+    val externalNavigationEdgeDp: Int = 8,
+    val externalFourFingerExit: Boolean = false,
 )
 
 object DesktopThemePrefs {
+    fun sanitizeNavigationEdge(dp: Int): Int = dp.coerceIn(4, 24)
     fun sanitizeScale(raw: Float): Float = DesktopScalePolicy.sanitize(raw, external = false)
     private val lock = Any()
     private var hydrated = false
@@ -80,6 +84,9 @@ object DesktopThemePrefs {
                     iconStyle = DesktopIconStyle.entries.firstOrNull { it.name == p.getString("iconStyle", "") } ?: DesktopIconStyle.NATIVE,
                     localUiScale = sanitizeScale(p.getFloat("localUiScale", 1f)),
                     desktopGestures = p.getBoolean("desktopGestures", false),
+                    externalNavigationGestures = p.getBoolean("externalNavigationGestures", false),
+                    externalNavigationEdgeDp = sanitizeNavigationEdge(p.getInt("externalNavigationEdgeDp", 8)),
+                    externalFourFingerExit = p.getBoolean("externalFourFingerExit", false),
                 )
                 hydrated = true
             }
@@ -91,10 +98,14 @@ object DesktopThemePrefs {
         observe(ctx)
         synchronized(lock) {
             val proposed = transform(state.value)
-            val next = proposed.copy(localUiScale = sanitizeScale(proposed.localUiScale))
+            val next = proposed.copy(localUiScale = sanitizeScale(proposed.localUiScale),
+                externalNavigationEdgeDp = sanitizeNavigationEdge(proposed.externalNavigationEdgeDp))
             if (next == state.value) return
             prefs(ctx).edit().putString("accent", next.accent.name).putString("iconStyle", next.iconStyle.name)
-                .putFloat("localUiScale", next.localUiScale).putBoolean("desktopGestures", next.desktopGestures).apply()
+                .putFloat("localUiScale", next.localUiScale).putBoolean("desktopGestures", next.desktopGestures)
+                .putBoolean("externalNavigationGestures", next.externalNavigationGestures)
+                .putInt("externalNavigationEdgeDp", next.externalNavigationEdgeDp)
+                .putBoolean("externalFourFingerExit", next.externalFourFingerExit).apply()
             state.value = next
         }
     }

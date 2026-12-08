@@ -58,6 +58,9 @@ public final class OpalCastCompositorBridge implements RemoteStreamServer.Sessio
         return DisplayGeometryUtil.resolveMaxBitrateKbpsForSink(sinkType);
     }
 
+    public boolean isGameStreamEnabled() { return gameStreamHost.isEnabled(); }
+    public boolean isGameStreamActive() { return gameStreamHost.active(); }
+
     public static final class RemoteStatusSnapshot {
         public final boolean connected;
         public final int sinkType;
@@ -317,6 +320,7 @@ public final class OpalCastCompositorBridge implements RemoteStreamServer.Sessio
     private final PerDisplayInputRouter inputRouter;
     private final ExternalMouseRouter mouseRouter;
     private final RemoteStreamServer server;
+    private final GameStreamHost gameStreamHost;
     private final ExecutorService worker = Executors.newCachedThreadPool(r -> {
         Thread t = new Thread(r, "OpalCastWorker");
         t.setDaemon(true);
@@ -384,6 +388,8 @@ public final class OpalCastCompositorBridge implements RemoteStreamServer.Sessio
         this.mediaDevices = new RemoteMediaDevicesCoordinator(
                 services, config, compositor, displayDriver, server, sessions, () -> desktopSessionId, worker,
                 this::pushAudioSessionStates);
+        this.gameStreamHost = new GameStreamHost(services, config, this::reserveGameStreamDesktop,
+                mediaDevices::collectDexAppUids, this::notifyRemoteStateChanged);
         this.appCatalog = new OpalCastAppCatalogBuilder(services, config, displayDriver);
         this.fileManager.setAppStorageStatsProvider(
                 RemoteFileManager.createDefaultAppStorageProvider(appCatalog::resolveCachedHostAppLabel));
@@ -595,7 +601,76 @@ public final class OpalCastCompositorBridge implements RemoteStreamServer.Sessio
     public String findReversePairingJson(String proof) { return server.findReversePairingJson(proof); }
     public void start() { server.startUsbListener(); }
 
+    /** This operation is reachable only via the existing authenticated local Binder. */
+    public String gameStreamStateJson() {
+        try {
+            var result = new org.json.JSONObject();
+            result.put("available", io.github.lengsukq.opaldesk.daemon.stream.gamestream.GameStreamNativeLibrary.isPackaged());
+            result.put("enabled", gameStreamHost.isEnabled());
+            result.put("active", gameStreamHost.active());
+            result.put("playing", gameStreamHost.isPlaying());
+            result.put("stats", gameStreamHost.stats());
+            result.put("address", gameStreamHost.bindAddress());
+            result.put("discovered", gameStreamHost.discovered());
+            result.put("hevc", gameStreamHost.hevcPixels() > 0);
+            var limits = gameStreamHost.limits();
+            result.put("maxWidth", limits.maxWidth);
+            result.put("maxHeight", limits.maxHeight);
+            result.put("maxFps", limits.maxFps);
+            var request = gameStreamHost.pending();
+            if (request != null) {
+                var pending = new org.json.JSONObject();
+                pending.put("id", request.requestId);
+                pending.put("peer", request.peer);
+                pending.put("fingerprint", request.clientFingerprint);
+                result.put("pending", pending);
+            }
+            var pins = new org.json.JSONArray();
+            for (String pin : gameStreamHost.pins()) pins.put(pin);
+            result.put("pins", pins);
+            return result.toString();
+        } catch (Exception ignored) { return "{}"; }
+    }
+
+    public String gameStreamCommand(int op, String id, String pin) {
+        try {
+            switch (op) {
+                case 1: {
+                    GameStreamLanDiscovery.Endpoint endpoint = GameStreamLanDiscovery.selectEndpoint();
+                    if (endpoint == null) return "lan_unavailable";
+                    return gameStreamHost.enable(endpoint.address, endpoint.prefix) ? "" : "unavailable";
+                }
+                case 2: gameStreamHost.disable(); return "";
+                case 3: return gameStreamHost.approve(id, pin) ? "" : "expired";
+                case 4: return gameStreamHost.reject(id) ? "" : "expired";
+                case 5: return gameStreamHost.disconnect() ? "" : "unavailable";
+                case 6: return gameStreamHost.revoke(id) ? "" : "unavailable";
+                default: return "invalid";
+            }
+        } catch (Exception | LinkageError error) {
+            System.err.println("OPALDESK_GAMESTREAM_COMMAND_FAILED op=" + op + " " + error.getClass().getSimpleName());
+            return "unavailable";
+        }
+    }
+
+    /** Authenticated Moonlight host uses the same exclusive registry and DeX lifecycle. */
+    private GameStreamDesktopResources reserveGameStreamDesktop() {
+        long lease = server.acquireGameStreamLease();
+        if (lease == 0) return null;
+        try {
+            mediaDevices.stopAudio();
+            GameStreamDesktopResources desktop = new GameStreamDesktopResources(server, services, config, sessionHandler,
+                    inputRouter, bridgeImeActiveSupplier, lease);
+            desktop.setTextCommitter(() -> directImeCommitter);
+            return desktop;
+        } catch (RuntimeException failure) {
+            server.releaseGameStreamLease(lease);
+            throw failure;
+        }
+    }
+
     public void shutdown() {
+        gameStreamHost.close();
         displayModeCoordinator.unregisterMirrorDisplayListener();
         inputAdapter.shutdown();
         wifiCoordinator.shutdown();
@@ -622,7 +697,17 @@ public final class OpalCastCompositorBridge implements RemoteStreamServer.Sessio
         server.shutdown();
     }
 
-    public RemoteStatusSnapshot getStatusSnapshot() { return wifiCoordinator.getStatusSnapshot(); }
+    public RemoteStatusSnapshot getStatusSnapshot() {
+        RemoteStatusSnapshot base=wifiCoordinator.getStatusSnapshot();
+        var g=gameStreamHost.geometry();
+        if(g==null)return base;
+        // Keep OpalCast connected/sink semantics separate; publish the actual
+        // negotiated Moonlight canvas via the existing status fields.
+        return new RemoteStatusSnapshot(base.connected,base.sinkType,base.peerName,
+                g.width,g.height,g.fps*100,base.bitrateKbps,base.wifiEnabled,base.wifiPort,
+                base.certFingerprint,base.activeSessionPermanent,base.trustedCount,base.lanIp,
+                g.displayId,base.usbTetherIp,base.usbTetherInterface,base.tlsBindScope,base.standalonePackagesCsv);
+    }
     public String getPublicIpv6Invite() { return server.getPublicIpv6Invite(); }
 
     public RemoteStreamServer.WifiConfigStatus configureWifi(boolean enable, int port) {
@@ -633,9 +718,14 @@ public final class OpalCastCompositorBridge implements RemoteStreamServer.Sessio
         return wifiCoordinator.configureWifi(enable, port, bindScope);
     }
 
-    public void disconnectActiveClient() { server.disconnectActiveClient("user_requested"); }
+    public void disconnectActiveClient() {
+        gameStreamHost.disconnect();
+        server.disconnectActiveClient("user_requested");
+    }
 
     public void disconnectDesktopSession(String reason) {
+        if ("helper_process_died".equals(reason)) gameStreamHost.disable();
+        else gameStreamHost.disconnect();
         int sid = desktopSessionId;
         if (sid > 0) {
             server.disconnectSession(sid, (reason != null && !reason.isEmpty()) ? reason : "desktop_teardown");
@@ -651,16 +741,19 @@ public final class OpalCastCompositorBridge implements RemoteStreamServer.Sessio
     }
 
     public boolean reconfigureActiveDesktop(int reqW, int reqH, float reqFps) {
+        if (gameStreamHost.active()) return false; // client owns geometry until reconnect
         return displayModeCoordinator.reconfigureActiveDesktop(reqW, reqH, reqFps);
     }
 
     public boolean hasActiveDesktopSession() {
+        if (gameStreamHost.active()) return true;
         int sid = desktopSessionId;
         ActiveRemoteSession s = (sid > 0) ? sessions.get(sid) : null;
         return s != null && !s.closed;
     }
 
     public boolean hasAnyActiveSession() {
+        if (gameStreamHost.active()) return true;
         for (ActiveRemoteSession s : sessions.values()) {
             if (s != null && !s.closed && !s.companion) return true;
         }
@@ -729,6 +822,8 @@ public final class OpalCastCompositorBridge implements RemoteStreamServer.Sessio
     }
 
     public int getActiveDesktopDisplayId() {
+        int moonlightDisplay = gameStreamHost.displayId();
+        if (moonlightDisplay > 0) return moonlightDisplay;
         int sid = desktopSessionId;
         ActiveRemoteSession s = (sid > 0) ? sessions.get(sid) : null;
         return (s != null && !s.closed && !s.isMirror()) ? s.displayId : -1;
@@ -749,6 +844,8 @@ public final class OpalCastCompositorBridge implements RemoteStreamServer.Sessio
     }
 
     public float getActiveNativeFps() {
+        var g=gameStreamHost.geometry();
+        if(g!=null)return g.fps;
         int sid = desktopSessionId;
         ActiveRemoteSession s = (sid > 0) ? sessions.get(sid) : null;
         return (s != null && !s.closed && s.requestedNativeFps > 0f) ? s.requestedNativeFps : 60f;
@@ -810,7 +907,14 @@ public final class OpalCastCompositorBridge implements RemoteStreamServer.Sessio
         if (hello == null || !hello.isCompanion()) {
             wifiCoordinator.onSessionConnected();
         }
-        worker.execute(() -> sessionHandler.setupSession(sessionId, sinkType, hello));
+        worker.execute(() -> {
+            if (!server.beginOpalCastSetup(sessionId)) return;
+            try {
+                sessionHandler.setupSession(sessionId, sinkType, hello);
+            } finally {
+                server.finishOpalCastSetup(sessionId);
+            }
+        });
     }
 
     @Override
@@ -1060,6 +1164,7 @@ public final class OpalCastCompositorBridge implements RemoteStreamServer.Sessio
     }
 
     public void onCompositorWindowsChanged() {
+        gameStreamHost.syncAudioUids();
         mediaDevices.syncSplitAudioUidsIfActive();
         int deskSid = desktopSessionId;
         if (deskSid > 0) {

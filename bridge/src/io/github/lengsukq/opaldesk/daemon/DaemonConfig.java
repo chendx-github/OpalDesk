@@ -199,6 +199,9 @@ public final class DaemonConfig {
     private int canvasWidth = 1920;
     private int canvasHeight = 1200;
     private int canvasDpi = 240;
+    // Ephemeral negotiated desktop geometry, owned by the exclusive Moonlight lease.
+    private long gameStreamCanvasLease;
+    private int gameStreamCanvasWidth, gameStreamCanvasHeight, gameStreamCanvasDpi;
     private int dockReservedBottomDp = DisplayGeometryUtil.DOCK_RESERVED_BOTTOM_DP;
     private int dockReservedLeftDp;
     private int dockReservedRightDp;
@@ -404,15 +407,33 @@ public final class DaemonConfig {
     }
 
     public int getCanvasWidth() {
-        synchronized (lock) { return canvasWidth; }
+        synchronized (lock) { return gameStreamCanvasLease != 0 ? gameStreamCanvasWidth : canvasWidth; }
     }
 
     public int getCanvasHeight() {
-        synchronized (lock) { return canvasHeight; }
+        synchronized (lock) { return gameStreamCanvasLease != 0 ? gameStreamCanvasHeight : canvasHeight; }
     }
 
     public int getCanvasDpi() {
-        synchronized (lock) { return canvasDpi; }
+        synchronized (lock) { return gameStreamCanvasLease != 0 ? gameStreamCanvasDpi : canvasDpi; }
+    }
+
+    public boolean beginGameStreamCanvas(long lease, int width, int height, int dpi) {
+        synchronized (lock) {
+            if (lease <= 0 || gameStreamCanvasLease != 0 || width < 320 || height < 240
+                    || width > 4096 || height > 4096 || (width & 1) != 0 || (height & 1) != 0) return false;
+            gameStreamCanvasWidth = width;
+            gameStreamCanvasHeight = height;
+            gameStreamCanvasDpi = DisplayGeometryUtil.clampDpi(dpi);
+            gameStreamCanvasLease = lease;
+            return true;
+        }
+    }
+
+    public void endGameStreamCanvas(long lease) {
+        synchronized (lock) {
+            if (lease != 0 && gameStreamCanvasLease == lease) gameStreamCanvasLease = 0;
+        }
     }
 
     public int getDockReservedBottomDp() {
@@ -710,21 +731,29 @@ public final class DaemonConfig {
             if (maxVd >= MIN_MAX_VD && maxVd <= HARD_MAX_VD) {
                 this.maxActiveDisplays = maxVd;
             }
-            if (workW >= 360 && workH >= 360) {
+            if (gameStreamCanvasLease == 0 && workW >= 360 && workH >= 360) {
                 this.canvasWidth = DisplayGeometryUtil.alignEven(workW, 360, 4096);
                 this.canvasHeight = DisplayGeometryUtil.alignEven(workH, 360, 4096);
             }
-            if (workDpi >= DisplayGeometryUtil.MIN_DPI && workDpi <= DisplayGeometryUtil.MAX_DPI) {
+            if (gameStreamCanvasLease == 0 && workDpi >= DisplayGeometryUtil.MIN_DPI && workDpi <= DisplayGeometryUtil.MAX_DPI) {
                 this.canvasDpi = workDpi;
             }
-            if (dockInsetDp >= 0) {
+            // Ignore competing phone-view layout/inset updates during a negotiated desktop.
+            // Resource limits and input backend updates above still apply.
+            boolean matchingCanvas = gameStreamCanvasLease == 0
+                    || (workW == gameStreamCanvasWidth && workH == gameStreamCanvasHeight);
+            if (gameStreamCanvasLease != 0 && matchingCanvas
+                    && workDpi >= DisplayGeometryUtil.MIN_DPI && workDpi <= DisplayGeometryUtil.MAX_DPI) {
+                gameStreamCanvasDpi = workDpi;
+            }
+            if (matchingCanvas && dockInsetDp >= 0) {
                 this.dockReservedBottomDp = Math.min(200, dockInsetDp);
             }
-            if (topBarInsetDp >= 0) {
+            if (matchingCanvas && topBarInsetDp >= 0) {
                 this.topBarReservedDp = Math.min(160, topBarInsetDp);
             }
-            if (leftDockInsetDp >= 0) this.dockReservedLeftDp = Math.min(200, leftDockInsetDp);
-            if (rightDockInsetDp >= 0) this.dockReservedRightDp = Math.min(200, rightDockInsetDp);
+            if (matchingCanvas && leftDockInsetDp >= 0) this.dockReservedLeftDp = Math.min(200, leftDockInsetDp);
+            if (matchingCanvas && rightDockInsetDp >= 0) this.dockReservedRightDp = Math.min(200, rightDockInsetDp);
         }
         saveMainConf();
     }

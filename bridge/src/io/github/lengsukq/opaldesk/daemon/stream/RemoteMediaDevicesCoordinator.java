@@ -297,7 +297,7 @@ final class RemoteMediaDevicesCoordinator {
         });
     }
 
-    private List<Integer> collectDexAppUids() {
+    List<Integer> collectDexAppUids() {
         Map<String, CompositorEngine.WindowAppTarget> targets = new LinkedHashMap<>();
         for (CompositorEngine.WindowAppTarget t : compositor.getOpenWindowAppTargets()) {
             if (t != null && !t.pkg.isEmpty()) {

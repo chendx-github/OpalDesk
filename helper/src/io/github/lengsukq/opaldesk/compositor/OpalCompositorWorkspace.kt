@@ -14,6 +14,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalContext
@@ -29,6 +30,9 @@ import io.github.lengsukq.opaldesk.external.ExternalTrackpadPolicy
 import io.github.lengsukq.opaldesk.prefs.AppPrefs
 import io.github.lengsukq.opaldesk.prefs.DockCustomizationStore
 import io.github.lengsukq.opaldesk.protocol.CompositorGeometry
+import io.github.lengsukq.opaldesk.protocol.BridgeProtocol
+import io.github.lengsukq.opaldesk.external.ExternalNavigationAction
+import io.github.lengsukq.opaldesk.external.ExternalNavigationController
 import io.github.lengsukq.opaldesk.search.DexCommandCatalog
 import io.github.lengsukq.opaldesk.search.DexSpotlightState
 import io.github.lengsukq.opaldesk.search.SpotlightCategory
@@ -67,6 +71,7 @@ fun OpalCompositorWorkspace(
     onOpenConsole: () -> Unit,
     onOpenConsoleSection: ((tabIndex: Int, sectionKey: String) -> Unit)? = null,
     onExitDesktop: () -> Unit,
+    externalNavigationController: ExternalNavigationController? = null,
 ) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -127,6 +132,74 @@ fun OpalCompositorWorkspace(
     )
     CompositionLocalProvider(LocalDensity provides safeDensity) {
     ProvideOpalModalPortal(modifier = Modifier.fillMaxSize()) { modalPortal ->
+        // Handler belongs to this particular host, not the global shortcut dispatcher.
+        val navigationHandler by rememberUpdatedState<(ExternalNavigationAction) -> Unit>({ action ->
+            if (BridgeClient.statusFlow.value.connected && !ui.stage.busy) {
+                val current = BridgeClient.sceneFlow.value
+                when (action) {
+                    ExternalNavigationAction.BACK -> {
+                        if (modalPortal.dismissTop() || ui.dismissAnyOpenOverlay()) Unit
+                        else if (imeActive) onToggleSoftKeyboard?.invoke()
+                        else current.focusedWindow?.takeIf { it.isLive && !it.isMinimized }?.let {
+                            BridgeClient.sendWindowActionAsync(it.windowId, BridgeProtocol.WinAction.SEND_BACK)
+                        }
+                    }
+                    ExternalNavigationAction.EXIT_FULLSCREEN -> {
+                        if (!modalPortal.hasOpenModal && !ui.hasAnyOpenOverlay() && !ui.isWidgetEditMode && !imeActive) {
+                            current.visibleWindows.firstOrNull { it.isFullscreen && it.isLive && !it.isMinimized }?.let {
+                                ui.dismissAllPopovers()
+                                BridgeClient.sendWindowActionAsync(it.windowId, BridgeProtocol.WinAction.TOGGLE_FULLSCREEN)
+                            }
+                        }
+                    }
+                    ExternalNavigationAction.HOME -> {
+                        if (!modalPortal.hasOpenModal && !ui.isWidgetEditMode) {
+                            if (ui.stageRequested) ui.openExposeOverview()
+                            else {
+                                if (ui.showDexSettings) ui.minimizeDexSettings(ui.dexSettingsInitialCategory)
+                                ui.dismissAllPopovers()
+                                minimizeAllVisibleWindows(current)
+                            }
+                        }
+                    }
+                    ExternalNavigationAction.OVERVIEW -> {
+                        if (!modalPortal.hasOpenModal && !ui.isWidgetEditMode) ui.openExposeOverview()
+                    }
+                    ExternalNavigationAction.PREVIOUS,
+                    ExternalNavigationAction.NEXT -> {
+                        if (!modalPortal.hasOpenModal && !ui.hasAnyOpenOverlay() && !ui.isWidgetEditMode) {
+                            val candidates = WorkspaceWindowActions.scopedWindows(current, ui)
+                                .filterNot { it.isMinimized }.sortedBy { it.windowId }
+                            val delta = if (action == ExternalNavigationAction.NEXT) 1 else -1
+                            val index = candidates.indexOfFirst { it.focused }
+                            if (candidates.size > 1) {
+                                val next = if (index < 0) 0 else (index + delta + candidates.size) % candidates.size
+                                WorkspaceWindowActions.focus(ui, candidates[next])
+                            }
+                        }
+                    }
+                }
+            }
+        })
+        DisposableEffect(externalNavigationController, ui) {
+            val handler: (ExternalNavigationAction) -> Unit = { navigationHandler(it) }
+            externalNavigationController?.actionHandler = handler
+            onDispose {
+                if (externalNavigationController?.actionHandler === handler) externalNavigationController.actionHandler = null
+            }
+        }
+        val fullscreenGestureTarget by rememberUpdatedState<() -> Int?>({
+            if (!BridgeClient.statusFlow.value.connected || ui.stage.busy || modalPortal.hasOpenModal ||
+                ui.hasAnyOpenOverlay() || ui.isWidgetEditMode || imeActive) null
+            else BridgeClient.sceneFlow.value.visibleWindows.firstOrNull { it.isFullscreen && it.isLive && !it.isMinimized }?.windowId
+        })
+        DisposableEffect(externalNavigationController, ui) {
+            val target: () -> Int? = { fullscreenGestureTarget() }
+            externalNavigationController?.fullscreenTarget = target
+            onDispose {
+                if (externalNavigationController?.fullscreenTarget === target) externalNavigationController.fullscreenTarget = null
+            }
+        }
         if (!isExternalMonitor) {
             io.github.lengsukq.opaldesk.ui.StartupUpdatePrompt(
                 canShow = pendingPairing == null && !ui.hasAnyOpenOverlay(),

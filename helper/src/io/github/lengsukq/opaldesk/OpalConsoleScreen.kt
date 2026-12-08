@@ -287,7 +287,7 @@ internal fun OpalConsoleScreen(
                             onConnectPeerCast = onConnectPeerCast,
                             onOpenFloatingAppPicker = { host, port, label ->
                                 val check = OpalPeerCastMutex.validateStartReceiving(
-                                    daemonSending = remote.connected,
+                                    daemonSending = remote.blocksPeerReceiving,
                                     sendingPeerName = remote.peerName,
                                     targetHost = host,
                                     selfLanIp = remote.lanIp,

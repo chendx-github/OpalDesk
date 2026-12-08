@@ -98,6 +98,7 @@ class ExternalDesktopActivity : ComponentActivity() {
     private var displayManager: DisplayManager? = null
     private var presentation: ExternalMonitorPresentation? = null
     private var directRootContainer: HardwareMouseDetectingFrameLayout? = null
+    private val directNavigationController = io.github.lengsukq.opaldesk.external.ExternalNavigationController()
     private var directComposeView: ComposeView? = null
     private var directPointerDispatcher: ExternalPointerDispatcher? = null
     private var directTrackpadSink: DirectExternalTrackpadSink? = null
@@ -347,6 +348,7 @@ class ExternalDesktopActivity : ComponentActivity() {
                 onPickCustomWallpaper = { launchExternalWallpaperPicker() },
                 onOpenConsole = { openConsoleOnPrimaryDisplay(this) },
                 onExitDesktop = { exitExternalDesktopByUser(this@ExternalDesktopActivity, targetDisplayId) },
+                isWireless = isWireless,
             )
             try {
                 pres.show()
@@ -504,7 +506,12 @@ class ExternalDesktopActivity : ComponentActivity() {
         }
 
         val initialOverscan = if (session.isPhysicalDirectExtended) AppPrefs.getExternalOverscanPct(this) else 0f
-        val (initInsetH, initInsetV) = ExternalDisplayPolicy.computeOverscanInsetsPx(defaultW, defaultH, initialOverscan)
+        val navigationPrefs = io.github.lengsukq.opaldesk.prefs.DesktopThemePrefs.observe(this)
+        val (initInsetH, initInsetV) = io.github.lengsukq.opaldesk.external.externalNavigationInsets(
+            defaultW, defaultH, resources.displayMetrics.density,
+            ExternalDisplayPolicy.computeOverscanInsetsPx(defaultW, defaultH, initialOverscan),
+            session.isPhysicalDirectExtended && !session.isWirelessDisplay && navigationPrefs.value.externalNavigationGestures,
+            navigationPrefs.value.externalNavigationEdgeDp)
         val view = ComposeView(this).apply {
             if (session.isRemoteCastDisplay) {
                 pointerIcon = android.view.PointerIcon.getSystemIcon(this@ExternalDesktopActivity, android.view.PointerIcon.TYPE_NULL)
@@ -513,14 +520,16 @@ class ExternalDesktopActivity : ComponentActivity() {
             layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                Gravity.CENTER,
+                Gravity.TOP or Gravity.CENTER_HORIZONTAL,
             ).apply {
-                setMargins(initInsetH, initInsetV, initInsetH, initInsetV)
+                val top = ExternalDisplayPolicy.computeOverscanInsetsPx(defaultW, defaultH, initialOverscan).second
+                setMargins(initInsetH, top, initInsetH, initInsetV)
             }
             setContent {
                 OpalTheme {
                     val uiScale by AppPrefs.externalUiScaleFlow.collectAsState()
                     val overscanPct by AppPrefs.externalOverscanPctFlow.collectAsState()
+                    val navPrefs by navigationPrefs.collectAsState()
                     val curExtSession by ExternalTrackpadBridge.sessionFlow.collectAsState()
                     val mouseConfig by io.github.lengsukq.opaldesk.prefs.MousePointerPrefs.config.collectAsState()
                     val mouseTarget by AppPrefs.mouseTargetFlow.collectAsState()
@@ -565,10 +574,20 @@ class ExternalDesktopActivity : ComponentActivity() {
                         defaultH = defaultH,
                         getDirectComposeView = { directComposeView },
                         imeController = imeController,
+                        navigationEnabled = navPrefs.externalNavigationGestures,
+                        navigationEdgeDp = navPrefs.externalNavigationEdgeDp,
                     )
                     val baseDensity = LocalDensity.current
+                    val moonlightDesktop = curExtSession.displayId == currentDisplayId &&
+                        curExtSession.displayName.startsWith("OpalDesk-Moonlight")
+                    val actualBaseDensity = if (moonlightDesktop) {
+                        val metrics = android.util.DisplayMetrics()
+                        runCatching { displayManager?.getDisplay(currentDisplayId)?.getRealMetrics(metrics) }
+                        metrics.density.takeIf { metrics.widthPixels > 0 && metrics.heightPixels > 0 && it > 0f }
+                            ?: baseDensity.density
+                    } else baseDensity.density
                     val effDensity = Density(
-                        density = io.github.lengsukq.opaldesk.prefs.DesktopScalePolicy.density(baseDensity.density, uiScale, external = true),
+                        density = io.github.lengsukq.opaldesk.prefs.DesktopScalePolicy.density(actualBaseDensity, uiScale, external = true),
                         fontScale = baseDensity.fontScale,
                     )
                     val directCursor = if (dispatcher.showVirtualCursorState.value) {
@@ -605,6 +624,7 @@ class ExternalDesktopActivity : ComponentActivity() {
                             )
                             OpalCompositorWorkspace(
                                 isExternalMonitor = true,
+                                externalNavigationController = directNavigationController,
                                 externalMonitorSummary = directDisplaySummary,
                                 suppressFullscreenExitOverlay = curExtSession.isRemoteCastDisplay,
                                 imeActive = directImeVisible,
@@ -649,6 +669,12 @@ class ExternalDesktopActivity : ComponentActivity() {
                 ViewGroup.LayoutParams.MATCH_PARENT,
             )
             addView(view)
+            bindExternalNavigation(directNavigationController, {
+                val current = ExternalTrackpadBridge.sessionFlow.value
+                current.isPhysicalDirectExtended && !current.isWirelessDisplay &&
+                    current.displayId == display?.displayId && navigationPrefs.value.externalNavigationGestures
+            }, { directComposeView }, { navigationPrefs.value.externalNavigationEdgeDp },
+                { navigationPrefs.value.externalFourFingerExit })
             bindPrecisionPointer(dispatcher, { directComposeView }) {
                 ExternalTrackpadBridge.sessionFlow.value.isPhysicalDirectExtended &&
                     AppPrefs.mouseTargetFlow.value == AppPrefs.MOUSE_TARGET_EXTERNAL
@@ -657,6 +683,17 @@ class ExternalDesktopActivity : ComponentActivity() {
         }
         directRootContainer = rootContainer
         setContentView(rootContainer)
+        if (session.displayName.startsWith("OpalDesk-Moonlight")) {
+            rootContainer.addOnLayoutChangeListener { _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
+                val w = right - left
+                val h = bottom - top
+                if (w > 0 && h > 0 && (w != oldRight - oldLeft || h != oldBottom - oldTop)) {
+                    val dm = android.util.DisplayMetrics()
+                    runCatching { displayManager?.getDisplay(currentDisplayId)?.getRealMetrics(dm) }
+                    OpalLogStore.i(TAG, "MOONLIGHT_LAYOUT display=$currentDisplayId view=${w}x${h} virtual=${dm.widthPixels}x${dm.heightPixels} dpi=${dm.densityDpi} contextDpi=${resources.displayMetrics.densityDpi}")
+                }
+            }
+        }
     }
 
     private fun publishDirectSession(currentDisplayId: Int, requestedWireless: Boolean = false): ExternalDesktopSession {

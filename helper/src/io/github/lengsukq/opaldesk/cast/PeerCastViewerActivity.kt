@@ -149,7 +149,7 @@ class PeerCastViewerActivity : ComponentActivity() {
         // Strict one-way guard: refuse if currently sending out or targeting self
         val remoteSt = BridgeClient.remoteStatusFlow.value
         val check = OpalPeerCastMutex.validateStartReceiving(
-            daemonSending = remoteSt.connected,
+            daemonSending = remoteSt.blocksPeerReceiving,
             sendingPeerName = remoteSt.peerName,
             targetHost = host,
             selfLanIp = remoteSt.lanIp,

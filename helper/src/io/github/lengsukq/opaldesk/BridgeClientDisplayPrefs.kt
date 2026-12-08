@@ -290,6 +290,9 @@ internal fun BridgeClient.applySlotResolutionForCurrentOutputImpl(
     reason: String,
 ) {
     if (!_statusFlow.value.connected) return
+    // GameStream negotiates its own resolution before PLAY. Never apply a
+    // local/OpalCast slot to the active Moonlight output.
+    if (remote.moonlightActive) return
     when {
         ext != null -> {
             val action = SlotResolutionPolicy.evaluate(

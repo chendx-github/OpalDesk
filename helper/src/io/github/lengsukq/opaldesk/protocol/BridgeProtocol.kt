@@ -99,6 +99,8 @@ object BridgeProtocol {
         const val HOST_BLACKOUT_DISMISSED = 82
         const val SET_BETA_PERIPHERAL_LOCK = 83
         const val GET_BETA_PERIPHERAL_STATE = 84
+        const val GET_GAMESTREAM_STATE = 85
+        const val GAMESTREAM_COMMAND = 86
         const val LAUNCH_EXTERNAL_DESKTOP = 45
         const val SET_DEX_IME_CONFIG = 46
         const val SET_DEX_IME_SESSION_ACTIVE = 47

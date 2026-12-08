@@ -136,6 +136,14 @@ public final class RemoteStreamServer {
     public int getActiveSinkType() { return sessions.getActiveSinkType(); }
     public String getActivePeerName() { return sessions.getActivePeerName(); }
 
+    // Only the daemon's locally authorized host lifecycle may use these reservations.
+    long acquireGameStreamLease() {
+        return tlsAcceptor.isStopped() ? 0 : sessions.acquireGameStreamLease();
+    }
+    boolean releaseGameStreamLease(long lease) { return sessions.releaseGameStreamLease(lease); }
+    boolean beginOpalCastSetup(int sessionId) { return sessions.beginOpalCastSetup(sessionId); }
+    void finishOpalCastSetup(int sessionId) { sessions.finishOpalCastSetup(sessionId); }
+
     public void startUsbListener() { tlsAcceptor.startUsbListener(); }
 
     public WifiConfigStatus configureWifi(boolean enable, int requestedPort) {
@@ -358,16 +366,17 @@ public final class RemoteStreamServer {
 
         RemoteSessionRegistry.RegistrationOutcome outcome = sessions.registerSession(current, hello, clientId);
         if (outcome.capacityExceeded) {
-            current.close(isCompanion ? "Maximum companion sessions reached" : "Maximum standalone app sessions reached");
+            current.close(outcome.gameStreamBusy ? "Moonlight desktop is in use"
+                    : isCompanion ? "Maximum companion sessions reached" : "Maximum standalone app sessions reached");
             return;
         }
         if (outcome.replacedSession != null) {
             outcome.replacedSession.close("Replaced by new session");
         }
 
-        current.startSenderThread();
         boolean notifiedConnect = false;
         try {
+            current.startSenderThread();
             if (listener != null) {
                 listener.onSessionConnected(sessionId, sinkType, clientId, clientName, hello);
                 notifiedConnect = true;
@@ -384,10 +393,14 @@ public final class RemoteStreamServer {
                         + " role=" + current.sessionRole + " peer=" + clientName + " reason=" + t.getMessage());
             }
         } finally {
-            current.close("Session closed");
-            sessions.unregisterSession(current, isCompanion, isStandalone, isCatalog);
-            if (notifiedConnect && listener != null) {
-                listener.onSessionDisconnected(sessionId, sinkType, current.sessionRole, current.closeReason);
+            try {
+                current.close("Session closed");
+                sessions.unregisterSession(current, isCompanion, isStandalone, isCatalog);
+                if (notifiedConnect && listener != null) {
+                    listener.onSessionDisconnected(sessionId, sinkType, current.sessionRole, current.closeReason);
+                }
+            } finally {
+                sessions.finishTransportCleanup(sessionId);
             }
         }
     }

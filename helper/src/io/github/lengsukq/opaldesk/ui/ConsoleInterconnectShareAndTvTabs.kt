@@ -153,6 +153,8 @@ internal fun InterconnectShareTab(
         )
     }
 
+    MoonlightSharingSection(status.connected, ctx.resources.configuration.locales[0].language == "zh")
+
     Spacer(Modifier.height(9.dp))
     TrustedPeersCollapsible(
         ctx = ctx,

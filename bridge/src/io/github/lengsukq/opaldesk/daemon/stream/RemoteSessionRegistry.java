@@ -18,10 +18,16 @@ final class RemoteSessionRegistry {
     static final class RegistrationOutcome {
         final boolean capacityExceeded;
         final ClientSession replacedSession;
+        final boolean gameStreamBusy;
 
         RegistrationOutcome(boolean capacityExceeded, ClientSession replacedSession) {
+            this(capacityExceeded, replacedSession, false);
+        }
+
+        RegistrationOutcome(boolean capacityExceeded, ClientSession replacedSession, boolean gameStreamBusy) {
             this.capacityExceeded = capacityExceeded;
             this.replacedSession = replacedSession;
+            this.gameStreamBusy = gameStreamBusy;
         }
     }
 
@@ -31,6 +37,44 @@ final class RemoteSessionRegistry {
     private final LinkedHashMap<Integer, ClientSession> standaloneSessions = new LinkedHashMap<>();
     private final LinkedHashMap<Integer, ClientSession> companionSessions = new LinkedHashMap<>();
     private final ConcurrentHashMap<Integer, ClientSession> allSessions = new ConcurrentHashMap<>();
+    // All transitions use the same lock as OpalCast registration. Retain ownership until
+    // disconnect cleanup and any asynchronous display construction have both returned.
+    private final java.util.Set<Integer> cleanupPending = new java.util.HashSet<>();
+    private final java.util.Set<Integer> setupPending = new java.util.HashSet<>();
+    private long gameStreamGeneration;
+    private long gameStreamLease;
+
+    long acquireGameStreamLease() {
+        synchronized (sessionLock) {
+            if (gameStreamLease != 0 || !allSessions.isEmpty()
+                    || !cleanupPending.isEmpty() || !setupPending.isEmpty()
+                    || gameStreamGeneration == Long.MAX_VALUE) return 0;
+            return gameStreamLease = ++gameStreamGeneration;
+        }
+    }
+
+    boolean releaseGameStreamLease(long lease) {
+        synchronized (sessionLock) {
+            if (lease == 0 || gameStreamLease != lease) return false;
+            gameStreamLease = 0;
+            return true;
+        }
+    }
+
+    boolean beginOpalCastSetup(int sessionId) {
+        synchronized (sessionLock) {
+            ClientSession s = allSessions.get(sessionId);
+            return gameStreamLease == 0 && s != null && !s.isClosed() && setupPending.add(sessionId);
+        }
+    }
+
+    void finishOpalCastSetup(int sessionId) {
+        synchronized (sessionLock) { setupPending.remove(sessionId); }
+    }
+
+    void finishTransportCleanup(int sessionId) {
+        synchronized (sessionLock) { cleanupPending.remove(sessionId); }
+    }
 
     int nextSessionId() {
         return nextSessionId.incrementAndGet();
@@ -168,6 +212,9 @@ final class RemoteSessionRegistry {
     }
 
     boolean hasCapacityForSession(OpalCastProtocol.HelloMsg hello, String clientId) {
+        synchronized (sessionLock) {
+            if (gameStreamLease != 0) return false;
+        }
         if (hello.isCompanion()) {
             synchronized (sessionLock) {
                 if (clientId != null && !clientId.isEmpty()) {
@@ -199,6 +246,7 @@ final class RemoteSessionRegistry {
         boolean capacityExceeded = false;
 
         synchronized (sessionLock) {
+            if (gameStreamLease != 0) return new RegistrationOutcome(true, null, true);
             if (isCatalog) {
                 allSessions.put(current.sessionId, current);
             } else if (isCompanion) {
@@ -240,13 +288,14 @@ final class RemoteSessionRegistry {
                 desktopSession = current;
                 allSessions.put(current.sessionId, current);
             }
+            if (!capacityExceeded) cleanupPending.add(current.sessionId);
         }
         return new RegistrationOutcome(capacityExceeded, replaced);
     }
 
     void unregisterSession(ClientSession current, boolean isCompanion, boolean isStandalone, boolean isCatalog) {
-        allSessions.remove(current.sessionId, current);
         synchronized (sessionLock) {
+            allSessions.remove(current.sessionId, current);
             if (isCompanion) {
                 if (companionSessions.get(current.sessionId) == current) {
                     companionSessions.remove(current.sessionId);

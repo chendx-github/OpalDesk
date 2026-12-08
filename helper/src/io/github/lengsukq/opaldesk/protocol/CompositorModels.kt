@@ -78,7 +78,11 @@ data class RemoteStreamStatus(
     val activeStandalonePackages: Set<String> = emptySet(),
     val publicIpv6Address: String = "",
     val publicIpv6Invite: String = "",
+    val moonlightEnabled: Boolean = false,
+    val moonlightActive: Boolean = false,
 ) {
+    val blocksPeerReceiving: Boolean
+        get() = connected || moonlightEnabled || moonlightActive
     val hasActiveDesktopCast: Boolean
         get() = connected && desktopDisplayId > 0
     val isUsbTetherOnlyMode: Boolean

@@ -163,7 +163,10 @@ internal fun buildAndPublishDirectSession(
         runCatching { curDisplay.getRealSize(realPt) }
     }
     val (primaryW, primaryH) = WirelessDisplayHelper.queryPrimaryDisplaySizePx(displayManager)
-    val (widthPx, heightPx) = ExternalDisplayPolicy.resolveEffectiveDisplaySize(
+    val remote = BridgeClient.remoteStatusFlow.value
+    val negotiatedMoonlight = remote.moonlightActive && remote.desktopDisplayId == currentDisplayId &&
+        remote.width > 0 && remote.height > 0
+    val (widthPx, heightPx) = if (negotiatedMoonlight) remote.width to remote.height else ExternalDisplayPolicy.resolveEffectiveDisplaySize(
         modeW = curMode?.physicalWidth ?: ctx.resources.displayMetrics.widthPixels,
         modeH = curMode?.physicalHeight ?: ctx.resources.displayMetrics.heightPixels,
         realW = realPt.x,
@@ -171,7 +174,8 @@ internal fun buildAndPublishDirectSession(
         primaryW = primaryW,
         primaryH = primaryH,
     )
-    val hz = (curMode?.refreshRate ?: 60f).roundToInt().coerceAtLeast(24)
+    val hz = if (negotiatedMoonlight && remote.fpsX100 > 0) (remote.fpsX100 / 100f).roundToInt()
+        else (curMode?.refreshRate ?: 60f).roundToInt().coerceAtLeast(24)
     val dispName = curDisplay?.name ?: "外接屏"
     val isRemoteCast = ExternalDisplayPolicy.isRemoteCastDisplay(
         displayId = currentDisplayId,

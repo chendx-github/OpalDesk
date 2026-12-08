@@ -283,7 +283,7 @@ object BridgeClient {
             val r = refreshRemoteStatus()
             refreshStatus()
             refreshDexImeState()
-            OpalPeerCastMutex.syncDaemonSendingState(r.connected, r.peerName)
+            OpalPeerCastMutex.syncDaemonSendingState(r.blocksPeerReceiving, if (r.moonlightEnabled || r.moonlightActive) "Moonlight" else r.peerName)
         }
     }
 

@@ -68,6 +68,7 @@ internal object DexSettingsSearchIndex {
         DexSettingResult(DexSettingsCategory.INPUT_IME, "外接鼠标默认目标屏", "Default Mouse Target"),
         DexSettingResult(DexSettingsCategory.INPUT_IME, "原生外设路由（Beta）", "Native Peripheral Routing (Beta)"),
         DexSettingResult(DexSettingsCategory.INPUT_IME, "外接设备诊断", "Peripheral Diagnostics"),
+        DexSettingResult(DexSettingsCategory.INPUT_IME, "外接屏导航手势（Beta）", "External Navigation Gestures (Beta)"),
         DexSettingResult(DexSettingsCategory.INPUT_IME, "全局快捷键", "Global Shortcuts"),
         DexSettingResult(DexSettingsCategory.INPUT_IME, "桌面触控手势", "Desktop touch gestures"),
         DexSettingResult(DexSettingsCategory.INPUT_IME, "启用多指手势", "Enable multi-touch gestures"),
