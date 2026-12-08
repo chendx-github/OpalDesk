@@ -3,13 +3,16 @@ package io.github.lengsukq.opaldesk.compositor
 import android.graphics.Matrix
 import android.os.SystemClock
 import android.view.InputDevice
+import android.view.KeyEvent
 import android.view.MotionEvent
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.isCtrlPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import io.github.lengsukq.opaldesk.BridgeClient
+import io.github.lengsukq.opaldesk.diagnostics.OpalLogStore
 import io.github.lengsukq.opaldesk.input.InputBindingRule
 import io.github.lengsukq.opaldesk.input.LocalInputBindingExecutor
 import io.github.lengsukq.opaldesk.input.extractMouseButtonCode
@@ -18,6 +21,48 @@ import io.github.lengsukq.opaldesk.input.normalizeAndroidMetaState
 import io.github.lengsukq.opaldesk.protocol.BridgeProtocol
 import io.github.lengsukq.opaldesk.protocol.CompositorGeometry
 import io.github.lengsukq.opaldesk.protocol.CompositorWindow
+
+private const val META_CTRL_MASK =
+    KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON or KeyEvent.META_CTRL_RIGHT_ON
+
+private val windowPointerDropLog = PointerDropLogger()
+
+/**
+ * Returns `true` when the wheel detent was consumed as a Ctrl+wheel zoom instead of a scroll.
+ *
+ * <p>The detent never changes the window resolution/DPI: it becomes a stepped two-finger pinch at
+ * the pointer position, which is the only shape app-side zoom detectors react to. Disabled until
+ * the user turns on Ctrl+wheel zoom, so a wheel keeps scrolling exactly as before.
+ */
+private fun dispatchCtrlWheelPinch(win: CompositorWindow, mappedX: Float, mappedY: Float, rawV: Float): Boolean {
+    if (rawV == 0f) return false
+    if (!io.github.lengsukq.opaldesk.prefs.AppPrefs.ctrlWheelPinchEnabledFlow.value) return false
+    WindowSmoothScrollDispatcher.cancelWindow(win.windowId)
+    WindowPinchDispatcher.onWheel(
+        windowId = win.windowId,
+        mappedX = mappedX,
+        mappedY = mappedY,
+        contentWidthPx = win.contentWidth.coerceAtLeast(2).toFloat(),
+        contentHeightPx = win.contentHeight.coerceAtLeast(2).toFloat(),
+        notches = if (rawV > 0f) 1 else -1,
+    )
+    return true
+}
+
+private fun isCtrlPressed(metaState: Int): Boolean = (metaState and META_CTRL_MASK) != 0
+
+/**
+ * Rate-limited record of a pointer that reached a window surface but cannot be delivered, which is
+ * how a second finger landing on chrome/letterbox silently turns a pinch into a one-finger drag.
+ */
+private fun logUnownedPointer(win: CompositorWindow, action: Int, pointerCount: Int, reason: String) {
+    if (!windowPointerDropLog.shouldLog(SystemClock.uptimeMillis())) return
+    OpalLogStore.i(
+        "Input",
+        "OPALDESK_POINTER_DROP wid=${win.windowId} action=${WindowPointerRouting.maskAction(action)} " +
+            "pointers=$pointerCount reason=$reason",
+    )
+}
 
 /**
  * Intercepts Compose [PointerEventType.Scroll] and unpressed mouse/stylus hover directly:
@@ -73,6 +118,11 @@ internal fun Modifier.windowSurfaceHoverAndScrollInput(
                             win.contentHeight.coerceAtLeast(2),
                             getCurrentCropTopPx(),
                         )
+                        if (ev.keyboardModifiers.isCtrlPressed &&
+                            dispatchCtrlWheelPinch(win, mappedX, mappedY, vScroll)
+                        ) {
+                            continue
+                        }
                         WindowSmoothScrollDispatcher.enqueue(
                             windowId = win.windowId,
                             mappedX = mappedX,
@@ -358,6 +408,9 @@ internal fun forwardMotionEventToWindow(
         if (!win.focused && masked == MotionEvent.ACTION_DOWN) {
             onFocusRequested()
         }
+        if (masked == MotionEvent.ACTION_DOWN || masked == MotionEvent.ACTION_POINTER_DOWN) {
+            logUnownedPointer(win, ev.action, ev.pointerCount, "no-live-display")
+        }
         return true
     }
 
@@ -430,12 +483,14 @@ internal fun forwardMotionEventToWindow(
     }
     if (masked == MotionEvent.ACTION_SCROLL) {
         if (hoverInputState != null && !hoverInputState.tryClaimScroll(ev.eventTime)) return true
+        val rawV = ev.getAxisValue(MotionEvent.AXIS_VSCROLL)
+        if (isCtrlPressed(ev.metaState) && dispatchCtrlWheelPinch(win, xs[0], ys[0], rawV)) return true
         WindowSmoothScrollDispatcher.enqueue(
             windowId = win.windowId,
             mappedX = xs[0],
             mappedY = ys[0],
             rawH = ev.getAxisValue(MotionEvent.AXIS_HSCROLL),
-            rawV = ev.getAxisValue(MotionEvent.AXIS_VSCROLL),
+            rawV = rawV,
         )
         return true
     }
@@ -465,27 +520,44 @@ internal fun forwardMotionEventToWindow(
             samples[base + 5] = ev.getHistoricalAxisValue(MotionEvent.AXIS_DISTANCE, i, pos)
         }
     } else null
-    BridgeClient.injectWindowMotionOneway(
-        windowId = win.windowId,
-        action = ev.action,
-        downTime = ev.downTime,
-        eventTime = ev.eventTime,
-        source = effSource,
-        buttonState = normButtonState,
-        actionButton = 0,
-        hScroll = hScroll,
-        vScroll = vScroll,
-        pointerIds = ids,
-        toolTypes = toolTypes,
-        xs = xs,
-        ys = ys,
-        pressures = pressures,
-        motionFlags = motionFlags,
-        touchMajors = touchMajors,
-        touchMinors = touchMinors,
-        penAxes = penAxes,
-        penHistoryTimes = penHistoryTimes,
-        penHistorySamples = penHistorySamples,
-    )
+    // One host event may have to become several injected events: Android collapses a
+    // multi-pointer ACTION_DOWN/ACTION_UP into a single pointer, and POINTER_DOWN/POINTER_UP must
+    // carry an index that exists in the forwarded array. Pen streams stay single-frame so their
+    // batched history payload keeps its (frame x pointer) layout.
+    val frames = if (hasStylus) {
+        listOf(
+            WindowPointerRouting.InjectionFrame(
+                WindowPointerRouting.maskAction(ev.action),
+                (0 until count).toList(),
+            ),
+        )
+    } else {
+        WindowPointerRouting.resolveInjectionFrames(ev.action, count)
+    }
+    for (frame in frames) {
+        val slot = frame.activeIndices
+        BridgeClient.injectWindowMotionOneway(
+            windowId = win.windowId,
+            action = frame.action,
+            downTime = ev.downTime,
+            eventTime = ev.eventTime,
+            source = effSource,
+            buttonState = normButtonState,
+            actionButton = 0,
+            hScroll = hScroll,
+            vScroll = vScroll,
+            pointerIds = IntArray(slot.size) { ids[slot[it]] },
+            toolTypes = IntArray(slot.size) { toolTypes[slot[it]] },
+            xs = FloatArray(slot.size) { xs[slot[it]] },
+            ys = FloatArray(slot.size) { ys[slot[it]] },
+            pressures = FloatArray(slot.size) { pressures[slot[it]] },
+            motionFlags = motionFlags,
+            touchMajors = FloatArray(slot.size) { touchMajors[slot[it]] },
+            touchMinors = FloatArray(slot.size) { touchMinors[slot[it]] },
+            penAxes = penAxes,
+            penHistoryTimes = penHistoryTimes,
+            penHistorySamples = penHistorySamples,
+        )
+    }
     return true
 }
