@@ -1,0 +1,315 @@
+package io.github.lengsukq.opaldesk.daemon.platform;
+
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * Pure JVM-testable rules behind {@link GlobalHotkeyWatcher}: evdev node discovery parsing,
+ * keyboard-capability filtering, {@code input_event} decoding and the single-device chord state
+ * machine for the focus-independent {@code Ctrl+Alt+Q} region-screenshot hotkey (issue #14).
+ *
+ * <p>Nothing here touches {@code /dev}, {@code /proc} or a thread: the watcher owns all I/O so
+ * these rules can be unit tested on the JVM exactly like {@code HostScreenWakeMonitor}'s dump
+ * parser and {@code DoubleTapWakeDetector}'s record decoder.
+ */
+public final class GlobalHotkeyPolicy {
+
+    public static final int EV_KEY = 0x01;
+
+    /** Linux {@code KEY_*} codes (identical on 32/64-bit kernels; only the record width differs). */
+    public static final int KEY_Q = 16;
+    public static final int KEY_LEFTCTRL = 29;
+    public static final int KEY_RIGHTCTRL = 97;
+    public static final int KEY_LEFTALT = 56;
+    public static final int KEY_RIGHTALT = 100;
+
+    /** Linux {@code struct input_event} size: {@code timeval}(16/8) + type(2) + code(2) + value(4). */
+    public static final int RECORD_BYTES_64 = 24;
+    public static final int RECORD_BYTES_32 = 16;
+
+    /**
+     * The chord must complete inside this window: holding CTRL for a while and then pressing Q (or
+     * a partially-delivered chord) must not fire a marquee.
+     */
+    public static final long CHORD_WINDOW_MS = 800L;
+    /** Repeat holds and any duplicated delivery must not fire twice for one physical press. */
+    public static final long DEBOUNCE_MS = 300L;
+
+    /**
+     * The daemon's own {@code /dev/uhid} keyboards are named {@code OpalDesk Virtual Keyboard <id>}.
+     * Reading their injected keys back would make the hotkey re-trigger itself.
+     */
+    private static final String OWN_DEVICE_NAME_MARKER = "opaldesk";
+
+    private GlobalHotkeyPolicy() {}
+
+    /** One evdev node plus the KEY capabilities that decide whether it can produce the chord. */
+    public static final class DeviceNode {
+        public final String path;
+        public final String name;
+        public final boolean hasQ;
+        public final boolean hasCtrl;
+        public final boolean hasAlt;
+
+        public DeviceNode(String path, String name, boolean hasQ, boolean hasCtrl, boolean hasAlt) {
+            this.path = (path != null) ? path.trim() : "";
+            this.name = (name != null) ? name.trim() : "";
+            this.hasQ = hasQ;
+            this.hasCtrl = hasCtrl;
+            this.hasAlt = hasAlt;
+        }
+
+        /** True when this node can produce the whole chord and is not one of our own UHID devices. */
+        public boolean isEligible() {
+            return hasQ && hasCtrl && hasAlt && !isOwnDeviceName(name);
+        }
+
+        public boolean isOwnDevice() {
+            return isOwnDeviceName(name);
+        }
+
+        @Override
+        public String toString() {
+            return path + "=" + name;
+        }
+    }
+
+    /** One mutable {@code input_event} decode target; reused per read chunk to stay allocation-free. */
+    public static final class Record {
+        public int type;
+        public int code;
+        public int value;
+    }
+
+    public static boolean isOwnDeviceName(String name) {
+        return name != null && name.toLowerCase(Locale.US).contains(OWN_DEVICE_NAME_MARKER);
+    }
+
+    /**
+     * Decodes one Linux {@code struct input_event}. {@code type}/{@code code} live at the fixed
+     * distance from the end of the record on both word sizes ({@code type} at -8/-6, {@code code} at
+     * -6/-4, {@code value} at -4), which is why the same code works for 32-bit and 64-bit kernels.
+     */
+    public static boolean decodeRecord(byte[] buf, int offset, int recordBytes, Record out) {
+        if (buf == null || out == null || recordBytes <= 8) return false;
+        if (offset < 0 || offset + recordBytes > buf.length) return false;
+        ByteBuffer bb = ByteBuffer.wrap(buf, offset + recordBytes - 8, 8).order(ByteOrder.LITTLE_ENDIAN);
+        // Relative reads: the buffer already starts at the record tail for both word sizes.
+        out.type = bb.getShort() & 0xFFFF;
+        out.code = bb.getShort() & 0xFFFF;
+        out.value = bb.getInt();
+        return true;
+    }
+
+    // ---------------------------------------------------------------- node discovery
+
+    /**
+     * Parses {@code /proc/bus/input/devices}. Every block carries {@code N: Name=},
+     * {@code H: Handlers=} (event node) and {@code B: KEY=} (a hex capability bitmap whose most
+     * significant word is printed left-most).
+     *
+     * @return every block that has an event node; capability filtering is left to
+     *         {@link DeviceNode#isEligible()} so skip reasons stay loggable.
+     */
+    public static List<DeviceNode> parseProcBusInputDevices(String text) {
+        List<DeviceNode> out = new ArrayList<>();
+        if (text == null || text.isEmpty()) return out;
+        String name = null;
+        String handlers = null;
+        String keyBits = null;
+        for (String raw : text.split("\n")) {
+            String line = raw.trim();
+            if (line.isEmpty()) {
+                addProcBlock(out, name, handlers, keyBits);
+                name = null;
+                handlers = null;
+                keyBits = null;
+            } else if (line.startsWith("N: Name=")) {
+                name = unquote(line.substring("N: Name=".length()).trim());
+            } else if (line.startsWith("H: Handlers=")) {
+                handlers = line.substring("H: Handlers=".length()).trim();
+            } else if (line.startsWith("B: KEY=")) {
+                keyBits = line.substring("B: KEY=".length()).trim();
+            }
+        }
+        addProcBlock(out, name, handlers, keyBits);
+        return out;
+    }
+
+    private static void addProcBlock(List<DeviceNode> out, String name, String handlers, String keyBits) {
+        if (name == null || handlers == null) return;
+        int start = handlers.indexOf("event");
+        if (start < 0) return;
+        int end = start + "event".length();
+        while (end < handlers.length() && Character.isDigit(handlers.charAt(end))) end++;
+        if (end == start + "event".length()) return;
+        out.add(new DeviceNode(
+                "/dev/input/" + handlers.substring(start, end),
+                name,
+                hasKeyBitmapBit(keyBits, KEY_Q),
+                hasKeyBitmapBit(keyBits, KEY_LEFTCTRL) || hasKeyBitmapBit(keyBits, KEY_RIGHTCTRL),
+                hasKeyBitmapBit(keyBits, KEY_LEFTALT) || hasKeyBitmapBit(keyBits, KEY_RIGHTALT)));
+    }
+
+    /**
+     * {@code B: KEY=} bitmap lookup: words are hex, space separated, most significant word left-most,
+     * 64 bits per word.
+     */
+    public static boolean hasKeyBitmapBit(String keyBits, int code) {
+        if (keyBits == null || keyBits.isEmpty() || code < 0) return false;
+        String[] words = keyBits.trim().split("\\s+");
+        int index = words.length - 1 - (code / 64);
+        if (index < 0 || index >= words.length) return false;
+        try {
+            long word = Long.parseUnsignedLong(words[index], 16);
+            return (word & (1L << (code % 64))) != 0L;
+        } catch (NumberFormatException malformed) {
+            return false;
+        }
+    }
+
+    /**
+     * Parses {@code getevent -p}/{@code -pl} output (fallback when the shell domain cannot read
+     * {@code /proc/bus/input/devices}). Accepts both the label form ({@code KEY_Q}) and the numeric
+     * form ({@code 0010}) since the tool swaps them depending on {@code -l}.
+     */
+    public static List<DeviceNode> parseGeteventProbe(String text) {
+        List<DeviceNode> out = new ArrayList<>();
+        if (text == null || text.isEmpty()) return out;
+        String device = null;
+        String name = "";
+        boolean hasQ = false;
+        boolean hasCtrl = false;
+        boolean hasAlt = false;
+        boolean inKeySection = false;
+        for (String raw : text.split("\n")) {
+            String line = raw.trim();
+            if (line.startsWith("add device")) {
+                addGeteventBlock(out, device, name, hasQ, hasCtrl, hasAlt);
+                int slash = line.indexOf("/dev/input/");
+                device = (slash >= 0) ? line.substring(slash).trim() : null;
+                name = "";
+                hasQ = false;
+                hasCtrl = false;
+                hasAlt = false;
+                inKeySection = false;
+                continue;
+            }
+            if (device == null) continue;
+            if (line.startsWith("name:")) {
+                name = unquote(line.substring("name:".length()).trim());
+                inKeySection = false;
+            } else if (line.startsWith("KEY")) {
+                inKeySection = true;
+                hasQ |= hasToken(line, "KEY_Q", "0010");
+                hasCtrl |= hasToken(line, "KEY_LEFTCTRL", "001d") || hasToken(line, "KEY_RIGHTCTRL", "0061");
+                hasAlt |= hasToken(line, "KEY_LEFTALT", "0038") || hasToken(line, "KEY_RIGHTALT", "0064");
+            } else if (inKeySection && !line.isEmpty() && !line.contains(":")) {
+                // Long capability tables wrap onto continuation lines that only carry key names.
+                hasQ |= hasToken(line, "KEY_Q", "0010");
+                hasCtrl |= hasToken(line, "KEY_LEFTCTRL", "001d") || hasToken(line, "KEY_RIGHTCTRL", "0061");
+                hasAlt |= hasToken(line, "KEY_LEFTALT", "0038") || hasToken(line, "KEY_RIGHTALT", "0064");
+            } else if (!line.isEmpty()) {
+                inKeySection = false;
+            }
+        }
+        addGeteventBlock(out, device, name, hasQ, hasCtrl, hasAlt);
+        return out;
+    }
+
+    private static void addGeteventBlock(
+            List<DeviceNode> out, String device, String name, boolean hasQ, boolean hasCtrl, boolean hasAlt) {
+        if (device == null || !device.startsWith("/dev/input/event")) return;
+        out.add(new DeviceNode(device, name, hasQ, hasCtrl, hasAlt));
+    }
+
+    private static boolean hasToken(String line, String... candidates) {
+        if (line == null || line.isEmpty()) return false;
+        String[] tokens = line.split("[\\s:]+");
+        for (String raw : tokens) {
+            String token = raw.replace("*", "").replace(",", "").trim();
+            if (token.isEmpty()) continue;
+            for (String candidate : candidates) {
+                if (candidate.equalsIgnoreCase(token)) return true;
+            }
+        }
+        return false;
+    }
+
+    private static String unquote(String text) {
+        if (text == null) return "";
+        if (text.length() >= 2 && text.startsWith("\"") && text.endsWith("\"")) {
+            return text.substring(1, text.length() - 1);
+        }
+        return text;
+    }
+
+    // ---------------------------------------------------------------- chord state machine
+
+    /**
+     * Per-device {@code Ctrl+Alt+Q} chord state machine.
+     *
+     * <p>Negative samples that must stay silent: bare Q, bare CTRL, bare ALT, CTRL+Q, ALT+Q, the
+     * same chord split across two devices, an autorepeat ({@code value=2}), a chord that starts more
+     * than {@link #CHORD_WINDOW_MS} before Q, and a re-press of Q while the chord is still held.
+     * The machine re-arms only after every key of the chord is released.
+     */
+    public static final class Chord {
+        private boolean ctrlLeft;
+        private boolean ctrlRight;
+        private boolean altLeft;
+        private boolean altRight;
+        private boolean q;
+        private long modifiersDownAtMs;
+        private long lastFireMs;
+        private boolean armed = true;
+
+        /**
+         * Feeds one {@code EV_KEY} event.
+         *
+         * @return true only on the rising edge of Q with CTRL+ALT held on this same device.
+         */
+        public boolean onKey(int code, int value, long nowMs) {
+            if (value != 0 && value != 1) return false; // 2 = kernel autorepeat: never re-fires
+            boolean down = value == 1;
+            boolean isCtrl = code == KEY_LEFTCTRL || code == KEY_RIGHTCTRL;
+            boolean isAlt = code == KEY_LEFTALT || code == KEY_RIGHTALT;
+            boolean isQ = code == KEY_Q;
+            if (!isCtrl && !isAlt && !isQ) return false;
+
+            boolean hadModifier = ctrl() || alt();
+            if (code == KEY_LEFTCTRL) ctrlLeft = down;
+            else if (code == KEY_RIGHTCTRL) ctrlRight = down;
+            else if (code == KEY_LEFTALT) altLeft = down;
+            else if (code == KEY_RIGHTALT) altRight = down;
+            else q = down;
+            // The chord window starts on the first modifier press; no SYN dependency because some
+            // nodes drop SYN_REPORT.
+            if (!hadModifier && (ctrl() || alt())) modifiersDownAtMs = nowMs;
+
+            boolean fire = false;
+            if (isQ && down && armed && ctrl() && alt()) {
+                long sinceModifiers = nowMs - modifiersDownAtMs;
+                long sinceFire = nowMs - lastFireMs;
+                if (sinceModifiers <= CHORD_WINDOW_MS && sinceFire >= DEBOUNCE_MS) {
+                    lastFireMs = nowMs;
+                    armed = false;
+                    fire = true;
+                }
+            }
+            if (!armed && !ctrl() && !alt() && !q) armed = true;
+            return fire;
+        }
+
+        private boolean ctrl() {
+            return ctrlLeft || ctrlRight;
+        }
+
+        private boolean alt() {
+            return altLeft || altRight;
+        }
+    }
+}

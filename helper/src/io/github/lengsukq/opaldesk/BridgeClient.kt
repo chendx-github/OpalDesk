@@ -239,6 +239,7 @@ object BridgeClient {
                 }) { it.readInt() }
                 syncAudioPrefsOnConnectSync(next, ctx)
                 syncDexImeConfigSync(next, ctx)
+                syncEvdevHotkeyWatchSync(next, ctx)
             }
             if (activeDexSessionTags.isNotEmpty()) {
                 transact(next, BridgeProtocol.Tx.SET_DEX_IME_SESSION_ACTIVE, oneway = false, writeArgs = { d ->
@@ -277,6 +278,12 @@ object BridgeClient {
             seq = imeReqSeq.incrementAndGet(),
         )
     }
+
+    /** Daemon evdev entry point for the region screenshot (issue #14). */
+    fun onPushedGlobalHotkey(name: String?) = onPushedGlobalHotkeyImpl(name)
+
+    /** Re-arms/disarms the daemon-side evdev hotkey after a settings change. */
+    fun pushEvdevHotkeyWatchAsync(ctx: Context?) = pushEvdevHotkeyWatchAsyncImpl(ctx)
 
     fun onPushedRemoteStateChanged() {
         ioExec.execute {

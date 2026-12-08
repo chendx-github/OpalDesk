@@ -18,10 +18,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.lengsukq.opaldesk.BridgeClient
+import io.github.lengsukq.opaldesk.R
 import io.github.lengsukq.opaldesk.notifications.OpalNotificationStore
 import io.github.lengsukq.opaldesk.prefs.AppPrefs
 import io.github.lengsukq.opaldesk.prefs.ProfileConfigStore
@@ -424,6 +426,20 @@ internal fun DexInputImeSettingsSection(
             subtitle = "",
             checked = globalShortcuts,
             onCheckedChange = { AppPrefs.setGlobalShortcutsEnabled(ctx, it) },
+        )
+        // The daemon reads the keyboard device itself, which is the only way Ctrl+Alt+Q survives a
+        // guest window owning keyboard focus. It stays armed only while the master switch and the
+        // per-shortcut toggle also allow the region screenshot.
+        val evdevHotkeyEnabled by AppPrefs.evdevGlobalHotkeyEnabledFlow.collectAsState()
+        val disabledShortcutIds by AppPrefs.disabledShortcutIdsFlow.collectAsState()
+        LaunchedEffect(globalShortcuts, evdevHotkeyEnabled, disabledShortcutIds) {
+            BridgeClient.pushEvdevHotkeyWatchAsync(ctx)
+        }
+        OpalSwitchRow(
+            title = stringResource(R.string.evdev_hotkey_title),
+            subtitle = stringResource(R.string.evdev_hotkey_subtitle),
+            checked = evdevHotkeyEnabled,
+            onCheckedChange = { AppPrefs.setEvdevGlobalHotkeyEnabled(ctx, it) },
         )
     }
 }

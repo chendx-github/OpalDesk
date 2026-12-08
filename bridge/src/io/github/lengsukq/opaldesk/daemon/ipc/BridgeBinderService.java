@@ -19,6 +19,7 @@ import io.github.lengsukq.opaldesk.daemon.input.ExternalMouseRouter;
 import io.github.lengsukq.opaldesk.daemon.input.PerDisplayInputRouter;
 import io.github.lengsukq.opaldesk.daemon.platform.AndroidDisplayDriver;
 import io.github.lengsukq.opaldesk.daemon.platform.AndroidServices;
+import io.github.lengsukq.opaldesk.daemon.platform.GlobalHotkeyWatcher;
 import io.github.lengsukq.opaldesk.daemon.platform.HotspotController;
 import io.github.lengsukq.opaldesk.daemon.platform.TaskApiAdapter;
 import io.github.lengsukq.opaldesk.daemon.stream.OpalCastCompositorBridge;
@@ -48,6 +49,11 @@ public final class BridgeBinderService extends Binder {
     private final TaskApiAdapter taskApi;
     private final OpalCastCompositorBridge remoteBridge;
     private final Runnable shutdownTrigger;
+    /**
+     * Focus-independent {@code Ctrl+Alt+Q} (issue #14). Armed only on helper request, and paused
+     * whenever no helper is connected so no fd or thread outlives its consumer.
+     */
+    private final GlobalHotkeyWatcher globalHotkeyWatcher;
     private final ExecutorService hotspotExecutor = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "OpalBinderHotspot");
         t.setDaemon(true);
@@ -81,6 +87,9 @@ public final class BridgeBinderService extends Binder {
         this.taskApi = taskApi;
         this.remoteBridge = remoteBridge;
         this.shutdownTrigger = shutdownTrigger;
+        this.globalHotkeyWatcher = new GlobalHotkeyWatcher(
+                helperBridge::pushGlobalHotkey,
+                helperBridge::isHelperAlive);
         attachInterface(null, BridgeProtocol.BINDER_DESC);
     }
 
@@ -1074,6 +1083,7 @@ public final class BridgeBinderService extends Binder {
             case BridgeProtocol.TX_PREPARE_UNINSTALL: {
                 if (data.dataAvail() < 4) return false;
                 boolean keepConfig = data.readInt() != 0;
+                globalHotkeyWatcher.shutdown();
                 shutdownTrigger.run();
                 boolean cleaned = io.github.lengsukq.opaldesk.daemon.util.DaemonStorage.cleanForUninstall(keepConfig);
                 if (reply != null) reply.writeInt(cleaned ? 1 : 0);
@@ -1083,8 +1093,17 @@ public final class BridgeBinderService extends Binder {
                 }, "OpalUninstallExit").start();
                 return true;
             }
+            case BridgeProtocol.TX_SET_GLOBAL_HOTKEY_WATCH: {
+                // The helper is the only arming source: it owns both the switch and the action.
+                boolean enabled = data.readInt() != 0;
+                boolean watching = globalHotkeyWatcher.setEnabled(enabled);
+                System.out.println("OPALDESK_HOTKEY_WATCH enabled=" + enabled + " watching=" + watching);
+                if (reply != null) reply.writeInt(watching ? 1 : 0);
+                return true;
+            }
             case BridgeProtocol.TX_SHUTDOWN: {
                 System.out.println("OPALDESK_SHUTDOWN_REQUESTED");
+                globalHotkeyWatcher.shutdown();
                 shutdownTrigger.run();
                 if (reply != null) reply.writeInt(1);
                 new Thread(() -> {
