@@ -33,6 +33,7 @@ import io.github.lengsukq.opalcast.R
 import io.github.lengsukq.opalcast.compat.AndroidApiCompat
 import io.github.lengsukq.opalcast.net.DiscoveredHostPeer
 import io.github.lengsukq.opalcast.net.OpalCastClient
+import io.github.lengsukq.opalcast.net.BackgroundDevicePool
 import io.github.lengsukq.opalcast.net.PeerDiscoveryManager
 import io.github.lengsukq.opalcast.net.UsbTetherDiscovery
 import io.github.lengsukq.opalcast.policy.ReceiverPolicy
@@ -96,6 +97,9 @@ class CastHomeActivity : Activity() {
         activeFloating = info
         renderActiveFloatingBanner()
     }
+    private val backgroundDeviceListener: () -> Unit = {
+        selectedDevice?.let { renderDeviceWorkspace(it) }
+    }
 
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(ReceiverLocalePolicy.wrapContext(newBase))
@@ -112,6 +116,7 @@ class CastHomeActivity : Activity() {
         PeerDiscoveryManager.addListener(peerListener)
         UsbTetherDiscovery.addListener(usbListener)
         FloatingCastService.addStateListener(floatingListener)
+        BackgroundDevicePool.addListener(backgroundDeviceListener)
         refreshDiscoveryState()
     }
 
@@ -119,6 +124,7 @@ class CastHomeActivity : Activity() {
         PeerDiscoveryManager.removeListener(peerListener)
         UsbTetherDiscovery.removeListener(usbListener)
         FloatingCastService.removeStateListener(floatingListener)
+        BackgroundDevicePool.removeListener(backgroundDeviceListener)
         PeerDiscoveryManager.stopBrowsing()
         if (!ReceiverPrefs.isUsbTetherEnabled(this)) {
             UsbTetherDiscovery.stop()
@@ -405,6 +411,9 @@ class CastHomeActivity : Activity() {
                 },
             )
         }
+        discoverCard.addView(OpalCastTheme.buildPillButton(this,getString(R.string.remote_files_all_tasks),pal.chipBg,pal.inkPrimary,pal.border) {
+            startActivity(Intent(this,RemoteTransfersActivity::class.java))
+        },cardMargins())
         discoverCard.addView(EditText(this).apply {
             hint = getString(R.string.workspace_device_search)
             setTextColor(pal.inkPrimary)
@@ -422,6 +431,7 @@ class CastHomeActivity : Activity() {
                 override fun afterTextChanged(s: Editable?) = Unit
             })
         }, cardMargins())
+
         val layoutOptions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val labels = listOf(R.string.workspace_list, R.string.workspace_grid, R.string.workspace_large)
         val layoutButtons = labels.mapIndexed { mode, label ->
@@ -628,6 +638,7 @@ class CastHomeActivity : Activity() {
         )
         footerRow.addView(
             OpalCastTheme.buildPillButton(this, getString(R.string.home_clear_trusted), pal.chipBg, pal.inkSecondary, pal.border, bold = false) {
+                BackgroundDevicePool.disconnectAll()
                 val n = ReceiverPrefs.clearAllPeerAuthTokens(this)
                 val msg = if (n > 0) getString(R.string.home_clear_trusted_done_fmt, n) else getString(R.string.home_clear_trusted_empty)
                 Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
@@ -911,6 +922,33 @@ class CastHomeActivity : Activity() {
         }, cardMargins())
         val panel = buildSectionCard(pal, title, Ipv6PairingLink.formatEndpoint(host, port))
         deviceDetail.addView(panel, cardMargins())
+        val background = BackgroundDevicePool.snapshot(host, port)
+        val backgroundLabel = when (background?.state) {
+            BackgroundDevicePool.State.ONLINE -> R.string.background_online
+            BackgroundDevicePool.State.CONNECTING -> R.string.background_connecting
+            BackgroundDevicePool.State.FAILED -> R.string.background_failed
+            BackgroundDevicePool.State.OFFLINE -> R.string.background_offline
+            null -> R.string.background_connect
+        }
+        panel.addView(OpalCastTheme.buildPillButton(this, getString(backgroundLabel), pal.chipBg, pal.inkPrimary, pal.border) {
+            if (!BackgroundDevicePool.toggle(this, host, port, title)) {
+                Toast.makeText(this, getString(R.string.background_limit), Toast.LENGTH_SHORT).show()
+            }
+        }, cardMargins())
+        if (background?.state == BackgroundDevicePool.State.ONLINE) {
+            panel.addView(OpalCastTheme.buildPillButton(this, getString(R.string.device_notifications), pal.chipBg, pal.inkPrimary, pal.border) {
+                startActivity(Intent(this, DeviceNotificationsActivity::class.java))
+            }, cardMargins())
+            panel.addView(OpalCastTheme.buildPillButton(this, getString(R.string.remote_files_title), pal.accentSoft, pal.accent) {
+                val fingerprint = BackgroundDevicePool.fingerprint(host, port) ?: return@buildPillButton
+                startActivity(Intent(this, RemoteFilesActivity::class.java).apply {
+                    putExtra("host", host); putExtra("port", port); putExtra("name", title)
+                    putExtra("fingerprint", fingerprint)
+                    data = android.net.Uri.parse("opalcast-files://device/$fingerprint")
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_DOCUMENT)
+                })
+            }, cardMargins())
+        }
         listOf(
             R.string.home_action_cast_desktop to OpalCastClient.DISPLAY_MODE_DEX,
             R.string.home_action_mirror to OpalCastClient.DISPLAY_MODE_MIRROR,

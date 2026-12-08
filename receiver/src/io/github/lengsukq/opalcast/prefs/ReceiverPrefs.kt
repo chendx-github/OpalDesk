@@ -110,14 +110,40 @@ object ReceiverPrefs {
         io.github.lengsukq.opaldesk.net.Ipv6TlsPinStore.forget(ctx, host)
     }
 
+    /** Only use a management token when it is paired with a full certificate
+     * fingerprint for the same endpoint. Legacy host-only tokens remain
+     * available to the existing casting flow. */
+    data class BackgroundCredential(val fingerprint: String, val token: String)
+
+    fun backgroundCredential(ctx: Context, endpoint: String): BackgroundCredential? {
+        val sp = prefs(ctx)
+        val fingerprint = sp.getString("background_pin:" + endpoint, "").orEmpty()
+        val token = sp.getString("background_token:" + endpoint, "").orEmpty()
+        return if (fingerprint.matches(Regex("[0-9a-f]{64}")) && token.isNotBlank())
+            BackgroundCredential(fingerprint, token) else null
+    }
+
+    fun saveBackgroundCredential(ctx: Context, endpoint: String, fingerprint: String, token: String) {
+        if (!fingerprint.matches(Regex("[0-9a-f]{64}")) || token.isBlank()) return
+        prefs(ctx).edit().putString("background_pin:" + endpoint, fingerprint)
+            .putString("background_token:" + endpoint, token).apply()
+    }
+
+    fun clearBackgroundCredential(ctx: Context, endpoint: String) {
+        prefs(ctx).edit().remove("background_pin:" + endpoint)
+            .remove("background_token:" + endpoint).apply()
+    }
+
     fun clearAllPeerAuthTokens(ctx: Context): Int {
         val sp = prefs(ctx)
         val editor = sp.edit()
         var count = 0
         for (k in sp.all.keys) {
-            if (k.startsWith(PREFIX_TOKEN)) {
+            if (k.startsWith(PREFIX_TOKEN) || k.startsWith("background_token:")) {
                 editor.remove(k)
                 count++
+            } else if (k.startsWith("background_pin:")) {
+                editor.remove(k)
             }
         }
         editor.apply()
