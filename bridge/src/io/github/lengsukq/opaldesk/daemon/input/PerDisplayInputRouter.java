@@ -753,6 +753,15 @@ public final class PerDisplayInputRouter {
         return dispatcher.isUsingUhid();
     }
 
+    /** Supplemental native button edge: failure must not switch a working mouse stream to UHID.
+     * The caller separately sends MOVE with the button state on the ordinary dispatch path. */
+    public boolean tryNativeMouseButtonEdge(MotionEvent event, int displayId, String uniqueId, int width, int height) {
+        if (event == null || displayId < 0 || !event.isFromSource(InputDevice.SOURCE_MOUSE) || dispatcher.isUsingUhid()) return false;
+        int action = event.getActionMasked();
+        if (action != MotionEvent.ACTION_BUTTON_PRESS && action != MotionEvent.ACTION_BUTTON_RELEASE) return false;
+        return dispatchToDisplay(event, displayId, uniqueId, width, height, false);
+    }
+
     /** Direct display-targeted motion injection for remote OpalCast sessions (supports Display 0 for Mirror mode). */
     public boolean injectRawEventToDisplay(InputEvent ev, int displayId, String vdUniqueId, int dispW, int dispH) {
         if (ev == null || displayId < 0) return false;

@@ -212,6 +212,8 @@ public final class OpalCastCompositorBridge implements RemoteStreamServer.Sessio
         volatile int touchTargetHeight = 0;
         final Map<Integer, HeldKeyTarget> heldKeys = new LinkedHashMap<>();
         final Map<Integer, float[]> activeTouchPointers = new LinkedHashMap<>();
+        // Accessed under inputStateLock. No new touch sequence until the old target accepts CANCEL.
+        boolean touchCancelPending;
         volatile int lastKeyMetaState = 0;
         final AtomicInteger lastImeShowSeq = new AtomicInteger(-1);
         final AtomicLong imeProbeGen = new AtomicLong(0L);
