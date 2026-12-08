@@ -409,6 +409,7 @@ function consumeShortcutEvent(e) {
 
 function bindGlobalShortcuts(app) {
   window.addEventListener('keydown', (e) => {
+    if ($('fmTransferDialog')?.open || $('companionClipboardDialog')?.open) return;
     const targetTag = (e.target && e.target.tagName) ? e.target.tagName.toUpperCase() : '';
     const isImeBridge = e.target?.id === 'imeBridge';
     const isTyping = !isImeBridge && (targetTag === 'INPUT' || targetTag === 'TEXTAREA' || targetTag === 'SELECT');

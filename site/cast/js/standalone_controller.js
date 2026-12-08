@@ -81,6 +81,16 @@ export class OpalStandaloneController {
     this.windowSizeSaveTimer = null;
   }
 
+  async mayCastToEndpoint(host, port, isUsb) {
+    // Child windows receive their immutable device key through the parent.
+    // The main window derives the target from the selected ADB serial or endpoint.
+    const key = this.app.sessionRole === 'standalone_app' && this.app.standaloneDeviceKey
+      ? this.app.standaloneDeviceKey
+      : isUsb ? `usb:${this.app.selectedAdbSerial || 'default'}` : `${host}:${port}`;
+    await this.refreshActiveWindows();
+    return this.activeWindows.every(w => w.deviceKey === key);
+  }
+
   bindEvents() {
     $('closeAllStandaloneBtn')?.addEventListener('click', () => this.closeAllWindows());
     $('clearStandaloneHistoryBtn')?.addEventListener('click', () => {
@@ -351,8 +361,8 @@ export class OpalStandaloneController {
     restoreWorkspaceFocus(focus);
   }
 
-  getActiveWindowForPkg(pkg, userId = 0) {
-    return resolveActiveWindowForKey(this.activeWindows, pkg, userId);
+  getActiveWindowForPkg(pkg, userId = 0, deviceKey = null) {
+    return resolveActiveWindowForKey(this.activeWindows, pkg, userId, deviceKey);
   }
 
   getActiveCount() {
@@ -514,6 +524,12 @@ export class OpalStandaloneController {
 
     const resolvedDeviceKey =
       target.deviceKey || (target.transport === 'usb' ? `usb:${target.adbSerial || 'default'}` : `${target.host}:${target.port || 19878}`);
+    await this.refreshActiveWindows();
+    if (this.activeWindows.some(w => w.deviceKey !== resolvedDeviceKey) ||
+        (this.app.authenticated && this.currentCastTarget().deviceKey !== resolvedDeviceKey)) {
+      this.app.showToast(t('cast.otherTargetBusy'));
+      return;
+    }
     const savedPref = this.prefsStore.getPref(resolvedDeviceKey, appKey);
     const resolvedGeo = resolvePopoutLaunchGeometry(savedPref);
     const resolvedPin =

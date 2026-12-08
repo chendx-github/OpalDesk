@@ -250,9 +250,12 @@
               <div class="standalone-history-title-group">
                 <strong data-i18n="companion.title">Companion Mode Hub</strong>
                 <span id="companionStatusPill" class="status-pill" data-i18n="companion.statusIdle">Disconnected</span>
+                <select id="companionDeviceSelect" aria-label="Device" hidden></select>
+                <span id="companionClipboardOwner" class="hint-text"></span>
               </div>
               <div class="standalone-history-actions">
                 <button id="companionConnectBtn" type="button" class="mini-btn" data-i18n="companion.connectBtn">Companion Only</button>
+                <button id="companionTransfersBtn" type="button" class="mini-btn" data-i18n="fm.taskTitle">Transfers</button>
                 <button id="companionDisconnectBtn" type="button" class="mini-btn" data-i18n="companion.disconnectBtn" hidden>Disconnect</button>
               </div>
             </div>
@@ -261,6 +264,7 @@
             <div id="companionBody" class="companion-body" hidden>
               <div class="companion-tools-row">
                 <button id="companionFilesBtn" type="button" class="btn-pill small primary" data-i18n="companion.btnFiles">Phone Files</button>
+                <button id="companionClipboardBtn" type="button" class="btn-pill small" data-i18n="companion.clipboardManual">Device clipboard</button>
                 <button id="companionStorageBtn" type="button" class="btn-pill small" data-i18n="companion.btnStorage">Storage Analyzer</button>
                 <button id="companionApkBtn" type="button" class="btn-pill small" data-i18n="companion.btnApk">Wireless APK</button>
                 <button id="companionDialerBtn" type="button" class="btn-pill small" data-i18n="companion.btnDialer">Quick Dialer</button>
@@ -835,8 +839,12 @@
       <div class="pop-head">
         <div class="standalone-history-title-group">
           <strong data-i18n="fm.modalTitle">Phone Files, Storage Analyzer &amp; Wireless APK</strong>
+          <span id="fmDeviceLabel" class="hint-text"></span>
         </div>
-        <button id="closeFileManagerBtn" type="button" class="mini-btn" data-i18n="common.close">Close</button>
+        <div class="standalone-history-actions">
+          <button id="fmTransfersBtn" type="button" class="mini-btn" data-i18n="fm.taskTitle">Transfers</button>
+          <button id="closeFileManagerBtn" type="button" class="mini-btn" data-i18n="common.close">Close</button>
+        </div>
       </div>
 
       <div class="segmented-bar three-tabs compact-seg" role="tablist">
@@ -925,6 +933,31 @@
   </div>
 
   <!-- File Image Preview Lightbox -->
+  <dialog id="companionClipboardDialog" class="glass-surface fm-transfer-dialog">
+    <div class="pop-head">
+      <strong id="companionClipboardName"></strong>
+      <button id="companionClipboardClose" type="button" class="mini-btn" data-i18n="common.close">Close</button>
+    </div>
+    <p class="hint-text" data-i18n="companion.clipboardHint">Text is copied or sent only when you choose an action.</p>
+    <textarea id="companionClipboardText" rows="6" maxlength="262144" style="width:100%;box-sizing:border-box"></textarea>
+    <div class="standalone-history-actions">
+      <button id="companionClipboardReceive" type="button" class="mini-btn" data-i18n="companion.clipboardReceive">Copy remote text</button>
+      <button id="companionClipboardSend" type="button" class="mini-btn" data-i18n="companion.clipboardSend">Send text</button>
+      <button id="companionClipboardReceiveImage" type="button" class="mini-btn" data-i18n="companion.clipboardReceiveImage">Copy remote PNG</button>
+      <button id="companionClipboardSendImage" type="button" class="mini-btn" data-i18n="companion.clipboardSendImage">Select PNG to send</button>
+      <input id="companionClipboardImageInput" type="file" accept="image/png" hidden />
+    </div>
+  </dialog>
+  <dialog id="fmTransferDialog" class="glass-surface fm-transfer-dialog">
+    <div class="pop-head">
+      <strong data-i18n="fm.taskTitle">Transfers</strong>
+      <button id="fmTransferDialogClose" type="button" class="mini-btn" data-i18n="common.close">Close</button>
+    </div>
+    <p class="hint-text" data-i18n="fm.taskHint">Reconnect the original device to retry. For uploads, select the original file. Removing a record does not delete files.</p>
+    <div id="fmTransferList" class="fm-transfer-list"></div>
+    <input id="fmTransferRetryInput" type="file" hidden />
+  </dialog>
+
   <div id="fmPreviewOverlay" class="stage-overlay" hidden>
     <div class="overlay-card glass-surface fm-preview-card">
       <div class="pop-head">

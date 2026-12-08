@@ -1,0 +1,39 @@
+body.native-files {
+  min-width: 0;
+  height: 100vh;
+  height: 100dvh;
+  margin: 0;
+  padding: 16px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow: hidden;
+  color-scheme: light dark;
+}
+.native-files-header, .native-files-path, .native-files-tools, .native-file-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.native-files-header { justify-content: space-between; }
+.native-files-header h1 { font-size: 19px; margin: 0; overflow-wrap: anywhere; }
+.native-files-tools { flex-wrap: wrap; }
+.native-files-path { justify-content: space-between; }
+.native-files-path code { overflow-wrap: anywhere; }
+.native-files-path input { max-width: 35%; }
+.native-files-status { min-height: 1.3em; overflow-wrap: anywhere; }
+.native-files-status[data-tone="error"] { color: #dc5353; }
+.native-files-entries { flex: 1; min-height: 100px; overflow: auto; }
+.native-file-row { padding: 9px 6px; border-bottom: 1px solid rgba(128,128,128,.2); }
+.native-file-name { flex: 1; min-width: 0; text-align: left; overflow-wrap: anywhere; color: inherit; }
+.native-file-size { opacity: .75; font-size: 12px; white-space: nowrap; }
+.native-file-actions { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; }
+.native-files-tasks { max-height: 25vh; overflow: auto; display: grid; gap: 6px; }
+.native-file-task { padding: 8px; border-radius: 8px; background: rgba(128,128,128,.08); display: grid; gap: 4px; }
+.native-file-task progress { width: 100%; }
+.native-files details summary { cursor: pointer; }
+@media (max-width: 600px) {
+  .native-file-row { flex-wrap: wrap; }
+  .native-file-actions { width: 100%; }
+}
