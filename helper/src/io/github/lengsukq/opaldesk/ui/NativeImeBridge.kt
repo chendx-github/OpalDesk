@@ -215,6 +215,9 @@ object WorkstationKeyDispatcher {
     }
 
     fun handleGlobalShortcut(event: KeyEvent): Boolean {
+        // A live region-screenshot marquee owns the whole keyboard: Esc / Back cancel it and every
+        // other key is swallowed here, so a half-finished selection never types into the guest.
+        if (io.github.lengsukq.opaldesk.compositor.RegionScreenshotController.handleHostKey(event)) return true
         val sequence = keySequence(event)
         if (event.action == KeyEvent.ACTION_UP) {
             return shortcutOwners.finish(sequence) != null || forwardOwnedWindowKey(event)
@@ -297,6 +300,13 @@ object WorkstationKeyDispatcher {
                 if (focused != null) {
                     BridgeClient.sendWindowActionAsync(focused.windowId, BridgeProtocol.WinAction.TOGGLE_FULLSCREEN)
                 }
+            }
+            GlobalShortcutAction.CaptureRegion -> {
+                // Freezes this host window and opens the marquee on the topmost workspace layer.
+                io.github.lengsukq.opaldesk.compositor.RegionScreenshotController.request(
+                    context = null,
+                    source = "hotkey_ctrl_alt_q",
+                )
             }
         }
         shortcutOwners.remember(sequence, Unit)

@@ -830,6 +830,16 @@
     <string name="screenshot_saved">截图已保存至手机相册（Pictures/OpalDesk）。</string>
     <string name="screenshot_saved_copied">截图已保存至手机相册（Pictures/OpalDesk）并复制。</string>
     <string name="screenshot_save_failed">无法保存截图至手机相册，请重试。</string>
+    <string name="taskbar_cc_shot_region">区域截图 (Ctrl+Alt+Q)</string>
+    <string name="region_shot_hint">拖动选择区域 · 单击截整屏 · Esc / 右键取消</string>
+    <string name="region_shot_unavailable">请先打开 OpalDesk 桌面，再进行区域截图。</string>
+    <string name="region_shot_capture_failed">无法冻结当前桌面画面，区域截图已取消。</string>
+    <string name="region_shot_saved_gallery">区域截图已保存至相册（Pictures/OpalDesk）并已复制。</string>
+    <string name="region_shot_saved_private">区域截图已保存到应用私有目录并已复制。</string>
+    <string name="region_shot_clip_label">OpalDesk 区域截图</string>
+    <string name="region_shot_thumb_gallery">已存相册并复制</string>
+    <string name="region_shot_thumb_private">已存应用目录并复制</string>
+    <string name="region_shot_thumb_hint">Ctrl+Alt+Q 再截一张 · 点我可关闭</string>
     <string name="taskbar_cc_remote_opts">跨端音视频与触控板选项</string>
     <string name="taskbar_cc_auto_trackpad_sub">关闭后仅在此手动打开</string>
     <string name="taskbar_cc_tiling_label">分屏布局</string>

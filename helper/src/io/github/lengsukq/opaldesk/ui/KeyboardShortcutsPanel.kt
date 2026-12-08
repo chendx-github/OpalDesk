@@ -51,6 +51,7 @@ enum class WorkstationShortcutId(val prefKey: String) {
     TOGGLE_FULLSCREEN("alt_enter"),
     EXIT_FULLSCREEN_ESC("esc_exit_fullscreen"),
     WINDOW_TILING("alt_tiling"),
+    REGION_SCREENSHOT("region_screenshot"),
     ;
 
     companion object {
@@ -74,6 +75,9 @@ sealed interface GlobalShortcutAction {
     data object ToggleFullscreen : GlobalShortcutAction
     data object ExitFullscreen : GlobalShortcutAction
     data class ApplyTiling(val layout: WindowTilingLayout) : GlobalShortcutAction
+
+    /** Ctrl+Alt+Q: freeze the composited desktop and start the region snipping marquee (issue #14). */
+    data object CaptureRegion : GlobalShortcutAction
 }
 
 /**
@@ -112,6 +116,12 @@ object WorkstationShortcutCatalog {
             title = "退出窗口全屏",
             subtitle = "仅在窗口全屏时生效，非全屏直接透传应用",
             toggleId = WorkstationShortcutId.EXIT_FULLSCREEN_ESC,
+        ),
+        ShortcutCheatItem(
+            keys = listOf("Ctrl", "Alt", "Q"),
+            title = "区域截图（类 Windows 截图工具）",
+            subtitle = "冻结画面 + 拖动选区 · 单击截整屏 · Esc / 右键取消",
+            toggleId = WorkstationShortcutId.REGION_SCREENSHOT,
         ),
     )
 
@@ -215,6 +225,14 @@ object WorkstationShortcutCatalog {
         ) {
             return if (WorkstationShortcutId.OPEN_SPOTLIGHT.prefKey !in disabledIds) {
                 GlobalShortcutAction.OpenSpotlight
+            } else {
+                null
+            }
+        }
+        // Ctrl+Alt+Q is resolved before the bare-Alt chords so an extra Ctrl never changes its meaning.
+        if (ctrlPressed && altPressed && keyCode == KeyEvent.KEYCODE_Q) {
+            return if (WorkstationShortcutId.REGION_SCREENSHOT.prefKey !in disabledIds) {
+                GlobalShortcutAction.CaptureRegion
             } else {
                 null
             }
