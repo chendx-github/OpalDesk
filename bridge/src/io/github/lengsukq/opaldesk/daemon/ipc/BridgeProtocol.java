@@ -40,6 +40,8 @@ public final class BridgeProtocol {
     public static final String PROVIDER_METHOD_CALL_ACTION = "callAction";
     public static final String PROVIDER_METHOD_INPUT_ACTION = "inputAction";
     public static final String PROVIDER_METHOD_HOST_BLACKOUT = "hostBlackout";
+    /** Daemon → helper focus-independent evdev hotkey (issue #14); the helper owns the action. */
+    public static final String PROVIDER_METHOD_GLOBAL_HOTKEY = "globalHotkey";
 
     public static final String EXTRA_SYNC_SCENE_JSON = "sceneJson";
     public static final String EXTRA_SYNC_STATE_SEQ = "stateSeq";
@@ -62,6 +64,14 @@ public final class BridgeProtocol {
     public static final String EXTRA_CALL_ACTION_NUMBER = "number";
     public static final String EXTRA_CALL_ACTION_SMS_TEXT = "smsText";
     public static final String EXTRA_INPUT_ACTION_ID = "actionId";
+    public static final String EXTRA_HOTKEY_NAME = "name";
+
+    // ---- Global Hotkey Names (TX_SET_GLOBAL_HOTKEY_WATCH / PROVIDER_METHOD_GLOBAL_HOTKEY) ----
+    /**
+     * Focus-independent {@code Ctrl+Alt+Q}: the only hotkey the daemon side-channel reports today.
+     * The helper maps it onto the existing region-screenshot entry point.
+     */
+    public static final String HOTKEY_SCREENSHOT = "screenshot";
 
     public static final String CTL_CMD_SHUTDOWN = "SHUTDOWN";
     public static final String CTL_CMD_NEED_BINDER = "NEED_BINDER";
@@ -134,6 +144,13 @@ public final class BridgeProtocol {
     public static final int TX_AUTOMATION_TAP = 67;
     public static final int TX_SET_APP_RESOLUTION_LOCK = 68;
     public static final int TX_SET_APP_ORIENTATION_MODE = 69;
+    /**
+     * Helper → daemon: arm/disarm the shell-side evdev hotkey side-channel. Request payload is one
+     * int ({@code 0} off / {@code 1} on); the reply is one int ({@code 1} = armed, {@code 0} = off).
+     * Arming is not a promise that a keyboard node was readable: the watcher reports that separately
+     * in its own {@code hotkey: node-scan}/{@code node=-} log lines and simply stays quiet.
+     */
+    public static final int TX_SET_GLOBAL_HOTKEY_WATCH = 70;
     public static final int TX_SHUTDOWN = 99;
 
     /** {@code TX_SET_APP_RESOLUTION_LOCK} / {@code TX_SET_APP_ORIENTATION_MODE} ops. */

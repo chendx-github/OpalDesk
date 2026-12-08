@@ -840,6 +840,8 @@
     <string name="region_shot_thumb_gallery">Saved to gallery + clipboard</string>
     <string name="region_shot_thumb_private">Saved in app folder + clipboard</string>
     <string name="region_shot_thumb_hint">Ctrl+Alt+Q for another shot · tap here to dismiss</string>
+    <string name="evdev_hotkey_title">System-wide Ctrl+Alt+Q (daemon)</string>
+    <string name="evdev_hotkey_subtitle">The daemon listens to the keyboard device directly, so the region screenshot still fires while an app window owns keyboard focus. It uses the same rootless shell access as the wake monitor, and a few ROMs refuse that: the toggle then simply stays quiet. Turn it off to restore the previous shortcut behaviour exactly.</string>
     <string name="taskbar_cc_remote_opts">Cross-Device Media &amp; Trackpad</string>
     <string name="taskbar_cc_auto_trackpad_sub">Manual toggle only when disabled</string>
     <string name="taskbar_cc_tiling_label">Window Tiling</string>

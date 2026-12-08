@@ -45,6 +45,7 @@ class BridgeProvider : ContentProvider() {
             BridgeProtocol.PROVIDER_METHOD_MEDIA_ACTION -> handleMediaAction(extras)
             BridgeProtocol.PROVIDER_METHOD_CALL_ACTION -> handleCallAction(extras)
             BridgeProtocol.PROVIDER_METHOD_INPUT_ACTION -> handleInputAction(extras)
+            BridgeProtocol.PROVIDER_METHOD_GLOBAL_HOTKEY -> handleGlobalHotkey(extras)
             BridgeProtocol.PROVIDER_METHOD_HOST_BLACKOUT -> HostBlackoutSession.handle(extras)
             else -> Bundle()
         }
@@ -198,6 +199,13 @@ class BridgeProvider : ContentProvider() {
             putBoolean("ok", true)
             putBoolean("handled", handled)
         }
+    }
+
+    private fun handleGlobalHotkey(extras: Bundle?): Bundle {
+        if (!BridgeService.sUserStopping && extras != null) {
+            BridgeClient.onPushedGlobalHotkey(extras.getString(BridgeProtocol.EXTRA_HOTKEY_NAME))
+        }
+        return Bundle().apply { putBoolean("ok", true) }
     }
 
     private fun handleInputAction(extras: Bundle?): Bundle {

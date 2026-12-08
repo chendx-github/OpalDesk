@@ -365,6 +365,24 @@ public final class HelperClientBridge {
         return res.containsKey("handled") ? res.getBoolean("handled", false) : res.getBoolean("ok", false);
     }
 
+    /**
+     * Daemon → helper delivery of a focus-independent evdev hotkey (issue #14). The helper resolves
+     * the action itself, so the daemon never depends on which host surface is mounted.
+     */
+    public void pushGlobalHotkey(String name) {
+        if (config.shuttingDown || name == null || name.isEmpty() || !isHelperAlive()) return;
+        final String hotkeyName = name;
+        scenePushExec.execute(() -> {
+            if (config.shuttingDown || !isHelperAlive()) return;
+            Bundle extras = new Bundle();
+            extras.putString(BridgeProtocol.EXTRA_HOTKEY_NAME, hotkeyName);
+            Bundle res = callHelperProvider(BridgeProtocol.PROVIDER_METHOD_GLOBAL_HOTKEY, extras);
+            if (res == null) {
+                System.out.println("hotkey: push ok=false name=" + hotkeyName + " reason=helper-unreachable");
+            }
+        });
+    }
+
     public void pushMediaAction(String op, long positionMs) {
         if (config.shuttingDown || op == null || op.isEmpty()) return;
         final String safeOp = op;

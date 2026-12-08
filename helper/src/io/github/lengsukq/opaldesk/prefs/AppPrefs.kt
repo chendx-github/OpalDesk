@@ -82,6 +82,7 @@ object AppPrefs {
     val showDesktopGuideIconFlow: StateFlow<Boolean> = DisplayAndInputPrefs.showDesktopGuideIconFlow
     val swapWindowHeaderButtonsFlow: StateFlow<Boolean> = DisplayAndInputPrefs.swapWindowHeaderButtonsFlow
     val ctrlWheelPinchEnabledFlow: StateFlow<Boolean> = DisplayAndInputPrefs.ctrlWheelPinchEnabledFlow
+    val evdevGlobalHotkeyEnabledFlow: StateFlow<Boolean> = DisplayAndInputPrefs.evdevGlobalHotkeyEnabledFlow
     val customResolutionPresetsFlow: StateFlow<List<CustomResolutionSpec>> = DisplayAndInputPrefs.customResolutionPresetsFlow
     val usbTetherCastEnabledFlow: StateFlow<Boolean> = CastAndCompanionPrefs.usbTetherCastEnabledFlow
     val dexImeDisplayModeFlow: StateFlow<Int> = DisplayAndInputPrefs.dexImeDisplayModeFlow
@@ -352,6 +353,10 @@ object AppPrefs {
 
     fun getDisabledShortcutIds(ctx: Context?): Set<String> =
         DisplayAndInputPrefs.getDisabledShortcutIds(ctx)
+    fun isEvdevGlobalHotkeyEnabled(ctx: Context?): Boolean =
+        DisplayAndInputPrefs.isEvdevGlobalHotkeyEnabled(ctx)
+    fun setEvdevGlobalHotkeyEnabled(ctx: Context?, enabled: Boolean) =
+        DisplayAndInputPrefs.setEvdevGlobalHotkeyEnabled(ctx, enabled)
 
     fun setShortcutEnabled(
         ctx: Context?,

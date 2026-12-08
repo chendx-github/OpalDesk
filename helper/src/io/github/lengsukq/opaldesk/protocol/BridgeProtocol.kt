@@ -33,6 +33,8 @@ object BridgeProtocol {
     const val PROVIDER_METHOD_CALL_ACTION = "callAction"
     const val PROVIDER_METHOD_INPUT_ACTION = "inputAction"
     const val PROVIDER_METHOD_HOST_BLACKOUT = "hostBlackout"
+    /** Daemon → helper focus-independent evdev hotkey (issue #14). */
+    const val PROVIDER_METHOD_GLOBAL_HOTKEY = "globalHotkey"
 
     const val EXTRA_CALLBACK_BINDER = "cb"
     const val EXTRA_PROC_TOKEN = "proc"
@@ -57,6 +59,13 @@ object BridgeProtocol {
     const val EXTRA_CALL_ACTION_NUMBER = "number"
     const val EXTRA_CALL_ACTION_SMS_TEXT = "smsText"
     const val EXTRA_INPUT_ACTION_ID = "actionId"
+    const val EXTRA_HOTKEY_NAME = "name"
+
+    /** Hotkey names carried by [PROVIDER_METHOD_GLOBAL_HOTKEY]. */
+    object Hotkey {
+        /** Ctrl+Alt+Q: start one region-screenshot marquee through the existing entry point. */
+        const val SCREENSHOT = "screenshot"
+    }
 
     object Tx {
         const val GET_DAEMON_STATUS = 10
@@ -124,6 +133,8 @@ object BridgeProtocol {
         const val AUTOMATION_TAP = 67
         const val SET_APP_RESOLUTION_LOCK = 68
         const val SET_APP_ORIENTATION_MODE = 69
+        /** Arm/disarm the daemon's shell-side evdev hotkey side-channel; reply = actually watching. */
+        const val SET_GLOBAL_HOTKEY_WATCH = 70
         const val SHUTDOWN = 99
     }
 
