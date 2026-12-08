@@ -37,6 +37,7 @@ public final class PerDisplayInputRouter {
     private final Object motionLock = new Object();
     private final Map<Integer, MotionTarget> activeMotions = new HashMap<>();
     private long lastMotionDropLogMs = 0L;
+    private long lastGestureHealLogMs = 0L;
 
     private static final class MotionTarget {
         final KeyTarget target;
@@ -66,6 +67,65 @@ public final class PerDisplayInputRouter {
             lastMotionDropLogMs = now;
             System.err.println("OPALDESK_MOTION_DROP wid=" + ws.windowId + " displayId="
                     + ws.displayId + " action=" + action + " reason=" + reason);
+        }
+    }
+
+    private void logGestureHeal(WindowSession ws, int action, String reason) {
+        long now = SystemClock.uptimeMillis();
+        if (lastGestureHealLogMs == 0 || now - lastGestureHealLogMs >= 1000L) {
+            lastGestureHealLogMs = now;
+            System.err.println("OPALDESK_MOTION_HEAL wid=" + ws.windowId + " displayId="
+                    + ws.displayId + " action=" + action + " reason=" + reason);
+        }
+    }
+
+    /**
+     * Injects the {@code ACTION_BUTTON_PRESS} / {@code ACTION_BUTTON_RELEASE} companion of a pure
+     * {@code SOURCE_MOUSE} contact.
+     *
+     * <p>{@code buttonState} and {@code actionButton} follow the platform convention: the press
+     * carries the pressed bit in both, the release carries it only in {@code actionButton}, and
+     * {@code setActionButton} goes through reflection because it is {@code @hide}.
+     */
+    private void injectSupplementalMouseButton(WindowSession ws, int masked, MotionTarget previous,
+            int normButtonState, float x, float y, long downTime, long eventTime, int source,
+            boolean allowAutoUhidFallback) {
+        int button = (masked == MotionEvent.ACTION_DOWN)
+                ? (normButtonState != 0 ? normButtonState : MouseRoutingPolicy.BUTTON_PRIMARY)
+                : ((previous != null && previous.event.getButtonState() != 0)
+                        ? previous.event.getButtonState() : MouseRoutingPolicy.BUTTON_PRIMARY);
+        int action = (masked == MotionEvent.ACTION_DOWN)
+                ? MotionEvent.ACTION_BUTTON_PRESS : MotionEvent.ACTION_BUTTON_RELEASE;
+        MotionEvent.PointerProperties prop = new MotionEvent.PointerProperties();
+        prop.id = 0;
+        prop.toolType = MotionEvent.TOOL_TYPE_MOUSE;
+        MotionEvent.PointerCoords coord = new MotionEvent.PointerCoords();
+        coord.x = x;
+        coord.y = y;
+        coord.pressure = (action == MotionEvent.ACTION_BUTTON_PRESS) ? 1.0f : 0.0f;
+        coord.size = 0.0f;
+        int buttonState = (action == MotionEvent.ACTION_BUTTON_PRESS) ? button : 0;
+        MotionEvent ev = MotionEvent.obtain(
+                (downTime > 0L) ? downTime : eventTime,
+                eventTime,
+                action,
+                1,
+                new MotionEvent.PointerProperties[]{prop},
+                new MotionEvent.PointerCoords[]{coord},
+                0,
+                buttonState,
+                1.0f,
+                1.0f,
+                0,
+                0,
+                source,
+                0);
+        AndroidServices.setActionButton(ev, button);
+        try {
+            dispatchToDisplay(ev, ws.displayId, ws.vdUniqueId, ws.contentWidth, ws.contentHeight,
+                    allowAutoUhidFallback);
+        } finally {
+            ev.recycle();
         }
     }
 
@@ -207,12 +267,17 @@ public final class PerDisplayInputRouter {
 
             @Override
             public boolean injectViaSystem(Object ev, int displayId) throws Exception {
+                return injectViaSystem(ev, displayId, InputFallbackDispatcher.INJECT_MODE_ASYNC);
+            }
+
+            @Override
+            public boolean injectViaSystem(Object ev, int displayId, int injectMode) throws Exception {
                 if (services == null || !(ev instanceof InputEvent)) return false;
                 InputEvent ie = (InputEvent) ev;
                 if (services.setDisplayIdMethod != null) {
                     services.setDisplayIdMethod.invoke(ie, displayId);
                 }
-                return services.invokeSystemInjectInputEvent(ie, 0);
+                return services.invokeSystemInjectInputEvent(ie, injectMode);
             }
 
             @Override
@@ -492,7 +557,8 @@ public final class PerDisplayInputRouter {
             }
         } else if (masked == MotionEvent.ACTION_UP) {
             ws.lastActiveAtMs = System.currentTimeMillis();
-            boolean isTap = (ws.windowId == lastDownWinId && !tapMovedTooFar);
+            boolean isTap = MouseRoutingPolicy.isSinglePointerTap(count)
+                    && (ws.windowId == lastDownWinId && !tapMovedTooFar);
             if (isTap) {
                 triggerTapUpCheck = !localImeActive;
                 tapDownTs = lastDownUptimeMs;
@@ -534,6 +600,11 @@ public final class PerDisplayInputRouter {
         long effDownTime = isScroll
                 ? effEventTime
                 : (downTime > 0L ? downTime : effEventTime);
+        // Multi-pointer events that change the pointer set are injected synchronously: dropping one
+        // of them asynchronously leaves the target permanently believing a finger is still down.
+        int injectMode = MouseRoutingPolicy.shouldInjectSynchronously(masked, count)
+                ? InputFallbackDispatcher.INJECT_MODE_WAIT_FOR_FINISH
+                : InputFallbackDispatcher.INJECT_MODE_ASYNC;
 
         if (isScroll) {
             props[0].toolType = MotionEvent.TOOL_TYPE_MOUSE;
@@ -618,8 +689,21 @@ public final class PerDisplayInputRouter {
                         masked == MotionEvent.ACTION_POINTER_UP || masked == MotionEvent.ACTION_UP || masked == MotionEvent.ACTION_CANCEL;
                 // Do not forward an orphaned drag after route/focus teardown.
                 if (continuation && previous == null) {
-                    logMotionDrop(ws, masked, "no-active-down");
-                    return false;
+                    if (MouseRoutingPolicy.shouldSynthesizeMissingMouseDown(masked, isMouse, buttonState)) {
+                        // Self-heal: the host is still dragging a held mouse button but our gesture
+                        // record is gone (display teardown cancel, resize, failed first injection).
+                        // Re-create the down with the continuation's own downTime so the rest of the
+                        // gesture keeps matching instead of every later MOVE being dropped.
+                        logGestureHeal(ws, masked, "missing-down");
+                        injectWindowMotion(ws, MotionEvent.ACTION_DOWN, ev.getDownTime(), ev.getEventTime(),
+                                source, buttonState, actionButton, 0f, 0f, pointerIds, toolTypes, xs, ys, pressures,
+                                motionFlags, touchMajors, touchMinors, null, penAxes, penTimes, penHistory);
+                        previous = activeMotions.get(ws.displayId);
+                    }
+                    if (previous == null) {
+                        logMotionDrop(ws, masked, "no-active-down");
+                        return false;
+                    }
                 }
                 if (continuation && previous.event.getDownTime() != ev.getDownTime()) {
                     // A delayed UP from an earlier gesture must not finish a new contact.
@@ -635,7 +719,14 @@ public final class PerDisplayInputRouter {
                     logMotionDrop(ws, masked, "display-geometry-changed");
                     return false;
                 }
-                ok = dispatchToDisplay(ev, ws.displayId, ws.vdUniqueId, ws.contentWidth, ws.contentHeight, !isPassiveHover);
+                boolean supplementButtonPress = MouseRoutingPolicy.shouldSupplementMouseButtonPress(
+                        DaemonInputToggles.supplementMouseButtonPress(), masked, isMouse, mapMouseClickToTouch);
+                if (supplementButtonPress) {
+                    injectSupplementalMouseButton(ws, masked, previous, normButtonState,
+                            coords[0].x, coords[0].y, effDownTime, effEventTime, effSource, !isPassiveHover);
+                }
+                ok = dispatchToDisplay(ev, ws.displayId, ws.vdUniqueId, ws.contentWidth, ws.contentHeight,
+                        !isPassiveHover, injectMode);
                 if (!ok && !isPassiveHover) logMotionDrop(ws, masked, "injection-failed");
                 if (masked == MotionEvent.ACTION_UP || masked == MotionEvent.ACTION_CANCEL) {
                     MotionTarget removed = activeMotions.remove(ws.displayId);
@@ -902,6 +993,17 @@ public final class PerDisplayInputRouter {
             int dispH,
             boolean allowAutoUhidFallback) {
         return dispatcher.dispatch(ev, displayId, vdUniqueId, dispW, dispH, allowAutoUhidFallback);
+    }
+
+    private boolean dispatchToDisplay(
+            InputEvent ev,
+            int displayId,
+            String vdUniqueId,
+            int dispW,
+            int dispH,
+            boolean allowAutoUhidFallback,
+            int injectMode) {
+        return dispatcher.dispatch(ev, displayId, vdUniqueId, dispW, dispH, allowAutoUhidFallback, injectMode);
     }
 
     private boolean injectViaUhid(InputEvent ev, int displayId, String vdUniqueId, int dispW, int dispH) {

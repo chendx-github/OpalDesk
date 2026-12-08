@@ -27,6 +27,8 @@ public final class MouseRoutingPolicy {
     public static final int ACTION_UP = 1;
     public static final int ACTION_MOVE = 2;
     public static final int ACTION_CANCEL = 3;
+    public static final int ACTION_POINTER_DOWN = 5;
+    public static final int ACTION_POINTER_UP = 6;
     public static final int ACTION_HOVER_MOVE = 7;
     public static final int ACTION_SCROLL = 8;
     public static final int ACTION_HOVER_ENTER = 9;
@@ -55,6 +57,71 @@ public final class MouseRoutingPolicy {
                 || actionMasked == ACTION_HOVER_ENTER
                 || actionMasked == ACTION_HOVER_EXIT
                 || actionMasked == ACTION_SCROLL;
+    }
+
+    /**
+     * Decides whether a pure {@code SOURCE_MOUSE} contact must be announced as
+     * {@code ACTION_BUTTON_PRESS} (before {@code ACTION_DOWN}) and
+     * {@code ACTION_BUTTON_RELEASE} (before {@code ACTION_UP}).
+     *
+     * <p>Coexistence with {@link #isInjectableGenericMotionAction(int)}: that rule rejects the
+     * <em>host's</em> residual {@code ACTION_BUTTON_PRESS}/{@code RELEASE} because
+     * {@code InputDispatcher} already synthesized them for the host device, and re-injecting those
+     * instances corrupts its button tracking. This rule goes the opposite direction: the host side
+     * ({@code WindowSurfaceInputMapper.handleGenericMotionForWindow}) deliberately swallows the
+     * host's button events, so a target that reacts to {@code actionButton} (WebView / Chrome and
+     * every {@code ACTION_BUTTON_PRESS}-based {@code auxclick} handler) would never see one and a
+     * real click would do nothing. Both conclusions are therefore conditionally true and live in
+     * different directions of the same pipe.
+     *
+     * <p>Opt-in because it cannot be verified without a device here, and because primary clicks are
+     * mapped to touch events ({@link #shouldMapPrimaryMouseClickToTouch}) so only
+     * secondary/tertiary button presses — which are the ones apps resolve through
+     * {@code actionButton} — take this path at all.
+     */
+    public static boolean shouldSupplementMouseButtonPress(
+            boolean supplementEnabled, int actionMasked, boolean isMouseSource, boolean mappedToTouch) {
+        if (!supplementEnabled || !isMouseSource || mappedToTouch) return false;
+        return actionMasked == ACTION_DOWN || actionMasked == ACTION_UP;
+    }
+
+    /**
+     * Returns {@code true} when an injected event must be delivered synchronously
+     * ({@code INJECT_INPUT_EVENT_MODE_WAIT_FOR_FINISH}).
+     *
+     * <p>Losing one {@code ACTION_POINTER_UP} asynchronously leaves the target permanently believing
+     * the finger is still down, after which every later gesture in that app is interpreted as two
+     * fingers until it is restarted. Only events that change the pointer set are forced synchronous:
+     * {@code ACTION_MOVE} stays async so a slow/anr-ing app can never stall the input thread.
+     */
+    public static boolean shouldInjectSynchronously(int actionMasked, int pointerCount) {
+        if (pointerCount < 2) return false;
+        return actionMasked == ACTION_POINTER_DOWN
+                || actionMasked == ACTION_POINTER_UP
+                || actionMasked == ACTION_UP;
+    }
+
+    /**
+     * Returns {@code true} when a gesture can be reported as a tap. A tap is always a single
+     * pointer: a two-finger pinch (Ctrl+wheel zoom, or a real two-finger tap) must never summon the
+     * soft-keyboard probe, and its {@code ACTION_UP} carries the pointer set of the whole gesture.
+     */
+    public static boolean isSinglePointerTap(int pointerCount) {
+        return pointerCount == 1;
+    }
+
+    /**
+     * Returns {@code true} when a mouse drag continuation arrived without the {@code ACTION_DOWN}
+     * that starts it (the down was dropped by a display teardown, a resize cancel, or a failed
+     * injection). The caller re-creates the missing down with the continuation's own {@code downTime}
+     * so the rest of the gesture keeps matching.
+     *
+     * <p>A {@code SOURCE_MOUSE} {@code ACTION_MOVE} only exists while a button is held on Android,
+     * so this can never turn a hover into a press.
+     */
+    public static boolean shouldSynthesizeMissingMouseDown(
+            int actionMasked, boolean isMouseSource, int rawButtonState) {
+        return isMouseSource && rawButtonState != 0 && actionMasked == ACTION_MOVE;
     }
 
     /**
