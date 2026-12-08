@@ -83,6 +83,16 @@ jobs:
           test -f "$SDK/platforms/android-37.0/android.jar"
           test -x "$SDK/build-tools/37.0.0/d8"
 
+      - name: Ensure Android NDK for experimental Moonlight host
+        shell: bash
+        run: |
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if ! find "$SDK/ndk" -name aarch64-linux-android30-clang -print -quit 2>/dev/null | grep -q .; then
+            SDKMGR="$(find "$SDK/cmdline-tools" -name sdkmanager -type f | head -n 1)"
+            "$SDKMGR" --sdk_root="$SDK" "ndk;28.2.13676358"
+          fi
+          find "$SDK/ndk" -name aarch64-linux-android30-clang -print -quit | grep -q .
+
       - name: Stage signing keystore file (never export password to GITHUB_ENV)
         shell: bash
         env:
@@ -147,8 +157,10 @@ jobs:
         run: |
           chmod +x ./gradlew
           GRADLE_ARGS=(
+            -PgameStreamNative=true
             :bridge:dexBridgeJar
             :bridge:test
+            :bridge:testGameStreamEnetNative
             :helper:testDebugUnitTest
             :helper:assembleRelease
             --no-daemon
