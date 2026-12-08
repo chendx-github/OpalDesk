@@ -410,6 +410,32 @@ struct CompanionProtocolTests {
         #expect(backend.state.withLock { $0.unregisterCount } == 3)
     }
 
+    @Test("Old transport state changes cannot disconnect a replacement companion connection")
+    func staleTransportStateCannotReplaceCurrentState() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = TrustStore(storageURL: dir.appendingPathComponent("trust.json"))
+        let transport = MockCompanionTransport()
+        let manager = CompanionConnectionManager(trustStore: store, transport: transport,
+            notificationBridge: NotificationBridgeManager(notificationCenter: NoopLocalNotificationCenter()),
+            mediaBridge: MediaRemoteBridge(backend: MockNowPlayingBackend()), clientName: "TestMac")
+        let fingerprint = String(repeating: "ab", count: 32)
+        let trusted = TrustedDevice(id: "a", deviceName: "Phone A", model: "", certFingerprint: fingerprint, authToken: "token")
+        let endpoint = OpalCastEndpoint(target: .hostPort(host: "127.0.0.1", port: 19878), security: .tlsPinned(expectedFingerprint: fingerprint), autoReconnect: true)
+        manager.connect(to: trusted, endpoint: endpoint)
+        let oldGeneration = manager.state.withLock { $0.activeGeneration }
+        manager.disconnect()
+        manager.connect(to: trusted, endpoint: endpoint)
+        let currentState = manager.connectionState
+        manager.handleTransportStateChange(.connecting, generation: oldGeneration)
+        manager.handleTransportStateChange(.reconnecting(attempt: 1), generation: oldGeneration)
+        manager.handleTransportStateChange(.failed("stale"), generation: oldGeneration)
+        manager.handleTransportStateChange(.disconnected, generation: oldGeneration)
+        #expect(manager.connectionState == currentState)
+        #expect(manager.activeTarget?.certFingerprint == fingerprint)
+    }
+
     @Test("CompanionConnectionManager auto-connects trusted devices, prevents reconnect storms, and handles handoff/clipboard")
     func companionManagerAutoConnectBackoffAndDispatch() throws {
         let tempDir = FileManager.default.temporaryDirectory
@@ -459,7 +485,7 @@ struct CompanionProtocolTests {
             callbacks: CompanionConnectionManager.Callbacks(
                 onHostTopAppChanged: { state in topApps.withLock { $0.append(state) } },
                 onAppListReceived: { apps in receivedApps.withLock { $0.append(apps) } },
-                onClipboardTextReceived: { seq, text in receivedClipTexts.withLock { $0.append((seq, text)) } }
+                onClipboardTextReceived: { _, seq, text in receivedClipTexts.withLock { $0.append((seq, text)) } }
             )
         )
 
@@ -530,6 +556,8 @@ struct CompanionProtocolTests {
         #expect(topApps.withLock { $0 } == [HostTopAppState(packageName: "com.tencent.mm", appLabel: "微信")])
 
         // Clipboard sync works while main desktop session is inactive
+        let clipboardGeneration = manager.state.withLock { $0.activeGeneration }
+        #expect(manager.ownsClipboardGeneration(clipboardGeneration))
         transport.clearSentFrames()
         var clipPayload = Data()
         var seqBE = Int64(10).bigEndian
@@ -545,6 +573,7 @@ struct CompanionProtocolTests {
 
         // When main desktop session is active, companion suppresses BOTH inbound and outbound clipboard sync
         manager.setMainSessionActive(true)
+        #expect(!manager.ownsClipboardGeneration(clipboardGeneration))
         var clipPayload2 = Data()
         var seqBE2 = Int64(11).bigEndian
         withUnsafeBytes(of: &seqBE2) { clipPayload2.append(contentsOf: $0) }
@@ -561,6 +590,9 @@ struct CompanionProtocolTests {
 
         // Switching target device connects to Pixel 9
         #expect(manager.switchTargetDevice(to: bonjour2) == true)
+        #expect(!manager.ownsClipboardGeneration(clipboardGeneration))
+        manager.handleClipboardPushFrame(OpalCastFrame(type: .clipboardPush, payload: clipPayload), generation: clipboardGeneration)
+        #expect(receivedClipTexts.withLock { $0.count } == 1)
         #expect(manager.preferredDeviceFingerprint == fp2)
         #expect(transport.state.withLock { $0.connectHistory.count } == 2)
 

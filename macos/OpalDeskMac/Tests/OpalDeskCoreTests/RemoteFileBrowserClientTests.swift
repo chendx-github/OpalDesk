@@ -88,6 +88,51 @@ struct RemoteFileBrowserClientTests {
         #expect(client.pendingRequestCount == 0)
     }
 
+    @Test("Resume requires confirmed operation and appends only missing bytes")
+    func resumesValidatedCheckpoint() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let part = dir.appendingPathComponent(".job.part")
+        let dest = dir.appendingPathComponent("data.txt")
+        try Data("abc".utf8).write(to: part)
+        let box = OSAllocatedUnfairLock<RemoteFileBrowserClient?>(initialState: nil)
+        let client = RemoteFileBrowserClient(defaultTimeoutSeconds: 2) { frame in
+            guard let req = try? FileOpRequestPayload.decode(from: frame.payload),
+                  req.op == .pullResume, let id = req.transferId,
+                  req.newPath == "3:6:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" else { return false }
+            let c = box.withLock { $0 }
+            c?.handleFileOpResponse(FileOpResponsePayload(requestId: req.requestId, op: "pull_resume", ok: true, path: req.path, totalSize: 6))
+            c?.handleFilePullChunk(FilePullChunkPayload(transferId: UInt32(id), chunkFlags: [.start, .data, .end], totalSize: 6, data: Data("def".utf8)))
+            return true
+        }
+        box.withLock { $0 = client }
+        _ = try await client.pullFile(remotePath: "/sdcard/data.txt", toLocalURL: dest, checkpointURL: part, expectedResumeSize: 6)
+        #expect(try Data(contentsOf: dest) == Data("abcdef".utf8))
+        #expect(!FileManager.default.fileExists(atPath: part.path))
+    }
+
+    @Test("An empty checkpoint restarts the download instead of failing permanently")
+    func restartsEmptyCheckpoint() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let part = dir.appendingPathComponent(".job.part")
+        let dest = dir.appendingPathComponent("data.txt")
+        try Data().write(to: part)
+        let box = OSAllocatedUnfairLock<RemoteFileBrowserClient?>(initialState: nil)
+        let client = RemoteFileBrowserClient(defaultTimeoutSeconds: 2) { frame in
+            guard let req = try? FileOpRequestPayload.decode(from: frame.payload),
+                  req.op == .pull, let id = req.transferId else { return false }
+            box.withLock { $0 }?.handleFilePullChunk(FilePullChunkPayload(transferId: UInt32(id), chunkFlags: [.start, .data, .end], totalSize: 3, data: Data("abc".utf8)))
+            return true
+        }
+        box.withLock { $0 = client }
+        _ = try await client.pullFile(remotePath: "/sdcard/data.txt", toLocalURL: dest, checkpointURL: part)
+        #expect(try Data(contentsOf: dest) == Data("abc".utf8))
+        #expect(!FileManager.default.fileExists(atPath: part.path))
+    }
+
     @Test("Handles remote errors, request timeout cleanup, and task cancellation")
     func errorsTimeoutsAndCancellation() async throws {
         // 1. Not connected when sender is nil or returns false

@@ -1,3 +1,4 @@
+"hub.adb.background_connect" = "仅后台连接";
 /* Language & Locale */
 "lang.title" = "语言";
 "lang.section" = "语言与地区";
@@ -911,7 +912,27 @@
 "app.tools.apk_panel_prompt" = "预览并安装";
 "app.tools.apk_unsupported_fmt" = "不支持的安装包格式：%@";
 "app.tools.apk_remote_warning_fmt" = "此安装包已位于手机存储（%@），点击安装将直接调用手机端安装器，无需重复上传。";
-"app.tools.apk_disconnected" = "未连接到 Android 设备，请先连接投屏或等待后台随行上线";
+"app.tools.apk_disconnected" = "请选择设备并建立认证连接后安装，无需开启投屏。";
+"files.device.target" = "目标设备";
+"files.device.choose" = "选择设备";
+"files.device.online" = "在线";
+"files.device.offline" = "离线";
+"files.device.reconnect" = "重新连接";
+"files.device.cast_conflict" = "已有其他设备正在投屏，请先停止该设备投屏再打开此应用窗口。";
+"files.device.online_count" = "%d 台设备在线";
+"hub.device.notifications" = "多设备通知";
+"hub.device.notification_hint" = "通知操作仅发送至发布通知的设备。";
+"hub.device.notification_disabled" = "通知同步已关闭。";
+"hub.device.notification_empty" = "暂无通知";
+"hub.device.clipboard_receive" = "复制远程文本";
+"hub.device.clipboard_send" = "发送本机文本";
+"hub.device.clipboard_image" = "图片";
+"hub.device.clipboard_receive_image" = "复制远程图片";
+"hub.device.clipboard_send_image" = "发送本机图片";
+"hub.device.clipboard_unavailable" = "暂无可用文本，或原设备已断开";
+"files.device.casting" = "正在投屏";
+"files.transfer.retry" = "从头重试";
+"files.transfer.retry_same_device" = "请重新连接原目标设备后重试传输。";
 "app.tools.apk_uploading_fmt" = "正在上传 %@…";
 "app.tools.apk_uploading_pct_fmt" = "正在上传 %@（%d%%）";
 "app.tools.apk_verifying" = "上传完毕，等待手机端校验落盘…";

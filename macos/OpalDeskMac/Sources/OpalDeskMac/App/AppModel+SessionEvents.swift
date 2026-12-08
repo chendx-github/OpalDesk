@@ -234,6 +234,7 @@ extension AppModel {
             }
 
         case .fileOpResponse:
+            guard deviceFileChannel?.isCompanion == false, isFileDeviceConnected else { return }
             if let response = StreamSessionBridge.decodePayload("FILE_OP_RESPONSE", logger: OpalDeskLog.file, {
                 try FileOpResponsePayload.decode(from: frame.payload)
             }) {
@@ -241,6 +242,7 @@ extension AppModel {
             }
 
         case .filePullChunk:
+            guard deviceFileChannel?.isCompanion == false, isFileDeviceConnected else { return }
             if let chunk = StreamSessionBridge.decodePayload("FILE_PULL_CHUNK", logger: OpalDeskLog.file, {
                 try FilePullChunkPayload.decode(from: frame.payload)
             }) {
@@ -248,6 +250,7 @@ extension AppModel {
             }
 
         case .apkInstallStatus:
+            guard deviceFileChannel?.isCompanion == false, isFileDeviceConnected else { return }
             if let status = StreamSessionBridge.decodePayload("APK_INSTALL_STATUS", logger: OpalDeskLog.file, {
                 try ApkInstallStatusPayload.decode(from: frame.payload)
             }) {
@@ -286,6 +289,11 @@ extension AppModel {
         let resolvedFp = FingerprintUtil.normalize(
             session.verifiedPeerFingerprint ?? (auth.certFingerprint.isEmpty ? (activeConnection?.fingerprint ?? "") : auth.certFingerprint)
         )
+        if !resolvedFp.isEmpty {
+            activeConnection?.fingerprint = resolvedFp
+        } else if let forward = activeAdbForward {
+            activeConnection?.fingerprint = Self.adbManagementID(serial: forward.serial, fingerprint: "")
+        }
         if !auth.authToken.isEmpty {
             discovery.upsertTrustedDevice(
                 deviceName: resolvedName,
@@ -301,7 +309,8 @@ extension AppModel {
         if wifiUpgrade.finalizeUpgradeIfInProgress(
             adbManager: discovery.adbManager,
             isPortStillInUse: { [weak self] port in
-                self?.popoutManager.hasActiveController(usingLocalPort: port) ?? false
+                guard let self else { return false }
+                return self.popoutManager.hasActiveController(usingLocalPort: port) || self.isForwardPortUsedByBackground(port)
             }
         ) {
             activeAdbForward = nil
@@ -424,6 +433,7 @@ extension AppModel {
         let unusedForwards = discovery.adbManager.snapshotActiveForwards().filter { forward in
             !popoutManager.hasActiveController(usingLocalPort: forward.localPort)
                 && !isForwardPortUsedByPicker(forward.localPort)
+                && !isForwardPortUsedByBackground(forward.localPort)
         }
         for forward in unusedForwards {
             await discovery.adbManager.removeForward(forward)
@@ -440,7 +450,7 @@ extension AppModel {
         videoMetrics = VideoRendererMetrics()
         deviceState = DeviceStatePayload()
         lastRequestedConfig = nil
-        activeTransfers.removeAll()
+        activeTransfers.removeAll { deviceUploadChannels[$0.transferId]?.isCompanion != true }
         notifyMainSessionAuthChanged(false)
     }
 }

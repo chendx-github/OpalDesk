@@ -80,7 +80,6 @@ extension DeviceHubView {
                     Label(OpalL10n.text("hub.companion.files"), systemImage: "folder")
                 }
                 .buttonStyle(OpalLiquidButtonStyle(variant: .secondary, size: .small, isPill: true))
-                .disabled(!model.isAnyChannelConnected)
 
                 companionFinderMountControl
 
@@ -90,7 +89,6 @@ extension DeviceHubView {
                     Label(OpalL10n.text("hub.companion.install_apk"), systemImage: "shippingbox")
                 }
                 .buttonStyle(OpalLiquidButtonStyle(variant: .secondary, size: .small, isPill: true))
-                .disabled(!model.isAnyChannelConnected)
 
                 Spacer(minLength: 0)
             }

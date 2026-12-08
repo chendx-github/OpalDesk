@@ -8,6 +8,7 @@ public enum PopoutOpenResult: Sendable, Equatable {
     case opened
     case alreadyOpen(existingId: UUID, appLabel: String)
     case invalidPackage
+    case deviceConflict
     case limitReached(maxCount: Int)
 }
 

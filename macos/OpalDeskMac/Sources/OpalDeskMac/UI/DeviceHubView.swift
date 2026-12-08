@@ -366,11 +366,14 @@ public struct DeviceHubView: View {
 
     private var headerStatusCapsule: some View {
         @Bindable var prefs = model.preferences
-        let online = model.isAnyChannelConnected
+        let online = model.isAnyChannelConnected || model.backgroundOnlineCount > 0
         let dotColor = online ? OpalFluidPalette.brandEmerald : OpalFluidPalette.brandAmber
         let statusLabel: String = {
             if model.isAuthenticated {
                 return OpalL10n.format("hub.status.casting_fmt", model.activeChannelDeviceName)
+            }
+            if model.backgroundOnlineCount > 0 {
+                return OpalL10n.format("files.device.online_count", model.backgroundOnlineCount)
             }
             if model.companionState.isConnected {
                 return OpalL10n.format("hub.status.companion_fmt", model.activeChannelDeviceName)
@@ -403,6 +406,48 @@ public struct DeviceHubView: View {
         .help(OpalL10n.text("hub.status.popover_help"))
         .popover(isPresented: $showingStatusPopover, arrowEdge: .bottom) {
             VStack(alignment: .leading, spacing: OpalSpacing.md) {
+                if !model.backgroundDevices.isEmpty {
+                    Text(OpalL10n.format("files.device.online_count", model.backgroundOnlineCount))
+                        .font(.caption.weight(.semibold))
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 8) {
+                            ForEach(model.backgroundDevices) { device in
+                                HStack(spacing: 8) {
+                                    Circle()
+                                        .fill(device.state.isConnected ? Color.green : Color.orange)
+                                        .frame(width: 7, height: 7)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(device.name).lineLimit(1)
+                                        Text(OpalL10n.text(model.isCastingDevice(device.id) ? "files.device.casting" : (device.state.isConnected ? "files.device.online" : "files.device.offline")))
+                                            .font(.caption2).foregroundStyle(.secondary)
+                                    }
+                                    Spacer()
+                                    Button {
+                                        model.selectFileDevice(device.id)
+                                        showingStatusPopover = false
+                                        openFileBrowserWindow()
+                                    } label: { Image(systemName: "folder") }
+                                    .buttonStyle(.borderless)
+                                    .disabled(!model.canSwitchFileDevice)
+                                    Button {
+                                        model.disconnectBackgroundDevice(device.id)
+                                    } label: { Image(systemName: "bolt.slash") }
+                                    .buttonStyle(.borderless)
+                                    .help(OpalL10n.text("hub.companion.disconnect_help"))
+                                }
+                            }
+                        }
+                    }
+                    .frame(maxHeight: 180)
+                    Button {
+                        showingStatusPopover = false
+                        openWindow(id: "device-notifications")
+                    } label: {
+                        Label(OpalL10n.text("hub.device.notifications"), systemImage: "bell")
+                    }
+                    .disabled(!model.preferences.notificationsSyncEnabled && !model.preferences.clipboardSyncEnabled)
+                    Divider()
+                }
                 Text(OpalL10n.text("hub.status.default_mode_title"))
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(OpalFluidPalette.secondaryText)

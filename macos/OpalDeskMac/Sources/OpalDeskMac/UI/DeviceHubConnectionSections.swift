@@ -65,7 +65,8 @@ extension DeviceHubView {
                             largeCard: workspaceLayout == "large",
                             onOpen: { workspaceDevice = .adb(device.id) },
                             onPopout: { model.openRemoteAppPicker(for: .adb(device)) },
-                            onPrimary: { Task { await model.connectWiredUSB(device) } }
+                            onPrimary: { Task { await model.connectWiredUSB(device) } },
+                            onBackground: { Task { await model.connectBackgroundAdbDevice(device) } }
                         )
                     }
                     }
@@ -358,6 +359,7 @@ private struct DeviceConnectionRow: View {
     let onOpen: () -> Void
     let onPopout: () -> Void
     let onPrimary: () -> Void
+    var onBackground: (() -> Void)? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -391,8 +393,8 @@ private struct DeviceConnectionRow: View {
 
     private var actions: some View {
         ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) { appAction; connectAction }
-            VStack(alignment: .leading, spacing: 8) { appAction; connectAction }
+            HStack(spacing: 8) { appAction; backgroundAction; connectAction }
+            VStack(alignment: .leading, spacing: 8) { appAction; backgroundAction; connectAction }
         }
     }
     private var appAction: some View {
@@ -401,6 +403,13 @@ private struct DeviceConnectionRow: View {
         }
         .buttonStyle(OpalLiquidButtonStyle(variant: .secondary, size: .regular, isPill: true))
         .disabled(isDisabled)
+    }
+    @ViewBuilder private var backgroundAction: some View {
+        if let onBackground {
+            Button(OpalL10n.text("hub.adb.background_connect"), action: onBackground)
+                .buttonStyle(OpalLiquidButtonStyle(variant: .secondary, size: .regular, isPill: true))
+                .disabled(isDisabled)
+        }
     }
     private var connectAction: some View {
         Button(primaryTitle) {
