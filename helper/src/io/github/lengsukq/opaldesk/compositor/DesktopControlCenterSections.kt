@@ -4,8 +4,7 @@ import android.bluetooth.BluetoothManager
 import android.content.Context
 import android.content.Intent
 import android.media.AudioManager
-import android.os.Handler
-import android.os.Looper
+
 import android.provider.Settings
 import android.view.KeyEvent
 import android.widget.Toast
@@ -103,10 +102,12 @@ internal fun ControlCenterQuickTab(
     onChangeBrightness: (Float) -> Unit,
     onToggleRemoteAdvanced: () -> Unit,
     onToggleAutoPhoneTrackpad: (Boolean) -> Unit,
+    queueDesktopScreenshot: (() -> Unit) -> Unit,
     onDismissPopover: () -> Unit,
 ) {
     val ctx = LocalContext.current
-    val desktopCaptureWindow = LocalDesktopCaptureWindow.current
+    val desktopCaptureWindow = LocalDesktopCaptureWindow.current ?: ControlCenterActions.findActivity(ctx)?.window
+
     val btEnabled = remember(ctx, selectedTabKey) {
         try {
             val bm = ctx.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
@@ -473,14 +474,24 @@ internal fun ControlCenterQuickTab(
             filled = false,
             accent = OpalPalette.AccentBlue,
             onClick = {
+                queueDesktopScreenshot { ControlCenterActions.captureDesktopScreenshot(ctx, desktopCaptureWindow) }
                 onDismissPopover()
-                Handler(Looper.getMainLooper()).postDelayed({
-                    ControlCenterActions.captureDesktopScreenshot(ctx, desktopCaptureWindow)
-                }, 140L)
             },
             modifier = Modifier.weight(1f),
         )
     }
+
+    OpalButton(
+        label = stringResource(R.string.region_shot_title),
+        compact = true,
+        filled = false,
+        accent = OpalPalette.AccentBlue,
+        onClick = {
+            queueDesktopScreenshot { ControlCenterActions.captureRegionScreenshot(ctx, desktopCaptureWindow) }
+            onDismissPopover()
+        },
+        modifier = Modifier.fillMaxWidth(),
+    )
 
     if (showRemoteMediaSection || showAutoTrackpadSwitch) {
         RemotePeripheralsAccordionCard(

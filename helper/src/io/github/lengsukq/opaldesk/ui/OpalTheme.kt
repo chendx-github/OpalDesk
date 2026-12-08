@@ -6,7 +6,11 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.staticCompositionLocalOf
+import android.app.ActivityManager
+import android.content.Context
+import io.github.lengsukq.opaldesk.prefs.DesktopChromeAppearance
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -166,7 +170,10 @@ private val DarkOpalColors = OpalThemeColors(
     textMuted = Color(0xFF737B8C),
 )
 
+internal fun defaultOpalColors(dark: Boolean): OpalThemeColors = if (dark) DarkOpalColors else LightOpalColors
+
 val LocalOpalColors = staticCompositionLocalOf { LightOpalColors }
+internal val LocalDesktopChromeAppearance = compositionLocalOf { DesktopChromeAppearance() }
 
 /**
  * Root theme provider subscribing live to [AppPrefs.themeModeFlow] so switching between
@@ -184,7 +191,7 @@ fun OpalTheme(content: @Composable () -> Unit) {
         AppPrefs.THEME_SYSTEM -> systemDark
         else -> false
     }
-    val base = if (isDark) DarkOpalColors else LightOpalColors
+    val base = defaultOpalColors(isDark)
     val customization by remember(ctx) { DesktopThemePrefs.observe(ctx) }.collectAsState()
     val wallpaperPreset by AppPrefs.wallpaperPresetFlow.collectAsState()
     val wallpaperPath by AppPrefs.customWallpaperPathFlow.collectAsState()
@@ -198,7 +205,12 @@ fun OpalTheme(content: @Composable () -> Unit) {
         accentBlue = accent,
         chipActiveFill = accent.copy(alpha = if (isDark) 0.24f else 0.15f),
     )
-    CompositionLocalProvider(LocalOpalColors provides colors, LocalDesktopIconStyle provides customization.iconStyle) {
+    val lowRam = remember(ctx) { (ctx.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager)?.isLowRamDevice == true }
+    val preview by DesktopThemePrefs.chromePreviewFlow.collectAsState()
+    val selectedChrome = preview ?: customization.chrome
+    val chrome = if (lowRam) selectedChrome.copy(glass = 0) else selectedChrome
+    CompositionLocalProvider(LocalOpalColors provides colors, LocalDesktopIconStyle provides customization.iconStyle,
+        LocalDesktopChromeAppearance provides chrome) {
         content()
     }
 }

@@ -25,12 +25,16 @@ internal fun TrayNetworkGlyph(tray: SystemTrayInfo) {
             for (x in 1..3) drawLine(color, Offset(w*(.25f+x*.125f),h*.24f), Offset(w*(.25f+x*.125f),h*.46f), sw, StrokeCap.Round)
         } else {
             val level = if (!tray.wifiConnected) 0 else if (tray.wifiSignalLevel < 0) 3 else tray.wifiSignalLevel
+            // Center the drawn silhouette, not the center of its invisible circle.
+            val dotRadius = w * .065f
+            val outerRadius = w * .49f
+            val tipY = (h + outerRadius + sw / 2 - dotRadius) / 2
             for (i in 1..3) {
                 val r = w*(.13f + i*.12f)
                 drawArc(color.copy(alpha = if (i <= level) 1f else .22f), 225f, 90f, false,
-                    Offset(w/2-r,h*.83f-r), Size(r*2,r*2), style = Stroke(sw, cap = StrokeCap.Round))
+                    Offset(w/2-r,tipY-r), Size(r*2,r*2), style = Stroke(sw, cap = StrokeCap.Round))
             }
-            drawCircle(color.copy(alpha = if (tray.wifiConnected) 1f else .45f), w*.065f, Offset(w*.5f,h*.83f))
+            drawCircle(color.copy(alpha = if (tray.wifiConnected) 1f else .45f), dotRadius, Offset(w*.5f,tipY))
         }
     }
 }

@@ -65,6 +65,7 @@ data class DesktopThemeConfig(
     val externalNavigationGestures: Boolean = false,
     val externalNavigationEdgeDp: Int = 8,
     val externalFourFingerExit: Boolean = false,
+    val chrome: DesktopChromeAppearance = DesktopChromeAppearance(),
 )
 
 object DesktopThemePrefs {
@@ -73,6 +74,14 @@ object DesktopThemePrefs {
     private val lock = Any()
     private var hydrated = false
     private val state = MutableStateFlow(DesktopThemeConfig())
+    private val chromePreview = MutableStateFlow<DesktopChromeAppearance?>(null)
+    internal val chromePreviewFlow = chromePreview.asStateFlow()
+
+    // Preview is deliberately separate from persisted settings so a running slider
+    // gesture keeps its original committed value and does not cancel itself.
+    internal fun previewChrome(transform: ((DesktopChromeAppearance) -> DesktopChromeAppearance)?) {
+        chromePreview.value = transform?.invoke(state.value.chrome)?.normalized()
+    }
     private fun prefs(ctx: Context) = ctx.applicationContext.getSharedPreferences("desktop_theme_v1", Context.MODE_PRIVATE)
 
     fun observe(ctx: Context): kotlinx.coroutines.flow.StateFlow<DesktopThemeConfig> {
@@ -87,6 +96,8 @@ object DesktopThemePrefs {
                     externalNavigationGestures = p.getBoolean("externalNavigationGestures", false),
                     externalNavigationEdgeDp = sanitizeNavigationEdge(p.getInt("externalNavigationEdgeDp", 8)),
                     externalFourFingerExit = p.getBoolean("externalFourFingerExit", false),
+                    chrome = DesktopChromeAppearance(p.getInt("windowMotionSpeed", 100),
+                        p.getInt("floatingCloseShrink", 2), p.getInt("chromeGlass", 100)).normalized(),
                 )
                 hydrated = true
             }
@@ -98,14 +109,16 @@ object DesktopThemePrefs {
         observe(ctx)
         synchronized(lock) {
             val proposed = transform(state.value)
-            val next = proposed.copy(localUiScale = sanitizeScale(proposed.localUiScale),
+            val next = proposed.copy(chrome = proposed.chrome.normalized(), localUiScale = sanitizeScale(proposed.localUiScale),
                 externalNavigationEdgeDp = sanitizeNavigationEdge(proposed.externalNavigationEdgeDp))
             if (next == state.value) return
             prefs(ctx).edit().putString("accent", next.accent.name).putString("iconStyle", next.iconStyle.name)
                 .putFloat("localUiScale", next.localUiScale).putBoolean("desktopGestures", next.desktopGestures)
                 .putBoolean("externalNavigationGestures", next.externalNavigationGestures)
                 .putInt("externalNavigationEdgeDp", next.externalNavigationEdgeDp)
-                .putBoolean("externalFourFingerExit", next.externalFourFingerExit).apply()
+                .putBoolean("externalFourFingerExit", next.externalFourFingerExit)
+                .putInt("windowMotionSpeed", next.chrome.speed).putInt("floatingCloseShrink", next.chrome.shrink)
+                .putInt("chromeGlass", next.chrome.glass).apply()
             state.value = next
         }
     }

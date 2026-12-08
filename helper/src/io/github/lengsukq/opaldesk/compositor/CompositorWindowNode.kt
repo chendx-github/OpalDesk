@@ -60,6 +60,7 @@ import io.github.lengsukq.opaldesk.ui.DesktopMotion
 import io.github.lengsukq.opaldesk.ui.ChromeGlyph
 import io.github.lengsukq.opaldesk.ui.OpalGlyphIcon
 import io.github.lengsukq.opaldesk.ui.OpalPalette
+import io.github.lengsukq.opaldesk.ui.desktopTitleBarFilm
 import io.github.lengsukq.opaldesk.ui.OpalText
 import io.github.lengsukq.opaldesk.ui.WindowTrafficLightCluster
 import io.github.lengsukq.opaldesk.ui.WindowTrafficLightPolicy
@@ -208,7 +209,9 @@ fun CompositorWindowFrameNode(
             .offset { IntOffset(activeFrame.left, activeFrame.top) }
             .size(width = frameWidthDp, height = frameHeightDp)
             .windowGeometryMotion(activeFrame, isFullscreen, isInteracting || suppressWindowMotion,
-                animateEntrance && !suppressWindowMotion, window.appKey, restoringWindow, window.windowId, closeToken)
+                animateEntrance && !suppressWindowMotion, window.appKey, restoringWindow, window.windowId, closeToken,
+                softenFloatingClose = !isFullscreen && !window.isMaximized &&
+                    window.presentation == BridgeProtocol.Presentation.FLOATING && currentStageArea == null)
             .onGloballyPositioned { frameCoords = it; visualGeometry?.update(window.windowId, it) }
             // Focus immediately on initial press (zero double-tap delay, zero 120Hz hover churn) and absorb
             // any leftover unconsumed pointer event on the bottom-up Main pass (NEVER Final, which is
@@ -286,7 +289,7 @@ fun CompositorWindowFrameNode(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(CompositorGeometry.HEADER_HEIGHT_DP.dp)
-                    .background(headerBg)
+                    .desktopTitleBarFilm(headerBg)
                     .onGloballyPositioned { titleCoords = it }
                     .pointerInput(window.windowId, canvasW, canvasH) {
                         var lastTapMs = 0L

@@ -68,6 +68,7 @@ import io.github.lengsukq.opaldesk.protocol.CompositorWindow
 import io.github.lengsukq.opaldesk.protocol.WindowTilingLayout
 import io.github.lengsukq.opaldesk.ui.ChromeGlyph
 import io.github.lengsukq.opaldesk.ui.OpalPalette
+import io.github.lengsukq.opaldesk.ui.desktopMenuGlass
 import io.github.lengsukq.opaldesk.ui.OpalText
 import io.github.lengsukq.opaldesk.ui.OpalTopPillChip
 import io.github.lengsukq.opaldesk.ui.OpalTopPillDivider
@@ -106,12 +107,7 @@ fun WindowTilingPopover(
         modifier = modifier
             .width(344.dp)
             .desktopPanelEntrance()
-            .liquidGlassSurface(
-                shape = shape,
-                fill = OpalPalette.LiquidPopoverFill,
-                rim = OpalPalette.LiquidGlassRim,
-                elevation = 26.dp,
-            )
+            .desktopMenuGlass(shape, elevation = 26.dp)
             .pointerInput(Unit) { detectTapGestures {} }
             .desktopVerticalScroll(rememberScrollState())
             .padding(16.dp),
@@ -221,12 +217,7 @@ fun TaskbarContextMenuPopover(
         modifier = modifier
             .width(244.dp)
             .desktopPanelEntrance()
-            .liquidGlassSurface(
-                shape = shape,
-                fill = OpalPalette.LiquidPopoverFill,
-                rim = OpalPalette.LiquidGlassRim,
-                elevation = 24.dp,
-            )
+            .desktopMenuGlass(shape, elevation = 24.dp, overWindow = true)
             .pointerInput(Unit) { detectTapGestures {} }
             .padding(7.dp),
     ) {
@@ -377,12 +368,7 @@ fun DesktopWallpaperContextMenu(
             .width(248.dp)
             .desktopPanelEntrance()
             .heightIn(max = 560.dp)
-            .liquidGlassSurface(
-                shape = shape,
-                fill = OpalPalette.LiquidPopoverFill,
-                rim = OpalPalette.LiquidGlassRim,
-                elevation = 24.dp,
-            )
+            .desktopMenuGlass(shape, elevation = 24.dp)
             .pointerInput(Unit) { detectTapGestures {} }
             .desktopVerticalScroll(rememberScrollState())
             .padding(8.dp),

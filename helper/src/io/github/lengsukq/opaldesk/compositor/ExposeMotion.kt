@@ -29,6 +29,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import io.github.lengsukq.opaldesk.protocol.CompositorWindow
+import io.github.lengsukq.opaldesk.ui.LocalDesktopChromeAppearance
 import io.github.lengsukq.opaldesk.ui.DesktopMotion
 import kotlin.math.roundToInt
 
@@ -56,6 +57,7 @@ internal class ExposeGhost(
     val from: Rect,
     val to: Rect,
     val returning: Boolean,
+    val previewInRoot: Rect? = null,
 ) {
     val progress = Animatable(0f)
     val opacity = Animatable(1f)
@@ -70,6 +72,7 @@ internal class ExposeMotionState {
     private var open = false
     var origin = Offset.Zero
     val ghosts get() = active.values.toList()
+    val returnPreviewInRoot: Rect? get() = active.values.firstOrNull { it.returning }?.previewInRoot
     val hasReturning: Boolean get() = active.values.any { it.returning }
     fun isReturning(id: Int): Boolean = active[id]?.returning == true
     fun clear() { active.clear(); seen.clear() }
@@ -112,7 +115,7 @@ internal class ExposeMotionState {
         val to = source(window, snapshot, headerPx)
         if (from.width <= 0f || to.width <= 0f) return
         active.clear()
-        active[window.windowId] = ExposeGhost(window.windowId, snapshot, from, to, true)
+        active[window.windowId] = ExposeGhost(window.windowId, snapshot, from, to, true, preview)
     }
 
     fun cancelEntry(id: Int) {
@@ -128,11 +131,12 @@ internal class ExposeMotionState {
 @Composable
 internal fun ExposeMotionLayer(state: ExposeMotionState) {
     val density = LocalDensity.current
+    val appearance = LocalDesktopChromeAppearance.current
     Box(Modifier.fillMaxSize()) {
         for (ghost in state.ghosts) key(ghost) {
             LaunchedEffect(ghost) {
                 try {
-                    ghost.progress.animateTo(1f, tween(DesktopMotion.WINDOW_RESTORE, easing = DesktopMotion.Ease))
+                    ghost.progress.animateTo(1f, tween(appearance.duration(DesktopMotion.WINDOW_RESTORE), easing = DesktopMotion.Ease))
                     if (ghost.returning) {
                         withTimeoutOrNull(DesktopMotion.SURFACE_HANDOFF_TIMEOUT_MS) {
                             while (!isTargetReady(ghost.id)) {
@@ -141,7 +145,7 @@ internal fun ExposeMotionLayer(state: ExposeMotionState) {
                                 delay(DesktopMotion.SURFACE_POLL_MS)
                             }
                         }
-                        ghost.opacity.animateTo(0f, tween(DesktopMotion.SURFACE_HANDOFF_FADE, easing = DesktopMotion.Ease))
+                        ghost.opacity.animateTo(0f, tween(appearance.duration(DesktopMotion.SURFACE_HANDOFF_FADE), easing = DesktopMotion.Ease))
                     }
                 } finally {
                     state.finish(ghost)

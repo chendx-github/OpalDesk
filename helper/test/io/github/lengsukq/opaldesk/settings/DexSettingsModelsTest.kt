@@ -54,6 +54,18 @@ class DexSettingsModelsTest {
     }
 
     @Test
+    fun aboutCanBeFoundByNameVersionBuildAndRepositoryWithoutOpeningDiagnostics() {
+        listOf("关于", "ABOUT", "软件信息", "源码", "Build number", "github", "OpalDesk").forEach { query ->
+            assertEquals(query, listOf(DexSettingsCategory.ABOUT), filterDexSettingsCategories(query))
+        }
+        listOf("应用版本", "构建号", "Build number", "github").forEach { query ->
+            assertEquals(query, listOf(DexSettingsCategory.ABOUT), DexSettingsSearchIndex.search(query).map { it.category })
+        }
+        assertEquals(DexSettingsCategory.ABOUT, DexSettingsSearchIndex.search("Version").first().category)
+        assertEquals(DexSettingsCategory.SYSTEM_DIAG, DexSettingsSearchIndex.search("协议版本").single().category)
+    }
+
+    @Test
     fun catalogProvidesMetadataForEveryCategory() {
         assertEquals(DexSettingsCategory.entries.toSet(), DexSettingsCatalog.allMeta.map { it.category }.toSet())
         for (category in DexSettingsCategory.entries) {

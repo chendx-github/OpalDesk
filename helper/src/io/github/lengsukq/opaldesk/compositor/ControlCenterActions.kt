@@ -115,49 +115,66 @@ object ControlCenterActions {
         saveBitmapAsync(ctx.applicationContext, copy, prefix = "OpalDesk_Win")
     }
 
+    internal fun canCaptureDesktop(win: Window?): Boolean {
+        if (win == null || win.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0) return false
+        val decor = win.decorView
+        return decor.isAttachedToWindow && decor.isShown && decor.width > 0 && decor.height > 0
+    }
+
     fun captureDesktopScreenshot(ctx: Context, desktopWindow: Window? = null) {
         val win = desktopWindow ?: findActivity(ctx)?.window
-        val decor = win?.decorView
-        if (win == null || decor == null || decor.width <= 0 || decor.height <= 0) {
-            Toast.makeText(ctx, "当前桌面画布尚未就绪", Toast.LENGTH_SHORT).show()
+        captureDesktopFrame(ctx, win) { bmp -> saveBitmapAsync(ctx.applicationContext, bmp, "OpalDesk_Desktop") }
+    }
+
+    fun captureRegionScreenshot(ctx: Context, desktopWindow: Window? = null) {
+        val win = desktopWindow ?: findActivity(ctx)?.window
+        if (win == null || !canCaptureDesktop(win)) {
+            Toast.makeText(ctx, R.string.region_shot_unavailable, Toast.LENGTH_SHORT).show()
             return
         }
-        val appCtx = ctx.applicationContext
-        val bmp = Bitmap.createBitmap(decor.width, decor.height, Bitmap.Config.ARGB_8888)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            runCatching {
-                PixelCopy.request(
-                    win,
-                    bmp,
-                    { result ->
-                        if (result == PixelCopy.SUCCESS) {
-                            saveBitmapAsync(appCtx, bmp, prefix = "OpalDesk_Desktop")
-                        } else {
-                            bmp.recycle()
-                            mainHandler.post {
-                                Toast.makeText(appCtx, "截屏失败 (PixelCopy=$result)", Toast.LENGTH_SHORT).show()
-                            }
-                        }
-                    },
-                    mainHandler,
-                )
-            }.onFailure {
-                bmp.recycle()
-                Toast.makeText(appCtx, "截屏失败：${it.message}", Toast.LENGTH_SHORT).show()
+        val decor = win.decorView
+        if (decor.getTag(R.id.region_shot_pending) != null) return
+        decor.setTag(R.id.region_shot_pending, true)
+        val done = { decor.setTag(R.id.region_shot_pending, null) }
+        captureDesktopFrame(ctx, win, onFailure = done) { bmp ->
+            RegionScreenshotEditor.show(win, bmp, finished = done) { makeCrop ->
+                saveBitmapAsync(ctx.applicationContext, "OpalDesk_Region", makeCrop)
             }
-        } else {
-            val canvas = android.graphics.Canvas(bmp)
-            decor.draw(canvas)
-            saveBitmapAsync(appCtx, bmp, prefix = "OpalDesk_Desktop")
         }
     }
 
-    private fun saveBitmapAsync(appCtx: Context, bmp: Bitmap, prefix: String) {
+    /** Copy the presented desktop window once; never fall back to drawing secure views or raw surfaces. */
+    private fun captureDesktopFrame(ctx: Context, win: Window?, onFailure: () -> Unit = {}, ready: (Bitmap) -> Unit) {
+        fun failed() {
+            onFailure()
+            Toast.makeText(ctx, R.string.region_shot_unavailable, Toast.LENGTH_SHORT).show()
+        }
+        if (win == null || !canCaptureDesktop(win)) { failed(); return }
+        val decor = win.decorView
+        val width = decor.width
+        val height = decor.height
+        val bmp = runCatching { Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888) }.getOrNull()
+        if (bmp == null) { failed(); return }
+        runCatching {
+            PixelCopy.request(win, bmp, { result ->
+                if (result == PixelCopy.SUCCESS && canCaptureDesktop(win) && width == decor.width && height == decor.height) {
+                    // Once handed to a view or worker, the bitmap may be in the render queue.
+                    runCatching { ready(bmp) }.onFailure { failed() }
+                } else { bmp.recycle(); failed() }
+            }, mainHandler)
+        }.onFailure { bmp.recycle(); failed() }
+    }
+
+    private fun saveBitmapAsync(appCtx: Context, bmp: Bitmap, prefix: String) =
+        saveBitmapAsync(appCtx, prefix) { bmp }
+
+    private fun saveBitmapAsync(appCtx: Context, prefix: String, makeBitmap: () -> Bitmap) {
         Thread({
-            val uri = saveToGallery(appCtx, bmp, prefix)
-            if (!bmp.isRecycled) {
-                runCatching { bmp.recycle() }
-            }
+            val uri = runCatching {
+                val bmp = makeBitmap()
+                try { saveToGallery(appCtx, bmp, prefix) }
+                finally { if (!bmp.isRecycled) bmp.recycle() }
+            }.getOrNull()
             mainHandler.post {
                 if (uri != null) {
                     val copied = runCatching {

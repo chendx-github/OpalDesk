@@ -36,7 +36,6 @@ import io.github.lengsukq.opaldesk.ui.OpalStatusBadge
 import io.github.lengsukq.opaldesk.ui.OpalSwitchRow
 import io.github.lengsukq.opaldesk.ui.HostAudioPreferenceSelector
 import io.github.lengsukq.opaldesk.ui.OpalText
-import io.github.lengsukq.opaldesk.update.AppUpdateManager
 import java.util.Locale
 
 @Composable
@@ -573,7 +572,6 @@ internal fun DexSystemDiagSettingsSection(
 ) {
     val ctx = LocalContext.current
     val status by bridge.statusFlow.collectAsState()
-    val versionName = remember(ctx) { AppUpdateManager.getCurrentVersionName(ctx) }
     var autoShizuku by remember { mutableStateOf(AppPrefs.isAutoShizukuEnabled(ctx)) }
     var autoRoot by remember { mutableStateOf(AppPrefs.isAutoRootEnabled(ctx)) }
 
@@ -639,9 +637,9 @@ internal fun DexSystemDiagSettingsSection(
         )
     }
 
-    // 2. Diagnostics, FAQ & Version Info
+    // Keep the negotiated protocol with engine diagnostics; application details live under About.
     DexSettingsGroupCard(
-        title = if (isZh) "诊断与关于" else "Diagnostics & About",
+        title = if (isZh) "诊断与帮助" else "Diagnostics & Help",
     ) {
         DexSettingsActionRow(
             title = if (isZh) "上传诊断日志" else "Upload Logs",
@@ -671,15 +669,8 @@ internal fun DexSystemDiagSettingsSection(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                OpalText(text = if (isZh) "OpalDesk 版本信息" else "OpalDesk Version", fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
-                OpalText(
-                    text = if (isZh) "协议版本 v${if (status.protocolVersion > 0) status.protocolVersion else BridgeProtocol.PROTOCOL_VERSION}" else "Protocol v${if (status.protocolVersion > 0) status.protocolVersion else BridgeProtocol.PROTOCOL_VERSION}",
-                    fontSize = 11.5.sp,
-                    color = OpalPalette.TextSecondary,
-                )
-            }
-            OpalStatusBadge(label = "v$versionName", color = OpalPalette.AccentCyan)
+            OpalText(text = if (isZh) "协议版本" else "Protocol version", fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
+            OpalStatusBadge(label = "v${status.protocolVersion.takeIf { it > 0 } ?: BridgeProtocol.PROTOCOL_VERSION}", color = OpalPalette.AccentCyan)
         }
     }
 }

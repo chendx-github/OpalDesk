@@ -36,7 +36,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -302,8 +301,9 @@ fun DexMacTaskbar(
         when (dockPos) {
             DockPosition.BOTTOM -> Modifier.padding(start = sideMargin, end = sideMargin, bottom = metrics.bottomMarginDp.dp)
             DockPosition.TOP -> Modifier.padding(start = sideMargin, end = sideMargin, top = 6.dp)
-            DockPosition.LEFT -> Modifier.padding(start = metrics.bottomMarginDp.dp, top = 36.dp, bottom = 14.dp)
-            DockPosition.RIGHT -> Modifier.padding(end = metrics.bottomMarginDp.dp, top = 36.dp, bottom = 14.dp)
+            // The host already excludes the top bar. Keep both ends of the remaining area balanced.
+            DockPosition.LEFT -> Modifier.padding(start = metrics.bottomMarginDp.dp, top = sideMargin, bottom = sideMargin)
+            DockPosition.RIGHT -> Modifier.padding(end = metrics.bottomMarginDp.dp, top = sideMargin, bottom = sideMargin)
         }
     } else {
         Modifier
@@ -462,11 +462,13 @@ fun DexMacTaskbar(
                         BarComponentRegistry.dockAppsForItem(id, explicit, pinnedKeys, appKeys).map { key ->
                             DockLayoutEntry(BarComponentRegistry.dockAppId(key), id, metrics.appTileDp, appIndices.getValue(key))
                         }
-                    } else listOf(DockLayoutEntry("component:$id", id,
-                        if (id == BarComponentId.WIDGETS) {
-                            if (isVertical) (metrics.appTileDp*2.35f+10f).coerceIn(102f,136f)
+                    } else listOf(DockLayoutEntry("component:$id", id, when (id) {
+                        BarComponentId.WIDGETS -> if (isVertical) (metrics.appTileDp*2.35f+10f).coerceIn(102f,136f)
                             else (metrics.appTileDp*2.75f+12f).coerceIn(124f,156f)
-                        } else maxOf(metrics.leadBtnDp, metrics.navBtnDp, metrics.searchBtnDp)))
+                        BarComponentId.APPS -> metrics.leadBtnDp
+                        BarComponentId.SEARCH, BarComponentId.CONTROL -> metrics.searchBtnDp
+                        else -> metrics.navBtnDp
+                    }))
                 }
             }
             val renderTool: @Composable (String) -> Unit = { id ->
@@ -495,14 +497,14 @@ fun DexMacTaskbar(
             if (isVertical) {
                 Column(Modifier.then(if (isFloating) Modifier.heightIn(max = 560.dp) else Modifier.fillMaxHeight())
                     .then(dockSurfaceModifier).padding(horizontal = vPadDp, vertical = hPadDp),
-                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(metrics.itemSpacingDp.dp)) {
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(metrics.itemSpacingDp.dp, Alignment.CenterVertically)) {
                     DockLayoutRenderer(regions, true, metrics.itemSpacingDp.dp, Modifier.weight(1f, fill = false), renderEntry)
                     componentPlan.recovery.forEach { renderTool(it) }
                 }
             } else {
                 Row(Modifier.then(if (isFloating) Modifier.widthIn(max = metrics.maxWidthDp.dp) else Modifier.fillMaxWidth())
                     .then(dockSurfaceModifier).padding(horizontal = hPadDp, vertical = vPadDp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(metrics.itemSpacingDp.dp)) {
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(metrics.itemSpacingDp.dp, Alignment.CenterHorizontally)) {
                     DockLayoutRenderer(regions, false, metrics.itemSpacingDp.dp, Modifier.weight(1f, fill = false), renderEntry)
                     componentPlan.recovery.forEach { renderTool(it) }
                 }
@@ -541,7 +543,8 @@ private fun TaskbarAppEntryTile(
     LaunchedEffect(hovered, slot.appKey) { latestHoverCallback(slot.appKey, hovered) }
     DisposableEffect(slot.appKey) { onDispose { latestHoverCallback(slot.appKey, false) } }
     val isDragging = drag?.item != null || drag?.settling == true
-    val indicatorSpace = if (showRunningDots) (5f * clampedScale).coerceIn(4f, 7f) else 0f
+    val marker = remember(dockPosition, clampedScale) { dockRunningMarker(dockPosition, clampedScale) }
+    val indicatorSpace = if (showRunningDots) marker.hoverClearance.value else 0f
     val targetScale = if (isDragging) 1f else DockMotionPolicy.magnification(index, hoveredIndex,
         appTileSize.value - indicatorSpace, appIconSize.value + 2f)
     val hoverScale = animateFloatAsState(targetScale, tween(DesktopMotion.FOCUS, easing = DesktopMotion.Ease), label = "dockIconHover")
@@ -567,9 +570,8 @@ private fun TaskbarAppEntryTile(
         onDispose { DockMotionAnchors.remove(host, slot.appKey, anchorOwner) }
     }
 
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
+    Box(
+        contentAlignment = Alignment.Center,
         modifier = modifier
             .size(width = appTileSize, height = appTileSize)
             .onGloballyPositioned { DockMotionAnchors.update(host, slot.appKey, anchorOwner, it.boundsInRoot()) }
@@ -640,14 +642,14 @@ private fun TaskbarAppEntryTile(
         if (showRunningDots) {
             val dotScale = animateFloatAsState(if (isFocused) 1f else .5f,
                 tween(DesktopMotion.FOCUS, easing = DesktopMotion.Ease), label = "dockRunningDot")
-            Spacer(Modifier.height((2f * clampedScale).coerceIn(1.5f, 3f).dp))
             Box(
-                modifier = Modifier
-                    .size(
-                        width = (8f * clampedScale).dp,
-                        height = (2.8f * clampedScale).coerceIn(2.2f, 3.8f).dp,
-                    )
-                    .graphicsLayer { scaleX = dotScale.value }
+                modifier = Modifier.align(marker.edge)
+                    .padding(horizontal = if (dockPosition.isVertical) marker.inset else 0.dp,
+                        vertical = if (dockPosition.isVertical) 0.dp else marker.inset)
+                    .size(marker.width, marker.height)
+                    .graphicsLayer {
+                        if (dockPosition.isVertical) scaleY = dotScale.value else scaleX = dotScale.value
+                    }
                     .clip(CircleShape)
                     .background(
                         when {

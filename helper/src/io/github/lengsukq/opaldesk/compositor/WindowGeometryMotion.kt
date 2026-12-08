@@ -17,6 +17,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.MotionDurationScale
+import io.github.lengsukq.opaldesk.prefs.DesktopChromeAppearance
+import io.github.lengsukq.opaldesk.ui.LocalDesktopChromeAppearance
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
@@ -66,13 +69,16 @@ internal object WindowMotionPolicy {
 
     fun thumbnailScale(frame: WindowRect, anchorWidth: Float, anchorHeight: Float): Float =
         minOf(anchorWidth / frame.width.coerceAtLeast(1), anchorHeight / frame.height.coerceAtLeast(1)).coerceIn(.04f, .45f)
+
+    fun floatingCloseScale(progress: Float, shrinkPercent: Int = 2): Float =
+        1f - shrinkPercent.coerceIn(0, 6) / 100f * progress.coerceIn(0f, 1f)
 }
 
 private data class GeometryTarget(val frame: WindowRect, val fullscreen: Boolean, val immediate: Boolean)
 
-private fun geometrySpec(from: GeometryTarget, to: GeometryTarget): androidx.compose.animation.core.FiniteAnimationSpec<Float> =
+private fun geometrySpec(from: GeometryTarget, to: GeometryTarget, appearance: DesktopChromeAppearance): androidx.compose.animation.core.FiniteAnimationSpec<Float> =
     if (to.immediate) snap() else tween(
-        if (from.fullscreen != to.fullscreen) DesktopMotion.WINDOW_FULLSCREEN else DesktopMotion.WINDOW_SNAP,
+        appearance.duration(if (from.fullscreen != to.fullscreen) DesktopMotion.WINDOW_FULLSCREEN else DesktopMotion.WINDOW_SNAP),
         easing = DesktopMotion.Ease,
     )
 
@@ -83,26 +89,30 @@ private fun geometrySpec(from: GeometryTarget, to: GeometryTarget): androidx.com
 internal fun Modifier.windowGeometryMotion(
     frame: WindowRect, fullscreen: Boolean, immediate: Boolean, enter: Boolean,
     appKey: String, restoring: Boolean,
-    closeWindowId: Int, closeToken: Long?,
+    closeWindowId: Int, closeToken: Long?, softenFloatingClose: Boolean,
 ): Modifier = composed {
-    val transition = updateTransition(GeometryTarget(frame, fullscreen, immediate), label = "windowGeometry")
-    val left = transition.animateFloat(transitionSpec = { geometrySpec(initialState, targetState) }, label = "windowLeft") { it.frame.left.toFloat() }
-    val top = transition.animateFloat(transitionSpec = { geometrySpec(initialState, targetState) }, label = "windowTop") { it.frame.top.toFloat() }
-    val width = transition.animateFloat(transitionSpec = { geometrySpec(initialState, targetState) }, label = "windowWidth") { it.frame.width.coerceAtLeast(220).toFloat() }
-    val height = transition.animateFloat(transitionSpec = { geometrySpec(initialState, targetState) }, label = "windowHeight") { it.frame.height.coerceAtLeast(220).toFloat() }
+    val appearance = LocalDesktopChromeAppearance.current
+    val followFrame = immediate || appearance.speed == 0
+    val transition = updateTransition(GeometryTarget(frame, fullscreen, followFrame), label = "windowGeometry")
+    val left = transition.animateFloat(transitionSpec = { geometrySpec(initialState, targetState, appearance) }, label = "windowLeft") { it.frame.left.toFloat() }
+    val top = transition.animateFloat(transitionSpec = { geometrySpec(initialState, targetState, appearance) }, label = "windowTop") { it.frame.top.toFloat() }
+    val width = transition.animateFloat(transitionSpec = { geometrySpec(initialState, targetState, appearance) }, label = "windowWidth") { it.frame.width.coerceAtLeast(220).toFloat() }
+    val height = transition.animateFloat(transitionSpec = { geometrySpec(initialState, targetState, appearance) }, label = "windowHeight") { it.frame.height.coerceAtLeast(220).toFloat() }
     val host = LocalView.current
     val anchor = remember { if (enter && !fullscreen) DockMotionAnchors.get(host, appKey) else null }
-    val entrance = remember { Animatable(if (enter && !fullscreen) 0f else 1f) }
-    LaunchedEffect(immediate) {
-        if (immediate) entrance.snapTo(1f)
-        else if (entrance.value < 1f) entrance.animateTo(1f, tween(if (restoring) DesktopMotion.WINDOW_RESTORE else DesktopMotion.WINDOW_OPEN, easing = DesktopMotion.Ease))
+    val entrance = remember { Animatable(if (enter && !fullscreen && !followFrame) 0f else 1f) }
+    LaunchedEffect(followFrame) {
+        if (followFrame) entrance.snapTo(1f)
+        else if (entrance.value < 1f) entrance.animateTo(1f, tween(appearance.duration(if (restoring) DesktopMotion.WINDOW_RESTORE else DesktopMotion.WINDOW_OPEN), easing = DesktopMotion.Ease))
     }
     val closing = remember { Animatable(0f) }
     LaunchedEffect(closeToken) {
         if (closeToken == null) {
             closing.snapTo(0f)
         } else {
-            closing.animateTo(1f, tween(DesktopMotion.WINDOW_CLOSE, easing = DesktopMotion.Ease))
+            val systemScale = coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
+            val duration = appearance.closeDuration(DesktopMotion.WINDOW_CLOSE, systemScale)
+            if (duration == 0) closing.snapTo(1f) else closing.animateTo(1f, tween(duration, easing = DesktopMotion.Ease))
             // Let the transparent frame reach the render pipeline before Surface teardown.
             withFrameNanos { }
             withFrameNanos { }
@@ -111,19 +121,23 @@ internal fun Modifier.windowGeometryMotion(
     }
     graphicsLayer {
         transformOrigin = TransformOrigin(0f, 0f)
-        val p = if (immediate) 1f else entrance.value
+        val p = if (followFrame) 1f else entrance.value
         val initialScale = anchor?.let { WindowMotionPolicy.thumbnailScale(frame, it.width, it.height) } ?: .94f
         val openScale = initialScale + (1f - initialScale) * p
         val nominalWidth = frame.width.coerceAtLeast(220).toFloat()
         val nominalHeight = frame.height.coerceAtLeast(220).toFloat()
-        val w = if (immediate) nominalWidth else width.value
-        val h = if (immediate) nominalHeight else height.value
-        scaleX = w / nominalWidth * openScale
-        scaleY = h / nominalHeight * openScale
+        val w = if (followFrame) nominalWidth else width.value
+        val h = if (followFrame) nominalHeight else height.value
+        // Keep the existing draw layer and Surface lifetime; only the visual bounds ease inward.
+        val visualScale = openScale * if (softenFloatingClose && !followFrame) {
+            WindowMotionPolicy.floatingCloseScale(closing.value, appearance.shrink)
+        } else 1f
+        scaleX = w / nominalWidth * visualScale
+        scaleY = h / nominalHeight * visualScale
         val dx = anchor?.center?.x?.minus(frame.left + nominalWidth / 2f) ?: 0f
         val dy = anchor?.center?.y?.minus(frame.top + nominalHeight / 2f) ?: 0f
-        translationX = (if (immediate) 0f else left.value - frame.left) + w * (1f - openScale) / 2f + dx * (1f - p)
-        translationY = (if (immediate) 0f else top.value - frame.top) + h * (1f - openScale) / 2f + dy * (1f - p)
+        translationX = (if (followFrame) 0f else left.value - frame.left) + w * (1f - visualScale) / 2f + dx * (1f - p)
+        translationY = (if (followFrame) 0f else top.value - frame.top) + h * (1f - visualScale) / 2f + dy * (1f - p)
         alpha = (p * 2.5f).coerceAtMost(1f) * (1f - closing.value)
     }
 }
@@ -132,16 +146,18 @@ internal fun Modifier.windowGeometryMotion(
 internal fun WindowExitMotionLayer(store: WindowExitMotionStore, visibleIds: Set<Int>, enabled: Boolean, canvasW: Int, canvasH: Int,
     dockPosition: DockPosition, dockAvailable: Boolean, minimizedIds: Set<Int>,
 ) {
+    val appearance = LocalDesktopChromeAppearance.current
+    val animateExits = enabled && appearance.speed != 0
     var previous by remember { mutableStateOf(visibleIds) }
     val ghosts = remember { mutableStateListOf<WindowExitMotion>() }
     DisposableEffect(Unit) { onDispose { ghosts.clear() } }
-    LaunchedEffect(visibleIds, enabled) {
+    LaunchedEffect(visibleIds, animateExits) {
         val exits = (previous - visibleIds).mapNotNull(store::take).filter {
             it.minimized && it.id in minimizedIds
         }
         previous = visibleIds
         ghosts.removeAll { it.id in visibleIds }
-        if (enabled) {
+        if (animateExits) {
             ghosts.addAll(exits)
             while (ghosts.size > 6) ghosts.removeAt(0)
         } else { ghosts.clear(); store.clear() }
@@ -156,12 +172,12 @@ internal fun WindowExitMotionLayer(store: WindowExitMotionStore, visibleIds: Set
                 val target = remember { anchor?.center ?: if (ghost.minimized && dockAvailable) WindowMotionPolicy.dockFallback(dockPosition, canvasW.toFloat(), canvasH.toFloat(), with(density) { 32.dp.toPx() }) else null }
                 LaunchedEffect(Unit) {
                     try {
-                        progress.animateTo(1f, tween(DesktopMotion.WINDOW_MINIMIZE, easing = DesktopMotion.Ease))
+                        progress.animateTo(1f, tween(appearance.duration(DesktopMotion.WINDOW_MINIMIZE), easing = DesktopMotion.Ease))
                     } finally {
                         ghosts.remove(ghost)
                     }
                 }
-                if (!ghost.bitmap.isRecycled) {
+                if (animateExits && !ghost.bitmap.isRecycled) {
                     Image(ghost.bitmap.asImageBitmap(), null,
                         modifier = Modifier.offset { IntOffset(ghost.frame.left, ghost.frame.top) }
                             .size(with(density) { ghost.frame.width.toDp() }, with(density) { ghost.frame.height.toDp() })

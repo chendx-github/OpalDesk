@@ -15,6 +15,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -295,6 +298,110 @@ internal fun DexDockSettingsSection(isZh: Boolean) {
         }
     }
 
+    // Place daily controls before optional Orb customization.
+    DexSettingsGroupCard(
+        title = if (isZh) "尺寸与外观" else "Size & Style",
+    ) {
+        OpalText(
+            text = if (isZh) "底栏尺寸" else "Dock Size",
+            fontSize = 12.5.sp,
+            fontWeight = FontWeight.Medium,
+            color = OpalPalette.TextSecondary,
+        )
+        OpalSegmentedRow(
+            options = if (isZh) listOf("紧凑", "标准", "大号") else listOf("Compact", "Standard", "Large"),
+            selectedIndex = DockSizePreset.entries.indexOf(config.sizePreset),
+            onSelect = { idx ->
+                val preset = DockSizePreset.entries.getOrElse(idx) { DockSizePreset.STANDARD }
+                DockCustomizationStore.selectSizePreset(ctx, preset)
+            },
+        )
+        val dockScale by AppPrefs.dockScaleFlow.collectAsState()
+        val effectiveScale = DockAppearancePolicy.effectiveScale(dockScale, config.sizePreset)
+        OpalNumericControl(
+            value = effectiveScale,
+            range = DockAppearancePolicy.MIN_SCALE..DockAppearancePolicy.MAX_SCALE,
+            defaultValue = DockAppearancePolicy.DEFAULT_SCALE, suffix = "%", displayFactor = 100f, decimals = 1,
+            onCommit = { DockCustomizationStore.setCustomScale(ctx, it) },
+        )
+        Spacer(Modifier.height(4.dp))
+        OpalText(
+            text = if (isZh) "玻璃质感" else "Glass Finish",
+            fontSize = 12.5.sp,
+            fontWeight = FontWeight.Medium,
+            color = OpalPalette.TextSecondary,
+        )
+        DockFinishPreview(config, isZh) { style ->
+            DockCustomizationStore.update(ctx) { it.copy(glassStyle = style) }
+            AppPrefs.setDockOpacity(ctx, config.copy(glassStyle = style).toDockOpacity())
+        }
+        OpalSwitchRow(
+            title = if (isZh) "悬浮胶囊样式" else "Floating Pill Style",
+            subtitle = "",
+            checked = config.floatingStyle,
+            onCheckedChange = { enabled ->
+                DockCustomizationStore.update(ctx) { it.copy(floatingStyle = enabled) }
+            },
+        )
+    }
+
+    DexSettingsGroupCard(
+        title = if (isZh) "Dock 行为" else "Dock Behavior",
+    ) {
+        OpalSwitchRow(
+            title = if (isZh) "自动隐藏底栏" else "Auto-hide Dock",
+            subtitle = "",
+            checked = config.autoHide,
+            onCheckedChange = { enabled ->
+                DockCustomizationStore.update(ctx) { it.copy(autoHide = enabled) }
+            },
+        )
+        if (config.autoHide) {
+            DexSettingsDivider()
+            val delaySec = config.clampedAutoHideDelaySec()
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                OpalText(
+                    text = if (isZh) "自动隐藏时长（2–10 秒）" else "Auto-hide Delay (2–10s)",
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+                OpalStatusBadge(label = "${delaySec}s", color = OpalPalette.AccentBlue)
+            }
+            io.github.lengsukq.opaldesk.ui.OpalNumericControl(
+                value = delaySec.toFloat(),
+                range = io.github.lengsukq.opaldesk.compositor.DockAppearancePolicy.MIN_AUTO_HIDE_DELAY_SEC.toFloat()..
+                    io.github.lengsukq.opaldesk.compositor.DockAppearancePolicy.MAX_AUTO_HIDE_DELAY_SEC.toFloat(),
+                defaultValue = 3f, suffix = " s", step = 1f,
+                onCommit = { next -> DockCustomizationStore.update(ctx) { it.copy(autoHideDelaySec = next.roundToInt()) } },
+            )
+        }
+        DexSettingsDivider()
+        // Keep the existing settings search target even though the controls now live under behavior.
+        OpalText(
+            text = if (isZh) "底栏元素" else "Dock Elements",
+            fontSize = 12.5.sp, color = OpalPalette.TextSecondary,
+        )
+        OpalSwitchRow(
+            title = if (isZh) "显示运行中应用" else "Show Running Apps",
+            subtitle = "",
+            checked = config.showRunningApps,
+            onCheckedChange = { enabled ->
+                DockCustomizationStore.update(ctx) { it.copy(showRunningApps = enabled) }
+            },
+        )
+        OpalSwitchRow(
+            title = if (isZh) "显示运行指示点" else "Show Running Dots",
+            subtitle = "",
+            checked = config.showRunningDots,
+            onCheckedChange = { enabled ->
+                DockCustomizationStore.update(ctx) { it.copy(showRunningDots = enabled) }
+            },
+        )
+    }
     // 2. Orb Mode (小白点模式 / 悬浮球) dedicated frosted glass card
     DexSettingsGroupCard(
         title = if (isZh) "小白点模式" else "Floating Orb",
@@ -352,117 +459,43 @@ internal fun DexDockSettingsSection(isZh: Boolean) {
         )
     }
 
-    // 3. Dock Size, Style & Glass
     DexSettingsGroupCard(
-        title = if (isZh) "尺寸与外观" else "Size & Style",
+        title = if (isZh) "恢复 Dock 设置" else "Restore Dock Settings",
     ) {
-        OpalText(
-            text = if (isZh) "底栏尺寸" else "Dock Size",
-            fontSize = 12.5.sp,
-            fontWeight = FontWeight.Medium,
-            color = OpalPalette.TextSecondary,
-        )
-        OpalSegmentedRow(
-            options = if (isZh) listOf("紧凑", "标准", "大号") else listOf("Compact", "Standard", "Large"),
-            selectedIndex = DockSizePreset.entries.indexOf(config.sizePreset),
-            onSelect = { idx ->
-                val preset = DockSizePreset.entries.getOrElse(idx) { DockSizePreset.STANDARD }
-                DockCustomizationStore.selectSizePreset(ctx, preset)
-            },
-        )
-        val dockScale by AppPrefs.dockScaleFlow.collectAsState()
-        val effectiveScale = DockAppearancePolicy.effectiveScale(dockScale, config.sizePreset)
-        OpalNumericControl(
-            value = effectiveScale,
-            range = DockAppearancePolicy.MIN_SCALE..DockAppearancePolicy.MAX_SCALE,
-            defaultValue = DockAppearancePolicy.DEFAULT_SCALE, suffix = "%", displayFactor = 100f, decimals = 1,
-            onCommit = { DockCustomizationStore.setCustomScale(ctx, it) },
-        )
-        Spacer(Modifier.height(4.dp))
-        OpalText(
-            text = if (isZh) "玻璃质感" else "Glass Finish",
-            fontSize = 12.5.sp,
-            fontWeight = FontWeight.Medium,
-            color = OpalPalette.TextSecondary,
-        )
-        DockFinishPreview(config, isZh) { style ->
-            DockCustomizationStore.update(ctx) { it.copy(glassStyle = style) }
-            AppPrefs.setDockOpacity(ctx, config.copy(glassStyle = style).toDockOpacity())
-        }
-        OpalSwitchRow(
-            title = if (isZh) "悬浮胶囊样式" else "Floating Pill Style",
-            subtitle = "",
-            checked = config.floatingStyle,
-            onCheckedChange = { enabled ->
-                DockCustomizationStore.update(ctx) { it.copy(floatingStyle = enabled) }
-            },
-        )
-        OpalSwitchRow(
-            title = if (isZh) "自动隐藏底栏" else "Auto-hide Dock",
-            subtitle = "",
-            checked = config.autoHide,
-            onCheckedChange = { enabled ->
-                DockCustomizationStore.update(ctx) { it.copy(autoHide = enabled) }
-            },
-        )
-        if (config.autoHide) {
-            DexSettingsDivider()
-            val delaySec = config.clampedAutoHideDelaySec()
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                OpalText(
-                    text = if (isZh) "自动隐藏时长（2–10 秒）" else "Auto-hide Delay (2–10s)",
-                    fontSize = 13.5.sp,
-                    fontWeight = FontWeight.Medium,
-                )
-                OpalStatusBadge(label = "${delaySec}s", color = OpalPalette.AccentBlue)
-            }
-            io.github.lengsukq.opaldesk.ui.OpalNumericControl(
-                value = delaySec.toFloat(),
-                range = io.github.lengsukq.opaldesk.compositor.DockAppearancePolicy.MIN_AUTO_HIDE_DELAY_SEC.toFloat()..
-                    io.github.lengsukq.opaldesk.compositor.DockAppearancePolicy.MAX_AUTO_HIDE_DELAY_SEC.toFloat(),
-                defaultValue = 3f, suffix = " s", step = 1f,
-                onCommit = { next -> DockCustomizationStore.update(ctx) { it.copy(autoHideDelaySec = next.roundToInt()) } },
+        var confirmReset by remember { mutableStateOf(false) }
+        if (!confirmReset) {
+            DexSettingsActionRow(
+                title = if (isZh) "恢复默认 Dock" else "Reset Default Dock",
+                subtitle = if (isZh) "将替换当前 Dock 的布局和外观。" else "Replaces your current Dock layout and appearance.",
+                actionLabel = if (isZh) "恢复默认…" else "Reset…",
+                accent = OpalPalette.AccentAmber,
+                onClick = { confirmReset = true },
             )
+        } else {
+            OpalText(
+                text = if (isZh) "确定用默认设置替换当前 Dock 配置？" else "Replace the current Dock configuration with its defaults?",
+                color = OpalPalette.TextSecondary,
+                fontSize = 13.sp,
+            )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OpalButton(
+                    label = stringResource(android.R.string.cancel),
+                    filled = false, compact = true, modifier = Modifier.weight(1f),
+                    onClick = { confirmReset = false },
+                )
+                OpalButton(
+                    label = if (isZh) "恢复默认" else "Reset Dock",
+                    accent = OpalPalette.AccentAmber, compact = true, modifier = Modifier.weight(1f),
+                    onClick = {
+                        confirmReset = false
+                        DockCustomizationStore.reset(ctx)
+                        AppPrefs.resetDockAppearance(ctx)
+                        io.github.lengsukq.opaldesk.bar.BarLayoutStore.reset(ctx, io.github.lengsukq.opaldesk.bar.BarKind.DOCK)
+                        Toast.makeText(ctx, if (isZh) "已恢复默认 Dock 配置" else "Dock settings reset to defaults", Toast.LENGTH_SHORT).show()
+                    },
+                )
+            }
         }
-    }
-
-    // 4. Dock Elements & Reset
-    DexSettingsGroupCard(
-        title = if (isZh) "底栏元素" else "Dock Elements",
-    ) {
-        OpalSwitchRow(
-            title = if (isZh) "显示运行中应用" else "Show Running Apps",
-            subtitle = "",
-            checked = config.showRunningApps,
-            onCheckedChange = { enabled ->
-                DockCustomizationStore.update(ctx) { it.copy(showRunningApps = enabled) }
-            },
-        )
-        OpalSwitchRow(
-            title = if (isZh) "显示运行指示点" else "Show Running Dots",
-            subtitle = "",
-            checked = config.showRunningDots,
-            onCheckedChange = { enabled ->
-                DockCustomizationStore.update(ctx) { it.copy(showRunningDots = enabled) }
-            },
-        )
-        DexSettingsDivider()
-        DexSettingsActionRow(
-            title = if (isZh) "恢复默认 Dock" else "Reset Default Dock",
-            subtitle = "",
-            actionLabel = if (isZh) "恢复默认" else "Reset",
-            accent = OpalPalette.AccentAmber,
-            onClick = {
-                DockCustomizationStore.reset(ctx)
-                AppPrefs.resetDockAppearance(ctx)
-                io.github.lengsukq.opaldesk.bar.BarLayoutStore.reset(ctx, io.github.lengsukq.opaldesk.bar.BarKind.DOCK)
-                Toast.makeText(ctx, if (isZh) "已恢复默认 Dock 配置" else "Dock settings reset to defaults", Toast.LENGTH_SHORT).show()
-            },
-        )
     }
 }
 
