@@ -828,6 +828,16 @@
     <string name="screenshot_saved">Screenshot saved on your phone in Pictures/OpalDesk.</string>
     <string name="screenshot_saved_copied">Screenshot saved on your phone in Pictures/OpalDesk and copied.</string>
     <string name="screenshot_save_failed">Could not save screenshot to your phone’s gallery.</string>
+    <string name="taskbar_cc_shot_region">Region Shot (Ctrl+Alt+Q)</string>
+    <string name="region_shot_hint">Drag to select · single click captures the whole screen · Esc or right-click cancels</string>
+    <string name="region_shot_unavailable">Open the OpalDesk desktop first to take a region screenshot.</string>
+    <string name="region_shot_capture_failed">Could not freeze the desktop picture, region screenshot cancelled.</string>
+    <string name="region_shot_saved_gallery">Region screenshot saved in Pictures/OpalDesk and copied.</string>
+    <string name="region_shot_saved_private">Region screenshot saved in the app folder and copied.</string>
+    <string name="region_shot_clip_label">OpalDesk region screenshot</string>
+    <string name="region_shot_thumb_gallery">Saved to gallery + clipboard</string>
+    <string name="region_shot_thumb_private">Saved in app folder + clipboard</string>
+    <string name="region_shot_thumb_hint">Ctrl+Alt+Q for another shot · tap here to dismiss</string>
     <string name="taskbar_cc_remote_opts">Cross-Device Media &amp; Trackpad</string>
     <string name="taskbar_cc_auto_trackpad_sub">Manual toggle only when disabled</string>
     <string name="taskbar_cc_tiling_label">Window Tiling</string>

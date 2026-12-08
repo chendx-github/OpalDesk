@@ -520,6 +520,16 @@ internal fun BoxScope.WorkspaceOverlayHost(
             MacVirtualPointerCursor(positionPx = pos)
         }
     }
+
+    // Ctrl+Alt+Q region snipping marquee + result card. Mounted last and above every other layer of
+    // this host (10_090f/10_091f > popovers 10_020f..10_060f, offline card 10_040f, cursor 10_070f) so
+    // the frozen frame covers the whole desktop and eats every pointer; keys are grabbed in
+    // `WorkstationKeyDispatcher.handleGlobalShortcut`. See RegionScreenshotOverlay for the why.
+    RegionScreenshotLayerHost(
+        ui = ui,
+        canvasW = canvasW,
+        canvasH = canvasH,
+    )
 }
 
 @Composable

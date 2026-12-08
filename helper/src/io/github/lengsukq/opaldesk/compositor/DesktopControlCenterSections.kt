@@ -480,6 +480,21 @@ internal fun ControlCenterQuickTab(
             },
             modifier = Modifier.weight(1f),
         )
+        // Keyboard-free fallback entry for Ctrl+Alt+Q (issue #14): also the only entry that works
+        // while a guest display owns keyboard focus. Freeze happens after the popover is gone.
+        OpalButton(
+            label = stringResource(R.string.taskbar_cc_shot_region),
+            compact = true,
+            filled = false,
+            accent = OpalPalette.AccentEmerald,
+            onClick = {
+                onDismissPopover()
+                Handler(Looper.getMainLooper()).postDelayed({
+                    ControlCenterActions.captureRegionScreenshot(ctx)
+                }, 140L)
+            },
+            modifier = Modifier.weight(1f),
+        )
     }
 
     if (showRemoteMediaSection || showAutoTrackpadSwitch) {
