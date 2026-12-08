@@ -4,7 +4,9 @@ import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.StateListDrawable
 import android.util.TypedValue
 import android.view.Gravity
 import android.widget.TextView
@@ -112,6 +114,33 @@ object OpalCastTheme {
         }
     }
 
+    fun ambientCanvasBackground(ctx: Context, pal: OpalCastPalette): Drawable {
+        val colors = if (pal.isDark) {
+            intArrayOf(0xFF0E131E.toInt(), 0xFF161E2F.toInt(), 0xFF1C2136.toInt())
+        } else {
+            intArrayOf(0xFFEAF0FB.toInt(), 0xFFE2EBF9.toInt(), 0xFFEDE9F8.toInt())
+        }
+        return GradientDrawable(GradientDrawable.Orientation.TL_BR, colors)
+    }
+
+    /** Translucent frosted glass sits on the home canvas, never on the video surface. */
+    fun homeSurface(ctx: Context, pal: OpalCastPalette, interactive: Boolean = false): Drawable {
+        fun pane(outline: Int, emphasized: Boolean = false): GradientDrawable {
+            val colors = if (pal.isDark) intArrayOf(0xC2283346.toInt(), 0xA61A2130.toInt())
+                         else intArrayOf(0xD8FFFFFF.toInt(), 0xB8E7EFFB.toInt())
+            return GradientDrawable(GradientDrawable.Orientation.TL_BR, colors).apply {
+                cornerRadius = dp(ctx, if (interactive) 22 else 26).toFloat()
+                setStroke(dp(ctx, if (emphasized) 2 else 1).coerceAtLeast(1), outline)
+            }
+        }
+        if (!interactive) return pane(pal.borderStrong)
+        return StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_focused), pane(pal.accent, true))
+            addState(intArrayOf(android.R.attr.state_pressed), pane(pal.accent, true))
+            addState(intArrayOf(), pane(pal.borderStrong))
+        }
+    }
+
     fun buildBadge(
         ctx: Context,
         text: String,
@@ -148,10 +177,10 @@ object OpalCastTheme {
         isFocusable = true
         // Native focus traversal works with keyboards and DPAD controllers.
         setOnFocusChangeListener { _, hasFocus ->
-            background = roundedDrawable(ctx, bgColor, 12, if (hasFocus) palette.accent else borderColor, if (hasFocus) 2f else if (borderColor != Color.TRANSPARENT) 1f else 0f)
+            background = roundedDrawable(ctx, bgColor, 18, if (hasFocus) palette.accent else borderColor, if (hasFocus) 2f else if (borderColor != Color.TRANSPARENT) 1f else 0f)
         }
-        background = roundedDrawable(ctx, bgColor, 12, borderColor, if (borderColor != Color.TRANSPARENT) 1f else 0f)
-        setPadding(dp(ctx, 13), dp(ctx, 9), dp(ctx, 13), dp(ctx, 9))
+        background = roundedDrawable(ctx, bgColor, 18, borderColor, if (borderColor != Color.TRANSPARENT) 1f else 0f)
+        setPadding(dp(ctx, 14), dp(ctx, 9), dp(ctx, 14), dp(ctx, 9))
         setOnClickListener { onClick() }
     }
 }

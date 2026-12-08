@@ -19,6 +19,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.Window
+import android.view.WindowManager
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -64,7 +65,7 @@ internal class RemoteAppPickerDialog(
         }
         val root = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            background = OpalCastTheme.roundedDrawable(activity, pal.bgCard, 20, pal.borderStrong, 1.1f)
+            background = OpalCastTheme.homeSurface(activity, pal)
             setPadding(dp(18), dp(16), dp(18), dp(16))
         }
 
@@ -100,7 +101,7 @@ internal class RemoteAppPickerDialog(
             setTextColor(pal.inkPrimary)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             isSingleLine = true
-            background = OpalCastTheme.roundedDrawable(activity, pal.inputBg, 12, pal.border, 1f)
+            background = OpalCastTheme.roundedDrawable(activity, pal.inputBg, 16, pal.border, 1f)
             setPadding(dp(12), dp(10), dp(12), dp(10))
             addTextChangedListener(object : TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
@@ -132,16 +133,28 @@ internal class RemoteAppPickerDialog(
         })
 
         // Scrollable app list
-        val scroll = ScrollView(activity)
+        val scroll = object : ScrollView(activity) {
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                // Cap long lists without reserving 240dp below the header in
+                // landscape, split screen or when the search keyboard opens.
+                val ceiling = (resources.displayMetrics.heightPixels * 0.52f).toInt()
+                val remaining = if (View.MeasureSpec.getMode(heightMeasureSpec) == View.MeasureSpec.UNSPECIFIED) {
+                    ceiling
+                } else {
+                    minOf(ceiling, View.MeasureSpec.getSize(heightMeasureSpec))
+                }
+                super.onMeasure(widthMeasureSpec, View.MeasureSpec.makeMeasureSpec(remaining, View.MeasureSpec.AT_MOST))
+            }
+        }
         val container = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
         listContainer = container
         scroll.addView(container)
-        val maxListH = (activity.resources.displayMetrics.heightPixels * 0.52f).toInt().coerceAtLeast(dp(240))
-        root.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, maxListH))
+        root.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         dlg.setContentView(root)
         dlg.window?.apply {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
             val dlgW = (activity.resources.displayMetrics.widthPixels * 0.90f).toInt().coerceAtMost(dp(460))
             setLayout(dlgW, ViewGroup.LayoutParams.WRAP_CONTENT)
         }
@@ -227,6 +240,7 @@ internal class RemoteAppPickerDialog(
 
     private fun renderApps() {
         val container = listContainer ?: return
+        val focusedControl = container.findFocus()?.tag as? String
         container.removeAllViews()
         val pal = OpalCastTheme.resolve(activity)
         val filtered = allApps
@@ -266,9 +280,10 @@ internal class RemoteAppPickerDialog(
 
         for (entry in filtered) {
             val row = LinearLayout(activity).apply {
+                tag = "launch:" + entry.appKey
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                background = OpalCastTheme.roundedDrawable(activity, pal.bgElevated, 12, pal.border, 0.8f)
+                background = OpalCastTheme.roundedDrawable(activity, pal.bgElevated, 18, pal.border, 0.8f)
                 setPadding(dp(12), dp(10), dp(12), dp(10))
                 isClickable = true
                 isFocusable = true
@@ -326,12 +341,16 @@ internal class RemoteAppPickerDialog(
                 renderApps()
             }.apply {
                 contentDescription = activity.getString(if (favorite) R.string.workspace_unfavorite else R.string.workspace_favorite)
+                tag = "favorite:" + entry.appKey
                 isSelected = favorite
             })
 
             container.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 bottomMargin = dp(7)
             })
+        }
+        if (focusedControl != null && !container.isInTouchMode) {
+            container.findViewWithTag<View>(focusedControl)?.requestFocus()
         }
     }
 

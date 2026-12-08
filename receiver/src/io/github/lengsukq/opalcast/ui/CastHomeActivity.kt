@@ -71,6 +71,8 @@ class CastHomeActivity : Activity() {
     private var workspaceBackCallback: Any? = null
     private data class WorkspaceDevice(val title: String, val host: String, val port: Int)
     private var selectedDevice: WorkspaceDevice? = null
+    private var deviceListScrollY = 0
+    private var returnFocusTag: String? = null
     private lateinit var deviceDetail: LinearLayout
     private lateinit var selectPage: (Int) -> Unit
     private var settingsQuery = ""
@@ -200,7 +202,7 @@ class CastHomeActivity : Activity() {
         usbRenderKey = null
 
         rootScroll = ScrollView(this).apply {
-            setBackgroundColor(pal.bgCanvas)
+            setBackgroundColor(Color.TRANSPARENT)
             isFillViewport = true
             // Keep clipToPadding = true so scrolled cards never collide visually with status bar icons.
             clipToPadding = true
@@ -208,7 +210,7 @@ class CastHomeActivity : Activity() {
         val wide = resources.configuration.screenWidthDp >= 720
         val shell = LinearLayout(this).apply {
             orientation = if (wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
-            setBackgroundColor(pal.bgCanvas)
+            background = OpalCastTheme.ambientCanvasBackground(this@CastHomeActivity, pal)
         }
         AndroidApiCompat.applySafeAreaPadding(shell)
         contentColumn = LinearLayout(this).apply {
@@ -219,7 +221,8 @@ class CastHomeActivity : Activity() {
         // ---- Hero Brand Card ----
         val heroCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = OpalCastTheme.roundedDrawable(this@CastHomeActivity, pal.bgCard, 22, pal.borderStrong, 1.1f)
+            background = OpalCastTheme.homeSurface(this@CastHomeActivity, pal)
+            elevation = dp(2).toFloat()
             setPadding(dp(18), dp(18), dp(18), dp(16))
         }
         val brandRow = LinearLayout(this).apply {
@@ -354,7 +357,7 @@ class CastHomeActivity : Activity() {
         // Devices and preferences share the same live controllers, but occupy distinct pages.
         val workspaceTabs = LinearLayout(this).apply {
             orientation = if (wide) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
-            background = OpalCastTheme.roundedDrawable(this@CastHomeActivity, pal.bgCard, 16, pal.border, 1f)
+            background = OpalCastTheme.homeSurface(this@CastHomeActivity, pal)
             setPadding(dp(6), dp(6), dp(6), dp(6))
         }
 
@@ -380,6 +383,9 @@ class CastHomeActivity : Activity() {
         }
         fun selectWorkspacePage(page: Int) {
             workspacePage = page
+            // Hardware/codec badges belong to settings, not between a device and its actions.
+            badgesScroll.visibility = if (page == 1) View.VISIBLE else View.GONE
+            heroCard.visibility = if (page == 0 && selectedDevice != null) View.GONE else View.VISIBLE
             syncWorkspaceBackCallback()
             deviceWorkspace.visibility = if (page == 0 && selectedDevice == null) View.VISIBLE else View.GONE
             deviceDetail.visibility = if (page == 0 && selectedDevice != null) View.VISIBLE else View.GONE
@@ -389,7 +395,7 @@ class CastHomeActivity : Activity() {
                 button.isSelected = selected
                 button.setTextColor(if (selected) pal.accent else pal.inkSecondary)
                 fun updateNavBackground(focused: Boolean) {
-                    button.background = OpalCastTheme.roundedDrawable(this, if (selected) pal.accentSoft else pal.bgCard, 12, if (focused) pal.accent else Color.TRANSPARENT, if (focused) 2f else 0f)
+                    button.background = OpalCastTheme.roundedDrawable(this, if (selected) pal.accentSoft else Color.TRANSPARENT, 18, if (focused) pal.accent else Color.TRANSPARENT, if (focused) 2f else 0f)
                 }
                 button.setOnFocusChangeListener { _, focused -> updateNavBackground(focused) }
                 updateNavBackground(button.hasFocus())
@@ -411,16 +417,14 @@ class CastHomeActivity : Activity() {
                 },
             )
         }
-        discoverCard.addView(OpalCastTheme.buildPillButton(this,getString(R.string.remote_files_all_tasks),pal.chipBg,pal.inkPrimary,pal.border) {
-            startActivity(Intent(this,RemoteTransfersActivity::class.java))
-        },cardMargins())
+
         discoverCard.addView(EditText(this).apply {
             hint = getString(R.string.workspace_device_search)
             setTextColor(pal.inkPrimary)
             setHintTextColor(pal.inkMuted)
             isSingleLine = true
             setText(deviceQuery)
-            background = OpalCastTheme.roundedDrawable(this@CastHomeActivity, pal.inputBg, 12, pal.border, 1f)
+            background = OpalCastTheme.roundedDrawable(this@CastHomeActivity, pal.inputBg, 16, pal.border, 1f)
             setPadding(dp(12), dp(10), dp(12), dp(10))
             addTextChangedListener(object : TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
@@ -488,7 +492,7 @@ class CastHomeActivity : Activity() {
             setTextColor(pal.inkPrimary)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             isSingleLine = true
-            background = OpalCastTheme.roundedDrawable(this@CastHomeActivity, pal.inputBg, 12, pal.border, 1f)
+            background = OpalCastTheme.roundedDrawable(this@CastHomeActivity, pal.inputBg, 16, pal.border, 1f)
             setPadding(dp(16), dp(16), dp(16), dp(14))
         }
         manualCard.addView(manualInput, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
@@ -526,6 +530,14 @@ class CastHomeActivity : Activity() {
             topMargin = dp(10)
         })
         connectionColumn.addView(manualCard, cardMargins())
+        val allDevicesCard = buildSectionCard(pal, getString(R.string.cast_all_devices), getString(R.string.cast_all_devices_hint))
+        allDevicesCard.addView(OpalCastTheme.buildPillButton(this, getString(R.string.remote_files_all_tasks), pal.chipBg, pal.inkPrimary, pal.border) {
+            startActivity(Intent(this, RemoteTransfersActivity::class.java))
+        }, cardMargins())
+        allDevicesCard.addView(OpalCastTheme.buildPillButton(this, getString(R.string.device_notifications), pal.chipBg, pal.inkPrimary, pal.border) {
+            startActivity(Intent(this, DeviceNotificationsActivity::class.java))
+        }, cardMargins())
+        connectionColumn.addView(allDevicesCard, cardMargins())
 
         // ---- Settings & Compatibility Card ----
         val settingsCard = buildSectionCard(pal, getString(R.string.home_settings_title), getString(R.string.home_settings_subtitle))
@@ -653,7 +665,7 @@ class CastHomeActivity : Activity() {
             setTextColor(pal.inkPrimary)
             setHintTextColor(pal.inkMuted)
             isSingleLine = true
-            background = OpalCastTheme.roundedDrawable(this@CastHomeActivity, pal.inputBg, 12, pal.border, 1f)
+            background = OpalCastTheme.roundedDrawable(this@CastHomeActivity, pal.inputBg, 16, pal.border, 1f)
             setPadding(dp(12), dp(10), dp(12), dp(10))
         }
         fun settingsText(view: View): String = when (view) {
@@ -718,7 +730,10 @@ class CastHomeActivity : Activity() {
         title: String,
         subtitle: String,
         headerExtra: ((LinearLayout) -> Unit)? = null,
-    ): LinearLayout = buildCastSectionCard(this, pal, title, subtitle, headerExtra)
+    ): LinearLayout = buildCastSectionCard(this, pal, title, subtitle, headerExtra).apply {
+        background = OpalCastTheme.homeSurface(this@CastHomeActivity, pal)
+        elevation = dp(2).toFloat()
+    }
 
     private fun buildCodecSelectorRow(pal: OpalCastPalette): LinearLayout =
         buildCastCodecSelectorRow(this, pal) { rebuildUi() }
@@ -810,13 +825,14 @@ class CastHomeActivity : Activity() {
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         recents.forEachIndexed { idx, item ->
             val label = if (item.label == item.host) "${item.host}:${item.port}" else "${item.label} (${item.host})"
+            val targetTag = "recent:" + Ipv6PairingLink.formatEndpoint(item.host, item.port)
             row.addView(
                 OpalCastTheme.buildPillButton(this, label, pal.chipBg, pal.inkSecondary, pal.border, bold = false) {
                     val text = if (item.port == ReceiverPolicy.DEFAULT_CAST_PORT) item.host else "${item.host}:${item.port}"
                     manualInput.setText(text)
                     manualInput.setSelection(text.length)
-                    showDeviceWorkspace(item.label, item.host, item.port)
-                },
+                    showDeviceWorkspace(item.label, item.host, item.port, targetTag)
+                }.apply { tag = targetTag },
                 LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                     if (idx > 0) leftMargin = dp(7)
                 },
@@ -845,52 +861,45 @@ class CastHomeActivity : Activity() {
     }
 
     private fun buildPeerRow(pal: OpalCastPalette, title: String, subtitle: String, host: String, port: Int): LinearLayout {
+        val targetTag = "peer:" + Ipv6PairingLink.formatEndpoint(host, port)
         val card = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = OpalCastTheme.roundedDrawable(this@CastHomeActivity, pal.bgElevated, 18, pal.border, 1f)
-            val inset = if (deviceLayout == 2) 20 else 12
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = OpalCastTheme.homeSurface(this@CastHomeActivity, pal, interactive = true)
+            tag = targetTag
+            isFocusable = true
+            minimumHeight = dp(56)
+            contentDescription = listOf(title, subtitle, getString(R.string.workspace_details)).joinToString(", ")
+            setOnClickListener { showDeviceWorkspace(title, host, port, targetTag) }
+            val inset = if (deviceLayout == 2) 20 else 14
             setPadding(dp(inset), dp(inset), dp(inset), dp(inset))
         }
-        card.addView(TextView(this).apply {
-            text = "$title  ›"
-            contentDescription = title + ", " + getString(R.string.workspace_details)
+        val identity = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        }
+        identity.addView(TextView(this).apply {
+            text = title
             setTextColor(pal.inkPrimary)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            isFocusable = true
-            setOnClickListener { showDeviceWorkspace(title, host, port) }
-            maxLines = 1
+            maxLines = 2
             ellipsize = TextUtils.TruncateAt.END
         })
-        card.addView(TextView(this).apply {
+        identity.addView(TextView(this).apply {
             text = subtitle
-            setTextColor(pal.inkMuted)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-            maxLines = 1
+            setTextColor(pal.inkSecondary)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            maxLines = 2
             ellipsize = TextUtils.TruncateAt.END
         })
-        val btnRow = LinearLayout(this).apply { orientation = if (useStackedActions() || usesDeviceGrid()) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL }
-        btnRow.addView(
-            OpalCastTheme.buildPillButton(this, getString(R.string.home_action_cast_desktop), pal.accent, Color.WHITE) {
-                launchViewer(host, port, title, OpalCastClient.DISPLAY_MODE_DEX)
-            },
-            actionParams(7),
-        )
-        btnRow.addView(
-            OpalCastTheme.buildPillButton(this, getString(R.string.home_action_mirror), pal.secondarySoft, pal.secondaryAccent, pal.secondaryAccent) {
-                launchViewer(host, port, title, OpalCastClient.DISPLAY_MODE_MIRROR)
-            },
-            actionParams(7),
-        )
-        btnRow.addView(
-            OpalCastTheme.buildPillButton(this, getString(R.string.home_action_app_window), pal.chipBg, pal.inkPrimary, pal.border) {
-                RemoteAppPickerDialog(this, host, port, title).show()
-            },
-            actionParams(),
-        )
-        card.addView(btnRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            topMargin = dp(9)
-        })
+        card.addView(identity, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        card.addView(TextView(this).apply {
+            text = if (layoutDirection == View.LAYOUT_DIRECTION_RTL) "‹" else "›"
+            textSize = 22f
+            setTextColor(pal.inkSecondary)
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(8) })
         return card
     }
 
@@ -902,7 +911,9 @@ class CastHomeActivity : Activity() {
         if (useStackedActions()) LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(gap) }
         else LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(gap) }
 
-    private fun showDeviceWorkspace(title: String, host: String, port: Int) {
+    private fun showDeviceWorkspace(title: String, host: String, port: Int, originTag: String) {
+        deviceListScrollY = rootScroll.scrollY
+        returnFocusTag = originTag
         val device = WorkspaceDevice(title, host, port)
         selectedDevice = device
         renderDeviceWorkspace(device)
@@ -914,14 +925,24 @@ class CastHomeActivity : Activity() {
     private fun renderDeviceWorkspace(device: WorkspaceDevice) {
         val (title, host, port) = device
         val pal = OpalCastTheme.resolve(this)
+        val oldFocus = deviceDetail.findFocus()?.tag
         deviceDetail.removeAllViews()
         deviceDetail.addView(OpalCastTheme.buildPillButton(this, getString(R.string.workspace_back_devices), pal.chipBg, pal.inkPrimary, pal.border) {
-            selectedDevice = null
-            selectPage(0)
-            rootScroll.scrollTo(0, 0)
-        }, cardMargins())
+            navigateWorkspaceBack()
+        }.apply { tag = "back" }, cardMargins())
         val panel = buildSectionCard(pal, title, Ipv6PairingLink.formatEndpoint(host, port))
         deviceDetail.addView(panel, cardMargins())
+        panel.addView(OpalCastTheme.buildPillButton(this, getString(R.string.home_action_cast_desktop), pal.accent, Color.WHITE) {
+            launchViewer(host, port, title, OpalCastClient.DISPLAY_MODE_DEX)
+        }.apply { tag = "cast" }, cardMargins())
+        panel.addView(OpalCastTheme.buildPillButton(this, getString(R.string.home_action_mirror), pal.chipBg, pal.inkPrimary, pal.border) {
+            launchViewer(host, port, title, OpalCastClient.DISPLAY_MODE_MIRROR)
+        }.apply { tag = "mirror" }, cardMargins())
+        val tools = buildSectionCard(pal, getString(R.string.cast_device_tools), getString(R.string.cast_device_tools_hint))
+        deviceDetail.addView(tools, cardMargins())
+        tools.addView(OpalCastTheme.buildPillButton(this, getString(R.string.home_action_app_window), pal.chipBg, pal.inkPrimary, pal.border) {
+            RemoteAppPickerDialog(this, host, port, title, onLaunched = { renderDeviceWorkspace(device) }, onFavoritesChanged = { renderDeviceWorkspace(device) }).show()
+        }.apply { tag = "apps" }, cardMargins())
         val background = BackgroundDevicePool.snapshot(host, port)
         val backgroundLabel = when (background?.state) {
             BackgroundDevicePool.State.ONLINE -> R.string.background_online
@@ -930,16 +951,13 @@ class CastHomeActivity : Activity() {
             BackgroundDevicePool.State.OFFLINE -> R.string.background_offline
             null -> R.string.background_connect
         }
-        panel.addView(OpalCastTheme.buildPillButton(this, getString(backgroundLabel), pal.chipBg, pal.inkPrimary, pal.border) {
+        tools.addView(OpalCastTheme.buildPillButton(this, getString(backgroundLabel), pal.chipBg, pal.inkPrimary, pal.border) {
             if (!BackgroundDevicePool.toggle(this, host, port, title)) {
                 Toast.makeText(this, getString(R.string.background_limit), Toast.LENGTH_SHORT).show()
             }
-        }, cardMargins())
+        }.apply { tag = "background" }, cardMargins())
         if (background?.state == BackgroundDevicePool.State.ONLINE) {
-            panel.addView(OpalCastTheme.buildPillButton(this, getString(R.string.device_notifications), pal.chipBg, pal.inkPrimary, pal.border) {
-                startActivity(Intent(this, DeviceNotificationsActivity::class.java))
-            }, cardMargins())
-            panel.addView(OpalCastTheme.buildPillButton(this, getString(R.string.remote_files_title), pal.accentSoft, pal.accent) {
+            tools.addView(OpalCastTheme.buildPillButton(this, getString(R.string.remote_files_title), pal.chipBg, pal.inkPrimary, pal.border) {
                 val fingerprint = BackgroundDevicePool.fingerprint(host, port) ?: return@buildPillButton
                 startActivity(Intent(this, RemoteFilesActivity::class.java).apply {
                     putExtra("host", host); putExtra("port", port); putExtra("name", title)
@@ -947,19 +965,8 @@ class CastHomeActivity : Activity() {
                     data = android.net.Uri.parse("opalcast-files://device/$fingerprint")
                     addFlags(Intent.FLAG_ACTIVITY_NEW_DOCUMENT)
                 })
-            }, cardMargins())
+            }.apply { tag = "files" }, cardMargins())
         }
-        listOf(
-            R.string.home_action_cast_desktop to OpalCastClient.DISPLAY_MODE_DEX,
-            R.string.home_action_mirror to OpalCastClient.DISPLAY_MODE_MIRROR,
-        ).forEach { (label, mode) ->
-            panel.addView(OpalCastTheme.buildPillButton(this, getString(label), pal.accent, Color.WHITE) {
-                launchViewer(host, port, title, mode)
-            }, cardMargins())
-        }
-        panel.addView(OpalCastTheme.buildPillButton(this, getString(R.string.home_action_app_window), pal.accentSoft, pal.accent) {
-            RemoteAppPickerDialog(this, host, port, title, onLaunched = { renderDeviceWorkspace(device) }, onFavoritesChanged = { renderDeviceWorkspace(device) }).show()
-        }, cardMargins())
         val apps = ReceiverPrefs.getWorkspaceApps(this, host, port)
         val appPanel = buildSectionCard(pal, getString(R.string.workspace_recent_apps), getString(R.string.workspace_recent_apps_hint))
         if (apps.isEmpty()) appPanel.addView(TextView(this).apply {
@@ -970,15 +977,22 @@ class CastHomeActivity : Activity() {
             val favorite = ReceiverPrefs.isWorkspaceFavorite(this, host, port, app.appKey)
             appPanel.addView(OpalCastTheme.buildPillButton(this, (if (favorite) "★  " else "") + app.label, pal.bgElevated, pal.inkPrimary, pal.border) {
                 RemoteAppPickerDialog(this, host, port, title, onLaunched = { renderDeviceWorkspace(device) }, quickLaunchAppKey = app.appKey).show()
-            }, cardMargins())
+            }.apply { tag = "app:" + app.appKey }, cardMargins())
         }
         deviceDetail.addView(appPanel, cardMargins())
+        if (oldFocus != null && !deviceDetail.isInTouchMode) {
+            (deviceDetail.findViewWithTag<View>(oldFocus) ?: deviceDetail.findViewWithTag<View>("cast"))?.requestFocus()
+        }
     }
 
     private fun navigateWorkspaceBack(): Boolean {
         if (workspacePage == 0 && selectedDevice != null) {
             selectedDevice = null
             selectPage(0)
+            val tag = returnFocusTag
+            if (tag != null && !rootScroll.isInTouchMode) rootScroll.findViewWithTag<View>(tag)?.requestFocus()
+            rootScroll.scrollTo(0, deviceListScrollY)
+            return true
         } else if (workspacePage != 0) selectPage(0)
         else return false
         rootScroll.scrollTo(0, 0)

@@ -213,11 +213,78 @@ internal fun buildCastProjectAboutCard(
         activity.getString(R.string.home_about_subtitle),
     )
 
+    // OpalCast receiver version & in-app update box
+    val chinese = activity.resources.configuration.locale.language == "zh"
+    val updateBox = LinearLayout(activity).apply {
+        orientation = LinearLayout.VERTICAL
+        background = OpalCastTheme.roundedDrawable(activity, pal.bgElevated, 18, pal.border, 0.9f)
+        setPadding(dp(14), dp(12), dp(14), dp(12))
+    }
+    val updateTitleRow = LinearLayout(activity).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+    }
+    updateTitleRow.addView(
+        TextView(activity).apply {
+            text = activity.getString(R.string.app_name)
+            setTextColor(pal.inkPrimary)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+        },
+        LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(8) },
+    )
+    updateTitleRow.addView(
+        OpalCastTheme.buildBadge(
+            activity,
+            "v${io.github.lengsukq.opalcast.BuildConfig.VERSION_NAME}",
+            pal.accentSoft,
+            pal.accent,
+            pal.accentBorder,
+        ),
+    )
+    updateBox.addView(updateTitleRow)
+    val updateBtnRow = LinearLayout(activity).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+    }
+    updateBtnRow.addView(
+        OpalCastTheme.buildPillButton(
+            activity,
+            if (chinese) "检查更新" else "Check for updates",
+            pal.accent,
+            Color.WHITE,
+        ) { CastUpdate.check(activity) },
+        LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(10) },
+    )
+    updateBtnRow.addView(
+        OpalCastTheme.buildPillButton(
+            activity,
+            if (chinese) "安装已下载更新" else "Install downloaded update",
+            pal.chipBg,
+            pal.inkSecondary,
+            pal.border,
+            bold = false,
+        ) { CastUpdate.installCached(activity) },
+        LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+    )
+    updateBox.addView(
+        updateBtnRow,
+        LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = dp(10)
+        },
+    )
+    card.addView(
+        updateBox,
+        LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = dp(12)
+        },
+    )
+
     // Host sender (OpalDesk) introduction box
     val hostBox = LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL
-        background = OpalCastTheme.roundedDrawable(activity, pal.bgElevated, 14, pal.accentBorder, 0.9f)
-        setPadding(dp(13), dp(12), dp(13), dp(12))
+        background = OpalCastTheme.roundedDrawable(activity, pal.bgElevated, 18, pal.accentBorder, 0.9f)
+        setPadding(dp(14), dp(12), dp(14), dp(12))
     }
     val hostTitleRow = LinearLayout(activity).apply {
         orientation = LinearLayout.HORIZONTAL
@@ -308,8 +375,8 @@ internal fun buildCastProjectAboutCard(
     // QQ community group entry (matching host OpalDesk app)
     val qqBox = LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL
-        background = OpalCastTheme.roundedDrawable(activity, pal.bgElevated, 12, pal.border, 0.8f)
-        setPadding(dp(12), dp(10), dp(12), dp(10))
+        background = OpalCastTheme.roundedDrawable(activity, pal.bgElevated, 18, pal.border, 0.8f)
+        setPadding(dp(14), dp(12), dp(14), dp(12))
     }
     qqBox.addView(TextView(activity).apply {
         text = activity.getString(R.string.home_about_qq_title_fmt, ReceiverPolicy.COMMUNITY_QQ_GROUP_NUMBER)
@@ -400,8 +467,8 @@ private fun buildCastProjectLinkBlock(
     val dp = { v: Int -> OpalCastTheme.dp(activity, v) }
     val box = LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL
-        background = OpalCastTheme.roundedDrawable(activity, pal.bgElevated, 12, pal.border, 0.8f)
-        setPadding(dp(12), dp(10), dp(12), dp(10))
+        background = OpalCastTheme.roundedDrawable(activity, pal.bgElevated, 18, pal.border, 0.8f)
+        setPadding(dp(14), dp(12), dp(14), dp(12))
     }
     box.addView(TextView(activity).apply {
         text = title

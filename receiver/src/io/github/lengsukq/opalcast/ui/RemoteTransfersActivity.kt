@@ -19,61 +19,100 @@ class RemoteTransfersActivity : Activity() {
     }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val pal=OpalCastTheme.resolve(this)
-        val root=LinearLayout(this).apply {
-            orientation=LinearLayout.VERTICAL
-            setPadding(16,16,16,16)
-            setBackgroundColor(pal.bgCanvas)
+        val pal = OpalCastTheme.resolve(this)
+        val dp = { v: Int -> OpalCastTheme.dp(this, v) }
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(14), dp(14), dp(14))
+            background = OpalCastTheme.ambientCanvasBackground(this@RemoteTransfersActivity, pal)
         }
-        root.addView(TextView(this).apply {
-            text=getString(R.string.remote_files_all_tasks); textSize=22f;setTextColor(pal.inkPrimary)
+        val headerCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = OpalCastTheme.homeSurface(this@RemoteTransfersActivity, pal)
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+        }
+        headerCard.addView(TextView(this).apply {
+            text = getString(R.string.remote_files_all_tasks); textSize = 20f; setTextColor(pal.inkPrimary)
+            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
         })
-        root.addView(TextView(this).apply {
-            text=getString(R.string.remote_files_all_hint);setTextColor(pal.inkSecondary)
-        })
-        list=ListView(this)
-        root.addView(list,LinearLayout.LayoutParams(-1,0,1f))
-        list.setOnItemClickListener { _,_,pos,_ ->
-            val row=rows.getOrNull(pos) ?: return@setOnItemClickListener
-            if(row.state=="completed" || row.state=="active") return@setOnItemClickListener
-            val online=BackgroundDevicePool.fileTarget(row.fingerprint)
-            val host=online?.host ?: row.host
-            val port=online?.port ?: row.port
-            if(host.isBlank() || port !in 1..65535) {
-                Toast.makeText(this,R.string.remote_files_offline,Toast.LENGTH_SHORT).show()
+        headerCard.addView(TextView(this).apply {
+            text = getString(R.string.remote_files_all_hint); setTextColor(pal.inkSecondary); textSize = 12.5f
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
+        root.addView(headerCard, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
+        list = ListView(this).apply {
+            divider = null
+            dividerHeight = dp(10)
+            clipToPadding = false
+            setPadding(0, dp(2), 0, dp(12))
+        }
+        root.addView(list, LinearLayout.LayoutParams(-1, 0, 1f))
+        list.setOnItemClickListener { _, _, pos, _ ->
+            val row = rows.getOrNull(pos) ?: return@setOnItemClickListener
+            if (row.state == "completed" || row.state == "active") return@setOnItemClickListener
+            val online = BackgroundDevicePool.fileTarget(row.fingerprint)
+            val host = online?.host ?: row.host
+            val port = online?.port ?: row.port
+            if (host.isBlank() || port !in 1..65535) {
+                Toast.makeText(this, R.string.remote_files_offline, Toast.LENGTH_SHORT).show()
                 return@setOnItemClickListener
             }
-            startActivity(Intent(this,RemoteFilesActivity::class.java).apply {
-                putExtra("host",host);putExtra("port",port)
-                putExtra("name",online?.name ?: row.device);putExtra("fingerprint",row.fingerprint)
-                putExtra("jobId",row.id)
-                data=Uri.parse("opalcast-files://device/${row.fingerprint}")
+            startActivity(Intent(this, RemoteFilesActivity::class.java).apply {
+                putExtra("host", host); putExtra("port", port)
+                putExtra("name", online?.name ?: row.device); putExtra("fingerprint", row.fingerprint)
+                putExtra("jobId", row.id)
+                data = Uri.parse("opalcast-files://device/${row.fingerprint}")
                 addFlags(Intent.FLAG_ACTIVITY_NEW_DOCUMENT)
             })
         }
         setContentView(root)
     }
-    override fun onStart() { super.onStart();handler.post(refresh) }
-    override fun onStop() { handler.removeCallbacks(refresh);super.onStop() }
+    override fun onStart() { super.onStart(); handler.post(refresh) }
+    override fun onStop() { handler.removeCallbacks(refresh); super.onStop() }
     private fun render() {
-        val latest=RemoteTransferOverview.rows(this)
-        if(rows==latest && list.adapter!=null) return
-        val top=list.firstVisiblePosition
-        val y=list.getChildAt(0)?.top ?: 0
-        rows=latest
-        list.adapter=ArrayAdapter(this,android.R.layout.simple_list_item_1,rows.map { row ->
-            val state=when(row.state) {
-                "active" -> R.string.remote_files_working
-                "ready" -> R.string.remote_files_task_ready
-                "completed" -> R.string.remote_files_task_completed
-                "failed" -> R.string.remote_files_failed
-                "interrupted" -> R.string.remote_files_task_interrupted
-                else -> R.string.remote_files_task_queued
+        val latest = RemoteTransferOverview.rows(this)
+        if (rows == latest && list.adapter != null) return
+        val top = list.firstVisiblePosition
+        val y = list.getChildAt(0)?.top ?: 0
+        rows = latest
+        val pal = OpalCastTheme.resolve(this)
+        val dp = { v: Int -> OpalCastTheme.dp(this, v) }
+        val snapshot = rows
+        list.adapter = object : BaseAdapter() {
+            override fun getCount() = snapshot.size
+            override fun getItem(position: Int) = snapshot[position]
+            override fun getItemId(position: Int) = position.toLong()
+            override fun getView(position: Int, convertView: android.view.View?, parent: android.view.ViewGroup): android.view.View {
+                val row = snapshot[position]
+                val state = when (row.state) {
+                    "active" -> R.string.remote_files_working
+                    "ready" -> R.string.remote_files_task_ready
+                    "completed" -> R.string.remote_files_task_completed
+                    "failed" -> R.string.remote_files_failed
+                    "interrupted" -> R.string.remote_files_task_interrupted
+                    else -> R.string.remote_files_task_queued
+                }
+                val direction = if (row.kind == "upload") "↑" else "↓"
+                val progress = if (row.progress.total > 0) " · ${row.progress.bytes}/${row.progress.total}" else ""
+                val card = (convertView as? LinearLayout) ?: LinearLayout(this@RemoteTransfersActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    background = OpalCastTheme.homeSurface(this@RemoteTransfersActivity, pal, interactive = true)
+                    setPadding(dp(16), dp(14), dp(16), dp(14))
+                }
+                card.removeAllViews()
+                card.addView(TextView(this@RemoteTransfersActivity).apply {
+                    text = "$direction ${row.name}"
+                    setTextColor(pal.inkPrimary)
+                    textSize = 15f
+                    typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+                })
+                card.addView(TextView(this@RemoteTransfersActivity).apply {
+                    text = "${row.device} · ${getString(state)}$progress"
+                    setTextColor(pal.inkSecondary)
+                    textSize = 12.5f
+                }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
+                return card
             }
-            val direction=if(row.kind=="upload") "↑" else "↓"
-            val progress=if(row.progress.total>0) " · ${row.progress.bytes}/${row.progress.total}" else ""
-            "$direction ${row.name}\n${row.device} · ${getString(state)}$progress"
-        })
-        if(rows.isNotEmpty()) list.setSelectionFromTop(top.coerceAtMost(rows.lastIndex),y)
+        }
+        if (rows.isNotEmpty()) list.setSelectionFromTop(top.coerceAtMost(rows.lastIndex), y)
     }
 }

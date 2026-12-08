@@ -67,19 +67,28 @@ class RemoteFilesActivity : Activity() {
         val pal = OpalCastTheme.resolve(this)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(12), dp(12), dp(12), dp(12))
-            setBackgroundColor(pal.bgCanvas)
+            setPadding(dp(14), dp(14), dp(14), dp(14))
+            background = OpalCastTheme.ambientCanvasBackground(this@RemoteFilesActivity, pal)
         }
-        titleLabel = TextView(this).apply { text = peerName; textSize = 20f; setTextColor(pal.inkPrimary) }
-        root.addView(titleLabel)
-        pathLabel = TextView(this).apply { setTextColor(pal.inkSecondary); textSize = 13f }
-        root.addView(pathLabel)
+        val headerCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = OpalCastTheme.homeSurface(this@RemoteFilesActivity, pal)
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+        }
+        titleLabel = TextView(this).apply {
+            text = peerName; textSize = 20f; setTextColor(pal.inkPrimary)
+            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+        }
+        headerCard.addView(titleLabel)
+        pathLabel = TextView(this).apply { setTextColor(pal.inkSecondary); textSize = 12.5f }
+        headerCard.addView(pathLabel, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(2) })
         val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         fun action(label: Int, callback: () -> Unit): TextView =
             OpalCastTheme.buildPillButton(this, getString(label), pal.chipBg, pal.inkPrimary, pal.border, onClick = callback)
-        bar.addView(action(R.string.remote_files_up) { if (!busy && path != "/sdcard") navigate(path.substringBeforeLast('/').ifEmpty { "/sdcard" }) })
-        bar.addView(action(R.string.remote_files_refresh) { refresh() })
-        bar.addView(action(R.string.remote_files_folder) { if (!busy) promptName(null) })
+        fun rowMargins(view: TextView) = LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(8) }.also { view.layoutParams = it }
+        bar.addView(action(R.string.remote_files_up) { if (!busy && path != "/sdcard") navigate(path.substringBeforeLast('/').ifEmpty { "/sdcard" }) }.also { rowMargins(it) })
+        bar.addView(action(R.string.remote_files_refresh) { refresh() }.also { rowMargins(it) })
+        bar.addView(action(R.string.remote_files_folder) { if (!busy) promptName(null) }.also { rowMargins(it) })
         upload = action(R.string.remote_files_upload) {
             if (!busy && queue.size < MAX_JOBS && session() != null) {
                 uploadDirectory = path
@@ -88,17 +97,24 @@ class RemoteFilesActivity : Activity() {
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
                 }, PICK_UPLOAD)
             }
-        }
+        }.also { rowMargins(it) }
         bar.addView(upload)
-        root.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(bar) })
-        statusLabel = TextView(this).apply { setTextColor(pal.inkSecondary); textSize = 13f }
-        root.addView(statusLabel)
+        headerCard.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(bar) }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
+        statusLabel = TextView(this).apply { setTextColor(pal.inkSecondary); textSize = 12.5f }
+        headerCard.addView(statusLabel, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         val jobs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        retry = action(R.string.remote_files_retry) { if (!busy) resumeJob() }
-        discard = action(R.string.remote_files_discard) { if (!busy) discardJob() }
-        queueButton = action(R.string.remote_files_queue) { if (!busy) showQueue() }
-        jobs.addView(queueButton); jobs.addView(retry); jobs.addView(discard); root.addView(jobs)
-        list = ListView(this)
+        retry = action(R.string.remote_files_retry) { if (!busy) resumeJob() }.also { rowMargins(it) }
+        discard = action(R.string.remote_files_discard) { if (!busy) discardJob() }.also { rowMargins(it) }
+        queueButton = action(R.string.remote_files_queue) { if (!busy) showQueue() }.also { rowMargins(it) }
+        jobs.addView(queueButton); jobs.addView(retry); jobs.addView(discard)
+        headerCard.addView(jobs, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        root.addView(headerCard, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
+        list = ListView(this).apply {
+            divider = null
+            dividerHeight = dp(10)
+            clipToPadding = false
+            setPadding(0, dp(2), 0, dp(12))
+        }
         root.addView(list, LinearLayout.LayoutParams(-1, 0, 1f))
         list.setOnItemClickListener { _, _, pos, _ ->
             if (!busy) entries.getOrNull(pos)?.let { entry ->
@@ -206,8 +222,36 @@ class RemoteFilesActivity : Activity() {
         val requestedPath = path
         runJob({ channel.list(requestedPath) }) { result ->
             entries = result
-            list.adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1,
-                result.map { (if (it.directory) "▸  " else "") + it.name })
+            val pal = OpalCastTheme.resolve(this)
+            list.adapter = object : BaseAdapter() {
+                override fun getCount() = result.size
+                override fun getItem(position: Int) = result[position]
+                override fun getItemId(position: Int) = position.toLong()
+                override fun getView(position: Int, convertView: android.view.View?, parent: android.view.ViewGroup): android.view.View {
+                    val entry = result[position]
+                    val card = (convertView as? LinearLayout) ?: LinearLayout(this@RemoteFilesActivity).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = android.view.Gravity.CENTER_VERTICAL
+                        background = OpalCastTheme.homeSurface(this@RemoteFilesActivity, pal, interactive = true)
+                        setPadding(dp(16), dp(14), dp(16), dp(14))
+                    }
+                    card.removeAllViews()
+                    card.addView(OpalCastTheme.buildBadge(
+                        this@RemoteFilesActivity,
+                        if (entry.directory) "DIR" else "FILE",
+                        if (entry.directory) pal.accentSoft else pal.chipBg,
+                        if (entry.directory) pal.accent else pal.inkSecondary,
+                        if (entry.directory) pal.accentBorder else pal.border,
+                    ), LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(12) })
+                    card.addView(TextView(this@RemoteFilesActivity).apply {
+                        text = entry.name
+                        setTextColor(pal.inkPrimary)
+                        textSize = 14.5f
+                        typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+                    }, LinearLayout.LayoutParams(0, -2, 1f))
+                    return card
+                }
+            }
         }
     }
     private fun mutate(operation: (RemoteFileSession) -> Unit) {

@@ -25,23 +25,36 @@ class DeviceNotificationsActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val pal = OpalCastTheme.resolve(this)
+        val dp = { v: Int -> OpalCastTheme.dp(this, v) }
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(16, 16, 16, 16)
-            setBackgroundColor(pal.bgCanvas)
+            setPadding(dp(14), dp(14), dp(14), dp(14))
+            background = OpalCastTheme.ambientCanvasBackground(this@DeviceNotificationsActivity, pal)
         }
-        root.addView(TextView(this).apply {
+        val headerCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = OpalCastTheme.homeSurface(this@DeviceNotificationsActivity, pal)
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+        }
+        headerCard.addView(TextView(this).apply {
             text = getString(R.string.device_notifications)
-            textSize = 22f; setTextColor(pal.inkPrimary)
+            textSize = 20f; setTextColor(pal.inkPrimary)
+            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
         })
-        root.addView(TextView(this).apply {
+        headerCard.addView(TextView(this).apply {
             text = getString(R.string.device_notifications_hint)
-            setTextColor(pal.inkSecondary)
-        })
-        root.addView(OpalCastTheme.buildPillButton(this, getString(R.string.device_clipboard), pal.chipBg, pal.inkPrimary, pal.border) {
+            setTextColor(pal.inkSecondary); textSize = 12.5f
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
+        headerCard.addView(OpalCastTheme.buildPillButton(this, getString(R.string.device_clipboard), pal.chipBg, pal.inkPrimary, pal.border) {
             chooseClipboardSource()
-        })
-        list = ListView(this)
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
+        root.addView(headerCard, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
+        list = ListView(this).apply {
+            divider = null
+            dividerHeight = dp(10)
+            clipToPadding = false
+            setPadding(0, dp(2), 0, dp(12))
+        }
         root.addView(list, LinearLayout.LayoutParams(-1, 0, 1f))
         list.setOnItemClickListener { _, _, position, _ -> items.getOrNull(position)?.let { actions(it) } }
         setContentView(root)
@@ -139,11 +152,43 @@ class DeviceNotificationsActivity : Activity() {
     }
     private fun render() {
         items = BackgroundDevicePool.notificationItems()
-        list.adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, items.map {
-            val item = it.item
-            listOf(it.device + " · " + item.optString("appLabel", item.optString("pkg")),
-                item.optString("title"), item.optString("text")).filter { line -> line.isNotBlank() }.joinToString("\n")
-        })
+        val pal = OpalCastTheme.resolve(this)
+        val dp = { v: Int -> OpalCastTheme.dp(this, v) }
+        val snapshot = items
+        list.adapter = object : BaseAdapter() {
+            override fun getCount() = snapshot.size
+            override fun getItem(position: Int) = snapshot[position]
+            override fun getItemId(position: Int) = position.toLong()
+            override fun getView(position: Int, convertView: android.view.View?, parent: android.view.ViewGroup): android.view.View {
+                val row = snapshot[position]
+                val item = row.item
+                val card = (convertView as? LinearLayout) ?: LinearLayout(this@DeviceNotificationsActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    background = OpalCastTheme.homeSurface(this@DeviceNotificationsActivity, pal, interactive = true)
+                    setPadding(dp(16), dp(14), dp(16), dp(14))
+                }
+                card.removeAllViews()
+                card.addView(OpalCastTheme.buildBadge(
+                    this@DeviceNotificationsActivity,
+                    row.device + " · " + item.optString("appLabel", item.optString("pkg")),
+                    pal.accentSoft, pal.accent, pal.accentBorder,
+                ), LinearLayout.LayoutParams(-2, -2))
+                val title = item.optString("title")
+                if (title.isNotBlank()) {
+                    card.addView(TextView(this@DeviceNotificationsActivity).apply {
+                        text = title; setTextColor(pal.inkPrimary); textSize = 14.5f
+                        typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+                    }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+                }
+                val text = item.optString("text")
+                if (text.isNotBlank()) {
+                    card.addView(TextView(this@DeviceNotificationsActivity).apply {
+                        this.text = text; setTextColor(pal.inkSecondary); textSize = 13f
+                    }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(3) })
+                }
+                return card
+            }
+        }
     }
     private fun actions(row: BackgroundDevicePool.Notification) {
         val item = row.item
