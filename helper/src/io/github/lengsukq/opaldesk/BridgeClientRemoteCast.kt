@@ -56,6 +56,7 @@ internal fun BridgeClient.refreshRemoteStatusImpl(requireFresh: Boolean = false)
             publicIpv6Invite = if (r.dataAvail() > 0) r.readString().orEmpty() else "",
             moonlightEnabled = if (r.dataAvail() >= 4) r.readInt() != 0 else false,
             moonlightActive = if (r.dataAvail() >= 4) r.readInt() != 0 else false,
+            publicIpv6PluginAvailable = if (r.dataAvail() >= 4) r.readInt() != 0 else true,
         )
     }?.also { st ->
         _remoteStatusFlow.value = st

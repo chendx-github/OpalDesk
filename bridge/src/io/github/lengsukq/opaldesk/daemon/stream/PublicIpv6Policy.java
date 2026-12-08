@@ -5,7 +5,6 @@ import java.net.InetAddress;
 import java.net.InterfaceAddress;
 import java.net.NetworkInterface;
 import java.net.SocketException;
-import java.util.Enumeration;
 
 /** Native IPv6 only; no VPN, routing changes, or third-party network core. */
 public final class PublicIpv6Policy {
@@ -58,25 +57,6 @@ public final class PublicIpv6Policy {
     }
 
     public static String detectAddress() {
-        String fallback = "";
-        try {
-            Enumeration<NetworkInterface> nics = NetworkInterface.getNetworkInterfaces();
-            while (nics != null && nics.hasMoreElements()) {
-                NetworkInterface nic = nics.nextElement();
-                if (!nic.isUp() || nic.isLoopback() || NetworkInterfaceClassifier.isIgnoredInterface(nic.getName())) continue;
-                String name = nic.getName();
-                if (name.startsWith("tun") || name.startsWith("tap") || name.startsWith("ppp")) continue;
-                Enumeration<InetAddress> addrs = nic.getInetAddresses();
-                while (addrs.hasMoreElements()) {
-                    InetAddress addr = addrs.nextElement();
-                    if (!isGlobal(addr)) continue;
-                    String host = addr.getHostAddress().split("%", 2)[0];
-                    if (NetworkInterfaceClassifier.isWlanInterface(name)
-                            || NetworkInterfaceClassifier.isEthernetOrUsbInterface(name)) return host;
-                    if (fallback.isEmpty()) fallback = host;
-                }
-            }
-        } catch (SocketException | SecurityException ignored) {}
-        return fallback;
+        return io.github.lengsukq.opaldesk.daemon.plugin.PluginCodeRuntime.ipv6Address();
     }
 }

@@ -1,4 +1,6 @@
-package io.github.lengsukq.opaldesk.daemon.stream.gamestream;
+package io.github.lengsukq.opaldesk.extensions.moonlight;
+
+import io.github.lengsukq.opaldesk.daemon.plugin.sdk.MoonlightControlPlane;
 
 import org.junit.BeforeClass;
 import org.junit.Test;

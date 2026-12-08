@@ -14,6 +14,7 @@ enum class DexSettingsCategory {
     INPUT_IME,
     WINDOWS,
     SYSTEM_DIAG,
+    PLUGINS,
 }
 
 enum class DexSettingsLayoutMode {
@@ -140,6 +141,16 @@ object DexSettingsCatalog {
             ),
             badgeColor = Color(0xFF30D158),
             glyph = ChromeGlyph.EXPOSE,
+        ),
+        DexSettingsCategoryMeta(
+            category = DexSettingsCategory.PLUGINS,
+            titleZh = "插件中心",
+            titleEn = "Plugins",
+            subtitleZh = "按需安装、更新与插件配置",
+            subtitleEn = "Install, update & configure extensions",
+            keywords = listOf("插件", "扩展", "moonlight", "ipv6", "ddns", "plugin", "extension"),
+            badgeColor = Color(0xFFAF52DE),
+            glyph = ChromeGlyph.APPS_GRID,
         ),
         DexSettingsCategoryMeta(
             category = DexSettingsCategory.SYSTEM_DIAG,

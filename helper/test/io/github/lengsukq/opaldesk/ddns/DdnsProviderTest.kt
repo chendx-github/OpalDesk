@@ -1,6 +1,8 @@
 package io.github.lengsukq.opaldesk.ddns
 
 import kotlinx.coroutines.runBlocking
+import io.github.lengsukq.opaldesk.extensions.ipv6.DdnsProviderImpl
+import io.github.lengsukq.opaldesk.extensions.ipv6.DdnsSignatures
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -23,7 +25,7 @@ class DdnsProviderTest {
     private class FakeTransport(vararg responses: String) : DdnsTransport {
         val requests = mutableListOf<DdnsHttpRequest>()
         private val queue = ArrayDeque(responses.toList())
-        override suspend fun execute(request: DdnsHttpRequest): String {
+        override fun execute(request: DdnsHttpRequest): String {
             requests += request
             return queue.removeFirst()
         }
@@ -84,7 +86,7 @@ class DdnsProviderTest {
 
     @Test fun cloudflareUpdatesOnlyContentAndRejectsOtherRecords() = runBlocking {
         val transport = FakeTransport(cfRecord(), cfRecord(value = addr))
-        DdnsApi(transport).update(config(DdnsProvider.CLOUDFLARE), ip)
+        DdnsApi(transport, DdnsProviderImpl()).update(config(DdnsProvider.CLOUDFLARE), ip)
         assertEquals(listOf("GET", "PATCH"), transport.requests.map { it.method })
         val body = JSONObject(transport.requests[1].body!!)
         assertEquals(1, body.length())
@@ -93,18 +95,18 @@ class DdnsProviderTest {
             cfRecord(name = "other.example.com") to DdnsError.RECORD_MISMATCH,
             cfRecord(proxy = true) to DdnsError.PROXIED)) {
             val fake = FakeTransport(response)
-            rejected(error) { DdnsApi(fake).update(config(DdnsProvider.CLOUDFLARE), ip) }
+            rejected(error) { DdnsApi(fake, DdnsProviderImpl()).update(config(DdnsProvider.CLOUDFLARE), ip) }
             assertEquals(1, fake.requests.size)
         }
         val unchanged = FakeTransport(cfRecord(value = ip))
-        DdnsApi(unchanged).update(config(DdnsProvider.CLOUDFLARE), addr)
+        DdnsApi(unchanged, DdnsProviderImpl()).update(config(DdnsProvider.CLOUDFLARE), addr)
         assertEquals(1, unchanged.requests.size)
     }
 
     @Test fun aliyunKeepsExistingTtlAndLine() = runBlocking {
         val existing = """{"RequestId":"req","RecordId":"123456","RR":"phone","DomainName":"example.com","Type":"AAAA","Status":"Enable","Locked":false,"TTL":600,"Line":"telecom","Value":"240e::1"}"""
         val fake = FakeTransport(existing, """{"RequestId":"req2","RecordId":"123456"}""")
-        DdnsApi(fake).update(config(DdnsProvider.ALIYUN), ip)
+        DdnsApi(fake, DdnsProviderImpl()).update(config(DdnsProvider.ALIYUN), ip)
         assertEquals(2, fake.requests.size)
         val form = parseForm(fake.requests.last().body!!)
         assertEquals("UpdateDomainRecord", form["Action"])
@@ -114,14 +116,14 @@ class DdnsProviderTest {
         assertEquals("600", form["TTL"])
         assertEquals(addr, form["Value"])
         val wrong = FakeTransport(existing.replace("AAAA", "A"))
-        rejected(DdnsError.RECORD_MISMATCH) { DdnsApi(wrong).update(config(DdnsProvider.ALIYUN), ip) }
+        rejected(DdnsError.RECORD_MISMATCH) { DdnsApi(wrong, DdnsProviderImpl()).update(config(DdnsProvider.ALIYUN), ip) }
         assertEquals(1, wrong.requests.size)
     }
 
     @Test fun dnspodKeepsTtlLineWeightAndChecksType() = runBlocking {
         val existing = """{"Response":{"RequestId":"req","RecordInfo":{"Id":123,"SubDomain":"phone","RecordType":"AAAA","Value":"240e::1","RecordLine":"默认","RecordLineId":"0","TTL":600,"Weight":10,"Enabled":1}}}"""
         val fake = FakeTransport(existing, """{"Response":{"RequestId":"req2","RecordId":123}}""")
-        DdnsApi(fake).update(config(DdnsProvider.DNSPOD), ip)
+        DdnsApi(fake, DdnsProviderImpl()).update(config(DdnsProvider.DNSPOD), ip)
         assertEquals("ModifyRecord", fake.requests.last().headers["X-TC-Action"])
         val body = JSONObject(fake.requests.last().body!!)
         assertEquals("AAAA", body.getString("RecordType"))
@@ -130,18 +132,18 @@ class DdnsProviderTest {
         assertEquals(10, body.getInt("Weight"))
         assertEquals(addr, body.getString("Value"))
         val wrong = FakeTransport(existing.replace("AAAA", "A"))
-        rejected(DdnsError.RECORD_MISMATCH) { DdnsApi(wrong).update(config(DdnsProvider.DNSPOD), ip) }
+        rejected(DdnsError.RECORD_MISMATCH) { DdnsApi(wrong, DdnsProviderImpl()).update(config(DdnsProvider.DNSPOD), ip) }
         assertEquals(1, wrong.requests.size)
     }
 
     @Test fun duckdnsNeverSendsIpv4OrClearParameters() = runBlocking {
         val fake = FakeTransport("OK\n\n$addr\nUPDATED\n")
-        DdnsApi(fake).update(config(DdnsProvider.DUCKDNS), ip)
+        DdnsApi(fake, DdnsProviderImpl()).update(config(DdnsProvider.DUCKDNS), ip)
         val req = fake.requests.single()
         val form = parseForm(req.url.substringAfter('?'))
         assertEquals(setOf("domains", "token", "ipv6", "verbose"), form.keys)
         assertEquals(addr, form["ipv6"])
         assertFalse(req.toString().contains(key))
-        rejected(DdnsError.API_REJECTED) { DdnsApi(FakeTransport("KO")).update(config(DdnsProvider.DUCKDNS), ip) }
+        rejected(DdnsError.API_REJECTED) { DdnsApi(FakeTransport("KO"), DdnsProviderImpl()).update(config(DdnsProvider.DUCKDNS), ip) }
     }
 }

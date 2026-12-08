@@ -116,30 +116,6 @@ internal fun InterconnectShareTab(
         )
         Spacer(Modifier.height(8.dp))
         ReversePairingScanButton(ctx)
-        Spacer(Modifier.height(8.dp))
-        OpalSwitchRow(
-            title = stringResource(R.string.interconnect_public_ipv6_title),
-            subtitle = stringResource(R.string.interconnect_public_ipv6_hint),
-            checked = remote.isPublicIpv6Enabled,
-            onCheckedChange = { enable ->
-                if (!status.connected || wifiBusy) return@OpalSwitchRow
-                onSetWifiBusy(true)
-                BridgeClient.setWifiStreamEnabledAsync(
-                    true, remote.wifiPort,
-                    if (enable) BridgeProtocol.TlsBindScope.PUBLIC_IPV6 else BridgeProtocol.TlsBindScope.ALL,
-                ) { onSetWifiBusy(false) }
-            },
-        )
-        if (remote.isPublicIpv6Enabled) {
-            if (remote.publicIpv6Address.isNotBlank()) {
-                CopyableInfoLine(ctx, stringResource(R.string.interconnect_public_ipv6_title), Ipv6PairingLink.formatEndpoint(remote.publicIpv6Address, remote.wifiPort))
-                PublicIpv6QrCard(remote)
-            } else {
-                OpalText(text = stringResource(R.string.interconnect_public_ipv6_unavailable), fontSize = 11.sp, color = OpalPalette.TextMuted)
-            }
-            Spacer(Modifier.height(8.dp))
-            DdnsSettingsCard(ctx, remote)
-        }
     }
 
     if (usbTetherEnabled && status.connected && !peerRole.isReceiving) {
@@ -153,7 +129,11 @@ internal fun InterconnectShareTab(
         )
     }
 
-    MoonlightSharingSection(status.connected, ctx.resources.configuration.locales[0].language == "zh")
+    if (navController != null) OpalButton(
+        label = stringResource(R.string.nav_header_plugins_title),
+        compact = true, filled = false, modifier = Modifier.fillMaxWidth(),
+        onClick = { navController.selectedTab = 4 },
+    )
 
     Spacer(Modifier.height(9.dp))
     TrustedPeersCollapsible(

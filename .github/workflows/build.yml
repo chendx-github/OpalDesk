@@ -154,10 +154,10 @@ jobs:
           OPALDESK_SENTRY_DSN: ${{ secrets.OPALDESK_SENTRY_DSN }}
           OPALDESK_SENTRY_TUNNEL_URL: ${{ secrets.OPALDESK_SENTRY_TUNNEL_URL }}
           OPALDESK_FEEDBACK_STATUS_URL: ${{ secrets.OPALDESK_FEEDBACK_STATUS_URL }}
+          ORG_GRADLE_PROJECT_officialPluginPublicKey: ${{ vars.OPALDESK_PLUGIN_PUBLIC_KEY }}
         run: |
           chmod +x ./gradlew
           GRADLE_ARGS=(
-            -PgameStreamNative=true
             :bridge:dexBridgeJar
             :bridge:test
             :bridge:testGameStreamEnetNative
@@ -166,6 +166,17 @@ jobs:
             --no-daemon
             --console=plain
           )
+          # Production releases must explicitly use the authenticated plugin channel.
+          if [ "${OPALDESK_REQUIRE_RELEASE_KEY:-0}" = "1" ]; then
+            if [ -z "${ORG_GRADLE_PROJECT_officialPluginPublicKey:-}" ]; then
+              echo "::error::Missing OPALDESK_PLUGIN_PUBLIC_KEY; official releases require signed plugins."
+              exit 1
+            fi
+            GRADLE_ARGS+=(-PofficialPluginMode=official)
+          else
+            unset ORG_GRADLE_PROJECT_officialPluginPublicKey
+            GRADLE_ARGS+=(-PgameStreamNative=true)
+          fi
           if [ "${OPALDESK_ALLOW_UNSIGNED_RELEASE:-0}" = "1" ]; then
             GRADLE_ARGS+=(-PallowUnsignedRelease=true)
           fi

@@ -20,13 +20,17 @@ final class PublicIpv6Invitation {
     }
 
     synchronized String current() {
+        return current(TTL_MS);
+    }
+
+    synchronized String current(long ttlMs) {
         if (code.isEmpty() || clock.getAsLong() >= expiresAt) {
             byte[] bytes = new byte[16];
             random.nextBytes(bytes);
             StringBuilder hex = new StringBuilder(32);
             for (byte value : bytes) hex.append(String.format(java.util.Locale.ROOT, "%02x", value & 0xff));
             code = hex.toString();
-            expiresAt = clock.getAsLong() + TTL_MS;
+            expiresAt = clock.getAsLong() + Math.min(TTL_MS, Math.max(1000L, ttlMs));
         }
         return code;
     }

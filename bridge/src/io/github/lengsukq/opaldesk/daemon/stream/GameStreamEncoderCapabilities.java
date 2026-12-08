@@ -7,7 +7,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /** Advertise only SDR surface hardware encoder modes reported by this device. */
-final class GameStreamEncoderCapabilities {
+public final class GameStreamEncoderCapabilities {
     private final List<MediaCodecInfo.VideoCapabilities> avc=new ArrayList<>();
     private final List<MediaCodecInfo.VideoCapabilities> hevc=new ArrayList<>();
     private int maxW=1920,maxH=1080,maxFps=60,maxHevcPixels;
@@ -47,10 +47,10 @@ final class GameStreamEncoderCapabilities {
         return false;
     }
     boolean available(){return supports(avc,1280,720,30)||supports(avc,1920,1080,30);}
-    boolean supports(GameStreamStreamConfig config){
+    public boolean supports(GameStreamStreamConfig config){
         return supports(config.codec==0?avc:hevc,config.width,config.height,config.fps);
     }
-    GameStreamStreamConfig.Limits limits(){
+    public GameStreamStreamConfig.Limits limits(){
         return new GameStreamStreamConfig.Limits(maxW,maxH,maxFps,80_000,maxHevcPixels>0);
     }
     int codecSupport(){return 1|(maxHevcPixels>0?0x100:0);}

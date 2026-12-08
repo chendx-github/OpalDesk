@@ -76,6 +76,10 @@
     <string name="nav_tab_display">Display</string>
     <string name="nav_tab_settings">Settings</string>
     <string name="nav_tab_logs">Logs</string>
+    <string name="nav_tab_plugins">Plugins</string>
+    <string name="ddns_error_plugin_unavailable">IPv6 plugin unavailable. Reinstall or repair the plugin.</string>
+    <string name="nav_header_plugins_title">Plugins</string>
+    <string name="nav_header_plugins_subtitle">Manage optional extensions and their settings</string>
     <string name="nav_header_workstation_subtitle">Multi-Window Compositor Workstation</string>
     <string name="nav_header_display_title">Display &amp; Peripherals</string>
     <string name="nav_header_display_subtitle">Appearance, quality &amp; external devices</string>

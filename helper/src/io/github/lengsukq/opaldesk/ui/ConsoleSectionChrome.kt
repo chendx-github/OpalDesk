@@ -93,6 +93,7 @@ object ConsoleSectionKeys {
     // Tab 3: 诊断日志
     const val DIAGNOSTICS_LOGS = "tab3_diagnostics_logs"
     const val FEEDBACK_TRACKING = "tab3_feedback_tracking"
+    const val PLUGINS = "tab4_plugins"
 
     val ALL_KEYS: Set<String> = setOf(
         HERO,
@@ -118,6 +119,7 @@ object ConsoleSectionKeys {
         ENGINE_LOWLEVEL,
         DIAGNOSTICS_LOGS,
         FEEDBACK_TRACKING,
+        PLUGINS,
     )
 }
 
@@ -131,7 +133,7 @@ class ConsoleNavigationController(
     initialTab: Int = 0,
     private val scope: CoroutineScope,
 ) {
-    var selectedTab by mutableIntStateOf(initialTab.coerceIn(0, 3))
+    var selectedTab by mutableIntStateOf(initialTab.coerceIn(0, 4))
 
     var expandedSections by mutableStateOf<Set<String>>(emptySet())
         private set
@@ -184,7 +186,7 @@ class ConsoleNavigationController(
      * border pulse highlight.
      */
     fun jumpToSection(tabIndex: Int, sectionKey: String) {
-        val targetTab = tabIndex.coerceIn(0, 3)
+        val targetTab = tabIndex.coerceIn(0, 4)
         selectedTab = targetTab
         setExpanded(sectionKey, true)
         activeJumpJob?.cancel()

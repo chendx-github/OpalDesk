@@ -554,6 +554,10 @@ private fun DexSettingsCategoryContent(
             onDismiss = onDismiss,
         )
         DexSettingsCategory.THEME -> DexThemeCenter(isZh, uiState, onPickCustomWallpaper)
+        DexSettingsCategory.PLUGINS -> {
+            val status by bridge.statusFlow.collectAsState()
+            io.github.lengsukq.opaldesk.ui.OfficialPluginsSection(status.connected, isZh)
+        }
         DexSettingsCategory.DOCK -> DexDockSettingsSection(isZh = isZh)
         DexSettingsCategory.DISPLAY_CAST -> DexDisplayCastSettingsSection(
             bridge = bridge,
@@ -735,7 +739,7 @@ private fun settingsNavigationGroups(categories: List<DexSettingsCategory>, isZh
     listOf(
         (if (isZh) "个性化" else "Personalization") to listOf(DexSettingsCategory.APPEARANCE, DexSettingsCategory.THEME, DexSettingsCategory.DOCK),
         (if (isZh) "工作空间" else "Workspace") to listOf(DexSettingsCategory.WINDOWS, DexSettingsCategory.DISPLAY_CAST, DexSettingsCategory.INPUT_IME, DexSettingsCategory.AUDIO),
-        (if (isZh) "系统" else "System") to listOf(DexSettingsCategory.SYSTEM_DIAG),
+        (if (isZh) "系统" else "System") to listOf(DexSettingsCategory.PLUGINS, DexSettingsCategory.SYSTEM_DIAG),
     ).map { (heading, entries) -> heading to entries.filter { it in categories } }.filter { it.second.isNotEmpty() }
 
 @Composable

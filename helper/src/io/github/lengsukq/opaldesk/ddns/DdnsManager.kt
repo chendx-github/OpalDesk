@@ -7,6 +7,7 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.SystemClock
 import io.github.lengsukq.opaldesk.BridgeClient
+import io.github.lengsukq.opaldesk.plugins.OfficialPluginUpdateChecker
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -65,6 +66,8 @@ internal object DdnsManager {
                 config.value = stored
                 _settings.value = stored?.publicSettings() ?: DdnsSettings()
                 _status.value = DdnsStatus(if (stored?.enabled == true) DdnsPhase.PAUSED else DdnsPhase.DISABLED)
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Exception) {
                 _status.value = DdnsStatus(DdnsPhase.ERROR, error = DdnsError.STORAGE)
             }
@@ -77,18 +80,28 @@ internal object DdnsManager {
         val app = context.applicationContext
         attached = true
         worker = scope.launch {
-            initialize(app)
-            combine(config, BridgeClient.remoteStatusFlow.map { it.isPublicIpv6Enabled }.distinctUntilChanged(),
-                BridgeClient.statusFlow.map { it.connected }.distinctUntilChanged()) { c, ipv6, daemon ->
-                Triple(c, ipv6, daemon)
-            }.collectLatest { (c, ipv6, daemon) ->
-                if (c == null || !c.enabled || !ipv6 || !daemon) {
+            // Observe only activation while absent/disabled. No credential reads,
+            // provider objects, network callbacks or DDNS timers until eligible.
+            combine(BridgeClient.remoteStatusFlow.map { it.publicIpv6PluginAvailable && it.isPublicIpv6Enabled }.distinctUntilChanged(),
+                BridgeClient.statusFlow.map { it.connected }.distinctUntilChanged(),
+                OfficialPluginUpdateChecker.activeOperation.map { it != "ipv6" }.distinctUntilChanged()) { ipv6, daemon, idle ->
+                ipv6 && daemon && idle
+            }.distinctUntilChanged().collectLatest { active ->
+                if (!active) {
+                    force.set(false)
+                    val c = config.value
                     if (c != null || _status.value.error != DdnsError.STORAGE) {
                         _status.value = DdnsStatus(if (c?.enabled == true) DdnsPhase.PAUSED else DdnsPhase.DISABLED)
                     }
                     return@collectLatest
                 }
-                runLoop(app, c)
+                initialize(app)
+                config.collectLatest { c ->
+                    if (c != null && eligible(c)) runLoop(app, c)
+                    else if (_status.value.error != DdnsError.STORAGE) {
+                        _status.value = DdnsStatus(if (c?.enabled == true) DdnsPhase.PAUSED else DdnsPhase.DISABLED)
+                    }
+                }
             }
         }
     }
@@ -101,8 +114,9 @@ internal object DdnsManager {
         if (config.value?.enabled == true) _status.value = DdnsStatus(DdnsPhase.PAUSED)
     }
 
-    private fun eligible(c: DdnsConfig) = config.value == c && DdnsUpdatePolicy.active(
-        c.enabled, BridgeClient.remoteStatusFlow.value.isPublicIpv6Enabled,
+    private fun eligible(c: DdnsConfig) = config.value == c &&
+        OfficialPluginUpdateChecker.activeOperation.value != "ipv6" && DdnsUpdatePolicy.active(
+        c.enabled, BridgeClient.remoteStatusFlow.value.let { it.publicIpv6PluginAvailable && it.isPublicIpv6Enabled },
         BridgeClient.statusFlow.value.connected, attached,
     )
 
@@ -111,7 +125,7 @@ internal object DdnsManager {
         initialize(context)
         return withContext(Dispatchers.IO) {
             storeLock.withLock {
-                if (!BridgeClient.remoteStatusFlow.value.isPublicIpv6Enabled || !BridgeClient.statusFlow.value.connected) return@withLock DdnsError.INACTIVE
+                if (!BridgeClient.remoteStatusFlow.value.let { it.publicIpv6PluginAvailable && it.isPublicIpv6Enabled } || !BridgeClient.statusFlow.value.connected) return@withLock DdnsError.INACTIVE
                 try {
                     val old = config.value?.takeIf { it.provider == provider }
                     val normalized = DdnsValidation.validate(DdnsConfig(provider, hostname, zone, recordId,
@@ -133,7 +147,7 @@ internal object DdnsManager {
     suspend fun setEnabled(context: Context, enabled: Boolean): DdnsError? = withContext(Dispatchers.IO) {
         storeLock.withLock {
             val old = config.value ?: return@withLock DdnsError.INVALID_CONFIG
-            if (enabled && (!BridgeClient.remoteStatusFlow.value.isPublicIpv6Enabled || !BridgeClient.statusFlow.value.connected)) return@withLock DdnsError.INACTIVE
+            if (enabled && (!BridgeClient.remoteStatusFlow.value.let { it.publicIpv6PluginAvailable && it.isPublicIpv6Enabled } || !BridgeClient.statusFlow.value.connected)) return@withLock DdnsError.INACTIVE
             try {
                 val new = old.copy(enabled = enabled)
                 // Suspend outgoing requests immediately when turning off, even if disk persistence fails.
@@ -176,7 +190,7 @@ internal object DdnsManager {
         var failures = 0
         var retryAt = 0L
         val loopJob = currentCoroutineContext()[Job]
-        val api = DdnsApi(HttpsDdnsTransport { loopJob?.isActive == true && eligible(c) })
+        var loaded: DdnsPluginRuntime.Loaded? = null
         _status.value = DdnsStatus(DdnsPhase.WAITING)
         try {
             while (currentCoroutineContext().isActive && eligible(c)) {
@@ -194,7 +208,17 @@ internal object DdnsManager {
                         lastAttempt = address
                         _status.value = _status.value.copy(phase = DdnsPhase.UPDATING, error = null)
                         try {
-                            api.update(c, address)
+                            val version = withContext(Dispatchers.IO) { DdnsPluginRuntime.currentVersion() }
+                            if (version < 0) throw DdnsFailure(DdnsError.PLUGIN_UNAVAILABLE)
+                            val entry = loaded?.takeIf { it.version == version } ?: withContext(Dispatchers.IO) {
+                                DdnsPluginRuntime.load(version)
+                            }.also { loaded = it }
+                            val transport = HttpsDdnsTransport { loopJob?.isActive == true && eligible(c) }
+                            DdnsApi(DdnsTransport { request ->
+                                if (!eligible(c) || DdnsPluginRuntime.currentVersion() != entry.version)
+                                    throw DdnsFailure(DdnsError.PLUGIN_UNAVAILABLE)
+                                transport.execute(request)
+                            }, entry.provider).update(c, address)
                             currentCoroutineContext().ensureActive()
                             if (!eligible(c)) break
                             lastSuccessful = address
@@ -204,6 +228,7 @@ internal object DdnsManager {
                         } catch (e: CancellationException) { throw e }
                         catch (e: Exception) {
                             if (!eligible(c)) break
+                            if ((e as? DdnsFailure)?.kind == DdnsError.PLUGIN_UNAVAILABLE) loaded = null
                             failures++
                             retryAt = SystemClock.elapsedRealtime() + DdnsUpdatePolicy.retryMs(failures)
                             _status.value = _status.value.copy(phase = DdnsPhase.ERROR, error = (e as? DdnsFailure)?.kind ?: DdnsError.NETWORK)
@@ -226,7 +251,7 @@ internal object DdnsManager {
     /** Use the daemon's advertised address only if it is still assigned to a physical network. */
     private fun currentAddress(cm: ConnectivityManager?): String? {
         val remote = BridgeClient.freshRemoteStatusForDdns()
-        if (!remote.isPublicIpv6Enabled) return null
+        if (!remote.publicIpv6PluginAvailable || !remote.isPublicIpv6Enabled) return null
         val literal = DdnsValidation.normalizeIpv6(remote.publicIpv6Address) ?: return null
         val ip = InetAddress.getByName(literal)
         val nic = NetworkInterface.getByInetAddress(ip) ?: return null

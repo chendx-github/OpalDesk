@@ -80,6 +80,7 @@ data class RemoteStreamStatus(
     val publicIpv6Invite: String = "",
     val moonlightEnabled: Boolean = false,
     val moonlightActive: Boolean = false,
+    val publicIpv6PluginAvailable: Boolean = true,
 ) {
     val blocksPeerReceiving: Boolean
         get() = connected || moonlightEnabled || moonlightActive

@@ -1,6 +1,9 @@
-package io.github.lengsukq.opaldesk.daemon.stream.gamestream;
+package io.github.lengsukq.opaldesk.extensions.moonlight;
+
+import io.github.lengsukq.opaldesk.daemon.stream.gamestream.*;
 
 import io.github.jaredmdobson.concentus.OpusDecoder;
+import io.github.lengsukq.opaldesk.extensions.moonlight.MoonlightExtensionImpl;
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
 import java.net.Inet4Address;
@@ -26,7 +29,7 @@ public class GameStreamAudioSenderTest {
         AtomicReference<String> error = new AtomicReference<>();
         try (var channel = new GameStreamUdpChannel(loop, 0, loop, token);
              var client = new DatagramSocket(0, loop);
-             var sender = new GameStreamAudioSender(channel, key, 100, 5, 256000, ready::countDown, error::set)) {
+             var sender = new GameStreamAudioSender(channel, key, 100, 5, 256000, ready::countDown, error::set, new MoonlightExtensionImpl()::createJavaOpus)) {
             client.setSoTimeout(3000);
             sender.start();
             byte[] ping = ByteBuffer.allocate(20).put(token.getBytes(StandardCharsets.US_ASCII)).putInt(1).array();
@@ -56,7 +59,7 @@ public class GameStreamAudioSenderTest {
         AtomicReference<String> error=new AtomicReference<>();
         try(var channel=new GameStreamUdpChannel(loop,0,loop,token);
             var client=new DatagramSocket(0,loop);
-            var sender=new GameStreamAudioSender(channel,new byte[16],100,5,128000,ready::countDown,error::set)){
+            var sender=new GameStreamAudioSender(channel,new byte[16],100,5,128000,ready::countDown,error::set,new MoonlightExtensionImpl()::createJavaOpus)){
             client.setSoTimeout(3000);
             sender.start();
             byte[] ping=ByteBuffer.allocate(20).put(token.getBytes(StandardCharsets.US_ASCII)).putInt(1).array();
@@ -106,7 +109,7 @@ public class GameStreamAudioSenderTest {
         AtomicReference<String> error = new AtomicReference<>();
         try (var channel = new GameStreamUdpChannel(loop,0,loop,token);
              var client = new DatagramSocket(0,loop);
-             var sender = new GameStreamAudioSender(channel,new byte[16],100,5,128000,ready::countDown,error::set)) {
+             var sender = new GameStreamAudioSender(channel,new byte[16],100,5,128000,ready::countDown,error::set,new MoonlightExtensionImpl()::createJavaOpus)) {
             sender.start();
             byte[] ping=ByteBuffer.allocate(20).put(token.getBytes(StandardCharsets.US_ASCII)).putInt(1).array();
             client.send(new DatagramPacket(ping,ping.length,loop,channel.port()));

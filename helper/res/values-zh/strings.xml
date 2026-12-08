@@ -76,6 +76,10 @@
     <string name="nav_tab_display">显示</string>
     <string name="nav_tab_settings">设置</string>
     <string name="nav_tab_logs">日志</string>
+    <string name="nav_tab_plugins">插件</string>
+    <string name="ddns_error_plugin_unavailable">IPv6 插件不可用，请重新安装或修复插件。</string>
+    <string name="nav_header_plugins_title">插件中心</string>
+    <string name="nav_header_plugins_subtitle">按需扩展功能，管理版本与配置</string>
     <string name="nav_header_workstation_subtitle">多窗合成工作站</string>
     <string name="nav_header_display_title">显示与外设</string>
     <string name="nav_header_display_subtitle">外观、画质与外接设备</string>

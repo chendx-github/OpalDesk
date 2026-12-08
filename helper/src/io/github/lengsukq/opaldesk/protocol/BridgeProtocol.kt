@@ -101,6 +101,13 @@ object BridgeProtocol {
         const val GET_BETA_PERIPHERAL_STATE = 84
         const val GET_GAMESTREAM_STATE = 85
         const val GAMESTREAM_COMMAND = 86
+        const val OFFICIAL_PLUGIN_STATE = 87
+        const val OFFICIAL_PLUGIN_INSTALL = 88
+        const val OFFICIAL_PLUGIN_UNINSTALL = 89
+        const val OFFICIAL_PLUGIN_VERIFY_MANIFEST = 90
+        const val OFFICIAL_PLUGIN_SETTINGS = 91
+        const val OFFICIAL_PLUGIN_SETTING_CHANGE = 92
+        const val OFFICIAL_PLUGIN_EXPORT_IPV6 = 95
         const val LAUNCH_EXTERNAL_DESKTOP = 45
         const val SET_DEX_IME_CONFIG = 46
         const val SET_DEX_IME_SESSION_ACTIVE = 47

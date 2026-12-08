@@ -1,20 +1,12 @@
 package io.github.lengsukq.opaldesk.daemon.stream;
 
-import android.content.Context;
-import android.net.ConnectivityManager;
-import android.net.Network;
-import android.net.NetworkCapabilities;
-import android.net.nsd.NsdManager;
-import android.net.nsd.NsdServiceInfo;
-import android.os.Build;
-import io.github.lengsukq.opaldesk.daemon.stream.gamestream.GameStreamControlApi;
 import java.net.Inet4Address;
 import java.net.NetworkInterface;
 import java.net.InterfaceAddress;
 import java.util.Enumeration;
 
 /** LAN-only discovery; failure leaves explicit IP connection available. */
-final class GameStreamLanDiscovery implements AutoCloseable {
+final class GameStreamLanDiscovery {
     static final class Endpoint {
         final Inet4Address address;
         final int prefix;
@@ -54,63 +46,4 @@ final class GameStreamLanDiscovery implements AutoCloseable {
         return false;
     }
 
-    private final Context context;
-    private final Inet4Address address;
-    private NsdManager manager;
-    private NsdManager.RegistrationListener listener;
-    private volatile boolean registered;
-    private volatile boolean closed;
-    private long retryAfterMs;
-
-    GameStreamLanDiscovery(Context context,Inet4Address address){this.context=context;this.address=address;}
-    boolean isRegistered(){return registered&&!closed;}
-
-    synchronized void start(){
-        if(closed||listener!=null||android.os.SystemClock.elapsedRealtime()<retryAfterMs)return;
-        retryAfterMs=android.os.SystemClock.elapsedRealtime()+15_000L;
-        try{
-            // Restrict discovery to the same Wi-Fi/Ethernet network as the listening socket.
-            ConnectivityManager cm=context.getSystemService(ConnectivityManager.class);
-            Network selected=null;
-            if(cm!=null)for(Network n:cm.getAllNetworks()){
-                var caps=cm.getNetworkCapabilities(n);
-                var link=cm.getLinkProperties(n);
-                if(caps==null||link==null||caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
-                        ||(!caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)&&!caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)))continue;
-                for(var a:link.getLinkAddresses())if(address.equals(a.getAddress()))selected=n;
-                if(selected!=null)break;
-            }
-            if(selected==null||Build.VERSION.SDK_INT<33)return;
-            manager=context.getSystemService(NsdManager.class);
-            if(manager==null)return;
-            NsdServiceInfo info=new NsdServiceInfo();
-            info.setServiceName("OpalDesk-"+Build.MODEL);
-            info.setServiceType("_nvstream._tcp.");
-            info.setPort(GameStreamControlApi.HTTP_PORT);
-            info.setNetwork(selected);
-            listener=new NsdManager.RegistrationListener(){
-                public void onServiceRegistered(NsdServiceInfo service){registered=!closed;}
-                public void onRegistrationFailed(NsdServiceInfo service,int error){
-                    synchronized(GameStreamLanDiscovery.this){
-                        if(listener!=this)return;
-                        registered=false;listener=null;
-                    }
-                }
-                public void onServiceUnregistered(NsdServiceInfo service){registered=false;}
-                public void onUnregistrationFailed(NsdServiceInfo service,int error){registered=false;}
-            };
-            manager.registerService(info,NsdManager.PROTOCOL_DNS_SD,listener);
-        }catch(RuntimeException failure){
-            registered=false;
-            listener=null;
-            System.err.println("OPALDESK_GAMESTREAM_NSD_UNAVAILABLE "+failure.getClass().getSimpleName());
-        }
-    }
-
-    @Override public synchronized void close(){
-        if(closed)return;
-        closed=true;registered=false;
-        if(manager!=null&&listener!=null)try{manager.unregisterService(listener);}catch(RuntimeException ignored){}
-        listener=null;manager=null;
-    }
 }

@@ -78,6 +78,7 @@ private val CONSOLE_NAV_ITEMS = listOf(
     ConsoleNavItem(1, R.string.nav_tab_display),
     ConsoleNavItem(2, R.string.nav_tab_settings),
     ConsoleNavItem(3, R.string.nav_tab_logs),
+    ConsoleNavItem(4, R.string.nav_tab_plugins),
 )
 
 /**
@@ -101,6 +102,7 @@ fun OpalConsoleHeader(
         0 -> stringResource(R.string.app_name) to stringResource(R.string.nav_header_workstation_subtitle)
         1 -> stringResource(R.string.nav_header_display_title) to stringResource(R.string.nav_header_display_subtitle)
         2 -> stringResource(R.string.nav_header_settings_title) to stringResource(R.string.nav_header_settings_subtitle)
+        4 -> stringResource(R.string.nav_header_plugins_title) to stringResource(R.string.nav_header_plugins_subtitle)
         else -> stringResource(R.string.nav_header_logs_title) to stringResource(R.string.nav_header_logs_subtitle)
     }
     val isDark = OpalPalette.isDark
@@ -460,6 +462,15 @@ private fun ConsoleNavIcon(
                     }
                     drawCircle(tint, r, Offset(tx, y), style = stroke)
                 }
+            }
+            4 -> {
+                val cell = w * 0.32f
+                val r = CornerRadius(w * 0.08f)
+                listOf(Offset(w*.12f,h*.12f), Offset(w*.56f,h*.12f), Offset(w*.12f,h*.56f)).forEach { at ->
+                    drawRoundRect(tint, at, Size(cell, cell), r, style = stroke)
+                }
+                drawLine(tint, Offset(w*.56f,h*.72f), Offset(w*.88f,h*.72f), stroke.width)
+                drawLine(tint, Offset(w*.72f,h*.56f), Offset(w*.72f,h*.88f), stroke.width)
             }
             else -> {
                 // Diagnostic log / terminal document icon

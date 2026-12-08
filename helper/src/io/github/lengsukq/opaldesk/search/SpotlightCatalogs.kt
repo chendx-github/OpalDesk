@@ -494,6 +494,17 @@ object ConsoleSearchCatalog {
             tabIndex = 3,
             sectionKey = ConsoleSectionKeys.FEEDBACK_TRACKING,
         ),
+        SpotlightItem(
+            id = "section_${ConsoleSectionKeys.PLUGINS}",
+            category = SpotlightCategory.CONSOLE_SECTION,
+            title = "插件中心",
+            subtitle = "安装、更新、卸载插件及 Moonlight、IPv6、DDNS 设置",
+            badge = "插件",
+            keywords = listOf("plugin", "plugins", "moonlight", "ipv6", "ddns", "插件", "远程控制", "扩展", "串流"),
+            pinyinInitials = "cjzx,cj,kz",
+            tabIndex = 4,
+            sectionKey = ConsoleSectionKeys.PLUGINS,
+        ),
     )
 }
 

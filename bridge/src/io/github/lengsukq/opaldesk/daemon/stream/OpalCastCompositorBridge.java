@@ -718,6 +718,16 @@ public final class OpalCastCompositorBridge implements RemoteStreamServer.Sessio
         return wifiCoordinator.configureWifi(enable, port, bindScope);
     }
 
+    public void installPublicIpv6Plugin(java.io.InputStream source) throws java.io.IOException, java.security.GeneralSecurityException {
+        server.installPublicIpv6Plugin(source);
+        notifyRemoteStateChanged();
+    }
+
+    public void uninstallPublicIpv6Plugin() throws java.io.IOException, java.security.GeneralSecurityException {
+        server.uninstallPublicIpv6Plugin();
+        notifyRemoteStateChanged();
+    }
+
     public void disconnectActiveClient() {
         gameStreamHost.disconnect();
         server.disconnectActiveClient("user_requested");

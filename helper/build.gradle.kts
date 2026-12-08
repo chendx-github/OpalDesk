@@ -45,6 +45,10 @@ val resolvedFeedbackStatusUrl = resolveBuildSecret(
     "FEEDBACK_STATUS_URL",
 )
 
+val officialPluginBuild = providers.gradleProperty("officialPluginMode").orNull == "official"
+val officialPluginKey = providers.gradleProperty("officialPluginPublicKey").orElse("").get().trim()
+require(officialPluginBuild == officialPluginKey.isNotEmpty()) { "Plugin trust key and build mode must agree" }
+
 @Suppress("UnstableApiUsage")
 android {
     namespace = "io.github.lengsukq.opaldesk"
@@ -62,6 +66,7 @@ android {
         versionCode = 10036
         versionName = "1.0.36"
         providers.gradleProperty("gameStreamPreviewVersion").orNull?.let { versionName = it }
+        buildConfigField("String", "OFFICIAL_PLUGIN_PUBLIC_KEY", escapeBuildConfigString(officialPluginKey))
         buildConfigField("String", "SENTRY_DSN", escapeBuildConfigString(resolvedSentryDsn))
         buildConfigField("String", "SENTRY_TUNNEL_URL", escapeBuildConfigString(resolvedSentryTunnelUrl))
         buildConfigField("String", "FEEDBACK_STATUS_URL", escapeBuildConfigString(resolvedFeedbackStatusUrl))
@@ -77,6 +82,8 @@ android {
             java.directories.add("src")
             java.directories.add("../shared/input/src")
             java.directories.add("../shared/network/src")
+            java.directories.add("../shared/plugins/src")
+            if (!officialPluginBuild) java.directories.add("../plugins/ipv6/helper/src")
             kotlin.directories.clear()
             kotlin.directories.add("src")
             res.directories.clear()
@@ -89,6 +96,7 @@ android {
         named("test") {
             java.directories.clear()
             java.directories.add("test")
+            if (officialPluginBuild) java.directories.add("../plugins/ipv6/helper/src")
             kotlin.directories.clear()
             kotlin.directories.add("test")
         }

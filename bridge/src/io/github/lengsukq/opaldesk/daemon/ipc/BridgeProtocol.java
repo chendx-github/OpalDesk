@@ -111,6 +111,13 @@ public final class BridgeProtocol {
     public static final int TX_GET_BETA_PERIPHERAL_STATE = 84;
     public static final int TX_GET_GAMESTREAM_STATE = 85;
     public static final int TX_GAMESTREAM_COMMAND = 86;
+    public static final int TX_OFFICIAL_PLUGIN_STATE = 87;
+    public static final int TX_OFFICIAL_PLUGIN_INSTALL = 88;
+    public static final int TX_OFFICIAL_PLUGIN_UNINSTALL = 89;
+    public static final int TX_OFFICIAL_PLUGIN_VERIFY_MANIFEST = 90;
+    public static final int TX_OFFICIAL_PLUGIN_SETTINGS = 91;
+    public static final int TX_OFFICIAL_PLUGIN_SETTING_CHANGE = 92;
+    public static final int TX_OFFICIAL_PLUGIN_EXPORT_IPV6 = 95;
     public static final int TX_LAUNCH_EXTERNAL_DESKTOP = 45;
     public static final int TX_SET_DEX_IME_CONFIG = 46;
     public static final int TX_SET_DEX_IME_SESSION_ACTIVE = 47;

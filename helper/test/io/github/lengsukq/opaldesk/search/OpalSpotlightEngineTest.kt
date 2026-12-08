@@ -179,7 +179,7 @@ class OpalSpotlightEngineTest {
         consoleSections.forEach { section ->
             val tab = section.tabIndex
             val key = section.sectionKey
-            assertTrue("Invalid tabIndex $tab for ${section.id}", tab != null && tab in 0..3)
+            assertTrue("Invalid tabIndex $tab for ${section.id}", tab != null && tab in 0..4)
             assertTrue("Missing sectionKey for ${section.id}", !key.isNullOrBlank())
             assertTrue("Unknown sectionKey $key", key in ConsoleSectionKeys.ALL_KEYS)
             assertTrue("Duplicate sectionKey $key", coveredKeys.add(key!!))
@@ -189,6 +189,7 @@ class OpalSpotlightEngineTest {
             ConsoleSectionKeys.ALL_KEYS,
             coveredKeys,
         )
+        assertEquals(4, consoleSections.single { it.sectionKey == ConsoleSectionKeys.PLUGINS }.tabIndex)
 
         val dexItems = DexCommandCatalog.buildItems(DexSpotlightState(openWindowCount = 3, hasFocusedWindow = true))
         assertTrue("DeX command catalog should have at least 20 items", dexItems.size >= 20)

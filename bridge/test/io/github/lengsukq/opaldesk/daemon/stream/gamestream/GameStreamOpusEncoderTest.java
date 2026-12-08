@@ -1,6 +1,9 @@
-package io.github.lengsukq.opaldesk.daemon.stream.gamestream;
+package io.github.lengsukq.opaldesk.extensions.moonlight;
+
+import io.github.lengsukq.opaldesk.daemon.stream.gamestream.*;
 
 import io.github.jaredmdobson.concentus.OpusDecoder;
+import io.github.lengsukq.opaldesk.extensions.moonlight.MoonlightExtensionImpl;
 import org.junit.Test;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -9,7 +12,7 @@ import static org.junit.Assert.*;
 public class GameStreamOpusEncoderTest {
     @Test public void realStereoOpusRoundTripForBothDurations() throws Exception {
         for (int ms : new int[]{5,10}) {
-            var encoder = new GameStreamOpusEncoder(ms, 256000);
+            var encoder = new GameStreamOpusEncoder(ms, 256000, false, new MoonlightExtensionImpl()::createJavaOpus);
             var decoder = new OpusDecoder(48000, 2);
             int samples = ms * 48;
             short[] pcm = new short[samples * 2];

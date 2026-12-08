@@ -114,6 +114,12 @@ public final class RemoteStreamServer {
     public String getActiveBindHost() { return tlsAcceptor.getActiveBindHost(); }
     public String getCertFingerprint() { return tlsAcceptor.getCertFingerprint(); }
     public String getPublicIpv6Invite() { return tlsAcceptor.publicInvite(); }
+    public long installPublicIpv6Plugin(java.io.InputStream source) throws java.io.IOException, java.security.GeneralSecurityException {
+        return tlsAcceptor.installPublicIpv6Plugin(source);
+    }
+    public void uninstallPublicIpv6Plugin() throws java.io.IOException, java.security.GeneralSecurityException {
+        tlsAcceptor.uninstallPublicIpv6Plugin();
+    }
     public PairingApprovalCoordinator getPairingCoordinator() { return pairingCoordinator; }
     public void setPairingChangeListener(PairingApprovalCoordinator.ChangeListener listener) { pairingCoordinator.setChangeListener(listener); }
     public int getTrustedCount() { return trustStore.getTrustedCount(); }

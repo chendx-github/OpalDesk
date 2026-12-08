@@ -1,7 +1,7 @@
 package io.github.lengsukq.opaldesk.daemon.stream.gamestream;
 
 /** Systematic GF(256) Cauchy parity, matching the GameStream video erasure-code matrix. */
-final class GameStreamVideoFec {
+public final class GameStreamVideoFec {
     private static final byte[][] MUL = new byte[256][256];
     private static final int[] INV = new int[256];
     static {
@@ -21,9 +21,9 @@ final class GameStreamVideoFec {
     }
     private GameStreamVideoFec() {}
     private static volatile boolean nativeReady;
-    static void enableNative() { nativeReady = true; }
+    public static void enableNative() { nativeReady = true; }
     /** Audio uses the fixed GameStream 4+2 matrix, not the video Cauchy matrix. */
-    static byte[][] encodeAudio(byte[][] data) {
+    public static byte[][] encodeAudio(byte[][] data) {
         if (data.length != 4) throw new IllegalArgumentException("Four audio shards required");
         int[][] matrix = {{0x77,0x40,0x38,0x0e}, {0xc7,0xa7,0x0d,0x6c}};
         int length = data[0].length;
@@ -37,7 +37,7 @@ final class GameStreamVideoFec {
         }
         return out;
     }
-    static byte[][] encode(byte[][] data, int parityCount) {
+    public static byte[][] encode(byte[][] data, int parityCount) {
         if (parityCount > 0 && nativeReady) {
             byte[][] parity = new byte[parityCount][data[0].length];
             if (encodeNative(data, parity, data[0].length)) return parity;
@@ -45,9 +45,9 @@ final class GameStreamVideoFec {
         }
         return encodeJava(data, parityCount);
     }
-    static native boolean encodeNative(byte[][] data, byte[][] parity, int size);
-    static native boolean verifyRecoveryNative(byte[][] data, byte[][] parity);
-    static byte[][] encodeJava(byte[][] data, int parityCount) {
+    public static native boolean encodeNative(byte[][] data, byte[][] parity, int size);
+    public static native boolean verifyRecoveryNative(byte[][] data, byte[][] parity);
+    public static byte[][] encodeJava(byte[][] data, int parityCount) {
         if (data.length == 0 || parityCount < 0 || data.length + parityCount > 255) {
             throw new IllegalArgumentException("Invalid FEC shard count");
         }

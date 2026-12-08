@@ -163,10 +163,10 @@ internal fun OpalConsoleScreen(
     LaunchedEffect(pendingFocusPulse) {
         if (pendingFocusPulse > 0) {
             onDisarmAutoEnterDex()
-            val targetTab = if (pendingFocusTab in 0..3) pendingFocusTab else navController.selectedTab
+            val targetTab = if (pendingFocusTab in 0..4) pendingFocusTab else navController.selectedTab
             if (!pendingFocusSectionKey.isNullOrBlank()) {
                 navController.jumpToSection(targetTab, pendingFocusSectionKey)
-            } else if (pendingFocusTab in 0..3) {
+            } else if (pendingFocusTab in 0..4) {
                 navController.selectedTab = pendingFocusTab
             }
         }
@@ -341,6 +341,10 @@ internal fun OpalConsoleScreen(
                                 showFaqModal = true
                             },
                             onStopEngine = onStopEngine,
+                            navController = navController,
+                        )
+                        4 -> io.github.lengsukq.opaldesk.ui.OfficialPluginsSection(
+                            status.connected, ctx.resources.configuration.locales[0].language == "zh",
                             navController = navController,
                         )
                         else -> ConsoleLogsTab(

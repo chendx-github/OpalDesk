@@ -611,7 +611,6 @@ internal fun DexDisplayCastSettingsSection(bridge: BridgeClient, isZh: Boolean) 
             onSelect = { idx -> AppPrefs.setCastBitrateKbps(ctx, bitratePresets[idx]) },
         )
         CastAudioQualitySetting()
-        io.github.lengsukq.opaldesk.ui.MoonlightSharingSection(status.connected, isZh)
         DexSettingsDivider()
         OpalSwitchRow(
             title = if (isZh) "外接/投屏时自动息屏" else "Auto screen-off on cast",
