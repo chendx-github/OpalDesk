@@ -511,11 +511,12 @@ internal class FixedBufferTextureView(context: android.content.Context) : Textur
     @Volatile
     private var targetBufferHeight: Int = 0
 
-    internal var hasCustomTopCropTransform: Boolean = false
-    internal var lastAppliedRotationTurns: Int = 0
-    internal var lastAppliedCropPx: Int = 0
-    internal var lastAppliedCropContentH: Int = 0
-    internal var lastAppliedCropViewH: Int = 0
+    /**
+     * The key of the matrix currently pushed into [setTransform]; `null` when the view shows the plain
+     * identity transform. Compared — never partially read — so two writers cannot leave the view with a
+     * matrix that no longer matches the window it is drawing.
+     */
+    internal var appliedTopCropTransform: TopCropTransformKey? = null
 
     fun syncBufferSize(w: Int, h: Int) {
         if (w <= 0 || h <= 0) return

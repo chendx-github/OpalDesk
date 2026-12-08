@@ -265,6 +265,82 @@ private fun nativePenRoutingEnabled(): Boolean =
     io.github.lengsukq.opaldesk.input.BetaPeripheralLockClient.state.value.enabled
 
 /**
+ * Identity of the matrix [applyTopCropTransform] pushes into `TextureView#setTransform`.
+ *
+ * <p>Only inputs that enter the matrix belong here, and <em>all</em> of them must: a missing input
+ * makes the view keep a stale matrix while the pointer map, which re-derives from the current window,
+ * has already moved — the picture and the cursor disagree. `viewW` and `letterbox` were the ones that
+ * went missing on the rotated path: a border drag that only changed the width, or toggling the
+ * per-app resolution lock (which letterboxes), left the previous rotation matrix on screen.
+ */
+internal data class TopCropTransformKey(
+    val rotationTurns: Int,
+    val cropTopPx: Int,
+    val contentH: Int,
+    val viewW: Int,
+    val viewH: Int,
+    val letterbox: Boolean,
+)
+
+/** What [applyTopCropTransform] has to do for the current inputs. */
+internal sealed class TopCropTransformPlan {
+    /** Nothing to write: the view already shows the matrix these inputs describe. */
+    internal object Keep : TopCropTransformPlan()
+
+    /** Reset to the identity transform (no crop, no rotation). */
+    internal object Clear : TopCropTransformPlan()
+
+    /** Push [matrixValues] (row-major 3x3, i.e. `Matrix#setValues`) and remember [key]. */
+    internal class Push(val key: TopCropTransformKey, val matrixValues: FloatArray) : TopCropTransformPlan()
+}
+
+/**
+ * Pure decision for [applyTopCropTransform]: which matrix (if any) the view must show, tagged with the
+ * key that dedupes it. Kept free of `View` access so the dedupe contract is unit-testable on the JVM.
+ */
+internal fun planTopCropTransform(
+    rotation: RotationTransform?,
+    cropTopDisplayPx: Int,
+    contentH: Int,
+    viewW: Int,
+    viewH: Int,
+): TopCropTransformPlan {
+    if (rotation == null) {
+        if (cropTopDisplayPx <= 0 || contentH <= 2 || viewH <= 0 || cropTopDisplayPx >= contentH - 2) {
+            return TopCropTransformPlan.Clear
+        }
+        val cropRatio = cropTopDisplayPx.toFloat() / contentH.toFloat()
+        val scaleY = 1f / (1f - cropRatio)
+        return TopCropTransformPlan.Push(
+            key = TopCropTransformKey(
+                rotationTurns = 0,
+                cropTopPx = cropTopDisplayPx,
+                contentH = contentH,
+                // The unrotated top crop is a vertical-only matrix, so the width cannot affect it and
+                // must stay out of the key to avoid pointless `setTransform` writes on every drag.
+                viewW = 0,
+                viewH = viewH,
+                letterbox = false,
+            ),
+            matrixValues = floatArrayOf(1f, 0f, 0f, 0f, scaleY, -cropRatio * viewH * scaleY, 0f, 0f, 1f),
+        )
+    }
+    // A rotated matrix is undefined for a zero-sized box; keep whatever the view already shows.
+    if (viewW <= 0 || viewH <= 0) return TopCropTransformPlan.Keep
+    return TopCropTransformPlan.Push(
+        key = TopCropTransformKey(
+            rotationTurns = rotation.displayRotation,
+            cropTopPx = cropTopDisplayPx,
+            contentH = contentH,
+            viewW = viewW,
+            viewH = viewH,
+            letterbox = rotation.letterbox,
+        ),
+        matrixValues = rotation.textureMatrixValues(viewW, viewH),
+    )
+}
+
+/**
  * The only writer of `TextureView#setTransform` for a window surface.
  *
  * <p>[rotation] `null` is the historic top-crop path and stays untouched. When the hosted app
@@ -279,59 +355,23 @@ internal fun applyTopCropTransform(
     rotation: RotationTransform? = null,
     windowId: Int = -1,
 ) {
-    val viewH = view.height
-    if (rotation == null) {
-        if (cropTopDisplayPx <= 0 || contentH <= 2 || viewH <= 0 || cropTopDisplayPx >= contentH - 2) {
-            if (view.hasCustomTopCropTransform) {
-                view.hasCustomTopCropTransform = false
-                view.lastAppliedCropPx = 0
-                view.lastAppliedCropContentH = 0
-                view.lastAppliedCropViewH = 0
-                view.lastAppliedRotationTurns = 0
-                view.setTransform(null)
-            }
-            return
-        }
-        if (view.hasCustomTopCropTransform &&
-            view.lastAppliedRotationTurns == 0 &&
-            view.lastAppliedCropPx == cropTopDisplayPx &&
-            view.lastAppliedCropContentH == contentH &&
-            view.lastAppliedCropViewH == viewH
-        ) {
-            return
-        }
-        val cropRatio = cropTopDisplayPx.toFloat() / contentH.toFloat()
-        val scaleY = 1f / (1f - cropRatio)
-        val matrix = Matrix().apply {
-            setScale(1f, scaleY)
-            postTranslate(0f, -cropRatio * viewH * scaleY)
-        }
-        view.hasCustomTopCropTransform = true
-        view.lastAppliedCropPx = cropTopDisplayPx
-        view.lastAppliedCropContentH = contentH
-        view.lastAppliedCropViewH = viewH
-        view.lastAppliedRotationTurns = 0
-        view.setTransform(matrix)
-        return
-    }
     val viewW = view.width
-    if (viewW <= 0 || viewH <= 0) return
-    if (view.hasCustomTopCropTransform &&
-        view.lastAppliedRotationTurns == rotation.displayRotation &&
-        view.lastAppliedCropPx == cropTopDisplayPx &&
-        view.lastAppliedCropContentH == contentH &&
-        view.lastAppliedCropViewH == viewH
-    ) {
-        return
-    }
-    view.setTransform(Matrix().apply { setValues(rotation.textureMatrixValues(viewW, viewH)) })
-    view.hasCustomTopCropTransform = true
-    view.lastAppliedRotationTurns = rotation.displayRotation
-    view.lastAppliedCropPx = cropTopDisplayPx
-    view.lastAppliedCropContentH = contentH
-    view.lastAppliedCropViewH = viewH
-    if (windowId > 0) {
-        OpalLogStore.i("Display", rotation.logLine(windowId, viewW, viewH))
+    val viewH = view.height
+    when (val plan = planTopCropTransform(rotation, cropTopDisplayPx, contentH, viewW, viewH)) {
+        is TopCropTransformPlan.Keep -> return
+        is TopCropTransformPlan.Clear -> {
+            if (view.appliedTopCropTransform == null) return
+            view.appliedTopCropTransform = null
+            view.setTransform(null)
+        }
+        is TopCropTransformPlan.Push -> {
+            if (view.appliedTopCropTransform == plan.key) return
+            view.setTransform(Matrix().apply { setValues(plan.matrixValues) })
+            view.appliedTopCropTransform = plan.key
+            if (windowId > 0 && rotation != null) {
+                OpalLogStore.i("Display", rotation.logLine(windowId, viewW, viewH))
+            }
+        }
     }
 }
 
