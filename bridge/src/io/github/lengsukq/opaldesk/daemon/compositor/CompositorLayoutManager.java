@@ -35,6 +35,8 @@ final class CompositorLayoutManager {
     private final DaemonConfig config;
     private final CompositorEngine.AppRuntimeBridge runtimeBridge;
     private int nextZOrder = 1;
+    /** Last (source, budget, applied spec) triple logged by {@link #notePixelBudgetLocked}. */
+    private String lastPixelBudgetSignature = "";
 
     CompositorLayoutManager(
             DaemonConfig config,
@@ -76,15 +78,45 @@ final class CompositorLayoutManager {
     }
 
     /**
-     * Caps VirtualDisplay pixels at the primary panel's real pixel count. Pixels beyond the panel can
-     * never be displayed by the local TextureView, so they only cost SurfaceFlinger composition and
-     * buffer memory; a fullscreen window already equals the panel and therefore stays 1:1.
+     * Caps VirtualDisplay pixels at the pixel count the largest attached presentation surface can show
+     * (issue #7): pixels beyond it can never be presented, so they only cost SurfaceFlinger composition
+     * and buffer memory. A fullscreen window already equals that surface and therefore stays 1:1.
+     *
+     * <p>The budget deliberately comes from {@link CompositorEngine.AppRuntimeBridge#getPresentationPixelBudgetPx()}
+     * (every attached display) rather than from the primary panel: the same buffer is presented on an
+     * HDMI/USB-C host or an OpalCast client too, and capping it at the phone panel silently downgrades a
+     * 4K external workstation. Implementations that cannot enumerate displays return {@code 0}, which
+     * falls back to the previous primary-panel budget.
      */
     private int[] capToHostPixelBudgetLocked(int[] spec) {
         if (spec == null || spec.length < 3) return spec;
-        int[] host = runtimeBridge.getHostDisplaySize();
-        if (host == null || host.length < 2 || host[0] <= 0 || host[1] <= 0) return spec;
-        return DisplayGeometryUtil.clampToPixelBudget(spec[0], spec[1], spec[2], (long) host[0] * (long) host[1]);
+        long budgetPx = runtimeBridge.getPresentationPixelBudgetPx();
+        String source = "presentation-max";
+        if (budgetPx <= 0L) {
+            int[] host = runtimeBridge.getHostDisplaySize();
+            if (host == null || host.length < 2 || host[0] <= 0 || host[1] <= 0) return spec;
+            budgetPx = (long) host[0] * (long) host[1];
+            source = "primary-panel";
+        }
+        int[] capped = DisplayGeometryUtil.clampToPixelBudget(spec[0], spec[1], spec[2], budgetPx);
+        if (capped[0] != spec[0] || capped[1] != spec[1] || capped[2] != spec[2]) {
+            notePixelBudgetLocked(source, budgetPx, spec, capped);
+        }
+        return capped;
+    }
+
+    /**
+     * One log anchor per distinct clamp: the clamp is otherwise silent, which makes "4K host got a
+     * phone-sized buffer" reports impossible to attribute. The daemon has no dump command, so this
+     * anchor is the only channel that records where the budget came from.
+     */
+    private void notePixelBudgetLocked(String source, long budgetPx, int[] requested, int[] capped) {
+        String signature = source + ':' + budgetPx + ':' + capped[0] + 'x' + capped[1] + '@' + capped[2];
+        if (signature.equals(lastPixelBudgetSignature)) return;
+        lastPixelBudgetSignature = signature;
+        System.out.println("OPALDESK_PIXEL_BUDGET budget=" + budgetPx + "px source=" + source
+                + " requested=" + requested[0] + "x" + requested[1] + "@" + requested[2] + "dpi"
+                + " applied=" + capped[0] + "x" + capped[1] + "@" + capped[2] + "dpi");
     }
 
     int responsiveWorkspaceDpiLocked() {

@@ -100,6 +100,15 @@ public final class CompositorEngine {
         default int getHostDisplayDpi() { return 0; }
         /** Primary panel {@code [width, height]} in real pixels, or {@code null} when unknown. */
         default int[] getHostDisplaySize() { return null; }
+        /**
+         * Largest pixel count any attached presentation surface can show, or {@code 0} when unknown.
+         *
+         * <p>Compositor buffers are presented on Display 0 <em>and</em> on external HDMI/USB-C hosts and
+         * OpalCast clients, so this is a budget over every attached display rather than over the phone
+         * panel: a panel-sized cap would downgrade a 4K external workstation for nothing. Callers fall
+         * back to {@link #getHostDisplaySize()} when this returns {@code 0}.
+         */
+        default long getPresentationPixelBudgetPx() { return 0L; }
         /** Pins/releases this display's direction via {@code cmd window ...}; no-op by default. */
         default void applyDisplayOrientation(int displayId, int orientationMode) {}
         /** Live {@code Display.getRotation()} of {@code displayId}, or {@code -1} when unknown. */

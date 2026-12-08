@@ -4,6 +4,7 @@ import android.content.ComponentName;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
+import android.hardware.display.DisplayManager;
 import android.hardware.display.VirtualDisplay;
 import android.os.Build;
 import android.os.Bundle;
@@ -51,6 +52,10 @@ public final class AndroidDisplayDriver
     private final AppOrientationCompatHelper orientationCompat;
     private final Map<Integer, Boolean> trustedByDisplayId = new ConcurrentHashMap<>();
     private volatile int desiredWindowImePolicy = BridgeProtocol.DISPLAY_IME_POLICY_FALLBACK_DISPLAY;
+    /** Presentation pixel budget cache: the layout path asks once per drag frame. */
+    private static final long PRESENTATION_BUDGET_TTL_MS = 2_000L;
+    private volatile long presentationBudgetPx;
+    private volatile long presentationBudgetAtMs;
     private volatile PerDisplayInputRouter inputRouter;
     private volatile Runnable allSurfacesDetachedListener;
     private volatile VirtualDisplayProvider customVirtualDisplayProvider;
@@ -861,6 +866,48 @@ public final class AndroidDisplayDriver
         int[] metrics = services.getPrimaryDisplayMetrics();
         if (metrics == null || metrics.length < 2 || metrics[0] <= 0 || metrics[1] <= 0) return null;
         return new int[]{metrics[0], metrics[1]};
+    }
+
+    /**
+     * Largest pixel count over every attached presentation display (issue #7 follow-up).
+     *
+     * <p>The primary panel is only the budget for the local {@code TextureView}: the same buffers are
+     * also presented on an HDMI/USB-C host or an OpalCast client, which are routinely larger than the
+     * phone. Our own {@code OpalWin-*} VirtualDisplays are excluded — their size is exactly what the
+     * caller is about to clamp, so counting them would make the budget self-referential and let a
+     * single oversized window lift its own ceiling.
+     *
+     * <p>Cached for {@link #PRESENTATION_BUDGET_TTL_MS} because the layout path runs once per drag
+     * frame: a display hotplug cheaper than that changes nothing about a buffer that already exists.
+     */
+    @Override
+    public long getPresentationPixelBudgetPx() {
+        DisplayManager displayManager = services.displayManager;
+        if (displayManager == null) return 0L;
+        long now = SystemClock.uptimeMillis();
+        long cachedAt = presentationBudgetAtMs;
+        if (cachedAt != 0L && now >= cachedAt && (now - cachedAt) < PRESENTATION_BUDGET_TTL_MS) {
+            return presentationBudgetPx;
+        }
+        long max = 0L;
+        try {
+            for (Display display : displayManager.getDisplays()) {
+                if (display == null) continue;
+                int displayId = display.getDisplayId();
+                if (virtualDisplaysById.containsKey(displayId) || ownedDisplayWidths.containsKey(displayId)) {
+                    continue;
+                }
+                android.util.DisplayMetrics metrics = new android.util.DisplayMetrics();
+                display.getRealMetrics(metrics);
+                long pixels = (long) metrics.widthPixels * (long) metrics.heightPixels;
+                if (pixels > max) max = pixels;
+            }
+        } catch (RuntimeException unavailable) {
+            max = 0L;
+        }
+        presentationBudgetPx = max;
+        presentationBudgetAtMs = now;
+        return max;
     }
 
     private static final class ResolvedLaunchIntent {
