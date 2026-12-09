@@ -20,7 +20,8 @@ import java.util.Map;
 
 /**
  * Persistence serializer for per-app {@link WindowProfile}, launch counts, custom DPI overrides,
- * normalized {@link SavedWindowBounds}, DeX IME config, and input binding rules for {@link DaemonConfig}.
+ * normalized {@link SavedWindowBounds}, per-app display overrides ({@code opaldesk_app_display.conf}),
+ * DeX IME config, and input binding rules for {@link DaemonConfig}.
  */
 public final class WindowProfileStore {
     /** Version header of {@code opaldesk_app_display.conf}; its presence marks the file as migrated. */
