@@ -161,7 +161,7 @@ struct RemoteFileBrowserClientTests {
         #expect(try Data(contentsOf: dest) == Data("keep".utf8))
     }
 
-    @Test("Handles remote errors, request timeout cleanup, and task cancellation")
+    @Test("Replacement consent expires when the destination changes")
     func replacementConsentCannotBeReusedAfterFileChanges() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -187,14 +187,13 @@ struct RemoteFileBrowserClientTests {
         let errClient = RemoteFileBrowserClient(defaultTimeoutSeconds: 1.0) { frame in
             guard let req = try? FileOpRequestPayload.decode(from: frame.payload) else { return false }
             let c = errClientBox.withLock { $0 }
-            Task.detached {
-                c?.handleFileOpResponse(FileOpResponsePayload(
-                    requestId: req.requestId,
-                    op: req.op.rawValue,
-                    ok: false,
-                    error: "Path outside storage root"
-                ))
-            }
+            // The mock response is immediate; avoid a scheduling race with the timeout.
+            c?.handleFileOpResponse(FileOpResponsePayload(
+                requestId: req.requestId,
+                op: req.op.rawValue,
+                ok: false,
+                error: "Path outside storage root"
+            ))
             return true
         }
         errClientBox.withLock { $0 = errClient }
@@ -212,15 +211,23 @@ struct RemoteFileBrowserClientTests {
         #expect(blackholeClient.pendingRequestCount == 0)
 
         // 4. Task cancellation removes pending continuation immediately
-        let cancelTask = Task {
-            try await blackholeClient.listDirectory(path: "/sdcard")
+        let (sent, sentContinuation) = AsyncStream<Void>.makeStream()
+        let cancelClient = RemoteFileBrowserClient(defaultTimeoutSeconds: 30.0) { _ in
+            sentContinuation.yield(())
+            return true
         }
-        try await Task.sleep(nanoseconds: 25_000_000)
+        let cancelTask = Task {
+            try await cancelClient.listDirectory(path: "/sdcard")
+        }
+        var sentIterator = sent.makeAsyncIterator()
+        _ = await sentIterator.next()
+        #expect(cancelClient.pendingRequestCount == 1)
         cancelTask.cancel()
         await #expect(throws: RemoteFileBrowserError.cancelled) {
             _ = try await cancelTask.value
         }
-        #expect(blackholeClient.pendingRequestCount == 0)
+        #expect(cancelClient.pendingRequestCount == 0)
+        sentContinuation.finish()
     }
 
     @Test("pullFile streams 0x1C chunks to sibling .part file and atomically renames to destination")

@@ -390,7 +390,7 @@ class CastHomeActivity : Activity() {
             val iconHolder = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER
-                minHeight = dp(36)
+                minimumHeight = dp(36)
                 isClickable = true
                 isFocusable = true
                 setPadding(dp(12), dp(6), dp(12), dp(6))
