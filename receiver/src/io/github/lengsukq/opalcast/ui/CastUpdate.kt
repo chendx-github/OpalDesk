@@ -14,6 +14,7 @@ import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
 import android.provider.Settings
 import io.github.lengsukq.opalcast.BuildConfig
+import java.lang.ref.WeakReference
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -28,9 +29,9 @@ internal object CastUpdate {
     private const val ROOT = "https://github.com/lengsukq/OpalDesk/releases/download/"
     private const val API = "https://api.github.com/repos/lengsukq/OpalDesk/releases?per_page=100"
     private const val MAX_APK = 256L * 1024 * 1024
-    private val busy = AtomicBoolean()
-    private val activeNetwork = AtomicReference<NetworkOperation?>()
-    private class NetworkOperation(val activity: Activity) {
+    private val jobs = CastUpdateJobs<NetworkOperation>()
+    private class NetworkOperation(activity: Activity) {
+        val owner = WeakReference(activity)
         val cancelled = AtomicBoolean(false)
         private val connection = AtomicReference<HttpURLConnection?>()
         fun attach(conn: HttpURLConnection) {
@@ -42,14 +43,14 @@ internal object CastUpdate {
             conn.disconnect()
         }
         fun cancel() {
-            cancelled.set(true)
+            if (!cancelled.compareAndSet(false, true)) return
             // Disconnect may block on some Android HTTP implementations; do
             // not run it on the UI thread.
             connection.get()?.let { conn -> Thread { runCatching { conn.disconnect() } }.start() }
         }
     }
     fun cancel(activity: Activity) {
-        activeNetwork.get()?.takeIf { it.activity === activity }?.cancel()
+        jobs.current?.takeIf { it.owner.get() === activity }?.cancel()
     }
     private val stable = Regex("^v?(\\d{1,6})\\.(\\d{1,6})\\.(\\d{1,6})$")
     internal data class Release(val version: String, val name: String, val url: String, val size: Long, val digest: String, val notes: String)
@@ -177,11 +178,21 @@ internal object CastUpdate {
         dlg.show()
     }
 
-    fun check(activity: Activity) {
-        if (!busy.compareAndSet(false, true)) return
+    private fun start(activity: Activity, setup: (NetworkOperation) -> Unit) {
+        if (!activity.alive()) return
         val operation = NetworkOperation(activity)
-        activeNetwork.set(operation)
-        val cancelled = operation.cancelled
+        jobs.start(operation) { setup(operation) }
+    }
+
+    private fun <T> worker(activity: Activity, operation: NetworkOperation, work: () -> T, done: (Result<T>) -> Unit) {
+        Thread {
+            jobs.run(operation, work, { callback -> activity.runOnUiThread { callback() } }) { result ->
+                if (activity.alive() && !operation.cancelled.get()) done(result)
+            }
+        }.start()
+    }
+
+    fun check(activity: Activity): Unit = start(activity) { operation ->
         val pal = OpalCastTheme.resolve(activity)
         val dp = { v: Int -> OpalCastTheme.dp(activity, v) }
         val (progressDlg, card) = buildGlassDialog(activity, cancelable = true)
@@ -205,28 +216,21 @@ internal object CastUpdate {
             android.widget.LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(16) },
         )
         progressDlg.show()
-        Thread {
-            val result = runCatching { findRelease(operation) }
-            activity.runOnUiThread {
-                activeNetwork.compareAndSet(operation, null)
-                activeNetwork.compareAndSet(operation, null)
-                busy.set(false)
-                if (!activity.alive() || cancelled.get()) return@runOnUiThread
-                progressDlg.dismiss()
-                result.fold({ release ->
-                    if (release == null) {
-                        activity.message(
-                            activity.t("已是最新版本", "Up to date"),
-                            activity.t("当前已是最新稳定版本（${BuildConfig.VERSION_NAME}）", "You are on the latest stable release (${BuildConfig.VERSION_NAME})"),
-                        )
-                    } else {
-                        showReleaseDialog(activity, release)
-                    }
-                }, {
-                    activity.message(activity.t("检查失败", "Check failed"), it.localizedMessage ?: "Network error", accentError = true)
-                })
-            }
-        }.start()
+        worker(activity, operation, { findRelease(operation) }) { result ->
+            progressDlg.dismiss()
+            result.fold({ release ->
+                if (release == null) {
+                    activity.message(
+                        activity.t("已是最新版本", "Up to date"),
+                        activity.t("当前已是最新稳定版本（${BuildConfig.VERSION_NAME}）", "You are on the latest stable release (${BuildConfig.VERSION_NAME})"),
+                    )
+                } else {
+                    showReleaseDialog(activity, release)
+                }
+            }, {
+                activity.message(activity.t("检查失败", "Check failed"), it.localizedMessage ?: "Network error", accentError = true)
+            })
+        }
     }
 
     private fun showReleaseDialog(activity: Activity, release: Release) {
@@ -297,10 +301,7 @@ internal object CastUpdate {
         dlg.show()
     }
 
-    private fun download(activity: Activity, release: Release) {
-        if (!busy.compareAndSet(false, true)) return
-        val operation = NetworkOperation(activity)
-        activeNetwork.set(operation)
+    private fun download(activity: Activity, release: Release): Unit = start(activity) { operation ->
         val cancelled = operation.cancelled
         val pal = OpalCastTheme.resolve(activity)
         val dp = { v: Int -> OpalCastTheme.dp(activity, v) }
@@ -332,11 +333,11 @@ internal object CastUpdate {
             android.widget.LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(16) },
         )
         progressDlg.show()
-        Thread {
+        worker(activity, operation, {
             val dir = File(activity.cacheDir, "updates").apply { mkdirs() }
             val partial = File(dir, "update.part.apk")
             val target = File(dir, "update.apk")
-            val result = runCatching {
+            try {
                 partial.delete()
                 val hash = MessageDigest.getInstance("SHA-256")
                 val conn = connection(release.url, operation)
@@ -375,17 +376,15 @@ internal object CastUpdate {
                 // Both files live in the same private cache directory. Do not
                 // delete a previously verified installer before publication.
                 check(partial.renameTo(target))
+            } finally {
+                partial.delete()
             }
-            partial.delete()
-            activity.runOnUiThread {
-                busy.set(false)
-                if (!activity.alive() || cancelled.get()) return@runOnUiThread
-                progressDlg.dismiss()
-                result.fold({ install(activity) }, {
-                    activity.message(activity.t("下载或校验失败", "Download or verification failed"), it.localizedMessage ?: "Verification failed", accentError = true)
-                })
-            }
-        }.start()
+        }) { result ->
+            progressDlg.dismiss()
+            result.fold({ install(activity) }, {
+                activity.message(activity.t("下载或校验失败", "Download or verification failed"), it.localizedMessage ?: "Verification failed", accentError = true)
+            })
+        }
     }
 
     @Suppress("DEPRECATION")
@@ -440,18 +439,11 @@ internal object CastUpdate {
         }.onFailure { activity.message(activity.t("无法启动安装器", "Cannot open installer"), it.localizedMessage ?: "", accentError = true) }
     }
 
-    fun installCached(activity: Activity) {
-        val file = File(activity.cacheDir, "updates/update.apk")
-        if (!busy.compareAndSet(false, true)) return
-        Thread {
-            val valid = runCatching { verifyPackage(activity, file) }.isSuccess
-            activity.runOnUiThread {
-                busy.set(false)
-                if (!activity.alive()) return@runOnUiThread
-                if (valid) install(activity)
-                else activity.message(activity.t("软件更新", "Software update"), activity.t("没有可安装的已下载更新。", "No valid downloaded update."))
-            }
-        }.start()
+    fun installCached(activity: Activity) = start(activity) { operation ->
+        worker(activity, operation, { verifyPackage(activity, File(activity.cacheDir, "updates/update.apk")) }) { result ->
+            if (result.isSuccess) install(activity)
+            else activity.message(activity.t("软件更新", "Software update"), activity.t("没有可安装的已下载更新。", "No valid downloaded update."))
+        }
     }
 }
 

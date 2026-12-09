@@ -17,12 +17,14 @@ internal object BackgroundDevicePool {
     data class FileTarget(val host: String, val port: Int, val name: String, val fingerprint: String)
     data class Notification(val route: Long, val device: String, val item: JSONObject)
     data class ClipboardSource(val route: Long, val device: String, val text: String?, val png: ByteArray?)
-    private class Entry(val host: String, val port: Int, var name: String) {
+    private class Entry(
+        val host: String, val port: Int, var name: String,
+        val retryCycle: BackgroundRouteRetry = BackgroundRouteRetry(),
+    ) {
         val key = CastTargetGate.endpoint(host, port)
         var state = State.OFFLINE
         var client: OpalCastClient? = null
         var generation = 0L
-        var attempts = 0
         var retry: Runnable? = null
         var fingerprint = ""
         var trusted = false
@@ -170,6 +172,27 @@ internal object BackgroundDevicePool {
         return true
     }
 
+    private fun reconnectOnVerifiedRoute(context: Context, entry: Entry) {
+        // Re-check trust and ownership when the timer fires, not at disconnect.
+        val candidates = verifiedRoutes.filter { (key, route) ->
+            key != entry.key && entries[key] == null && route.fingerprint == entry.fingerprint &&
+                ReceiverPrefs.backgroundCredential(context, key)?.fingerprint == entry.fingerprint
+        }.toMutableMap()
+        if (ReceiverPrefs.backgroundCredential(context, entry.key)?.fingerprint == entry.fingerprint)
+            candidates[entry.key] = VerifiedRoute(entry.host, entry.port, entry.fingerprint)
+        val key = entry.retryCycle.nextRoute(entry.key, candidates.keys) ?: return
+        if (key == entry.key) {
+            connect(context, entry)
+        } else {
+            val next = candidates.getValue(key)
+            val replacement = Entry(next.host, next.port, entry.name, entry.retryCycle)
+            replacement.fingerprint = entry.fingerprint
+            retire(entry)
+            entries[key] = replacement
+            connect(context, replacement)
+        }
+    }
+
     private fun connect(context: Context, entry: Entry) {
         if (entries[entry.key] !== entry || entry.client != null) return
         entry.retry?.let { handler.removeCallbacks(it) }
@@ -228,7 +251,7 @@ internal object BackgroundDevicePool {
                         entries.values.filter { it !== entry && it.fingerprint == certFingerprint }
                             .toList().forEach(::retire)
                         entry.state = State.ONLINE
-                        entry.attempts = 0
+                        entry.retryCycle.reset()
                         if (notificationObservers > 0)
                             entry.client?.sendNotificationAction(JSONObject().put("op", "sync"))
                         publish()
@@ -287,27 +310,11 @@ internal object BackgroundDevicePool {
                         entry.clipboardImage = null
                         if (entry.state != State.FAILED) entry.state = State.OFFLINE
                         // Do not repeatedly request approval from an untrusted or rejected peer.
-                        if (entry.trusted && entry.attempts < 5) {
-                            val delay = minOf(60_000L, 5_000L shl entry.attempts.coerceAtMost(3))
-                            entry.attempts++
+                        val delay = if (entry.trusted) entry.retryCycle.nextDelayMillis() else null
+                        if (delay != null) {
                             val retry = Runnable {
                                 if (entries[entry.key] === entry && entry.generation == retiredGeneration) {
-                                    val alternate = verifiedRoutes.values.firstOrNull {
-                                        CastTargetGate.endpoint(it.host, it.port) != entry.key &&
-                                            entries[CastTargetGate.endpoint(it.host, it.port)] == null &&
-                                            it.fingerprint == entry.fingerprint &&
-                                            ReceiverPrefs.backgroundCredential(context, CastTargetGate.endpoint(it.host, it.port))
-                                                ?.fingerprint == entry.fingerprint
-                                    }
-                                    if (alternate == null) connect(context, entry)
-                                    else {
-                                        val replacement = Entry(alternate.host, alternate.port, entry.name)
-                                        replacement.fingerprint = entry.fingerprint
-                                        replacement.attempts = entry.attempts
-                                        retire(entry)
-                                        entries[replacement.key] = replacement
-                                        connect(context, replacement)
-                                    }
+                                    reconnectOnVerifiedRoute(context, entry)
                                 }
                             }
                             entry.retry = retry
