@@ -790,6 +790,19 @@ private fun BoxScope.WorkspaceUtilityModalsHost(
                 onSelectOrientationMode = { mode ->
                     BridgeClient.setAppOrientationModeAsync(ctx, pkg, mode)
                 },
+                displayOverride = working.appDisplayOverrides[pkg] ?: io.github.lengsukq.opaldesk.prefs.AppDisplayOverride(),
+                onSetDisplayOverride = { next ->
+                    BridgeClient.setAppDisplayOverrideAsync(ctx, pkg, next)
+                },
+                // The applied spec comes from the daemon scene, so the editor can show what the clamp
+                // really produced (the client cannot know the presentation pixel budget).
+                appliedSpec = scene.windows.firstOrNull { it.pkg == pkg && it.userId == 0 }?.let {
+                    io.github.lengsukq.opaldesk.ui.AppliedWindowSpec(
+                        width = it.contentWidth,
+                        height = it.contentHeight,
+                        dpi = it.contentDpi,
+                    )
+                },
                 isOpen = dpiTarget != null,
                 panelModifier = Modifier.animateEnterExit(
                     enter = fadeIn(tween(160)) + scaleIn(tween(160), initialScale = 0.98f),

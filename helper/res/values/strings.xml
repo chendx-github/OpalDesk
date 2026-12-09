@@ -1118,7 +1118,18 @@
     <string name="app_display_editor_orientation_portrait">Portrait</string>
     <string name="app_display_editor_orientation_hint">Desktop freezes the direction so a portrait-locked app cannot twist the window. Follow app lets the app rotate its own display; Landscape/Portrait pin it.</string>
     <string name="app_display_editor_lock_resolution">Lock resolution</string>
-    <string name="app_display_editor_lock_resolution_hint">Keep this app on its profile resolution: resizing or maximizing the window only rescales the picture, the app never re-flows.</string>
+    <string name="app_display_editor_lock_resolution_hint">Pin the pixels only: with a custom resolution it pins your width × height, otherwise the profile preset. DPI is not affected.</string>
+    <string name="app_display_editor_resolution">Resolution</string>
+    <string name="app_display_editor_follow_window">Follow window</string>
+    <string name="app_display_editor_resolution_follow_value">Window-driven</string>
+    <string name="app_display_editor_resolution_follow_hint">The app renders at whatever size the window has. Type a width × height below to choose it yourself.</string>
+    <string name="app_display_editor_resolution_hint">Pixels only: “Lock resolution” below decides whether these pixels are actually pinned. DPI is a separate setting.</string>
+    <string name="app_display_editor_resolution_clamped">Will apply %1$d × %2$d: the shortest edge needs at least %3$d dp at this DPI, each edge is capped at %4$d px, and odd pixels are rounded down to even.</string>
+    <string name="app_display_editor_dp_readout">= %1$d × %2$d dp @ %3$d DPI</string>
+    <string name="app_display_editor_applied_spec">Now rendering %1$d × %2$d @ %3$d DPI</string>
+    <string name="app_display_editor_dpi_follow_profile">Follow profile</string>
+    <string name="app_display_editor_dpi_hint">Independent of the resolution: it keeps this exact value however you drag, maximize or go fullscreen.</string>
+    <string name="app_display_editor_dpi_clamped">Will use %1$d DPI: the allowed range is %2$d–%3$d.</string>
     <string name="app_display_editor_crop">Crop top space</string>
     <string name="app_display_editor_crop_hint">Preview the top crop while adjusting</string>
     <string name="app_display_editor_crop_height">Crop height</string>
