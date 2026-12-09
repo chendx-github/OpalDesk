@@ -399,6 +399,16 @@ public final class DisplayGeometryUtil {
      * panel, so the budget is a no-op there and 1:1 output is preserved without a fullscreen branch.
      */
     public static int[] clampToPixelBudget(int w, int h, int dpi, long budgetPx) {
+        return clampToPixelBudget(w, h, dpi, budgetPx, false);
+    }
+
+    /**
+     * @param keepDpi keep {@code dpi} untouched when the budget shrinks the buffer. A user-specified
+     *                per-app density must stay constant while the window resizes or goes fullscreen
+     *                (issue #7), so there the cap only moves the pixels and the logical dp follow;
+     *                profile-derived densities keep scaling together with the pixels as before.
+     */
+    public static int[] clampToPixelBudget(int w, int h, int dpi, long budgetPx, boolean keepDpi) {
         if (w <= 0 || h <= 0) return new int[]{w, h, dpi};
         if (budgetPx <= 0L) return new int[]{w, h, dpi};
         long pixels = (long) w * (long) h;
@@ -407,8 +417,40 @@ public final class DisplayGeometryUtil {
         int cappedW = alignEven((int) Math.floor(w * scale), 240, MAX_WINDOW_EDGE_PX);
         int cappedH = alignEven((int) Math.floor(h * scale), 200, MAX_WINDOW_EDGE_PX);
         if (cappedW <= 0 || cappedH <= 0) return new int[]{w, h, dpi};
-        int cappedDpi = clampDpi((int) Math.round(dpi * ((double) cappedW / (double) w)));
+        int cappedDpi = keepDpi
+                ? clampDpi(dpi)
+                : clampDpi((int) Math.round(dpi * ((double) cappedW / (double) w)));
         return new int[]{cappedW, cappedH, cappedDpi};
+    }
+
+    /** Shortest allowed edge of a user-pinned per-app resolution, measured in dp at that spec's density. */
+    public static final int MIN_APP_OVERRIDE_EDGE_DP = 220;
+
+    /**
+     * Clamps a user-pinned per-app VirtualDisplay spec ({@code 宽 × 高} typed by the user) in the
+     * documented order: short edge at least {@link #MIN_APP_OVERRIDE_EDGE_DP}dp at this spec's own
+     * density, then {@link #MAX_WINDOW_EDGE_PX} per edge, then even alignment, then the presentation
+     * pixel budget. The density is deliberately NOT rescaled with the pixels: an explicit per-app DPI
+     * is a separate user decision that has to survive the clamp (see the class contract of
+     * {@link #clampToPixelBudget(int, int, int, long, boolean)}).
+     *
+     * @return {@code [width, height, dpi]}; {@code {0, 0, dpi}} when no pixel size was requested.
+     */
+    public static int[] clampAppOverrideSpec(int requestedWidth, int requestedHeight, int dpi, long budgetPx) {
+        int effDpi = clampDpi(dpi);
+        if (requestedWidth <= 0 || requestedHeight <= 0) return new int[]{0, 0, effDpi};
+        int w = requestedWidth;
+        int h = requestedHeight;
+        int minEdgePx = dpToPx(MIN_APP_OVERRIDE_EDGE_DP, effDpi);
+        int shortEdge = Math.min(w, h);
+        if (shortEdge < minEdgePx) {
+            float up = (float) minEdgePx / (float) shortEdge;
+            w = Math.round(w * up);
+            h = Math.round(h * up);
+        }
+        w = alignEven(Math.min(w, MAX_WINDOW_EDGE_PX), 2, MAX_WINDOW_EDGE_PX);
+        h = alignEven(Math.min(h, MAX_WINDOW_EDGE_PX), 2, MAX_WINDOW_EDGE_PX);
+        return clampToPixelBudget(w, h, effDpi, budgetPx, true);
     }
 
     private static float computeSupersampleScale(

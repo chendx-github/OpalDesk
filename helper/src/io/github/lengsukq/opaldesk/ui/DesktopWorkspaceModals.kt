@@ -45,6 +45,8 @@ import io.github.lengsukq.opaldesk.BridgeClient
 import io.github.lengsukq.opaldesk.R
 import io.github.lengsukq.opaldesk.compositor.AppCatalogRepository
 import io.github.lengsukq.opaldesk.compositor.InstalledAppEntry
+import io.github.lengsukq.opaldesk.prefs.AppDisplayOverride
+import io.github.lengsukq.opaldesk.prefs.AppDisplayOverridePolicy
 import io.github.lengsukq.opaldesk.prefs.ProfileConfigStore
 import io.github.lengsukq.opaldesk.protocol.BridgeProtocol
 import io.github.lengsukq.opaldesk.prefs.WorkspaceProfileConfig
@@ -292,6 +294,9 @@ fun PerAppDpiEditorModal(
     onToggleResolutionLock: (Boolean) -> Unit = {},
     orientationMode: Int = BridgeProtocol.Orientation.IGNORE,
     onSelectOrientationMode: (Int) -> Unit = {},
+    displayOverride: AppDisplayOverride = AppDisplayOverride(),
+    onSetDisplayOverride: (AppDisplayOverride) -> Unit = {},
+    appliedSpec: AppliedWindowSpec? = null,
 ) {
     val scale = ProfileConfigStore.appScalePercent(currentCustomDpi, baseDpi, globalScalePercent)
     var draft by remember(pkg) { mutableStateOf<Float?>(null) }
@@ -381,6 +386,21 @@ fun PerAppDpiEditorModal(
                         color = OpalPalette.TextSecondary,
                     )
                 }
+                PerAppResolutionEditor(
+                    override = displayOverride,
+                    baseDpi = baseDpi,
+                    appliedSpec = appliedSpec,
+                    isOpen = isOpen,
+                    onSetOverride = onSetDisplayOverride,
+                )
+                PerAppDpiEditor(
+                    override = displayOverride,
+                    fallbackDpi = appliedSpec?.dpi ?: baseDpi,
+                    referencePixels = appliedSpec?.let { it.width to it.height }
+                        ?: if (displayOverride.hasPixels) displayOverride.width to displayOverride.height else null,
+                    isOpen = isOpen,
+                    onSetOverride = onSetDisplayOverride,
+                )
                 OpalSwitchRow(
                     title = stringResource(R.string.app_display_editor_lock_resolution),
                     subtitle = stringResource(R.string.app_display_editor_lock_resolution_hint),
@@ -389,13 +409,300 @@ fun PerAppDpiEditorModal(
                     onCheckedChange = { if (isOpen) onToggleResolutionLock(it) },
                 )
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    // One tap back to "follow everything": the density/scale preference and the pinned
+                    // pixels are separate records, so both have to be cleared here.
                     OpalButton(label = stringResource(R.string.app_display_editor_reset), enabled = isOpen,
-                        compact = true, filled = false, onClick = { onChange(0) }, modifier = Modifier.weight(1f))
+                        compact = true, filled = false,
+                        onClick = { onChange(0); onSetDisplayOverride(AppDisplayOverride()) },
+                        modifier = Modifier.weight(1f))
                     OpalButton(label = stringResource(R.string.app_display_editor_done), enabled = isOpen,
                         compact = true, onClick = onDismiss, modifier = Modifier.weight(1f))
                 }
             }
         }
+    }
+}
+
+/** Effective VirtualDisplay spec of an open window, as reported by the daemon's scene JSON. */
+data class AppliedWindowSpec(val width: Int, val height: Int, val dpi: Int)
+
+/**
+ * 分辨率 block of [PerAppDpiEditorModal]: `跟随窗口` or a user-typed `宽 × 高`.
+ *
+ * This is the pixel side only and never touches the density: "lock resolution" decides whether the
+ * typed pixels are actually pinned, while the DPI block below stays an independent dimension.
+ */
+@Composable
+private fun PerAppResolutionEditor(
+    override: AppDisplayOverride,
+    baseDpi: Int,
+    appliedSpec: AppliedWindowSpec?,
+    isOpen: Boolean,
+    onSetOverride: (AppDisplayOverride) -> Unit,
+) {
+    val custom = override.hasPixels
+    var widthText by remember(override.width) {
+        mutableStateOf(if (override.width > 0) override.width.toString() else "")
+    }
+    var heightText by remember(override.height) {
+        mutableStateOf(if (override.height > 0) override.height.toString() else "")
+    }
+    val typedWidth = widthText.toIntOrNull() ?: 0
+    val typedHeight = heightText.toIntOrNull() ?: 0
+    // The density this readout converts at: the user's own DPI, otherwise what the window is rendered
+    // with right now (falls back to the canvas density for a window that is not open).
+    val readoutDpi = when {
+        override.hasDpi -> override.dpi
+        appliedSpec != null -> appliedSpec.dpi
+        else -> baseDpi
+    }
+    val preview = AppDisplayOverridePolicy.preview(typedWidth, typedHeight, readoutDpi)
+
+    fun commitPixels(width: Int, height: Int) {
+        if (!isOpen) return
+        val next = override.copy(width = width, height = height)
+        if (next != override) onSetOverride(next)
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            OpalText(
+                stringResource(R.string.app_display_editor_resolution),
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+            OpalText(
+                text = if (custom) "${override.width} × ${override.height}"
+                else stringResource(R.string.app_display_editor_resolution_follow_value),
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.Bold,
+                color = OpalPalette.AccentBlue,
+            )
+        }
+        OpalSegmentedRow(
+            options = listOf(
+                stringResource(R.string.app_display_editor_follow_window),
+                stringResource(R.string.app_display_editor_custom),
+            ),
+            selectedIndex = if (custom) 1 else 0,
+            onSelect = { index ->
+                if (isOpen) {
+                    if (index == 0) {
+                        commitPixels(0, 0)
+                    } else {
+                        val seed = appliedSpec?.let { it.width to it.height }
+                            ?: AppDisplayOverridePolicy.RESOLUTION_PRESETS[1]
+                        commitPixels(seed.first, seed.second)
+                    }
+                }
+            },
+            disabledIndices = if (isOpen) emptySet() else setOf(0, 1),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        if (custom) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                OpalTextInput(
+                    value = widthText,
+                    onValueChange = { widthText = it.filter { c -> c.isDigit() }.take(4) },
+                    placeholder = override.width.toString(),
+                    modifier = Modifier.weight(1f),
+                )
+                OpalText("×", fontSize = 12.sp, color = OpalPalette.TextSecondary)
+                OpalTextInput(
+                    value = heightText,
+                    onValueChange = { heightText = it.filter { c -> c.isDigit() }.take(4) },
+                    placeholder = override.height.toString(),
+                    modifier = Modifier.weight(1f),
+                )
+                OpalButton(
+                    label = stringResource(R.string.numeric_apply),
+                    compact = true,
+                    enabled = isOpen && typedWidth > 0 && typedHeight > 0,
+                    onClick = { commitPixels(typedWidth, typedHeight) },
+                )
+            }
+            AppDisplayOverridePolicy.RESOLUTION_PRESETS.chunked(3).forEach { rowPresets ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    rowPresets.forEach { (width, height) ->
+                        OpalButton(
+                            label = "$width×$height",
+                            compact = true,
+                            filled = override.width == width && override.height == height,
+                            enabled = isOpen,
+                            onClick = { commitPixels(width, height) },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
+            if (preview.clamped) {
+                OpalText(
+                    stringResource(
+                        R.string.app_display_editor_resolution_clamped,
+                        preview.width,
+                        preview.height,
+                        AppDisplayOverridePolicy.MIN_EDGE_DP,
+                        AppDisplayOverridePolicy.MAX_EDGE_PX,
+                    ),
+                    fontSize = 11.sp,
+                    color = OpalPalette.AccentAmber,
+                )
+            }
+            // Always read out the *applied* pixels, so a clamped pin still shows its real logical size.
+            OpalText(
+                stringResource(
+                    R.string.app_display_editor_dp_readout,
+                    AppDisplayOverridePolicy.dpWidth(preview.width, preview.dpi),
+                    AppDisplayOverridePolicy.dpHeight(preview.height, preview.dpi),
+                    preview.dpi,
+                ),
+                fontSize = 11.sp,
+                color = OpalPalette.TextSecondary,
+            )
+        } else {
+            OpalText(
+                stringResource(R.string.app_display_editor_resolution_follow_hint),
+                fontSize = 11.sp,
+                color = OpalPalette.TextSecondary,
+            )
+        }
+        OpalText(
+            stringResource(R.string.app_display_editor_resolution_hint),
+            fontSize = 11.sp,
+            color = OpalPalette.TextMuted,
+        )
+        appliedSpec?.let { applied ->
+            OpalText(
+                stringResource(
+                    R.string.app_display_editor_applied_spec,
+                    applied.width,
+                    applied.height,
+                    applied.dpi,
+                ),
+                fontSize = 10.5.sp,
+                color = OpalPalette.TextMuted,
+            )
+        }
+    }
+}
+
+/**
+ * DPI block of [PerAppDpiEditorModal]: `跟随档位` or an explicit density.
+ *
+ * An explicit density is independent of the pixels: it keeps its exact value while the window is
+ * dragged, maximized or made fullscreen (issue #7), which is why it lives in its own record field
+ * rather than being derived from the resolution.
+ */
+@Composable
+private fun PerAppDpiEditor(
+    override: AppDisplayOverride,
+    fallbackDpi: Int,
+    referencePixels: Pair<Int, Int>?,
+    isOpen: Boolean,
+    onSetOverride: (AppDisplayOverride) -> Unit,
+) {
+    val custom = override.hasDpi
+    var dpiText by remember(override.dpi) {
+        mutableStateOf(if (override.dpi > 0) override.dpi.toString() else "")
+    }
+    val typedDpi = dpiText.toIntOrNull() ?: 0
+    val effectiveDpi = if (typedDpi > 0) AppDisplayOverridePolicy.clampDpi(typedDpi) else fallbackDpi
+
+    fun commitDpi(dpi: Int) {
+        if (!isOpen) return
+        val next = override.copy(dpi = AppDisplayOverridePolicy.clampDpi(dpi))
+        if (next != override) onSetOverride(next)
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            OpalText(stringResource(R.string.app_display_editor_density), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            OpalText(
+                text = if (custom) "$effectiveDpi DPI"
+                else stringResource(R.string.app_display_editor_dpi_follow_profile),
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.Bold,
+                color = OpalPalette.AccentBlue,
+            )
+        }
+        OpalSegmentedRow(
+            options = listOf(
+                stringResource(R.string.app_display_editor_dpi_follow_profile),
+                stringResource(R.string.app_display_editor_custom),
+            ),
+            selectedIndex = if (custom) 1 else 0,
+            onSelect = { index ->
+                if (isOpen) {
+                    if (index == 0) {
+                        if (override.hasDpi) onSetOverride(override.copy(dpi = 0))
+                    } else {
+                        commitDpi(fallbackDpi)
+                    }
+                }
+            },
+            disabledIndices = if (isOpen) emptySet() else setOf(0, 1),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        if (custom) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                OpalTextInput(
+                    value = dpiText,
+                    onValueChange = { dpiText = it.filter { c -> c.isDigit() }.take(3) },
+                    placeholder = AppDisplayOverridePolicy.DEFAULT_DPI.toString(),
+                    modifier = Modifier.weight(1f),
+                )
+                OpalText("DPI", fontSize = 11.sp, color = OpalPalette.TextSecondary)
+                OpalButton(
+                    label = stringResource(R.string.numeric_apply),
+                    compact = true,
+                    enabled = isOpen && typedDpi > 0,
+                    onClick = { commitDpi(typedDpi) },
+                )
+            }
+            OpalGlassSlider(
+                value = override.dpi.toFloat(),
+                valueRange = AppDisplayOverridePolicy.MIN_DPI.toFloat()..AppDisplayOverridePolicy.MAX_DPI.toFloat(),
+                onCommit = { commitDpi(it.roundToInt()) },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            if (AppDisplayOverridePolicy.dpiNeedsClamp(typedDpi)) {
+                OpalText(
+                    stringResource(
+                        R.string.app_display_editor_dpi_clamped,
+                        effectiveDpi,
+                        AppDisplayOverridePolicy.MIN_DPI,
+                        AppDisplayOverridePolicy.MAX_DPI,
+                    ),
+                    fontSize = 11.sp,
+                    color = OpalPalette.AccentAmber,
+                )
+            }
+            referencePixels?.let { (width, height) ->
+                OpalText(
+                    stringResource(
+                        R.string.app_display_editor_dp_readout,
+                        AppDisplayOverridePolicy.dpWidth(width, effectiveDpi),
+                        AppDisplayOverridePolicy.dpHeight(height, effectiveDpi),
+                        effectiveDpi,
+                    ),
+                    fontSize = 11.sp,
+                    color = OpalPalette.TextSecondary,
+                )
+            }
+        }
+        OpalText(
+            stringResource(R.string.app_display_editor_dpi_hint),
+            fontSize = 11.sp,
+            color = OpalPalette.TextMuted,
+        )
     }
 }
 

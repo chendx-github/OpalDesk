@@ -346,6 +346,41 @@ public final class CompositorEngine {
         for (String pkg : packages) reapplyAppResolutionLock(pkg);
     }
 
+    /**
+     * Re-resolves every open window of {@code pkg} after its per-app display override changed (pinned
+     * pixels and/or density). Same atomic {@code VirtualDisplay.resize(w, h, dpi)} path as any other
+     * geometry change: never {@code release()} + re-create, which would migrate the task to Display 0.
+     */
+    public void reapplyAppDisplayOverride(String pkg) {
+        if (pkg == null || pkg.isEmpty()) return;
+        List<CompositorLayoutManager.PendingDisplayResize> pending = new ArrayList<>();
+        boolean changed;
+        synchronized (lock) {
+            changed = layoutManager.reapplyAppResolutionLockLocked(sessionsById.values(), pkg, pending);
+            if (changed) stateSeq.incrementAndGet();
+        }
+        flushPendingResizes(pending);
+        if (changed) notifySceneDirty();
+        DaemonConfig.DisplayOverride override = config.getAppDisplayOverride(pkg);
+        System.out.println("OPALDESK_APP_DISPLAY_REAPPLIED pkg=" + pkg
+                + " pixels=" + (override != null && override.hasPixels()
+                        ? override.width + "x" + override.height : "follow")
+                + " dpi=" + (override != null && override.hasDpi() ? String.valueOf(override.dpi) : "follow")
+                + " lock=" + (config.isAppResolutionLocked(pkg) ? 1 : 0)
+                + " vdSrc=" + config.describeWindowSpecSource(pkg));
+    }
+
+    /** Re-resolves every open window after a helper full-sync replaced the whole override map. */
+    public void reapplyAllAppDisplayOverrides() {
+        List<String> packages = new ArrayList<>();
+        synchronized (lock) {
+            for (WindowSession ws : sessionsById.values()) {
+                if (ws.pkg != null && !ws.pkg.isEmpty() && !packages.contains(ws.pkg)) packages.add(ws.pkg);
+            }
+        }
+        for (String pkg : packages) reapplyAppDisplayOverride(pkg);
+    }
+
     public void reapplyTargetFps(float autoFallbackFps) {
         synchronized (lock) {
             int cfgFps = config.getTargetFps();

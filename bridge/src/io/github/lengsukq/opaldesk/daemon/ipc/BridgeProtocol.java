@@ -143,17 +143,24 @@ public final class BridgeProtocol {
     public static final int TX_PREPARE_UNINSTALL = 66;
     public static final int TX_AUTOMATION_TAP = 67;
     public static final int TX_SET_APP_RESOLUTION_LOCK = 68;
-    public static final int TX_SET_APP_ORIENTATION_MODE = 69;
-    /**
+    public static final int TX_SET_APP_ORIENTATION_MODE = 69;    /**
      * Helper → daemon: arm/disarm the shell-side evdev hotkey side-channel. Request payload is one
      * int ({@code 0} off / {@code 1} on); the reply is one int ({@code 1} = armed, {@code 0} = off).
      * Arming is not a promise that a keyboard node was readable: the watcher reports that separately
      * in its own {@code hotkey: node-scan}/{@code node=-} log lines and simply stays quiet.
      */
     public static final int TX_SET_GLOBAL_HOTKEY_WATCH = 70;
+    /**
+     * Helper → daemon: per-app display override (the user-typed {@code 宽 × 高} and/or the per-app DPI).
+     * Op {@link #APP_DISPLAY_OP_SET_ONE} carries {@code (pkg, width, height, dpi)}; op
+     * {@link #APP_DISPLAY_OP_REPLACE_ALL} carries the whole map as {@code pkg=W,H,DPI} lines. Pixels and
+     * density are independent fields: {@code 0} in one means "follow the window/profile" for that
+     * dimension only, and all-zero clears the record.
+     */
+    public static final int TX_SET_APP_DISPLAY_OVERRIDE = 71;
     public static final int TX_SHUTDOWN = 99;
 
-    /** {@code TX_SET_APP_RESOLUTION_LOCK} / {@code TX_SET_APP_ORIENTATION_MODE} ops. */
+    /** {@code TX_SET_APP_RESOLUTION_LOCK} / {@code TX_SET_APP_ORIENTATION_MODE} / {@code TX_SET_APP_DISPLAY_OVERRIDE} ops. */
     public static final int APP_DISPLAY_OP_SET_ONE = 0;
     public static final int APP_DISPLAY_OP_REPLACE_ALL = 1;
     public static final int APP_RES_LOCK_OP_SET_ONE = APP_DISPLAY_OP_SET_ONE;

@@ -15,6 +15,38 @@ import java.util.LinkedHashSet
 import java.util.Locale
 
 /**
+ * User-pinned display dimensions for one application. The two dimensions are independent: [width] x
+ * [height] is the VirtualDisplay pixel size the user typed (only pinned while that app's "lock
+ * resolution" switch is on) and [dpi] is its density, which applies whether the window is locked or
+ * not. {@code 0} means "follow the window/profile" for that dimension only, so setting one never
+ * rewrites the other.
+ */
+data class AppDisplayOverride(
+    val width: Int = 0,
+    val height: Int = 0,
+    val dpi: Int = 0,
+) {
+    val hasPixels: Boolean get() = width > 0 && height > 0
+    val hasDpi: Boolean get() = dpi > 0
+    val isEmpty: Boolean get() = !hasPixels && !hasDpi
+
+    /** {@code W,H,DPI} for the daemon, with an empty field for an absent dimension ({@code ,,480}). */
+    fun toDaemonValue(): String =
+        "${if (hasPixels) width else ""},${if (hasPixels) height else ""},${if (hasDpi) dpi else ""}"
+
+    companion object {
+        /** Parses [toDaemonValue]; returns {@code null} for an empty or malformed record. */
+        fun parse(raw: String?): AppDisplayOverride? {
+            val parts = raw?.trim()?.split(',') ?: return null
+            if (parts.size != 3) return null
+            fun part(i: Int) = parts[i].trim().toIntOrNull() ?: 0
+            val parsed = AppDisplayOverride(part(0), part(1), part(2))
+            return if (parsed.isEmpty) null else parsed
+        }
+    }
+}
+
+/**
  * Normalized last-closed window bounds for an application (adapts cleanly across display sizes).
  */
 data class SavedAppWindowBounds(
@@ -78,6 +110,8 @@ data class WorkspaceProfileConfig(
     val appCustomDpis: Map<String, Int> = emptyMap(),
     val appResolutionLocks: Set<String> = emptySet(),
     val appOrientationModes: Map<String, Int> = emptyMap(),
+    /** Per-app user-pinned pixels and/or density; see [AppDisplayOverride]. */
+    val appDisplayOverrides: Map<String, AppDisplayOverride> = emptyMap(),
     val appTopCropDps: Map<String, Int> = emptyMap(),
     val appWindowBounds: Map<String, SavedAppWindowBounds> = emptyMap(),
     val savedLayout: List<SavedLayoutWindow> = emptyList(),
@@ -110,6 +144,12 @@ data class WorkspaceProfileConfig(
         appResolutionLocks
             .filter { it.isNotBlank() }
             .joinToString("\n") { "$it=1" }
+
+    /** {@code pkg=W,H,DPI} lines for the daemon's replace-all display-override sync. */
+    fun formatAppDisplayOverridesForDaemon(): String =
+        appDisplayOverrides.entries
+            .filter { it.key.isNotBlank() && !it.value.isEmpty }
+            .joinToString("\n") { (pkg, override) -> "$pkg=${override.toDaemonValue()}" }
 }
 
 data class ProfileStoreState(
@@ -249,6 +289,32 @@ object ProfileConfigStore {
             val map = LinkedHashMap(profile.appCustomDpis)
             if (value == 0) map.remove(key) else map[key] = value
             return profile.copy(appCustomDpis = map)
+        }
+        return synchronized(lock) {
+            val cur = _stateFlow.value
+            val working = updated(cur.workingConfig)
+            val slots = cur.slots.map { if (it.id == cur.activeSlotId) updated(it) else it }
+            persistSlotsLocked(ctx, cur.copy(slots = slots, workingConfig = working))
+            working
+        }
+    }
+
+    /**
+     * Persists a per-app display override (pinned pixels and/or density) into the working config and the
+     * active slot immediately, so a compact-mode process death cannot lose the user's typed value.
+     */
+    fun persistWorkingAppDisplayOverride(
+        ctx: Context?,
+        pkg: String,
+        override: AppDisplayOverride,
+    ): WorkspaceProfileConfig {
+        hydrate(ctx)
+        val key = pkg.trim()
+        if (key.isEmpty()) return workingConfig
+        fun updated(profile: WorkspaceProfileConfig): WorkspaceProfileConfig {
+            val map = LinkedHashMap(profile.appDisplayOverrides)
+            if (override.isEmpty) map.remove(key) else map[key] = override
+            return profile.copy(appDisplayOverrides = map)
         }
         return synchronized(lock) {
             val cur = _stateFlow.value
@@ -663,6 +729,23 @@ object ProfileConfigStore {
         val enable = !isWorkingAppResolutionLocked(pkg)
         setWorkingAppResolutionLock(pkg, enable)
         return enable
+    }
+
+    /** The per-app pinned pixels/density, or an empty record when both follow the window/profile. */
+    fun appDisplayOverride(pkg: String): AppDisplayOverride {
+        val cleanPkg = pkg.trim()
+        if (cleanPkg.isEmpty()) return AppDisplayOverride()
+        return workingConfig.appDisplayOverrides[cleanPkg] ?: AppDisplayOverride()
+    }
+
+    fun setWorkingAppDisplayOverride(pkg: String, override: AppDisplayOverride): WorkspaceProfileConfig {
+        val cleanPkg = pkg.trim()
+        if (cleanPkg.isEmpty()) return workingConfig
+        return updateWorkingConfig { prof ->
+            val nextMap = LinkedHashMap(prof.appDisplayOverrides)
+            if (override.isEmpty) nextMap.remove(cleanPkg) else nextMap[cleanPkg] = override
+            prof.copy(appDisplayOverrides = nextMap)
+        }
     }
 
     /** Per-app orientation semantics; [BridgeProtocol.Orientation.IGNORE] keeps the legacy behavior. */

@@ -169,6 +169,21 @@ internal object ProfileConfigCodec {
             }
             append('}')
 
+            append(",\"appDisplayOverrides\":{")
+            var firstV = true
+            p.appDisplayOverrides.forEach { (k, override) ->
+                if (k.isNotBlank() && !override.isEmpty) {
+                    if (!firstV) append(',')
+                    firstV = false
+                    append(MiniJson.quote(k)).append(":{")
+                    append("\"w\":").append(override.width)
+                    append(",\"h\":").append(override.height)
+                    append(",\"d\":").append(override.dpi)
+                    append('}')
+                }
+            }
+            append('}')
+
             append(",\"appTopCropDps\":{")
             var firstC = true
             p.appTopCropDps.forEach { (k, v) ->
@@ -250,6 +265,29 @@ internal object ProfileConfigCodec {
                         }
                     }
 
+                    val overridesMap = LinkedHashMap<String, AppDisplayOverride>()
+                    val overridesObj = po.obj("appDisplayOverrides")
+                    if (overridesObj != null) {
+                        for ((k, rawV) in overridesObj) {
+                            val o = rawV as? Map<*, *> ?: continue
+                            val override = AppDisplayOverride(
+                                width = o.int("w", 0),
+                                height = o.int("h", 0),
+                                dpi = o.int("d", 0),
+                            )
+                            if (k.isNotBlank() && !override.isEmpty) overridesMap[k] = override
+                        }
+                    }
+                    // Slots written before the override record existed stored an absolute per-app density
+                    // in appCustomDpis. Move it into the record (the only place the layout reads a
+                    // density now) and drop it from the scale map so the two never disagree.
+                    for ((k, v) in dpisMap.entries.toList()) {
+                        if (k.isBlank() || v !in ProfileConfigStore.MIN_DPI..ProfileConfigStore.MAX_DPI) continue
+                        val existing = overridesMap[k] ?: AppDisplayOverride()
+                        if (!existing.hasDpi) overridesMap[k] = existing.copy(dpi = v)
+                        dpisMap.remove(k)
+                    }
+
                     val topCropMap = LinkedHashMap<String, Int>()
                     val topCropObj = po.obj("appTopCropDps")
                     if (topCropObj != null) {
@@ -318,6 +356,7 @@ internal object ProfileConfigCodec {
                         appCustomDpis = dpisMap,
                         appResolutionLocks = lockSet,
                         appOrientationModes = orientationMap,
+                        appDisplayOverrides = overridesMap,
                         appTopCropDps = topCropMap,
                         appWindowBounds = boundsMap,
                         savedLayout = layoutList,

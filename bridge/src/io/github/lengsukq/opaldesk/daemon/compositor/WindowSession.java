@@ -136,7 +136,15 @@ public final class WindowSession {
         return BridgeProtocol.STATE_HIBERNATED.equals(state);
     }
 
-    public String toJson() {
+    /**
+     * Window JSON plus the provenance of the applied VirtualDisplay spec: {@code contentW/contentH/
+     * contentDpi} are the applied (post-clamp) values, {@code vdSrc} names the input that produced the
+     * pixels ({@code custom|lock|profile}) and {@code vdReqW}/{@code vdReqH} echo the raw pixels the
+     * user typed, so a clamped pin is explainable from the scene dump alone.
+     */
+    public String toJson(String vdSpecSource, io.github.lengsukq.opaldesk.daemon.DaemonConfig.DisplayOverride requestedOverride) {
+        int requestedWidth = (requestedOverride != null && requestedOverride.hasPixels()) ? requestedOverride.width : 0;
+        int requestedHeight = (requestedOverride != null && requestedOverride.hasPixels()) ? requestedOverride.height : 0;
         SimpleJson.ObjectBuilder b = new SimpleJson.ObjectBuilder()
                 .put("windowId", windowId)
                 .put("pkg", pkg)
@@ -154,6 +162,9 @@ public final class WindowSession {
                 .put("contentW", contentWidth)
                 .put("contentH", contentHeight)
                 .put("contentDpi", contentDpi)
+                .put("vdSrc", vdSpecSource != null ? vdSpecSource : "")
+                .put("vdReqW", requestedWidth)
+                .put("vdReqH", requestedHeight)
                 .put("resolutionLocked", resolutionLocked)
                 .put("orientationMode", orientationMode)
                 .put("displayRotation", displayRotation)

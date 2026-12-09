@@ -1118,7 +1118,18 @@
     <string name="app_display_editor_orientation_portrait">竖屏</string>
     <string name="app_display_editor_orientation_hint">「桌面」固定方向，锁竖屏的应用不会把窗口掰横；「跟随应用」让应用自己转屏；横屏/竖屏则强制钉住。</string>
     <string name="app_display_editor_lock_resolution">锁定分辨率</string>
-    <string name="app_display_editor_lock_resolution_hint">固定该应用的档位分辨率：拖动窗口或切全屏只缩放画面，应用不会重新排版。</string>
+    <string name="app_display_editor_lock_resolution_hint">只钉住像素：有自定义分辨率就钉你的宽 × 高，没有就钉档位预设；与 DPI 无关。</string>
+    <string name="app_display_editor_resolution">分辨率</string>
+    <string name="app_display_editor_follow_window">跟随窗口</string>
+    <string name="app_display_editor_resolution_follow_value">随窗口</string>
+    <string name="app_display_editor_resolution_follow_hint">应用按窗口实际大小渲染。想自己定，就在下面填宽 × 高。</string>
+    <string name="app_display_editor_resolution_hint">这里只管像素：是否真的钉住由下面的「锁定分辨率」决定；DPI 是独立设置。</string>
+    <string name="app_display_editor_resolution_clamped">将应用 %1$d × %2$d：按当前 DPI 最小边不小于 %3$d dp、单边不超过 %4$d 像素，奇数会向下取偶。</string>
+    <string name="app_display_editor_dp_readout">= %1$d × %2$d dp @ %3$d DPI</string>
+    <string name="app_display_editor_applied_spec">当前渲染 %1$d × %2$d @ %3$d DPI</string>
+    <string name="app_display_editor_dpi_follow_profile">跟随档位</string>
+    <string name="app_display_editor_dpi_hint">与分辨率互不影响：拖动窗口、最大化或切全屏都不会改变这个值。</string>
+    <string name="app_display_editor_dpi_clamped">将使用 %1$d DPI：允许范围 %2$d–%3$d。</string>
     <string name="app_display_editor_crop">顶部空间裁切</string>
     <string name="app_display_editor_crop_hint">拖动时实时预览顶部裁切</string>
     <string name="app_display_editor_crop_height">裁切高度</string>

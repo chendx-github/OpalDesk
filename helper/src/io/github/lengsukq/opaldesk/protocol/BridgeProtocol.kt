@@ -132,9 +132,10 @@ object BridgeProtocol {
         const val PREPARE_UNINSTALL = 66
         const val AUTOMATION_TAP = 67
         const val SET_APP_RESOLUTION_LOCK = 68
-        const val SET_APP_ORIENTATION_MODE = 69
-        /** Arm/disarm the daemon's shell-side evdev hotkey side-channel; reply = actually watching. */
+        const val SET_APP_ORIENTATION_MODE = 69        /** Arm/disarm the daemon's shell-side evdev hotkey side-channel; reply = actually watching. */
         const val SET_GLOBAL_HOTKEY_WATCH = 70
+        /** Per-app pinned pixels and/or density ([APP_DISPLAY_OP_SET_ONE] / [APP_DISPLAY_OP_REPLACE_ALL]). */
+        const val SET_APP_DISPLAY_OVERRIDE = 71
         const val SHUTDOWN = 99
     }
 
@@ -149,7 +150,7 @@ object BridgeProtocol {
             if (mode == FOLLOW_APP || mode == LANDSCAPE || mode == PORTRAIT) mode else IGNORE
     }
 
-    /** Ops shared by [Tx.SET_APP_RESOLUTION_LOCK] and [Tx.SET_APP_ORIENTATION_MODE]. */
+    /** Ops shared by [Tx.SET_APP_RESOLUTION_LOCK], [Tx.SET_APP_ORIENTATION_MODE] and [Tx.SET_APP_DISPLAY_OVERRIDE]. */
     const val APP_DISPLAY_OP_SET_ONE = 0
     const val APP_DISPLAY_OP_REPLACE_ALL = 1
 

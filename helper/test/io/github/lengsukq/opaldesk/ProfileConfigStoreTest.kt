@@ -90,15 +90,20 @@ class ProfileConfigStoreTest {
         assertTrue(p2.autoCustomResolutionEnabled)
         assertEquals(CustomResolutionSpec(2880, 1800, 120, "Mac 16:10"), p2.customResolution)
         assertFalse(p2.externalNative1To1)
-        assertEquals(320, p2.appCustomDpis["com.tencent.mm"])
-        assertEquals(260, p2.appCustomDpis["tv.danmaku.bili"])
+        // These two slots were written with absolute per-app densities on the legacy channel, so the
+        // decode migrates them into the display override record, the only place a density lives now.
+        assertEquals(320, p2.appDisplayOverrides["com.tencent.mm"]!!.dpi)
+        assertEquals(260, p2.appDisplayOverrides["tv.danmaku.bili"]!!.dpi)
+        assertTrue("an absolute density must not stay in the scale map", p2.appCustomDpis.isEmpty())
         assertEquals(1, p2.appWindowBounds.size)
         assertEquals(1, p2.savedLayout.size)
         assertEquals("com.tencent.mm", p2.savedLayout[0].pkg)
 
         val dpisPayload = p2.formatAppDpisForDaemon()
-        assertTrue(dpisPayload.contains("com.tencent.mm=320"))
-        assertTrue(dpisPayload.contains("tv.danmaku.bili=260"))
+        assertFalse(dpisPayload.contains("com.tencent.mm"))
+        val overridePayload = p2.formatAppDisplayOverridesForDaemon()
+        assertTrue(overridePayload.contains("com.tencent.mm=,,320"))
+        assertTrue(overridePayload.contains("tv.danmaku.bili=,,260"))
         val boundsPayload = p2.formatAppBoundsForDaemon()
         assertTrue(boundsPayload.contains("com.tencent.mm=0.1000,0.1200,0.4500,0.8800,FLOATING"))
     }

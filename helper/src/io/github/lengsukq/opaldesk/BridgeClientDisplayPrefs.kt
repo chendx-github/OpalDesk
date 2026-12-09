@@ -7,6 +7,8 @@ import io.github.lengsukq.opaldesk.external.ResolutionOutputChannel
 import io.github.lengsukq.opaldesk.external.SlotResolutionAction
 import io.github.lengsukq.opaldesk.external.SlotResolutionEvalInput
 import io.github.lengsukq.opaldesk.external.SlotResolutionPolicy
+import io.github.lengsukq.opaldesk.prefs.AppDisplayOverride
+import io.github.lengsukq.opaldesk.prefs.AppDisplayOverridePolicy
 import io.github.lengsukq.opaldesk.prefs.AppPrefs
 import io.github.lengsukq.opaldesk.prefs.ProfileConfigStore
 import io.github.lengsukq.opaldesk.prefs.WorkspaceProfileConfig
@@ -215,6 +217,36 @@ internal fun BridgeClient.setAppResolutionLockAsyncImpl(ctx: Context?, pkg: Stri
                 d.writeInt(BridgeProtocol.APP_DISPLAY_OP_SET_ONE)
                 d.writeString(pkg)
                 d.writeInt(if (locked) 1 else 0)
+            },
+        ) { it.readInt() }
+        refreshSceneSnapshot()
+    }
+}
+
+internal fun BridgeClient.setAppDisplayOverrideAsyncImpl(
+    ctx: Context?,
+    pkg: String,
+    override: AppDisplayOverride,
+) {
+    bindAppContext(ctx)
+    val normalized = AppDisplayOverride(
+        width = override.width.coerceIn(0, AppDisplayOverridePolicy.MAX_EDGE_PX),
+        height = override.height.coerceIn(0, AppDisplayOverridePolicy.MAX_EDGE_PX),
+        dpi = if (override.hasDpi) AppDisplayOverridePolicy.clampDpi(override.dpi) else 0,
+    )
+    ProfileConfigStore.persistWorkingAppDisplayOverride(ctx, pkg, normalized)
+    ioExec.execute {
+        val svc = getService() ?: return@execute
+        transact(
+            svc,
+            BridgeProtocol.Tx.SET_APP_DISPLAY_OVERRIDE,
+            oneway = false,
+            writeArgs = { d ->
+                d.writeInt(BridgeProtocol.APP_DISPLAY_OP_SET_ONE)
+                d.writeString(pkg)
+                d.writeInt(normalized.width)
+                d.writeInt(normalized.height)
+                d.writeInt(normalized.dpi)
             },
         ) { it.readInt() }
         refreshSceneSnapshot()
@@ -455,6 +487,15 @@ internal fun BridgeClient.syncProfileToDaemonSync(
         writeArgs = { d ->
             d.writeInt(BridgeProtocol.APP_DISPLAY_OP_REPLACE_ALL)
             d.writeString(profile.formatAppResolutionLocksForDaemon())
+        },
+    ) { it.readInt() }
+    transact(
+        svc,
+        BridgeProtocol.Tx.SET_APP_DISPLAY_OVERRIDE,
+        oneway = false,
+        writeArgs = { d ->
+            d.writeInt(BridgeProtocol.APP_DISPLAY_OP_REPLACE_ALL)
+            d.writeString(profile.formatAppDisplayOverridesForDaemon())
         },
     ) { it.readInt() }
     transact(
