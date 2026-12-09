@@ -58,7 +58,7 @@ public final class OfficialPluginStore {
         if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS) || Files.size(file) > 90)
             throw new IOException("Invalid plugin version record");
         try (InputStream input = Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS)) {
-            String raw = new String(input.readNBytes(91), StandardCharsets.US_ASCII);
+            String raw = new String(io.github.lengsukq.opaldesk.daemon.util.BoundedInput.readUpTo(input, 91), StandardCharsets.US_ASCII);
             if (!raw.matches("[1-9][0-9]{0,8} [a-f0-9]{64}")) throw new IOException("Invalid plugin version record");
             String[] fields = raw.split(" ");
             return new Floor(Long.parseLong(fields[0]), fields[1]);
@@ -125,7 +125,7 @@ public final class OfficialPluginStore {
         if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) throw new IOException("Missing IPv6 plugin");
         byte[] bytes;
         try (InputStream input = Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS)) {
-            bytes = input.readNBytes(OfficialPluginCodePayload.MAX_IPV6_PACKAGE + 1);
+            bytes = io.github.lengsukq.opaldesk.daemon.util.BoundedInput.readUpTo(input, OfficialPluginCodePayload.MAX_IPV6_PACKAGE + 1);
         }
         if (bytes.length > OfficialPluginCodePayload.MAX_IPV6_PACKAGE) throw new IOException("IPv6 plugin too large");
         var pkg = OfficialPluginPackage.read(new java.io.ByteArrayInputStream(bytes), trustedKey, id, abi, expectedVersion);

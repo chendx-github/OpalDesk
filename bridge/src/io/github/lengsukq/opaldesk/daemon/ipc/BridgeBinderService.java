@@ -243,7 +243,7 @@ public final class BridgeBinderService extends Binder {
                             android.system.Os.lseek(fd, 0, android.system.OsConstants.SEEK_SET);
                             try (java.io.InputStream input = new android.os.ParcelFileDescriptor.AutoCloseInputStream(descriptor)) {
                                 io.github.lengsukq.opaldesk.daemon.plugin.OfficialPluginRuntime.verifyReleaseManifest(pluginId, expectedHeader);
-                                byte[] actualHeader = input.readNBytes(expectedHeader.length);
+                                byte[] actualHeader = io.github.lengsukq.opaldesk.daemon.util.BoundedInput.readUpTo(input, expectedHeader.length);
                                 if (!java.security.MessageDigest.isEqual(expectedHeader, actualHeader)) {
                                     if (reply != null) reply.writeString("release_changed");
                                     return true;

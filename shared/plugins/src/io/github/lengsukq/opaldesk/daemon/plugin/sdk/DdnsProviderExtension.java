@@ -19,7 +19,13 @@ public interface DdnsProviderExtension {
         public final String method, url, body;
         public final Map<String, String> headers;
         public Request(String method, String url, Map<String, String> headers, String body) {
-            this.method = method; this.url = url; this.headers = Map.copyOf(headers); this.body = body;
+            this.method = method; this.url = url; this.body = body;
+            Map<String, String> copy = new java.util.LinkedHashMap<>(headers);
+            for (Map.Entry<String, String> entry : copy.entrySet()) {
+                java.util.Objects.requireNonNull(entry.getKey());
+                java.util.Objects.requireNonNull(entry.getValue());
+            }
+            this.headers = java.util.Collections.unmodifiableMap(copy);
         }
         @Override public String toString() { return "DdnsRequest(" + method + ")"; }
     }

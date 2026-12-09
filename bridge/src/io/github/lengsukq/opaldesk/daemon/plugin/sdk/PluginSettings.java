@@ -3,6 +3,8 @@ package io.github.lengsukq.opaldesk.daemon.plugin.sdk;
 import java.util.List;
 import java.util.Objects;
 import java.util.HashSet;
+import java.util.ArrayList;
+import java.util.Collections;
 
 /** Declarative settings contribution, rendered by the host rather than arbitrary plugin UI. */
 public final class PluginSettings {
@@ -34,7 +36,7 @@ public final class PluginSettings {
             this.descriptionZh = bounded(descriptionZh, 300, true);
             this.descriptionEn = bounded(descriptionEn, 300, true);
             this.defaultValue = bounded(defaultValue, 256, true);
-            this.choices = List.copyOf(choices);
+            this.choices = immutableCopy(choices);
             this.min = min; this.max = max; this.step = step;
             if (this.choices.size() > 8 || (kind != Kind.SELECT && !this.choices.isEmpty()))
                 throw new IllegalArgumentException("Invalid choices");
@@ -68,12 +70,17 @@ public final class PluginSettings {
 
     public final List<Option> options;
     public PluginSettings(List<Option> options) {
-        this.options = List.copyOf(options);
+        this.options = immutableCopy(options);
         if (this.options.size() > 16) throw new IllegalArgumentException("Too many plugin options");
         HashSet<String> seen = new HashSet<>();
         for (Option option : this.options) {
             if (!seen.add(option.id)) throw new IllegalArgumentException("Duplicate plugin option");
         }
+    }
+    private static <T> List<T> immutableCopy(List<T> source) {
+        List<T> copy = new ArrayList<>(source);
+        for (T element : copy) Objects.requireNonNull(element);
+        return Collections.unmodifiableList(copy);
     }
     private static String bounded(String value, int max, boolean emptyAllowed) {
         if (value == null || value.length() > max || (!emptyAllowed && value.trim().isEmpty())

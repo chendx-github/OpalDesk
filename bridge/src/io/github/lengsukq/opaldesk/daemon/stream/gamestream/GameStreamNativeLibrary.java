@@ -82,7 +82,7 @@ public final class GameStreamNativeLibrary {
                     throw new IOException("Invalid native library size");
                 }
                 try (var input = zip.getInputStream(entry)) {
-                    bytes = input.readNBytes(MAX_BYTES + 1);
+                    bytes = io.github.lengsukq.opaldesk.daemon.util.BoundedInput.readUpTo(input, MAX_BYTES + 1);
                 }
                 if (bytes.length != entry.getSize()) throw new IOException("Truncated native library");
             }

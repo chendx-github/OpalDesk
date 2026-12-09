@@ -22,7 +22,7 @@ final class PluginConfigStore {
             if (!Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS) || Files.size(path) > MAX_BYTES)
                 throw new IOException("Invalid plugin configuration");
             try (InputStream in = Files.newInputStream(path, LinkOption.NOFOLLOW_LINKS)) {
-                byte[] bytes = in.readNBytes(MAX_BYTES + 1);
+                byte[] bytes = io.github.lengsukq.opaldesk.daemon.util.BoundedInput.readUpTo(in, MAX_BYTES + 1);
                 if (bytes.length > MAX_BYTES) throw new IOException("Oversized plugin configuration");
                 raw.load(new ByteArrayInputStream(bytes));
             } catch (IllegalArgumentException e) { throw new IOException("Invalid plugin configuration", e); }

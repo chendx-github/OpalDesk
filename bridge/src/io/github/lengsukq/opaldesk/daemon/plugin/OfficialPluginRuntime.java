@@ -8,7 +8,7 @@ import io.github.lengsukq.opaldesk.daemon.BridgeBuildConfig;
 import io.github.lengsukq.opaldesk.daemon.util.DaemonStorage;
 import java.io.IOException;
 import java.io.InputStream;
-import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.security.GeneralSecurityException;
 import java.security.KeyFactory;
 import java.security.PublicKey;
@@ -25,7 +25,7 @@ public final class OfficialPluginRuntime {
     private static long cachedIpv6Version = -1;
     private static String activeIpv6Digest = "";
     private static PublicIpv6PluginPolicy activeIpv6Policy;
-    private static java.util.Map<String, String> activeIpv6Values = java.util.Map.of();
+    private static java.util.Map<String, String> activeIpv6Values = java.util.Collections.emptyMap();
     private static final java.util.Map<String, io.github.lengsukq.opaldesk.daemon.plugin.sdk.PluginSettings> settingsCache = new java.util.HashMap<>();
     private OfficialPluginRuntime() {}
 
@@ -53,7 +53,7 @@ public final class OfficialPluginRuntime {
                     Base64.getDecoder().decode(BridgeBuildConfig.OFFICIAL_PLUGIN_PUBLIC_KEY)));
             String abi = supportsMoonlight() ? "arm64-v8a" : Build.SUPPORTED_ABIS.length > 0
                     ? Build.SUPPORTED_ABIS[0] : "any";
-            store = new OfficialPluginStore(Path.of(dir), key, abi);
+            store = new OfficialPluginStore(Paths.get(dir), key, abi);
         }
         return store;
     }
@@ -79,7 +79,8 @@ public final class OfficialPluginRuntime {
             OfficialPluginStore current = store();
             cachedVersion = current.exists(OfficialPluginVerifier.Id.MOONLIGHT) ? DAMAGED : 0;
             if (cachedVersion == DAMAGED) cachedVersion = readMoonlight().manifest.version;
-        } catch (IOException | GeneralSecurityException | RuntimeException e) {
+        } catch (IOException | GeneralSecurityException | RuntimeException | LinkageError e) {
+            System.err.println("OPALDESK_PLUGIN_STATUS moonlight " + e.getClass().getSimpleName());
             if (cachedVersion != DAMAGED) cachedVersion = STORAGE_UNAVAILABLE;
         }
         return cachedVersion;
@@ -133,7 +134,8 @@ public final class OfficialPluginRuntime {
                 validateIpv6Payload(pkg);
                 cachedIpv6Version = pkg.manifest.version;
             }
-        } catch (IOException | GeneralSecurityException | RuntimeException e) {
+        } catch (IOException | GeneralSecurityException | RuntimeException | LinkageError e) {
+            System.err.println("OPALDESK_PLUGIN_STATUS ipv6 " + e.getClass().getSimpleName());
             if (cachedIpv6Version != DAMAGED) cachedIpv6Version = STORAGE_UNAVAILABLE;
         }
         return cachedIpv6Version;
@@ -155,7 +157,7 @@ public final class OfficialPluginRuntime {
             catch (android.system.ErrnoException e) { if (e.errno != OsConstants.EEXIST) throw e; }
             validateDirectory(dir);
         } catch (android.system.ErrnoException e) { throw new IOException("Unsafe plugin settings directory", e); }
-        return new PluginConfigStore(Path.of(dir));
+        return new PluginConfigStore(Paths.get(dir));
     }
 
     public static synchronized java.util.Map<String, String> settingValues(String id)
@@ -263,7 +265,7 @@ public final class OfficialPluginRuntime {
     private static void clearIpv6Code() {
         activeIpv6Digest = "";
         activeIpv6Policy = null;
-        activeIpv6Values = java.util.Map.of();
+        activeIpv6Values = java.util.Collections.emptyMap();
         PluginCodeRuntime.clearIpv6();
     }
 
