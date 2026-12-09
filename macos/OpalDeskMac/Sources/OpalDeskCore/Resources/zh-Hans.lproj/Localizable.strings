@@ -934,6 +934,7 @@
 "files.device.casting" = "正在投屏";
 "files.transfer.retry" = "从头重试";
 "files.transfer.retry_same_device" = "请重新连接原目标设备后重试传输。";
+"files.transfer.destination_busy" = "目标路径已存在文件或被其他下载任务占用。";
 "app.tools.apk_uploading_fmt" = "正在上传 %@…";
 "app.tools.apk_uploading_pct_fmt" = "正在上传 %@（%d%%）";
 "app.tools.apk_verifying" = "上传完毕，等待手机端校验落盘…";

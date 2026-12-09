@@ -1,6 +1,7 @@
 import Foundation
 import CryptoKit
 import os
+import Darwin
 
 // MARK: - Errors & Progress Models
 
@@ -62,6 +63,34 @@ public struct RemoteFilePullProgress: Sendable, Equatable, Identifiable {
     }
 }
 
+/// Snapshot of an existing regular file explicitly selected for replacement.
+/// Never infer consent from a file that appeared while a job was queued.
+public struct DownloadReplacement: Sendable, Equatable {
+    private let path: URL
+    private let inode: UInt64
+    private let volume: UInt64
+    private let size: UInt64
+    private let modified: Date
+
+    public init?(destination: URL) {
+        guard let a = try? FileManager.default.attributesOfItem(atPath: destination.path),
+              a[.type] as? FileAttributeType == .typeRegular,
+              let inode = a[.systemFileNumber] as? NSNumber,
+              let volume = a[.systemNumber] as? NSNumber,
+              let size = a[.size] as? NSNumber,
+              let modified = a[.modificationDate] as? Date else { return nil }
+        self.path = destination.standardizedFileURL
+        self.inode = inode.uint64Value
+        self.volume = volume.uint64Value
+        self.size = size.uint64Value
+        self.modified = modified
+    }
+
+    public func matches(_ destination: URL) -> Bool {
+        self == DownloadReplacement(destination: destination)
+    }
+}
+
 // MARK: - RemoteFileBrowserClient
 
 /// Async request-response client for Android remote filesystem browsing (`0x33`/`0x1B`),
@@ -69,6 +98,30 @@ public struct RemoteFilePullProgress: Sendable, Equatable, Identifiable {
 public final class RemoteFileBrowserClient: Sendable {
     private static let logger = Logger(subsystem: "io.github.lengsukq.opaldesk.mac", category: "companion.file")
     private static let maxPullFileBytes: Int64 = 4 * 1024 * 1024 * 1024 // 4 GiB safety cap
+    // Every device owns a different IO queue. Serialize only final publication,
+    // never network reads or hashing, so two confirmed replacements cannot race.
+    private static let publicationLock = NSLock()
+
+    private static func publish(_ pull: PendingPull) throws {
+        try publicationLock.withLock {
+            if let replacement = pull.replacement, replacement.matches(pull.destinationURL) {
+                _ = try FileManager.default.replaceItemAt(pull.destinationURL, withItemAt: pull.partURL)
+            } else {
+                // Atomic no-clobber even if another process creates the file
+                // between the check and the move. The part is a sibling.
+                let result = pull.partURL.withUnsafeFileSystemRepresentation { source in
+                    pull.destinationURL.withUnsafeFileSystemRepresentation { target in
+                        guard let source, let target else { return Int32(-1) }
+                        return renamex_np(source, target, UInt32(RENAME_EXCL))
+                    }
+                }
+                if result != 0 {
+                    let code = errno
+                    throw NSError(domain: NSPOSIXErrorDomain, code: Int(code))
+                }
+            }
+        }
+    }
 
     private struct PendingRequest {
         let op: String
@@ -87,7 +140,7 @@ public final class RemoteFileBrowserClient: Sendable {
         let resumable: Bool
         let resumeOffset: Int64
         let resumeTotal: Int64?
-        let mayReplaceDestination: Bool
+        let replacement: DownloadReplacement?
         let onProgress: (@Sendable (RemoteFilePullProgress) -> Void)?
 
         // Protected by parent `state` lock
@@ -112,7 +165,7 @@ public final class RemoteFileBrowserClient: Sendable {
             resumable: Bool,
             resumeOffset: Int64,
             resumeTotal: Int64?,
-            mayReplaceDestination: Bool,
+            replacement: DownloadReplacement?,
             onProgress: (@Sendable (RemoteFilePullProgress) -> Void)?
         ) {
             self.transferId = transferId
@@ -123,7 +176,7 @@ public final class RemoteFileBrowserClient: Sendable {
             self.resumable = resumable
             self.resumeOffset = resumeOffset
             self.resumeTotal = resumeTotal
-            self.mayReplaceDestination = mayReplaceDestination
+            self.replacement = replacement
             self.receivedBytes = resumeOffset
             self.hasCreatedPartFile = resumeOffset > 0
             self.onProgress = onProgress
@@ -275,6 +328,7 @@ public final class RemoteFileBrowserClient: Sendable {
         toLocalURL destinationURL: URL,
         checkpointURL: URL? = nil,
         expectedResumeSize: Int64? = nil,
+        replacement: DownloadReplacement? = nil,
         onProgress: (@Sendable (RemoteFilePullProgress) -> Void)? = nil
     ) async throws -> URL {
         guard destinationURL.isFileURL else {
@@ -299,7 +353,7 @@ public final class RemoteFileBrowserClient: Sendable {
             throw RemoteFileBrowserError.notConnected
         }
 
-        let partName = ".\(destinationURL.lastPathComponent).\(transferId).part"
+        let partName = ".\(destinationURL.lastPathComponent).\(UUID().uuidString).part"
         let partURL = checkpointURL ?? destinationURL.deletingLastPathComponent().appendingPathComponent(partName)
         guard partURL.isFileURL, partURL.standardizedFileURL != destinationURL.standardizedFileURL,
               partURL.deletingLastPathComponent().standardizedFileURL == destinationURL.deletingLastPathComponent().standardizedFileURL else {
@@ -342,7 +396,7 @@ public final class RemoteFileBrowserClient: Sendable {
             resumable: checkpointURL != nil,
             resumeOffset: offset,
             resumeTotal: offset > 0 ? expectedResumeSize : nil,
-            mayReplaceDestination: destinationExisted && expectedResumeSize == nil && offset == 0,
+            replacement: expectedResumeSize == nil && offset == 0 ? replacement : nil,
             onProgress: onProgress
         )
 
@@ -789,15 +843,7 @@ public final class RemoteFileBrowserClient: Sendable {
                 let cont = finished.continuation
                 finished.continuation = nil
                 do {
-                    let fm = FileManager.default
-                    if pull.mayReplaceDestination && fm.fileExists(atPath: pull.destinationURL.path) {
-                        // Only the explicit target already present when a fresh pull began.
-                        _ = try fm.replaceItemAt(pull.destinationURL, withItemAt: pull.partURL)
-                    } else {
-                        // A retry (even at offset zero), or a fresh pull to a previously
-                        // unused name, must never replace a file published by another task.
-                        try fm.moveItem(at: pull.partURL, to: pull.destinationURL)
-                    }
+                    try Self.publish(pull)
                     let finalSize = max(pull.expectedTotalSize, pull.receivedBytes)
                     pull.onProgress?(RemoteFilePullProgress(
                         transferId: pull.transferId, remotePath: pull.remotePath,

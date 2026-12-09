@@ -623,7 +623,10 @@ extension AppModel {
         let downloadsDir = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
             ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Downloads", isDirectory: true)
 
-        var targets: [(item: RemoteFileItem, localURL: URL)] = []
+        var targets: [(item: RemoteFileItem, localURL: URL, replacement: DownloadReplacement?)] = []
+        var reserved = Set(fileBrowserTransfers.compactMap { item in
+            fileBrowserDownloadTasks[item.id] != nil ? item.localURL.map(Self.destinationKey) : nil
+        })
         if files.count == 1, let single = files.first {
             let panel = NSSavePanel()
             panel.title = OpalL10n.text("app.files.save_single_title")
@@ -631,7 +634,11 @@ extension AppModel {
             panel.directoryURL = downloadsDir
             panel.canCreateDirectories = true
             guard panel.runModal() == .OK, let destination = panel.url else { return }
-            targets.append((single, destination))
+            guard !reserved.contains(Self.destinationKey(destination)) else {
+                showToast(OpalL10n.text("files.transfer.destination_busy"))
+                return
+            }
+            targets.append((single, destination, DownloadReplacement(destination: destination)))
         } else {
             let panel = NSOpenPanel()
             panel.title = OpalL10n.format("app.files.save_multi_title_fmt", files.count)
@@ -643,19 +650,28 @@ extension AppModel {
             panel.directoryURL = downloadsDir
             guard panel.runModal() == .OK, let folder = panel.url else { return }
             for file in files {
-                targets.append((file, uniqueLocalURL(in: folder, fileName: file.name)))
+                let url = uniqueLocalURL(in: folder, fileName: file.name, reserved: reserved)
+                reserved.insert(Self.destinationKey(url))
+                targets.append((file, url, nil))
             }
         }
 
         for pair in targets {
             guard (scopedChannel != nil || deviceFileChannel === channel), channel.isConnected else { return }
-            startSingleDownload(remoteItem: pair.item, destinationURL: pair.localURL, channel: channel)
+            startSingleDownload(remoteItem: pair.item, destinationURL: pair.localURL, channel: channel, replacement: pair.replacement)
         }
     }
 
-    private func startSingleDownload(remoteItem: RemoteFileItem, destinationURL: URL, channel: DeviceFileChannel, retryID: String? = nil) {
+    private func startSingleDownload(remoteItem: RemoteFileItem, destinationURL: URL, channel: DeviceFileChannel, retryID: String? = nil, replacement: DownloadReplacement? = nil) {
         let transferId = retryID ?? "down-\(UUID().uuidString)"
         guard fileBrowserDownloadTasks[transferId] == nil else { return }
+        guard !fileBrowserTransfers.contains(where: {
+            fileBrowserDownloadTasks[$0.id] != nil &&
+                $0.localURL.map(Self.destinationKey) == Self.destinationKey(destinationURL)
+        }) else {
+            showToast(OpalL10n.text("files.transfer.destination_busy"))
+            return
+        }
         let checkpoint = Self.downloadCheckpoint(destination: destinationURL, transferID: transferId)
         let existing = fileBrowserTransfers.first { $0.id == transferId }
         var initial = RemoteFileTransferItem(
@@ -690,6 +706,7 @@ extension AppModel {
                     toLocalURL: destinationURL,
                     checkpointURL: checkpoint,
                     expectedResumeSize: existing?.totalBytes,
+                    replacement: replacement,
                     onProgress: { [weak self] progress in
                         Task { @MainActor [weak self] in
                             self?.updateFileBrowserTransfer(id: transferId) { entry in
@@ -751,7 +768,7 @@ extension AppModel {
             // A checkpoint is tied to this task, destination and device. Keep
             // the destination stable; never replace a file created after failure.
             guard !FileManager.default.fileExists(atPath: url.path) else {
-                showToast(OpalL10n.text("files.transfer.retry_same_device"))
+                showToast(OpalL10n.text("files.transfer.destination_busy"))
                 return
             }
             let destination = url
@@ -912,15 +929,23 @@ extension AppModel {
         }
     }
 
-    private func uniqueLocalURL(in folder: URL, fileName: String) -> URL {
+    private static func destinationKey(_ url: URL) -> String {
+        url.deletingLastPathComponent().resolvingSymlinksInPath().standardizedFileURL
+            .appendingPathComponent(url.lastPathComponent).path.lowercased()
+    }
+
+    private func uniqueLocalURL(in folder: URL, fileName: String, reserved: Set<String> = []) -> URL {
+        func available(_ url: URL) -> Bool {
+            !reserved.contains(Self.destinationKey(url)) && !FileManager.default.fileExists(atPath: url.path)
+        }
         let initial = folder.appendingPathComponent(fileName)
-        guard FileManager.default.fileExists(atPath: initial.path) else { return initial }
+        if available(initial) { return initial }
         let stem = (fileName as NSString).deletingPathExtension
         let ext = (fileName as NSString).pathExtension
         for idx in 1...999 {
             let candidateName = ext.isEmpty ? "\(stem) (\(idx))" : "\(stem) (\(idx)).\(ext)"
             let candidate = folder.appendingPathComponent(candidateName)
-            if !FileManager.default.fileExists(atPath: candidate.path) {
+            if available(candidate) {
                 return candidate
             }
         }

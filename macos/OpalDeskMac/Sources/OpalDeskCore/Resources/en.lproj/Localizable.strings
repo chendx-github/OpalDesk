@@ -934,6 +934,7 @@
 "files.device.casting" = "Casting";
 "files.transfer.retry" = "Retry from start";
 "files.transfer.retry_same_device" = "Reconnect to the original device to retry this transfer.";
+"files.transfer.destination_busy" = "The destination is already occupied by a file or another download.";
 "app.tools.apk_uploading_fmt" = "Uploading %@…";
 "app.tools.apk_uploading_pct_fmt" = "Uploading %@ (%d%%)";
 "app.tools.apk_verifying" = "Upload finished; waiting for phone verification…";

@@ -162,6 +162,19 @@ struct RemoteFileBrowserClientTests {
     }
 
     @Test("Handles remote errors, request timeout cleanup, and task cancellation")
+    func replacementConsentCannotBeReusedAfterFileChanges() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let dest = dir.appendingPathComponent("existing.txt")
+        try Data("old".utf8).write(to: dest)
+        let consent = try #require(DownloadReplacement(destination: dest))
+        #expect(consent.matches(dest))
+        try Data("new content".utf8).write(to: dest, options: .atomic)
+        #expect(!consent.matches(dest))
+    }
+
+    @Test("Handles remote errors, request timeout cleanup, and task cancellation")
     func errorsTimeoutsAndCancellation() async throws {
         // 1. Not connected when sender is nil or returns false
         let disconnectedClient = RemoteFileBrowserClient(defaultTimeoutSeconds: 1.0, sendFrame: nil)
@@ -347,7 +360,12 @@ struct RemoteFileBrowserClientTests {
         clientBox.withLock { $0 = client }
 
         // 1. Combined START|DATA|END atomically overwrites existing file
-        _ = try await client.pullFile(remotePath: "/sdcard/note.txt", toLocalURL: smallDest)
+        await #expect(throws: RemoteFileBrowserError.self) {
+            _ = try await client.pullFile(remotePath: "/sdcard/note.txt", toLocalURL: smallDest)
+        }
+        #expect(try String(contentsOf: smallDest, encoding: .utf8) == "stale")
+        _ = try await client.pullFile(remotePath: "/sdcard/note.txt", toLocalURL: smallDest,
+            replacement: DownloadReplacement(destination: smallDest))
         #expect(try String(contentsOf: smallDest, encoding: .utf8) == "fresh content!")
 
         // 2. Empty 0-byte file
