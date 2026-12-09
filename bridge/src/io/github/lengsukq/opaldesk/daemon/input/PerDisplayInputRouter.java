@@ -37,6 +37,21 @@ public final class PerDisplayInputRouter {
     private final Object motionLock = new Object();
     private final Map<Integer, MotionTarget> activeMotions = new HashMap<>();
     private long lastMotionDropLogMs = 0L;
+    private final java.util.concurrent.atomic.AtomicLong lastMouseRouteLogMs = new java.util.concurrent.atomic.AtomicLong(-5000L);
+    private final java.util.concurrent.atomic.AtomicLong lastKeyRouteLogMs = new java.util.concurrent.atomic.AtomicLong(-5000L);
+
+    // Record only sampled initial edges: never log key codes, typed text or coordinates.
+    private void logInitialInputRoute(WindowSession ws, String kind, String route, boolean accepted,
+            java.util.concurrent.atomic.AtomicLong lastLog) {
+        long now = SystemClock.uptimeMillis();
+        long previous = lastLog.get();
+        if (now - previous < 5000L || !lastLog.compareAndSet(previous, now)) return;
+        System.out.println("OPALDESK_INPUT_ROUTE kind=" + kind + " wid=" + ws.windowId
+                + " displayId=" + ws.displayId + " focused=" + ws.focused
+                + " taskConfirmed=" + (ws.taskConfirmedDisplayId == ws.displayId)
+                + " localIme=" + localImeActive + " route=" + route
+                + " backend=" + dispatcher.getLastInjectStatus() + " accepted=" + accepted);
+    }
 
     private static final class MotionTarget {
         final KeyTarget target;
@@ -636,6 +651,10 @@ public final class PerDisplayInputRouter {
                     return false;
                 }
                 ok = dispatchToDisplay(ev, ws.displayId, ws.vdUniqueId, ws.contentWidth, ws.contentHeight, !isPassiveHover);
+                if (isMouse && masked == MotionEvent.ACTION_DOWN) {
+                    logInitialInputRoute(ws, "mouse", mapMouseClickToTouch ? "touch-emulation" : "mouse",
+                            ok, lastMouseRouteLogMs);
+                }
                 if (!ok && !isPassiveHover) logMotionDrop(ws, masked, "injection-failed");
                 if (masked == MotionEvent.ACTION_UP || masked == MotionEvent.ACTION_CANCEL) {
                     MotionTarget removed = activeMotions.remove(ws.displayId);
@@ -672,6 +691,9 @@ public final class PerDisplayInputRouter {
         if (ws == null || !ws.isLive() || ws.displayId <= 0) return false;
         if (action != KeyEvent.ACTION_UP
                 && MouseRoutingPolicy.shouldDropWindowKeyInjectionDuringLocalIme(localImeActive, deviceId)) {
+            if (action == KeyEvent.ACTION_DOWN && repeatCount == 0) {
+                logInitialInputRoute(ws, "key", "local-ime-suppressed", false, lastKeyRouteLogMs);
+            }
             return false;
         }
         ws.lastActiveAtMs = System.currentTimeMillis();
@@ -699,10 +721,13 @@ public final class PerDisplayInputRouter {
         int backendMode = (config != null) ? config.getInputBackendMode() : 0;
         if (MouseRoutingPolicy.shouldPreferUhidForPhysicalKey(backendMode, isPhysicalKey, hasUid)) {
             if (injectKeyViaUhid(ev, ws.displayId, ws.vdUniqueId)) {
+                if (initialDown) logInitialInputRoute(ws, "key", "physical-uhid", true, lastKeyRouteLogMs);
                 return true;
             }
         }
-        return dispatchToDisplay(ev, ws.displayId, ws.vdUniqueId, ws.contentWidth, ws.contentHeight);
+        boolean accepted = dispatchToDisplay(ev, ws.displayId, ws.vdUniqueId, ws.contentWidth, ws.contentHeight);
+        if (initialDown) logInitialInputRoute(ws, "key", "configured-backend", accepted, lastKeyRouteLogMs);
+        return accepted;
     }
 
     /** Pre-warms a display-bound kernel UHID keyboard on a background thread so keystroke #1 has zero settle pause. */
