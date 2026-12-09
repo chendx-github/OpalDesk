@@ -12,10 +12,12 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 
 /** RPC and bounded streaming owned by one authenticated companion socket.
  * Never redirects a request to the currently selected device. */
 internal class RemoteFileSession(private val send: (Int, ByteArray) -> Boolean) {
+    private class IdleTimeout : IOException("File transfer made no progress")
     data class Entry(val name: String, val path: String, val directory: Boolean, val size: Long, val modifiedMs: Long)
     private class Wait<T> {
         private val latch = CountDownLatch(1)
@@ -34,11 +36,26 @@ internal class RemoteFileSession(private val send: (Int, ByteArray) -> Boolean) 
             error?.let { throw it }
             return value ?: throw IOException("Missing response")
         }
+        fun awaitProgress(timeoutSeconds: Long, lastProgress: AtomicLong): T {
+            val timeout = TimeUnit.SECONDS.toNanos(timeoutSeconds)
+            while (true) {
+                val remaining = timeout - (System.nanoTime() - lastProgress.get())
+                if (remaining <= 0 && latch.count != 0L) {
+                    if (System.nanoTime() - lastProgress.get() >= timeout) throw IdleTimeout()
+                    continue
+                }
+                if (latch.await(remaining.coerceAtLeast(0), TimeUnit.NANOSECONDS)) {
+                    error?.let { throw it }
+                    return value ?: throw IOException("Missing response")
+                }
+            }
+        }
     }
     private class Pull(val file: File, val out: FileOutputStream, var bytes: Long, val requestedTotal: Long, val progress: (Long, Long) -> Unit) {
         var total = -1L
         var started = false
         var closed = false
+        val lastProgress = AtomicLong(System.nanoTime())
         val done = Wait<Boolean>()
         @Synchronized fun fail(error: Throwable) {
             if (!closed) { closed = true; runCatching { out.close() } }
@@ -98,14 +115,15 @@ internal class RemoteFileSession(private val send: (Int, ByteArray) -> Boolean) 
                     if (total != expectedTotal || (descriptor != null && reply.optString("op") != "pull_resume"))
                         throw IOException("Download size changed or resume not confirmed")
                     pull.total = total
+                    pull.lastProgress.set(System.nanoTime())
                 }
             }
-            pull.done.await(900)
+            pull.done.awaitProgress(120, pull.lastProgress)
         } catch (error: Throwable) {
             pull.fail(error)
-            // Keep partial data only after a transport failure. A rejected
-            // checkpoint or a local write failure must be restarted.
-            if (online) part.delete()
+            // A stalled connection or interrupted worker can resume from the
+            // locally written prefix. Reject corrupt checkpoints/protocol errors.
+            if (online && error !is IdleTimeout && error !is InterruptedException) part.delete()
             throw error
         } finally { pulls.remove(id, pull) }
     }
@@ -195,6 +213,7 @@ internal class RemoteFileSession(private val send: (Int, ByteArray) -> Boolean) 
                         if (b.remaining() > 0) {
                             pull.out.write(payload, b.position(), b.remaining())
                             pull.bytes += b.remaining()
+                            pull.lastProgress.set(System.nanoTime())
                             pull.progress(pull.bytes, total)
                         }
                         if (flags and 4 != 0) {
