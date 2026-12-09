@@ -582,6 +582,13 @@ object BridgeClient {
     fun setAppOrientationModeAsync(ctx: Context?, pkg: String, mode: Int) =
         setAppOrientationModeAsyncImpl(ctx, pkg, mode)
 
+    /** Per-app pinned pixels and/or density; both dimensions are independent and 0 = follow. */
+    fun setAppDisplayOverrideAsync(
+        ctx: Context?,
+        pkg: String,
+        override: io.github.lengsukq.opaldesk.prefs.AppDisplayOverride,
+    ) = setAppDisplayOverrideAsyncImpl(ctx, pkg, override)
+
     fun syncProfileToDaemonAsync(
         profile: io.github.lengsukq.opaldesk.prefs.WorkspaceProfileConfig,
         onDone: (() -> Unit)? = null,
