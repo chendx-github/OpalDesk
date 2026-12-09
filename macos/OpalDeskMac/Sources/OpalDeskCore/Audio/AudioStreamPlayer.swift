@@ -284,6 +284,11 @@ public final class AudioStreamPlayer: @unchecked Sendable {
     }
 
     private func configureOnQueue(_ config: AudioConfigPayload) {
+        // Hosts can retransmit the identical AUDIO_CONFIG during a video resize.
+        // Do not tear down a healthy audio graph or invalidate pending buffers for it.
+        if isConfigured && engine.isRunning && currentConfig == config {
+            return
+        }
         OpalDeskLog.info("audio", "Configuring playback: codec=\(config.codec.rawValue), rate=\(config.sampleRate), channels=\(config.channels)")
         stopOnQueue()
 
@@ -340,6 +345,7 @@ public final class AudioStreamPlayer: @unchecked Sendable {
         }
         guard hasUsableOutput() else {
             OpalDeskLog.warn("audio", "Playback output unavailable after route change")
+            isConfigured = false
             return
         }
 
@@ -351,9 +357,10 @@ public final class AudioStreamPlayer: @unchecked Sendable {
         do {
             engine.prepare()
             try engine.start()
-            guard engine.isRunning else { return }
+            guard engine.isRunning else { isConfigured = false; return }
             playerNode.play()
         } catch {
+            isConfigured = false
             OpalDeskLog.error("audio", "Failed to restart AVAudioEngine after audio route change: \(error.localizedDescription)")
         }
     }

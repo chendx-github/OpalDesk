@@ -1,4 +1,6 @@
 import Foundation
+import AppKit
+import CoreGraphics
 import os
 import Testing
 @testable import OpalDeskCore
@@ -347,6 +349,19 @@ struct CompanionProtocolTests {
         #expect(throws: OpalCastCodecError.truncatedPayload(expected: 15, actual: 13)) {
             _ = try FilePullChunkPayload.decode(from: Data(repeating: 0, count: 13))
         }
+    }
+
+    @Test("System Now Playing artwork callback is safe off the main actor")
+    @MainActor
+    func systemArtworkCallbackOffMainActor() async throws {
+        let context = try #require(CGContext(data: nil, width: 8, height: 8, bitsPerComponent: 8,
+            bytesPerRow: 32, space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        let image = try #require(context.makeImage())
+        let size = CGSize(width: 8, height: 8)
+        let handler = SystemMediaPlayerBackend.makeArtworkRequestHandler(image: image, size: size)
+        let result = await Task.detached { handler(size).size }.value
+        #expect(result == size)
     }
 
     @Test("MediaRemoteBridge syncs NowPlaying metadata, artwork, and routes remote commands")
