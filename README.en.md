@@ -54,6 +54,13 @@ These captures are from the Xiaomi Pad 8 Pro (Android 17) and Xiaomi 14 Pro (And
 - **Desktop tools**: Unified app search, Dock and desktop shortcuts, saved workspace layouts, desktop widgets, Notification Center, Control Center, and light/dark themes.
 - **Rootless-first activation**: Activate with on-device Wireless Debugging, Shizuku/Sui, or computer ADB. When started through Root, the daemon attempts to drop to the Android shell identity before registering services; optional root enhancement is separate.
 
+### Current development build (not yet released)
+
+- **Official plugins**: Moonlight and public IPv6 remote access use independently versioned, signed plugins with declarative settings. Production host releases require both public plugin assets to pass verification first.
+- **Multi-device workspace**: One OpalCast can maintain multiple background device connections with one selected casting target at a time. Files, notifications, and clipboard operations are scoped to verified devices; connection methods and capabilities vary by platform.
+- **Desktop experience**: Adjustable motion speed, close shrink and glass transparency; region screenshots, display information and a Dock tally widget.
+- **Transfers and updates**: Safer resume and no-clobber download handling; manual update checks in Android, macOS and Windows controllers (no installer updates in Web). Native Windows builds, production plugin publication and multi-device hardware acceptance remain pending.
+
 ## Get started
 
 **Control phone A from phone B:** install `OpalDesk_v<version>.apk` on A and `OpalCast_v<version>.apk` on B. For computers, use `OpalCast_v<version>-macos.zip` or `OpalCast_v<version>-windows-x64-setup.exe` / `.msi`, or open [OpalCast Web](https://lengsukq.github.io/OpalDesk/cast/). Older desktop packages used the OpalDesk name; both Android package names remain unchanged.
@@ -85,6 +92,7 @@ The website's multi-window simulator and 3D stage are interactive product illust
 - **receiver**: Separate OpalCast Android receiver APK for API 21 and later.
 - **macos / windows**: Native Swift 6 macOS app and Tauri v2 Windows app.
 - **site**: GitHub Pages showcase, Web Cast receiver, and LAN activation page.
+- **plugins / shared/plugins**: Independent official plugin implementations, shared signed format and SDK contracts, built separately from the production host.
 - **docs**: User Guide, Android window engine implementation notes, and internationalization specification.
 
 The daemon and host APK communicate over Binder IPC with signature verification. App surfaces enter the Compose workspace through TextureView/SurfaceTexture. Window movement primarily updates client-side geometry; a committed size change resizes the associated display. When display slots are constrained, background windows can be hibernated to snapshots. See the [Android window engine implementation notes](docs/ANDROID_WINDOW_ENGINE_DESIGN.md).
@@ -118,6 +126,10 @@ Android JVM unit tests: `./gradlew :bridge:test :helper:testDebugUnitTest`. Rele
 - [User Guide](docs/USER_GUIDE.md)
 - [Android window engine implementation notes](docs/ANDROID_WINDOW_ENGINE_DESIGN.md)
 - [Cross-client i18n specification](docs/I18N_SPEC.md)
+- [Official plugin packaging and publication (Chinese)](plugins/README.md)
+- [Official plugin registration and SDK guide (Chinese)](plugins/REGISTRATION.md)
+- [OpalCast in-app updates (Chinese)](docs/OPALCAST_IN_APP_UPDATE.md)
+- [OpalCast cross-platform UI and acceptance (Chinese)](docs/OPALCAST_UI_OPTIMIZATION_PLAN.md)
 - [Changelog](CHANGELOG.md)
 - [Windows client development notes](windows/README.md)
 - [Third-party notices](THIRD_PARTY_NOTICES.md)
