@@ -842,6 +842,26 @@ public final class BridgeBinderService extends Binder {
                 if (reply != null) reply.writeInt(1);
                 return true;
             }
+            case BridgeProtocol.TX_SET_APP_DISPLAY_OVERRIDE: {
+                // op 0 = one package (pkg, w, h, dpi); op 1 = helper full-sync replace (pkg=W,H,DPI lines).
+                // Pixels and DPI stay independent: 0 in one field means "follow the window/profile".
+                int op = data.readInt();
+                if (op == BridgeProtocol.APP_DISPLAY_OP_REPLACE_ALL) {
+                    String raw = data.readString();
+                    config.replaceAllAppDisplayOverrides(
+                            WindowProfileStore.parseAppDisplayOverridePayload(raw));
+                    compositor.reapplyAllAppDisplayOverrides();
+                } else {
+                    String pkg = data.readString();
+                    int width = data.readInt();
+                    int height = data.readInt();
+                    int dpi = data.readInt();
+                    config.setAppDisplayOverride(pkg, width, height, dpi);
+                    compositor.reapplyAppDisplayOverride(pkg);
+                }
+                if (reply != null) reply.writeInt(1);
+                return true;
+            }
             case BridgeProtocol.TX_GET_ADVANCED_CONFIG_STATE: {
                 if (reply != null) reply.writeString(config.toAdvancedStateJson());
                 return true;

@@ -37,6 +37,10 @@ final class CompositorLayoutManager {
     private int nextZOrder = 1;
     /** Last (source, budget, applied spec) triple logged by {@link #notePixelBudgetLocked}. */
     private String lastPixelBudgetSignature = "";
+    /** Last applied pinned-spec signature logged per package by {@link #noteAppOverrideClampLocked}. */
+    private final java.util.Map<String, String> lastAppOverrideClampSignature = new java.util.HashMap<>();
+    /** Logical short edge the responsive tier targets for the workspace, in dp (see the geometry class). */
+    private static final int RESPONSIVE_TARGET_SHORT_DP = 800;
 
     CompositorLayoutManager(
             DaemonConfig config,
@@ -46,11 +50,30 @@ final class CompositorLayoutManager {
     }
 
     int[] computeWindowSpecLocked(IntRect frame, boolean fullscreen, WindowProfile profile, String pkg) {
+        // Per-app display semantics (each row is locked by a unit test in AppDisplayOverrideSemanticsTest):
+        //   override pixels | lock | VirtualDisplay pixels        | density
+        //   none            | on   | profile preset (letterbox)    | profile derive
+        //   none            | off  | follows the window            | profile derive
+        //   w,h             | on   | clamp(w,h)                    | override.dpi ?: profile derive
+        //   w,h             | off  | follows the window            | override.dpi ?: profile derive
+        //   only dpi        | any  | as the two rows above         | override.dpi (never moves)
+        // "Lock resolution" pins pixels only; a custom DPI is an independent dimension, so it applies
+        // whether the window is locked or not and is never re-derived from the window geometry.
+        DaemonConfig.DisplayOverride override = config.getAppDisplayOverride(pkg);
+        boolean locked = config.isAppResolutionLocked(pkg);
+        if (locked && override != null && override.hasPixels()) {
+            int dpi = override.hasDpi()
+                    ? override.dpi
+                    : profileDpiForPixelsLocked(profile, pkg, override.width, override.height);
+            int[] pinned = DisplayGeometryUtil.clampAppOverrideSpec(
+                    override.width, override.height, dpi, presentationPixelBudgetPxLocked());
+            noteAppOverrideClampLocked(pkg, override, pinned);
+            return pinned;
+        }
         // Locked resolution: the VirtualDisplay is pinned to the profile preset, so the live frame and
         // the fullscreen toggle only change host-side render scale (possible letterbox). Without this
         // branch every border drag re-derives pixels *and* density, which makes the app re-flow
         // mid-drag and desyncs the on-screen scale readout from the real buffer size.
-        boolean locked = config.isAppResolutionLocked(pkg);
         IntRect specFrame = locked ? profilePresetFrameLocked(profile) : frame;
         boolean specFullscreen = !locked && fullscreen;
         int[] spec = DisplayGeometryUtil.resolveWindowBufferSpec(
@@ -63,7 +86,8 @@ final class CompositorLayoutManager {
                 config.resolveEffectiveCustomDpi(pkg),
                 config.getWindowSupersampleMode(),
                 responsiveWorkspaceDpiLocked());
-        return capToHostPixelBudgetLocked(spec);
+        // A user-specified density must survive the presentation budget unchanged (issue #7).
+        return capToHostPixelBudgetLocked(spec, config.resolveEffectiveCustomDpi(pkg) > 0);
     }
 
     /**
@@ -88,21 +112,59 @@ final class CompositorLayoutManager {
      * 4K external workstation. Implementations that cannot enumerate displays return {@code 0}, which
      * falls back to the previous primary-panel budget.
      */
-    private int[] capToHostPixelBudgetLocked(int[] spec) {
+    private int[] capToHostPixelBudgetLocked(int[] spec, boolean keepDpi) {
         if (spec == null || spec.length < 3) return spec;
-        long budgetPx = runtimeBridge.getPresentationPixelBudgetPx();
-        String source = "presentation-max";
-        if (budgetPx <= 0L) {
-            int[] host = runtimeBridge.getHostDisplaySize();
-            if (host == null || host.length < 2 || host[0] <= 0 || host[1] <= 0) return spec;
-            budgetPx = (long) host[0] * (long) host[1];
-            source = "primary-panel";
-        }
-        int[] capped = DisplayGeometryUtil.clampToPixelBudget(spec[0], spec[1], spec[2], budgetPx);
+        long budgetPx = presentationPixelBudgetPxLocked();
+        if (budgetPx <= 0L) return spec;
+        int[] capped = DisplayGeometryUtil.clampToPixelBudget(spec[0], spec[1], spec[2], budgetPx, keepDpi);
         if (capped[0] != spec[0] || capped[1] != spec[1] || capped[2] != spec[2]) {
-            notePixelBudgetLocked(source, budgetPx, spec, capped);
+            notePixelBudgetLocked(keepDpi ? "presentation-max/keepdpi" : "presentation-max", budgetPx, spec, capped);
         }
         return capped;
+    }
+
+    /**
+     * The pixel count the largest attached presentation surface can show, or {@code 0} when the runtime
+     * cannot enumerate displays (callers then skip the cap entirely).
+     */
+    private long presentationPixelBudgetPxLocked() {
+        long budgetPx = runtimeBridge.getPresentationPixelBudgetPx();
+        if (budgetPx > 0L) return budgetPx;
+        int[] host = runtimeBridge.getHostDisplaySize();
+        if (host == null || host.length < 2 || host[0] <= 0 || host[1] <= 0) return 0L;
+        return (long) host[0] * (long) host[1];
+    }
+
+    /**
+     * Density used when the user pinned pixels but no DPI. It must not depend on the live window frame,
+     * otherwise a locked window would re-flow on every drag: it is derived from the pinned pixels alone.
+     * For the responsive tier (the only one the current desktop opens) the workspace short edge is
+     * mapped to {@value #RESPONSIVE_TARGET_SHORT_DP}dp, so exactly the same derivation is applied to the
+     * pinned pixels; the classic profiles use their own documented derivation.
+     */
+    private int profileDpiForPixelsLocked(WindowProfile profile, String pkg, int width, int height) {
+        WindowProfile effProfile = (profile != null) ? profile : WindowProfile.RESPONSIVE;
+        int scalePct = config.resolveEffectiveWindowScalePct(pkg);
+        if (effProfile == WindowProfile.RESPONSIVE) {
+            int shortEdge = Math.max(1, Math.min(width, height));
+            int baseDpi = Math.round(shortEdge * 160f / RESPONSIVE_TARGET_SHORT_DP);
+            return io.github.lengsukq.opaldesk.input.DisplayTuningBounds.resolveResponsiveDpi(baseDpi, scalePct);
+        }
+        return effProfile.resolveContentDpi(width, height, scalePct);
+    }
+
+    /**
+     * One log anchor per distinct pinned-spec clamp: without it a user-typed 3000x2000 that the pixel
+     * budget shrank to something smaller is indistinguishable from a bug.
+     */
+    private void noteAppOverrideClampLocked(String pkg, DaemonConfig.DisplayOverride override, int[] applied) {
+        if (override.width == applied[0] && override.height == applied[1]) return;
+        String signature = applied[0] + "x" + applied[1] + "@" + applied[2];
+        if (signature.equals(lastAppOverrideClampSignature.get(pkg))) return;
+        lastAppOverrideClampSignature.put(pkg, signature);
+        System.out.println("OPALDESK_APP_DISPLAY_CLAMP pkg=" + pkg
+                + " requested=" + override.width + "x" + override.height
+                + " applied=" + applied[0] + "x" + applied[1] + "@" + applied[2] + "dpi");
     }
 
     /**
@@ -222,7 +284,10 @@ final class CompositorLayoutManager {
         return changed;
     }
 
-    /** Re-resolves the preset-pinned spec after a per-app locked-resolution toggle. */
+    /**
+     * Re-resolves the spec of every window of {@code pkg} after its "locked resolution" flag or its
+     * per-app display override (pinned pixels and/or density) changed.
+     */
     boolean reapplyAppResolutionLockLocked(
             Collection<WindowSession> sessions, String pkg, List<PendingDisplayResize> outResizes) {
         long now = System.currentTimeMillis();
@@ -246,6 +311,7 @@ final class CompositorLayoutManager {
                     + " pkg=" + ws.pkg
                     + " lock=" + (config.isAppResolutionLocked(ws.pkg) ? 1 : 0)
                     + " fs=" + (isFs ? 1 : 0)
+                    + " vdSrc=" + config.describeWindowSpecSource(ws.pkg)
                     + " buf=" + spec[0] + "x" + spec[1] + "@" + spec[2] + "dpi");
         }
         return changed;

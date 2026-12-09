@@ -29,7 +29,8 @@ final class CompositorSceneSerializer {
         sorted.sort(Comparator.comparingInt(w -> w.zOrder));
         SimpleJson.ArrayBuilder arr = new SimpleJson.ArrayBuilder();
         for (WindowSession ws : sorted) {
-            arr.addRaw(ws.toJson());
+            arr.addRaw(ws.toJson(
+                    config.describeWindowSpecSource(ws.pkg), config.getAppDisplayOverride(ws.pkg)));
         }
         return new SimpleJson.ObjectBuilder()
                 .put("seq", seq)

@@ -35,6 +35,7 @@ public final class DaemonConfig {
     public static final String DEFAULT_APP_BOUNDS_PATH = DaemonStorage.CONFIG + "/opaldesk_app_bounds.conf";
     public static final String DEFAULT_APP_RES_LOCK_PATH = DaemonStorage.CONFIG + "/opaldesk_app_res_lock.conf";
     public static final String DEFAULT_APP_ORIENTATION_PATH = DaemonStorage.CONFIG + "/opaldesk_app_orientation.conf";
+    public static final String DEFAULT_APP_DISPLAY_PATH = DaemonStorage.CONFIG + "/opaldesk_app_display.conf";
     public static final String DEFAULT_IME_CONF_PATH = DaemonStorage.CONFIG + "/opaldesk_ime.conf";
     public static final String DEFAULT_IME_BACKUP_PATH = DaemonStorage.BACKUP + "/opaldesk_ime_backup.conf";
     public static final String DEFAULT_COMPAT_BACKUP_PATH = DaemonStorage.BACKUP + "/opaldesk_compat_backup.conf";
@@ -48,6 +49,82 @@ public final class DaemonConfig {
     public static final int DEFAULT_ROOT_ENHANCED_MAX_VD = 10;
     public static final int MIN_MAX_VD = 2;
     public static final int HARD_MAX_VD = 12;
+
+    /**
+     * Per-app display override: one record carrying the two independent dimensions a user can pin for
+     * an app. {@code width}/{@code height} are the VirtualDisplay pixels the user typed and only apply
+     * while that app's "lock resolution" switch is on; {@code dpi} is the VirtualDisplay density and is
+     * honoured regardless of the switch. Any of them is absent ({@code 0}) = follow the window/profile,
+     * and they never move each other: setting a density never rewrites the pixels and vice versa.
+     */
+    public static final class DisplayOverride {
+        public final int width;
+        public final int height;
+        public final int dpi;
+
+        public DisplayOverride(int width, int height, int dpi) {
+            boolean hasPixels = width > 0 && height > 0;
+            this.width = hasPixels ? Math.min(width, DisplayGeometryUtil.MAX_WINDOW_EDGE_PX) : 0;
+            this.height = hasPixels ? Math.min(height, DisplayGeometryUtil.MAX_WINDOW_EDGE_PX) : 0;
+            this.dpi = (dpi >= DisplayGeometryUtil.MIN_DPI && dpi <= DisplayGeometryUtil.MAX_DPI) ? dpi : 0;
+        }
+
+        public boolean hasPixels() {
+            return width > 0 && height > 0;
+        }
+
+        public boolean hasDpi() {
+            return dpi > 0;
+        }
+
+        public boolean isEmpty() {
+            return !hasPixels() && !hasDpi();
+        }
+
+        /** {@code W,H,DPI} conf/IPC value; an absent dimension is an empty field ({@code ,,480}). */
+        public String formatSpec() {
+            return (hasPixels() ? String.valueOf(width) : "") + ','
+                    + (hasPixels() ? String.valueOf(height) : "") + ','
+                    + (hasDpi() ? String.valueOf(dpi) : "");
+        }
+
+        /** Parses {@link #formatSpec()}; returns {@code null} for an empty or malformed record. */
+        public static DisplayOverride parse(String raw) {
+            if (raw == null) return null;
+            String[] parts = raw.trim().split(",", -1);
+            if (parts.length != 3) return null;
+            DisplayOverride parsed = new DisplayOverride(
+                    parseIntOrZero(parts[0]), parseIntOrZero(parts[1]), parseIntOrZero(parts[2]));
+            return parsed.isEmpty() ? null : parsed;
+        }
+
+        private static int parseIntOrZero(String raw) {
+            if (raw == null || raw.trim().isEmpty()) return 0;
+            try {
+                return Integer.parseInt(raw.trim());
+            } catch (NumberFormatException e) {
+                return 0;
+            }
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            if (this == o) return true;
+            if (!(o instanceof DisplayOverride)) return false;
+            DisplayOverride other = (DisplayOverride) o;
+            return width == other.width && height == other.height && dpi == other.dpi;
+        }
+
+        @Override
+        public int hashCode() {
+            return (width * 31 + height) * 31 + dpi;
+        }
+    }
+
+    /** Which input produced a window's applied VirtualDisplay pixels ({@code vdSrc} in the scene JSON). */
+    public static final String VD_SPEC_SRC_CUSTOM = "custom";
+    public static final String VD_SPEC_SRC_LOCK = "lock";
+    public static final String VD_SPEC_SRC_PROFILE = "profile";
 
     /** Normalized last-closed window geometry for a package (adapts across display resolutions). */
     public static final class SavedWindowBounds {
@@ -198,6 +275,8 @@ public final class DaemonConfig {
     private final Map<String, SavedWindowBounds> appWindowBounds = new LinkedHashMap<>();
     /** Packages whose VirtualDisplay pixels/dpi stay pinned to their profile preset while the window resizes. */
     private final java.util.Set<String> appResolutionLocks = new java.util.LinkedHashSet<>();
+    /** Per-app user-pinned pixels ({@code w}/{@code h}) and/or density ({@code dpi}); see {@link DisplayOverride}. */
+    private final Map<String, DisplayOverride> appDisplayOverrides = new LinkedHashMap<>();
     /** Per-app orientation semantics: {@link BridgeProtocol#ORIENTATION_IGNORE} keeps legacy behavior. */
     private final Map<String, Integer> appOrientationModes = new LinkedHashMap<>();
 
@@ -253,6 +332,8 @@ public final class DaemonConfig {
         File appResLockFile = deriveSiblingFile(this.confFile, "opaldesk_app_res_lock.conf", DEFAULT_APP_RES_LOCK_PATH);
         File appOrientationFile = deriveSiblingFile(
                 this.confFile, "opaldesk_app_orientation.conf", DEFAULT_APP_ORIENTATION_PATH);
+        File appDisplayFile = deriveSiblingFile(
+                this.confFile, "opaldesk_app_display.conf", DEFAULT_APP_DISPLAY_PATH);
         File imeConfFile = deriveSiblingFile(this.confFile, "opaldesk_ime.conf", DEFAULT_IME_CONF_PATH);
         File inputBindingsFile = deriveSiblingFile(
                 this.confFile, "opaldesk_input_bindings.json", DEFAULT_INPUT_BINDINGS_PATH);
@@ -269,7 +350,8 @@ public final class DaemonConfig {
                 this.confFile, "opaldesk_root_enhance_backup.conf", DEFAULT_ROOT_ENHANCE_BACKUP_PATH);
         this.profileStore = new WindowProfileStore(
                 lock, ioLock, resolvedProfileFile, resolvedCountsFile,
-                appDpisFile, appBoundsFile, imeConfFile, inputBindingsFile, appResLockFile, appOrientationFile);
+                appDpisFile, appBoundsFile, imeConfFile, inputBindingsFile, appResLockFile, appOrientationFile,
+                appDisplayFile);
     }
 
     private static File deriveSiblingFile(File confFile, String fileName, String defaultPath) {
@@ -288,6 +370,8 @@ public final class DaemonConfig {
         profileStore.loadAppWindowBounds(appWindowBounds);
         profileStore.loadAppResolutionLocks(appResolutionLocks);
         profileStore.loadAppOrientationModes(appOrientationModes);
+        profileStore.loadAppDisplayOverrides(appDisplayOverrides);
+        migrateLegacyAppCustomDpisIntoOverrides();
         WindowProfileStore.ImeConfSnapshot imeSnap = profileStore.loadImeConf();
         if (imeSnap != null) {
             synchronized (lock) {
@@ -504,66 +588,195 @@ public final class DaemonConfig {
         saveMainConf();
     }
 
+    /** The per-app pinned density, or {@code 0} when it follows the profile/global density. */
     public int getAppCustomDpi(String pkg) {
-        if (!PackagePolicy.isValidPackageName(pkg)) return 0;
-        synchronized (lock) {
-            Integer v = appCustomDpis.get(pkg);
-            return (v != null && v >= DisplayGeometryUtil.MIN_DPI && v <= DisplayGeometryUtil.MAX_DPI) ? v : 0;
-        }
+        DisplayOverride override = getAppDisplayOverride(pkg);
+        return (override != null && override.hasDpi()) ? override.dpi : 0;
     }
 
     /**
-     * Resolves the effective custom DPI override for {@code pkg}:
-     * per-app custom DPI takes precedence over global custom DPI; returns {@code 0} for Auto mode.
+     * Resolves the effective custom DPI override for {@code pkg}: the per-app display override's
+     * {@code dpi} takes precedence over the global custom DPI; returns {@code 0} for Auto mode.
+     *
+     * <p>An explicit per-app density is deliberately independent of the window's pixels: it is
+     * returned unchanged no matter how the window is dragged, maximized or made fullscreen (#7).
      */
     public int resolveEffectiveCustomDpi(String pkg) {
         synchronized (lock) {
             if (PackagePolicy.isValidPackageName(pkg)) {
-                Integer perApp = appCustomDpis.get(pkg);
-                if (perApp != null && io.github.lengsukq.opaldesk.input.DisplayTuningBounds.isAppScalePercent(perApp)) return 0;
-                if (perApp != null && perApp >= DisplayGeometryUtil.MIN_DPI && perApp <= DisplayGeometryUtil.MAX_DPI) {
-                    return perApp;
-                }
+                DisplayOverride override = appDisplayOverrides.get(pkg);
+                if (override != null && override.hasDpi()) return override.dpi;
             }
             return (globalCustomDpi >= DisplayGeometryUtil.MIN_DPI && globalCustomDpi <= DisplayGeometryUtil.MAX_DPI)
                     ? globalCustomDpi : 0;
         }
     }
 
+    /**
+     * Applies the per-app display preference carried on {@code TX_SET_APP_CUSTOM_DPI}: a scale
+     * percentage ({@code 1000 + percent}) stays in {@link #appCustomDpis}, an absolute density becomes
+     * the display override's {@code dpi} (never both), and {@code 0} clears the density override while
+     * keeping any pinned pixels. Absolute densities therefore have exactly one source of truth. The
+     * upper bound is {@link DisplayGeometryUtil#MAX_DPI}: raising it would mean changing the shared
+     * display math ({@code DisplayGeometryUtil} + {@code DisplayTuningBounds}) and re-checking the
+     * supersample assertions at the same time.
+     */
     public void setAppCustomDpi(String pkg, int dpi) {
         if (!PackagePolicy.isValidPackageName(pkg)) return;
-        dpi = io.github.lengsukq.opaldesk.input.DisplayTuningBounds.normalizeAppDisplayPreference(dpi);
-        synchronized (lock) {
-            if (dpi <= 0) {
-                appCustomDpis.remove(pkg);
-            } else if (appCustomDpis.size() < 512 || appCustomDpis.containsKey(pkg)) {
-                appCustomDpis.put(pkg, dpi);
+        int normalized = io.github.lengsukq.opaldesk.input.DisplayTuningBounds.normalizeAppDisplayPreference(dpi);
+        if (io.github.lengsukq.opaldesk.input.DisplayTuningBounds.isAppScalePercent(normalized)) {
+            synchronized (lock) {
+                if (appCustomDpis.size() < 512 || appCustomDpis.containsKey(pkg)) appCustomDpis.put(pkg, normalized);
             }
+            profileStore.saveAppCustomDpis(appCustomDpis);
+            return;
         }
-        profileStore.saveAppCustomDpis(appCustomDpis);
+        DisplayOverride current = getAppDisplayOverride(pkg);
+        setAppDisplayOverride(pkg,
+                current != null ? current.width : 0,
+                current != null ? current.height : 0,
+                normalized);
+        boolean legacyCleared;
+        synchronized (lock) {
+            legacyCleared = appCustomDpis.remove(pkg) != null;
+        }
+        if (legacyCleared) profileStore.saveAppCustomDpis(appCustomDpis);
     }
 
+    /**
+     * Helper full-sync of the per-app display preferences. Scale percentages land in
+     * {@link #appCustomDpis}; legacy absolute densities (pre-override builds still send them here) are
+     * folded into the display override record so the resolver keeps honouring them with one source.
+     */
     public void replaceAllAppCustomDpis(Map<String, Integer> nextMap) {
+        Map<String, Integer> legacyDensities = new LinkedHashMap<>();
         synchronized (lock) {
             appCustomDpis.clear();
             if (nextMap != null) {
                 for (Map.Entry<String, Integer> e : nextMap.entrySet()) {
-                    if (appCustomDpis.size() >= 512) break;
                     String pkg = e.getKey();
                     Integer v = e.getValue();
-                    if (PackagePolicy.isValidPackageName(pkg) && v != null &&
-                            io.github.lengsukq.opaldesk.input.DisplayTuningBounds.normalizeAppDisplayPreference(v) > 0) {
-                        appCustomDpis.put(pkg, v);
+                    if (!PackagePolicy.isValidPackageName(pkg) || v == null) continue;
+                    if (io.github.lengsukq.opaldesk.input.DisplayTuningBounds.isAppScalePercent(v)) {
+                        if (appCustomDpis.size() < 512) appCustomDpis.put(pkg, v);
+                    } else if (v >= DisplayGeometryUtil.MIN_DPI && v <= DisplayGeometryUtil.MAX_DPI) {
+                        if (legacyDensities.size() < 512) legacyDensities.put(pkg, v);
                     }
                 }
             }
         }
         profileStore.saveAppCustomDpis(appCustomDpis);
+        boolean overrideChanged = false;
+        synchronized (lock) {
+            for (Map.Entry<String, Integer> e : legacyDensities.entrySet()) {
+                DisplayOverride current = appDisplayOverrides.get(e.getKey());
+                if (current != null && current.hasDpi()) continue;
+                appDisplayOverrides.put(e.getKey(), new DisplayOverride(
+                        current != null ? current.width : 0,
+                        current != null ? current.height : 0,
+                        e.getValue()));
+                overrideChanged = true;
+            }
+        }
+        if (overrideChanged) profileStore.saveAppDisplayOverrides(appDisplayOverrides);
     }
 
     public Map<String, Integer> getAllAppCustomDpisSnapshot() {
         synchronized (lock) {
             return new LinkedHashMap<>(appCustomDpis);
+        }
+    }
+
+    /**
+     * One-time migration of {@code opaldesk_app_dpis.conf} densities into the display override record.
+     * Only runs while {@code opaldesk_app_display.conf} does not exist yet: from then on the override
+     * record is the single source for a per-app density, so a cleared density stays cleared after a
+     * restart. Tagged scale percentages are not densities and stay in {@link #appCustomDpis}.
+     */
+    private void migrateLegacyAppCustomDpisIntoOverrides() {
+        if (profileStore.appDisplayOverrideFileExists()) return;
+        boolean migrated = false;
+        synchronized (lock) {
+            for (Map.Entry<String, Integer> e : appCustomDpis.entrySet()) {
+                Integer v = e.getValue();
+                if (v == null || appDisplayOverrides.containsKey(e.getKey())) continue;
+                if (io.github.lengsukq.opaldesk.input.DisplayTuningBounds.isAppScalePercent(v)) continue;
+                if (v < DisplayGeometryUtil.MIN_DPI || v > DisplayGeometryUtil.MAX_DPI) continue;
+                appDisplayOverrides.put(e.getKey(), new DisplayOverride(0, 0, v));
+                migrated = true;
+            }
+        }
+        if (migrated) {
+            profileStore.saveAppDisplayOverrides(appDisplayOverrides);
+            System.out.println("OPALDESK_APP_DISPLAY_MIGRATED entries=" + appDisplayOverrides.size());
+        }
+    }
+
+    /** The pinned pixels/density for {@code pkg}, or {@code null} when it follows the window/profile. */
+    public DisplayOverride getAppDisplayOverride(String pkg) {
+        if (!PackagePolicy.isValidPackageName(pkg)) return null;
+        synchronized (lock) {
+            DisplayOverride override = appDisplayOverrides.get(pkg);
+            return (override != null && !override.isEmpty()) ? override : null;
+        }
+    }
+
+    /**
+     * Replaces the whole override record for {@code pkg}. Pixels and density are independent: pass
+     * {@code 0} for the one that should follow the window/profile. All-zero clears the record.
+     */
+    public boolean setAppDisplayOverride(String pkg, int width, int height, int dpi) {
+        if (!PackagePolicy.isValidPackageName(pkg)) return false;
+        DisplayOverride next = new DisplayOverride(width, height, dpi);
+        boolean changed;
+        synchronized (lock) {
+            DisplayOverride prev = appDisplayOverrides.get(pkg);
+            if (next.isEmpty()) {
+                changed = appDisplayOverrides.remove(pkg) != null;
+            } else if (appDisplayOverrides.size() >= 512 && prev == null) {
+                changed = false;
+            } else {
+                changed = !next.equals(prev);
+                if (changed) appDisplayOverrides.put(pkg, next);
+            }
+        }
+        if (changed) profileStore.saveAppDisplayOverrides(appDisplayOverrides);
+        return changed;
+    }
+
+    /** Replaces the whole override map (helper reconnect full-sync) so stale records cannot linger. */
+    public void replaceAllAppDisplayOverrides(Map<String, DisplayOverride> next) {
+        synchronized (lock) {
+            appDisplayOverrides.clear();
+            if (next != null) {
+                for (Map.Entry<String, DisplayOverride> e : next.entrySet()) {
+                    if (appDisplayOverrides.size() >= 512) break;
+                    if (!PackagePolicy.isValidPackageName(e.getKey())) continue;
+                    DisplayOverride override = e.getValue();
+                    if (override != null && !override.isEmpty()) appDisplayOverrides.put(e.getKey(), override);
+                }
+            }
+        }
+        profileStore.saveAppDisplayOverrides(appDisplayOverrides);
+    }
+
+    public Map<String, DisplayOverride> getAllAppDisplayOverridesSnapshot() {
+        synchronized (lock) {
+            return new LinkedHashMap<>(appDisplayOverrides);
+        }
+    }
+
+    /**
+     * Which of the three inputs produced this window's applied VirtualDisplay pixels, for the scene
+     * JSON's {@code vdSrc}: pinned to the user's own pixels, pinned to the profile preset, or driven
+     * by the live window. The density is reported separately by {@link #resolveEffectiveCustomDpi}.
+     */
+    public String describeWindowSpecSource(String pkg) {
+        synchronized (lock) {
+            boolean locked = PackagePolicy.isValidPackageName(pkg) && appResolutionLocks.contains(pkg);
+            if (!locked) return VD_SPEC_SRC_PROFILE;
+            DisplayOverride override = PackagePolicy.isValidPackageName(pkg) ? appDisplayOverrides.get(pkg) : null;
+            return (override != null && override.hasPixels()) ? VD_SPEC_SRC_CUSTOM : VD_SPEC_SRC_LOCK;
         }
     }
 

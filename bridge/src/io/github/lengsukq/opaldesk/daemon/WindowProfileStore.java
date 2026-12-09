@@ -23,6 +23,10 @@ import java.util.Map;
  * normalized {@link SavedWindowBounds}, DeX IME config, and input binding rules for {@link DaemonConfig}.
  */
 public final class WindowProfileStore {
+    /** Version header of {@code opaldesk_app_display.conf}; its presence marks the file as migrated. */
+    private static final String APP_DISPLAY_CONF_HEADER =
+            "# opaldesk per-app display overrides v1: pkg=W,H,DPI (empty field = follow)\n";
+
     static final class ImeConfSnapshot {
         final int displayMode;
         final String lockedImeId;
@@ -51,6 +55,7 @@ public final class WindowProfileStore {
     private final File inputBindingsFile;
     private final File appResLockFile;
     private final File appOrientationFile;
+    private final File appDisplayOverrideFile;
 
     WindowProfileStore(
             Object lock,
@@ -62,7 +67,8 @@ public final class WindowProfileStore {
             File imeConfFile,
             File inputBindingsFile,
             File appResLockFile,
-            File appOrientationFile) {
+            File appOrientationFile,
+            File appDisplayOverrideFile) {
         this.lock = lock;
         this.ioLock = ioLock;
         this.profileFile = profileFile;
@@ -73,6 +79,7 @@ public final class WindowProfileStore {
         this.inputBindingsFile = inputBindingsFile;
         this.appResLockFile = appResLockFile;
         this.appOrientationFile = appOrientationFile;
+        this.appDisplayOverrideFile = appDisplayOverrideFile;
     }
 
     void loadAppProfiles(Map<String, WindowProfile> appProfiles) {
@@ -449,6 +456,77 @@ public final class WindowProfileStore {
             String pkg = (eq > 0 ? line.substring(0, eq) : line).trim();
             if (!PackagePolicy.isValidPackageName(pkg)) continue;
             if (eq <= 0 || !"0".equals(line.substring(eq + 1).trim())) out.add(pkg);
+        }
+        return out;
+    }
+
+    /**
+     * Loads {@code pkg=W,H,DPI} per-app display overrides ({@code opaldesk_app_display.conf}). An empty
+     * field means "follow the window/profile", so {@code pkg=,,480} only pins the density. Comment
+     * lines ({@code #}) are the file's version header and are skipped, which also keeps an existing
+     * (possibly empty of records) file distinguishable from a pre-override install.
+     */
+    void loadAppDisplayOverrides(Map<String, DaemonConfig.DisplayOverride> appDisplayOverrides) {
+        if (appDisplayOverrideFile == null || !appDisplayOverrideFile.isFile()) return;
+        synchronized (lock) {
+            appDisplayOverrides.clear();
+            for (Map.Entry<String, DaemonConfig.DisplayOverride> e
+                    : parseAppDisplayOverridePayload(readConfText(appDisplayOverrideFile,
+                            "OPALDESK_APP_DISPLAY_LOAD_WARN")).entrySet()) {
+                appDisplayOverrides.put(e.getKey(), e.getValue());
+            }
+        }
+    }
+
+    void saveAppDisplayOverrides(Map<String, DaemonConfig.DisplayOverride> appDisplayOverrides) {
+        if (appDisplayOverrideFile == null) return;
+        synchronized (ioLock) {
+            StringBuilder sb = new StringBuilder(APP_DISPLAY_CONF_HEADER);
+            synchronized (lock) {
+                for (Map.Entry<String, DaemonConfig.DisplayOverride> e : appDisplayOverrides.entrySet()) {
+                    DaemonConfig.DisplayOverride override = e.getValue();
+                    if (override == null || override.isEmpty()) continue;
+                    if (!PackagePolicy.isValidPackageName(e.getKey())) continue;
+                    sb.append(e.getKey()).append('=').append(override.formatSpec()).append('\n');
+                }
+            }
+            try {
+                // Always written (header included) even with zero records: the file's existence is what
+                // marks the legacy appCustomDpis -> override migration as done.
+                AtomicFiles.writeAtomicUtf8(appDisplayOverrideFile, sb.toString(), AtomicFiles.MODE_OWNER_RW);
+            } catch (IOException e) {
+                System.err.println("OPALDESK_APP_DISPLAY_SAVE_WARN: " + e.getMessage());
+            }
+        }
+    }
+
+    boolean appDisplayOverrideFileExists() {
+        return appDisplayOverrideFile != null && appDisplayOverrideFile.isFile();
+    }
+
+    private static String readConfText(File file, String warnTag) {
+        try {
+            byte[] bytes = Files.readAllBytes(file.toPath());
+            return new String(bytes, StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            System.err.println(warnTag + ": " + e.getMessage());
+            return "";
+        }
+    }
+
+    /** Parses {@code pkg=W,H,DPI} lines from {@code TX_SET_APP_DISPLAY_OVERRIDE} replace-all payloads. */
+    public static Map<String, DaemonConfig.DisplayOverride> parseAppDisplayOverridePayload(String raw) {
+        Map<String, DaemonConfig.DisplayOverride> out = new LinkedHashMap<>();
+        if (raw == null || raw.isEmpty()) return out;
+        for (String line : raw.split("\\r?\\n")) {
+            String trimmed = line.trim();
+            if (trimmed.isEmpty() || trimmed.startsWith("#")) continue;
+            int eq = trimmed.indexOf('=');
+            if (eq <= 0) continue;
+            String pkg = trimmed.substring(0, eq).trim();
+            if (!PackagePolicy.isValidPackageName(pkg)) continue;
+            DaemonConfig.DisplayOverride override = DaemonConfig.DisplayOverride.parse(trimmed.substring(eq + 1));
+            if (override != null) out.put(pkg, override);
         }
         return out;
     }
