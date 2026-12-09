@@ -551,18 +551,18 @@ private fun PerAppResolutionEditor(
                     fontSize = 11.sp,
                     color = OpalPalette.AccentAmber,
                 )
-            } else {
-                OpalText(
-                    stringResource(
-                        R.string.app_display_editor_dp_readout,
-                        AppDisplayOverridePolicy.dpWidth(preview.width, preview.dpi),
-                        AppDisplayOverridePolicy.dpHeight(preview.height, preview.dpi),
-                        preview.dpi,
-                    ),
-                    fontSize = 11.sp,
-                    color = OpalPalette.TextSecondary,
-                )
             }
+            // Always read out the *applied* pixels, so a clamped pin still shows its real logical size.
+            OpalText(
+                stringResource(
+                    R.string.app_display_editor_dp_readout,
+                    AppDisplayOverridePolicy.dpWidth(preview.width, preview.dpi),
+                    AppDisplayOverridePolicy.dpHeight(preview.height, preview.dpi),
+                    preview.dpi,
+                ),
+                fontSize = 11.sp,
+                color = OpalPalette.TextSecondary,
+            )
         } else {
             OpalText(
                 stringResource(R.string.app_display_editor_resolution_follow_hint),
@@ -656,7 +656,7 @@ private fun PerAppDpiEditor(
                 OpalTextInput(
                     value = dpiText,
                     onValueChange = { dpiText = it.filter { c -> c.isDigit() }.take(3) },
-                    placeholder = override.dpi.toString(),
+                    placeholder = AppDisplayOverridePolicy.DEFAULT_DPI.toString(),
                     modifier = Modifier.weight(1f),
                 )
                 OpalText("DPI", fontSize = 11.sp, color = OpalPalette.TextSecondary)
