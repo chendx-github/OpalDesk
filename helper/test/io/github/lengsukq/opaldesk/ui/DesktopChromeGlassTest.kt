@@ -15,6 +15,15 @@ class DesktopChromeGlassTest {
         }
     }
 
+    @Test fun materialHasVisibleRangeWithoutExtraBlur() {
+        for (dark in listOf(false, true)) {
+            val tint = defaultOpalColors(dark).glassMenuBarBottom
+            val opaque = desktopGlassTint(tint, DesktopGlassPlane.BAR, dark, true, 0)
+            val glass = desktopGlassTint(tint, DesktopGlassPlane.BAR, dark, true, 125)
+            assertTrue(opaque.alpha - glass.alpha >= .07f)
+        }
+    }
+
     @Test fun contrastSurvivesOppositeWallpaperAtBothGradientStops() {
         for (dark in listOf(false, true)) {
             val c = defaultOpalColors(dark)
@@ -26,8 +35,9 @@ class DesktopChromeGlassTest {
                     var painted = desktopGlassTint(tint, plane, dark, active = true, transparency = strength).compositeOver(backdrop)
                     // Worst upper-left overlap of both white specular passes in liquidGlassSurface.
                     if (strength != 0 && plane != DesktopGlassPlane.BAR && dark) {
-                        painted = c.glassSpecularTop.copy(alpha = c.glassSpecularTop.alpha * 0.24f).compositeOver(painted)
-                        painted = Color.White.copy(alpha = 0.10f * 0.24f).compositeOver(painted)
+                        val highlights = desktopGlassHighlights(dark, strength)
+                        painted = c.glassSpecularTop.copy(alpha = c.glassSpecularTop.alpha * highlights).compositeOver(painted)
+                        painted = Color.White.copy(alpha = 0.10f * highlights).compositeOver(painted)
                     }
                     for (ink in listOf(c.textPrimary, c.textSecondary)) {
                         val a = painted.luminance()
@@ -54,11 +64,14 @@ class DesktopChromeGlassTest {
     }
 
     @Test fun windowMenusHaveMoreCoverThanDesktopMenusWithoutChangingThePaletteHue() {
-        val tint = Color(0x6640607E)
+        val tint = defaultOpalColors(false).glassPopoverBottom
         val menu = desktopGlassTint(tint, DesktopGlassPlane.MENU, false, true)
         val window = desktopGlassTint(tint, DesktopGlassPlane.WINDOW_MENU, false, true)
         assertTrue(window.alpha > menu.alpha)
         assertEquals(tint.copy(alpha = window.alpha), window)
         assertEquals(Color.White, desktopGlassTint(Color.White, DesktopGlassPlane.BAR, false, true))
+        // A dark custom tint in a light theme cannot achieve the contrast
+        // target by making it more transparent over black. Stay opaque.
+        assertEquals(1f, desktopGlassTint(Color(0x6640607E), DesktopGlassPlane.MENU, false, true).alpha)
     }
 }

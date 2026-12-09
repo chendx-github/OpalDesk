@@ -15,6 +15,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -28,6 +29,7 @@ import io.github.lengsukq.opaldesk.prefs.DesktopChromeAppearance
 import io.github.lengsukq.opaldesk.prefs.DesktopThemePrefs
 import io.github.lengsukq.opaldesk.ui.*
 import kotlin.math.roundToInt
+import kotlin.coroutines.coroutineContext
 
 @Composable
 internal fun DesktopChromeAppearanceCard(isZh: Boolean, appearance: DesktopChromeAppearance,
@@ -69,8 +71,11 @@ private fun DesktopChromePreview(isZh: Boolean) {
     LaunchedEffect(run) {
         if (run == 0) return@LaunchedEffect
         close.snapTo(0f)
-        close.animateTo(1f, tween(appearance.duration(220)))
-        close.animateTo(0f, tween(appearance.duration(220)))
+        val systemScale = coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
+        val closeDuration = appearance.closeDuration(DesktopMotion.WINDOW_CLOSE, systemScale)
+        if (closeDuration == 0) close.snapTo(1f)
+        else close.animateTo(1f, tween(closeDuration, easing = DesktopMotion.Ease))
+        close.animateTo(0f, tween(appearance.duration(DesktopMotion.WINDOW_RESTORE), easing = DesktopMotion.Ease))
     }
     val shape = RoundedCornerShape(16.dp)
     val fill = Brush.verticalGradient(listOf(
