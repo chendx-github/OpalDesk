@@ -22,8 +22,14 @@ class DeviceNotificationsActivity : Activity() {
     private val listener: () -> Unit = { render() }
     private val imageWorker = Executors.newSingleThreadExecutor()
     private var pendingImageRoute: Long? = null
+    private val stableIds = linkedMapOf<Pair<Long, String>, Long>()
+    private var nextStableId = 0L
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState?.getString("clipboardRouteEpoch") == BackgroundDevicePool.processEpoch &&
+            savedInstanceState.containsKey("clipboardRoute")) {
+            pendingImageRoute = savedInstanceState.getLong("clipboardRoute")
+        }
         val pal = OpalCastTheme.resolve(this)
         val dp = { v: Int -> OpalCastTheme.dp(this, v) }
         val root = LinearLayout(this).apply {
@@ -58,6 +64,13 @@ class DeviceNotificationsActivity : Activity() {
         root.addView(list, LinearLayout.LayoutParams(-1, 0, 1f))
         list.setOnItemClickListener { _, _, position, _ -> items.getOrNull(position)?.let { actions(it) } }
         setContentView(root)
+    }
+    override fun onSaveInstanceState(outState: Bundle) {
+        pendingImageRoute?.let {
+            outState.putLong("clipboardRoute", it)
+            outState.putString("clipboardRouteEpoch", BackgroundDevicePool.processEpoch)
+        }
+        super.onSaveInstanceState(outState)
     }
     @Deprecated("Android document picker")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
@@ -151,16 +164,24 @@ class DeviceNotificationsActivity : Activity() {
         super.onStop()
     }
     private fun render() {
-        items = BackgroundDevicePool.notificationItems()
+        val latest = BackgroundDevicePool.notificationItems()
+        fun identity(row: BackgroundDevicePool.Notification) = row.route to row.item.optString("key")
+        if (items.size == latest.size && items.zip(latest).all { (a, b) ->
+                identity(a) == identity(b) && a.device == b.device && a.item.toString() == b.item.toString()
+            } && list.adapter != null) return
+        items = latest
+        stableIds.keys.retainAll(items.map(::identity).toSet())
+        items.forEach { stableIds.getOrPut(identity(it)) { ++nextStableId } }
+        (list.adapter as? BaseAdapter)?.let { it.notifyDataSetChanged(); return }
         val pal = OpalCastTheme.resolve(this)
         val dp = { v: Int -> OpalCastTheme.dp(this, v) }
-        val snapshot = items
         list.adapter = object : BaseAdapter() {
-            override fun getCount() = snapshot.size
-            override fun getItem(position: Int) = snapshot[position]
-            override fun getItemId(position: Int) = position.toLong()
+            override fun getCount() = items.size
+            override fun getItem(position: Int) = items[position]
+            override fun hasStableIds() = true
+            override fun getItemId(position: Int) = stableIds[identity(items[position])] ?: -1L
             override fun getView(position: Int, convertView: android.view.View?, parent: android.view.ViewGroup): android.view.View {
-                val row = snapshot[position]
+                val row = items[position]
                 val item = row.item
                 val card = (convertView as? LinearLayout) ?: LinearLayout(this@DeviceNotificationsActivity).apply {
                     orientation = LinearLayout.VERTICAL

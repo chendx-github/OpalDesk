@@ -13,6 +13,8 @@ import io.github.lengsukq.opalcast.net.BackgroundDevicePool
 class RemoteTransfersActivity : Activity() {
     private lateinit var list: ListView
     private var rows = emptyList<RemoteTransferOverview.Row>()
+    private val stableIds = linkedMapOf<Pair<String, String>, Long>()
+    private var nextStableId = 0L
     private val handler = Handler(Looper.getMainLooper())
     private val refresh = object : Runnable {
         override fun run() { render(); handler.postDelayed(this,1000) }
@@ -71,18 +73,20 @@ class RemoteTransfersActivity : Activity() {
     private fun render() {
         val latest = RemoteTransferOverview.rows(this)
         if (rows == latest && list.adapter != null) return
-        val top = list.firstVisiblePosition
-        val y = list.getChildAt(0)?.top ?: 0
         rows = latest
+        fun identity(row: RemoteTransferOverview.Row) = row.fingerprint to row.id
+        stableIds.keys.retainAll(rows.map(::identity).toSet())
+        rows.forEach { stableIds.getOrPut(identity(it)) { ++nextStableId } }
+        (list.adapter as? BaseAdapter)?.let { it.notifyDataSetChanged(); return }
         val pal = OpalCastTheme.resolve(this)
         val dp = { v: Int -> OpalCastTheme.dp(this, v) }
-        val snapshot = rows
         list.adapter = object : BaseAdapter() {
-            override fun getCount() = snapshot.size
-            override fun getItem(position: Int) = snapshot[position]
-            override fun getItemId(position: Int) = position.toLong()
+            override fun getCount() = rows.size
+            override fun getItem(position: Int) = rows[position]
+            override fun hasStableIds() = true
+            override fun getItemId(position: Int) = stableIds[identity(rows[position])] ?: -1L
             override fun getView(position: Int, convertView: android.view.View?, parent: android.view.ViewGroup): android.view.View {
-                val row = snapshot[position]
+                val row = rows[position]
                 val state = when (row.state) {
                     "active" -> R.string.remote_files_working
                     "ready" -> R.string.remote_files_task_ready
@@ -113,6 +117,5 @@ class RemoteTransfersActivity : Activity() {
                 return card
             }
         }
-        if (rows.isNotEmpty()) list.setSelectionFromTop(top.coerceAtMost(rows.lastIndex), y)
     }
 }

@@ -10,6 +10,8 @@ import org.json.JSONObject
 /** Process-scoped lightweight control sessions; no Activity, Surface, audio or Wi-Fi
  * performance lock is retained. All ownership changes happen on the main looper. */
 internal object BackgroundDevicePool {
+    // Saved Activity state must not revive a route ID after process death.
+    val processEpoch = java.util.UUID.randomUUID().toString()
     enum class State { OFFLINE, CONNECTING, ONLINE, FAILED }
     data class Snapshot(val key: String, val name: String, val state: State)
     data class FileTarget(val host: String, val port: Int, val name: String, val fingerprint: String)
@@ -36,6 +38,27 @@ internal object BackgroundDevicePool {
     }?.let { FileTarget(it.host, it.port, it.name, it.fingerprint) }
     private val handler = Handler(Looper.getMainLooper())
     private val entries = linkedMapOf<String, Entry>()
+    private data class VerifiedRoute(val host: String, val port: Int, val fingerprint: String)
+    // An address is only an alias after certificate-authenticated approval.
+    // Keep one live management socket per physical device, not per address.
+    private val verifiedRoutes = linkedMapOf<String, VerifiedRoute>()
+    private fun entryFor(key: String): Entry? {
+        entries[key]?.let { return it }
+        val fingerprint = verifiedRoutes[key]?.fingerprint ?: return null
+        return entries.values.firstOrNull { it.fingerprint == fingerprint }
+    }
+    private fun retire(entry: Entry) {
+        entries.remove(entry.key)
+        ++entry.generation
+        entry.retry?.let { handler.removeCallbacks(it) }
+        entry.retry = null
+        entry.client?.stop()
+        entry.client = null
+    }
+    private fun rememberRoute(entry: Entry) {
+        verifiedRoutes[entry.key] = VerifiedRoute(entry.host, entry.port, entry.fingerprint)
+        while (verifiedRoutes.size > 64) verifiedRoutes.remove(verifiedRoutes.keys.first())
+    }
     private val listeners = CopyOnWriteArrayList<() -> Unit>()
     private const val MAX_DEVICES = 8
     private var nextRoute = 0L
@@ -100,13 +123,14 @@ internal object BackgroundDevicePool {
     fun removeListener(listener: () -> Unit) { listeners.remove(listener) }
     private fun publish() { listeners.forEach { it() } }
     fun snapshot(host: String, port: Int): Snapshot? =
-        entries[CastTargetGate.endpoint(host, port)]?.let { Snapshot(it.key, it.name, it.state) }
+        entryFor(CastTargetGate.endpoint(host, port))?.let { Snapshot(it.key, it.name, it.state) }
 
     fun fingerprint(host: String, port: Int): String? =
-        entries[CastTargetGate.endpoint(host, port)]?.fingerprint?.takeIf { it.isNotEmpty() }
+        entryFor(CastTargetGate.endpoint(host, port))?.takeIf { it.state == State.ONLINE }
+            ?.fingerprint?.takeIf { it.matches(Regex("[0-9a-f]{64}")) }
 
     fun fileSession(host: String, port: Int, fingerprint: String): RemoteFileSession? {
-        val entry = entries[CastTargetGate.endpoint(host, port)] ?: return null
+        val entry = entryFor(CastTargetGate.endpoint(host, port)) ?: return null
         return entry.client?.remoteFiles?.takeIf {
             entry.state == State.ONLINE && fingerprint.isNotBlank() &&
                 entry.fingerprint == fingerprint && it.isOnline()
@@ -116,6 +140,7 @@ internal object BackgroundDevicePool {
     fun disconnectAll() {
         val previous = entries.values.toList()
         entries.clear()
+        verifiedRoutes.clear()
         for (entry in previous) {
             ++entry.generation
             entry.retry?.let { handler.removeCallbacks(it) }
@@ -127,14 +152,16 @@ internal object BackgroundDevicePool {
     fun toggle(context: Context, host: String, port: Int, name: String): Boolean {
         check(Looper.myLooper() == Looper.getMainLooper())
         val key = CastTargetGate.endpoint(host, port)
-        val existing = entries[key]
+        val credential = ReceiverPrefs.backgroundCredential(context, key)
+        val existing = entryFor(key)
         if (existing != null) {
-            entries.remove(key)
-            ++existing.generation
-            existing.retry?.let { handler.removeCallbacks(it) }
-            existing.client?.stop()
-            publish()
-            return true
+            // A different previously verified path may be chosen to recover
+            // an offline logical device. Never tear down an online transfer to
+            // switch paths automatically.
+            val reconnect = existing.key != key && existing.state != State.ONLINE &&
+                credential?.fingerprint == existing.fingerprint
+            retire(existing)
+            if (!reconnect) { publish(); return true }
         }
         if (entries.size >= MAX_DEVICES) return false
         val entry = Entry(host, port, name)
@@ -171,8 +198,10 @@ internal object BackgroundDevicePool {
                 override fun onAuthenticated(peerName: String, authToken: String, permanent: Boolean, certFingerprint: String) {
                     handler.post {
                         if (!current()) return@post
-                        if (entry.fingerprint.isNotEmpty() && entry.fingerprint != certFingerprint) {
+                        if (!certFingerprint.matches(Regex("[0-9a-f]{64}")) ||
+                            (entry.fingerprint.isNotEmpty() && entry.fingerprint != certFingerprint)) {
                             entry.trusted = false
+                            verifiedRoutes.remove(entry.key)
                             ReceiverPrefs.clearBackgroundCredential(context, entry.key)
                             entry.state = State.FAILED
                             entry.client?.stop()
@@ -184,6 +213,20 @@ internal object BackgroundDevicePool {
                         entry.trusted = permanent && (authToken.isNotBlank() || token.isNotBlank())
                         if (entry.trusted) ReceiverPrefs.saveBackgroundCredential(
                             context, entry.key, certFingerprint, authToken.ifBlank { token })
+                        rememberRoute(entry)
+                        val duplicate = entries.values.firstOrNull {
+                            it !== entry && it.fingerprint == certFingerprint && it.state == State.ONLINE
+                        }
+                        if (duplicate != null) {
+                            // The existing authenticated socket owns all active
+                            // transfers. Alias this verified route, retire only
+                            // the redundant socket and invalidate its callbacks.
+                            retire(entry)
+                            publish()
+                            return@post
+                        }
+                        entries.values.filter { it !== entry && it.fingerprint == certFingerprint }
+                            .toList().forEach(::retire)
                         entry.state = State.ONLINE
                         entry.attempts = 0
                         if (notificationObservers > 0)
@@ -219,6 +262,7 @@ internal object BackgroundDevicePool {
                     handler.post {
                         if (!current()) return@post
                         entry.trusted = false
+                        verifiedRoutes.remove(entry.key)
                         ReceiverPrefs.clearBackgroundCredential(context, entry.key)
                         entry.state = State.FAILED
                         publish()
@@ -248,7 +292,22 @@ internal object BackgroundDevicePool {
                             entry.attempts++
                             val retry = Runnable {
                                 if (entries[entry.key] === entry && entry.generation == retiredGeneration) {
-                                    connect(context, entry)
+                                    val alternate = verifiedRoutes.values.firstOrNull {
+                                        CastTargetGate.endpoint(it.host, it.port) != entry.key &&
+                                            entries[CastTargetGate.endpoint(it.host, it.port)] == null &&
+                                            it.fingerprint == entry.fingerprint &&
+                                            ReceiverPrefs.backgroundCredential(context, CastTargetGate.endpoint(it.host, it.port))
+                                                ?.fingerprint == entry.fingerprint
+                                    }
+                                    if (alternate == null) connect(context, entry)
+                                    else {
+                                        val replacement = Entry(alternate.host, alternate.port, entry.name)
+                                        replacement.fingerprint = entry.fingerprint
+                                        replacement.attempts = entry.attempts
+                                        retire(entry)
+                                        entries[replacement.key] = replacement
+                                        connect(context, replacement)
+                                    }
                                 }
                             }
                             entry.retry = retry
