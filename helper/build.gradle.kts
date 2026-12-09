@@ -63,8 +63,8 @@ android {
         applicationId = "io.github.lengsukq.opaldesk"
         minSdk = 30
         targetSdk = 37
-        versionCode = 10036
-        versionName = "1.0.36"
+        versionCode = 10037
+        versionName = "1.0.37"
         providers.gradleProperty("gameStreamPreviewVersion").orNull?.let { versionName = it }
         buildConfigField("String", "OFFICIAL_PLUGIN_PUBLIC_KEY", escapeBuildConfigString(officialPluginKey))
         buildConfigField("String", "SENTRY_DSN", escapeBuildConfigString(resolvedSentryDsn))
