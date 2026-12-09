@@ -60,6 +60,12 @@ struct AudioAndFileTests {
         #expect(pipeline?.outputFormat.channelCount == 2)
     }
 
+    @Test("Rejects audio formats outside supported hardware bounds")
+    func rejectInvalidAudioFormats() {
+        #expect(AudioStreamPlayer.makeConverter(for: .init(codec: .pcm16, sampleRate: 1_000_000, channels: 2, codecSpecificData: Data())) == nil)
+        #expect(AudioStreamPlayer.makeConverter(for: .init(codec: .pcm16, sampleRate: 48_000, channels: 255, codecSpecificData: Data())) == nil)
+    }
+
     @Test("Parses adb devices -l output across ready, unauthorized, and offline devices")
     func parseAdbDevicesList() {
         let sampleOutput = """
