@@ -40,6 +40,7 @@ final class GameStreamDesktopSession implements GameStreamRtspNegotiation.Backen
     private AudioStreamCapturer capture;
     private volatile boolean playing;
     private long startedAtNs;
+    private long lastAudioDiagnosticNs;
     private java.util.concurrent.ScheduledExecutorService audioRetry;
     private final GameStreamWifiLatency wifiLatency=new GameStreamWifiLatency();
 
@@ -116,9 +117,25 @@ final class GameStreamDesktopSession implements GameStreamRtspNegotiation.Backen
     }
 
     private synchronized void retryCapture(){
-        if(closing.get()||!playing||capture==null||capture.isActive())return;
-        try { capture.start(splitAudio,splitAudio?audioUids.get():null); }
-        catch(RuntimeException ignored){}
+        if(closing.get()||!playing||capture==null)return;
+        if(!capture.isActive()) {
+            try { capture.start(splitAudio,splitAudio?audioUids.get():null); }
+            catch(RuntimeException ignored){}
+        }
+        // Reuse the existing maintenance thread; no extra work on PCM capture,
+        // Opus encoding or UDP pacing threads. Persist counters for feedback reports.
+        long now=System.nanoTime();
+        if(audio!=null && (lastAudioDiagnosticNs==0L || now-lastAudioDiagnosticNs>=30_000_000_000L)) {
+            lastAudioDiagnosticNs=now;
+            long[] a=audio.stats();
+            System.out.println("OPALDESK_GAMESTREAM_AUDIO_DIAG active="+capture.isActive()
+                    +" backend="+audio.backend()+" packets="+a[0]+" silent="+a[1]
+                    +" underflows="+a[2]+" dropped="+a[3]+" late="+a[4]
+                    +" bufferedMs="+a[5]+" maxGapMs="+a[6]+" maxEncodeMs="+a[7]
+                    +" encodedBufferedMs="+a[8]+" starvation="+a[9]
+                    +" gapsOver20Ms="+a[12]+" gapsOver40Ms="+a[13]
+                    +" capturePpm="+a[15]+" maxWireUs="+a[17]);
+        }
     }
 
     public boolean isPlaying(){return playing&&!closing.get();}
