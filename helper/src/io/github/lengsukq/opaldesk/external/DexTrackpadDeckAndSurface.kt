@@ -430,6 +430,8 @@ private class PrecisionTrackpadView(
     private var lastTapUpMs = 0L
     private var maxPointers = 0
     private var totalDistance = 0f
+    private var startX = 0f
+    private var startY = 0f
     private var lastX = 0f
     private var lastY = 0f
     private var lastHoverX = Float.NaN
@@ -517,6 +519,8 @@ private class PrecisionTrackpadView(
                 totalDistance = 0f
                 lastX = ev.x
                 lastY = ev.y
+                startX = ev.x
+                startY = ev.y
                 edgeGesture = TrackpadGesturePolicy.edgeScroll(ev.x, width, 40f * density, edgeScrollEnabled())
                 secondTap = !edgeGesture && TrackpadGesturePolicy.isSecondTap(lastTapUpMs, now, tapTimeout)
                 if (edgeGesture) lastTapUpMs = 0L
@@ -547,7 +551,11 @@ private class PrecisionTrackpadView(
                 val dy = cy - lastY
                 lastX = cx
                 lastY = cy
-                totalDistance += hypot(dx, dy)
+                // Single-finger taps/holds must tolerate small stationary jitter. Keep
+                // the existing cumulative movement policy for multi-finger and edge scroll.
+                totalDistance = if (maxPointers == 1 && !edgeGesture) {
+                    TrackpadGesturePolicy.peakDisplacement(totalDistance, startX, startY, cx, cy)
+                } else totalDistance + hypot(dx, dy)
                 if (totalDistance > slop) {
                     removeCallbacks(holdDrag)
                     if (secondTap && maxPointers == 1 && !edgeGesture) startDrag()
