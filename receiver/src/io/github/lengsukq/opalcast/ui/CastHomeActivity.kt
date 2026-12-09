@@ -1031,6 +1031,7 @@ class CastHomeActivity : Activity() {
     }
 
     override fun onDestroy() {
+        CastUpdate.cancel(this)
         clearWorkspaceBackCallback()
         super.onDestroy()
     }

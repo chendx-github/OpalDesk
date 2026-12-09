@@ -57,9 +57,17 @@ private enum CastMacUpdate {
     static func latest(current: String) async throws -> CastMacRelease? {
         guard let installed = version(current) else { throw URLError(.cannotParseResponse) }
         let client = session()
-        defer { client.finishTasksAndInvalidate() }
-        let (data, response) = try await client.data(from: api)
+        defer { client.invalidateAndCancel() }
+        let (bytes, response) = try await client.bytes(from: api)
         guard (response as? HTTPURLResponse)?.statusCode == 200, allowed(response.url) else { throw URLError(.badServerResponse) }
+        let maximum = 8 * 1024 * 1024
+        guard response.expectedContentLength <= Int64(maximum) else { throw URLError(.dataLengthExceedsMaximum) }
+        var data = Data()
+        for try await byte in bytes {
+            guard data.count < maximum else { throw URLError(.dataLengthExceedsMaximum) }
+            data.append(byte)
+        }
+        try Task.checkCancellation()
         let releases = try JSONDecoder().decode([Release].self, from: data)
         var best: CastMacRelease?
         var bestVersion = installed
@@ -80,25 +88,45 @@ private enum CastMacUpdate {
         return best
     }
 
-    static func download(_ release: CastMacRelease) async throws -> URL {
+    static func download(_ release: CastMacRelease, progress: @Sendable (Int) async -> Void) async throws -> URL {
         let client = session()
-        defer { client.finishTasksAndInvalidate() }
-        let (temp, response) = try await client.download(from: release.url)
-        defer { try? FileManager.default.removeItem(at: temp) }
+        defer { client.invalidateAndCancel() }
+        let (bytes, response) = try await client.bytes(from: release.url)
         guard (response as? HTTPURLResponse)?.statusCode == 200, allowed(response.url),
-              try temp.resourceValues(forKeys: [.fileSizeKey]).fileSize.map(Int64.init) == release.size else {
+              response.expectedContentLength < 0 || response.expectedContentLength == release.size else {
             throw URLError(.badServerResponse)
         }
-        let handle = try FileHandle(forReadingFrom: temp)
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false,
+            attributes: [.posixPermissions: 0o700])
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let temp = directory.appendingPathComponent("update.part")
+        guard FileManager.default.createFile(atPath: temp.path, contents: nil) else { throw URLError(.cannotCreateFile) }
+        let handle = try FileHandle(forWritingTo: temp)
         defer { try? handle.close() }
         var hash = SHA256()
-        while let bytes = try handle.read(upToCount: 1024 * 1024), !bytes.isEmpty {
-            try Task.checkCancellation()
-            hash.update(data: bytes)
+        var block = Data()
+        block.reserveCapacity(64 * 1024)
+        var total: Int64 = 0
+        var lastPercent = -1
+        for try await byte in bytes {
+            guard total < release.size else { throw URLError(.dataLengthExceedsMaximum) }
+            total += 1
+            block.append(byte)
+            if block.count == 64 * 1024 || total == release.size {
+                try Task.checkCancellation()
+                try handle.write(contentsOf: block)
+                hash.update(data: block)
+                block.removeAll(keepingCapacity: true)
+                let percent = Int(total * 100 / release.size)
+                if percent != lastPercent { lastPercent = percent; await progress(percent) }
+            }
         }
-        guard hash.finalize().map({ String(format: "%02x", $0) }).joined() == release.digest else {
+        guard total == release.size, hash.finalize().map({ String(format: "%02x", $0) }).joined() == release.digest else {
             throw URLError(.cannotDecodeContentData)
         }
+        try handle.synchronize()
+        try handle.close()
         try Task.checkCancellation()
         let folder = try FileManager.default.url(for: .downloadsDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
         let destination = folder.appendingPathComponent(release.name)
@@ -124,6 +152,7 @@ struct CastUpdateView: View {
     @State private var busy = false
     @State private var work: Task<Void, Never>?
     @State private var downloaded: URL?
+    @State private var percent: Int?
 
     private var current: String {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "Unknown"
@@ -156,7 +185,8 @@ struct CastUpdateView: View {
                     }
                     Spacer()
                     if busy {
-                        ProgressView().controlSize(.small)
+                        if let percent { ProgressView(value: Double(percent), total: 100).frame(width: 75) }
+                        else { ProgressView().controlSize(.small) }
                         Button(t("取消", "Cancel")) { work?.cancel() }
                             .buttonStyle(OpalLiquidButtonStyle(variant: .secondary, size: .small, isPill: true))
                     } else {
@@ -227,12 +257,15 @@ struct CastUpdateView: View {
 
     private func download(_ release: CastMacRelease) {
         busy = true
+        percent = 0
         downloaded = nil
         status = t("正在下载并校验…", "Downloading and verifying…")
         work = Task {
-            defer { busy = false; work = nil }
+            defer { busy = false; work = nil; percent = nil }
             do {
-                downloaded = try await CastMacUpdate.download(release)
+                downloaded = try await CastMacUpdate.download(release) { value in
+                    await MainActor.run { percent = value }
+                }
                 status = t("校验通过。请解压 ZIP，退出 OpalCast 后替换应用。", "Verified. Extract the ZIP and replace OpalCast after quitting.")
             } catch {
                 status = Task.isCancelled ? t("已取消", "Cancelled") : t("下载失败：", "Download failed: ") + error.localizedDescription

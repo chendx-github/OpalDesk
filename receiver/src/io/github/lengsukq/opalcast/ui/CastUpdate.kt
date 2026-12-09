@@ -20,6 +20,8 @@ import java.net.URL
 import java.security.MessageDigest
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
+import java.io.ByteArrayOutputStream
 import org.json.JSONArray
 
 internal object CastUpdate {
@@ -27,6 +29,28 @@ internal object CastUpdate {
     private const val API = "https://api.github.com/repos/lengsukq/OpalDesk/releases?per_page=100"
     private const val MAX_APK = 256L * 1024 * 1024
     private val busy = AtomicBoolean()
+    private val activeNetwork = AtomicReference<NetworkOperation?>()
+    private class NetworkOperation(val activity: Activity) {
+        val cancelled = AtomicBoolean(false)
+        private val connection = AtomicReference<HttpURLConnection?>()
+        fun attach(conn: HttpURLConnection) {
+            connection.set(conn)
+            if (cancelled.get()) { close(conn); error("Cancelled") }
+        }
+        fun close(conn: HttpURLConnection) {
+            connection.compareAndSet(conn, null)
+            conn.disconnect()
+        }
+        fun cancel() {
+            cancelled.set(true)
+            // Disconnect may block on some Android HTTP implementations; do
+            // not run it on the UI thread.
+            connection.get()?.let { conn -> Thread { runCatching { conn.disconnect() } }.start() }
+        }
+    }
+    fun cancel(activity: Activity) {
+        activeNetwork.get()?.takeIf { it.activity === activity }?.cancel()
+    }
     private val stable = Regex("^v?(\\d{1,6})\\.(\\d{1,6})\\.(\\d{1,6})$")
     internal data class Release(val version: String, val name: String, val url: String, val size: Long, val digest: String, val notes: String)
 
@@ -38,9 +62,10 @@ internal object CastUpdate {
         return 0
     }
 
-    private fun connection(raw: String): HttpURLConnection {
+    private fun connection(raw: String, operation: NetworkOperation): HttpURLConnection {
         var url = URL(raw)
         repeat(6) {
+            check(!operation.cancelled.get())
             require(url.protocol == "https" && url.port in listOf(-1, 443) && url.userInfo == null &&
                 url.host.lowercase(Locale.US) in setOf("api.github.com", "github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com", "github-releases.githubusercontent.com"))
             val conn = url.openConnection() as HttpURLConnection
@@ -48,20 +73,34 @@ internal object CastUpdate {
             conn.connectTimeout = 15000
             conn.readTimeout = 30000
             conn.setRequestProperty("User-Agent", "OpalCast/${BuildConfig.VERSION_NAME}")
-            val status = conn.responseCode
+            operation.attach(conn)
+            val status = try { conn.responseCode } catch (e: Throwable) { operation.close(conn); throw e }
             if (status in 300..399) {
                 val next = conn.getHeaderField("Location")
-                conn.disconnect()
+                operation.close(conn)
                 url = URL(url, requireNotNull(next))
             } else if (status == 200) return conn
-            else { conn.disconnect(); error("HTTP $status") }
+            else { operation.close(conn); error("HTTP $status") }
         }
         error("Too many redirects")
     }
 
-    private fun findRelease(): Release? {
-        val conn = connection(API)
-        val json = try { conn.inputStream.bufferedReader().use { it.readText() } } finally { conn.disconnect() }
+    private fun findRelease(operation: NetworkOperation): Release? {
+        val conn = connection(API, operation)
+        val json = try {
+            conn.inputStream.use { input ->
+                val output = ByteArrayOutputStream()
+                val buffer = ByteArray(32 * 1024)
+                while (true) {
+                    check(!operation.cancelled.get())
+                    val n = input.read(buffer)
+                    if (n < 0) break
+                    check(n <= 8 * 1024 * 1024 - output.size())
+                    output.write(buffer, 0, n)
+                }
+                output.toString("UTF-8")
+            }
+        } finally { operation.close(conn) }
         val items = JSONArray(json)
         var best: Release? = null
         for (i in 0 until items.length()) {
@@ -140,11 +179,13 @@ internal object CastUpdate {
 
     fun check(activity: Activity) {
         if (!busy.compareAndSet(false, true)) return
-        val cancelled = AtomicBoolean(false)
+        val operation = NetworkOperation(activity)
+        activeNetwork.set(operation)
+        val cancelled = operation.cancelled
         val pal = OpalCastTheme.resolve(activity)
         val dp = { v: Int -> OpalCastTheme.dp(activity, v) }
         val (progressDlg, card) = buildGlassDialog(activity, cancelable = true)
-        progressDlg.setOnCancelListener { cancelled.set(true) }
+        progressDlg.setOnCancelListener { operation.cancel() }
         card.addView(android.widget.TextView(activity).apply {
             text = activity.t("检查更新", "Check for updates")
             setTextColor(pal.inkPrimary)
@@ -158,15 +199,17 @@ internal object CastUpdate {
         }, android.widget.LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         card.addView(
             OpalCastTheme.buildPillButton(activity, activity.getString(android.R.string.cancel), pal.chipBg, pal.inkSecondary, pal.border, bold = false) {
-                cancelled.set(true)
+                operation.cancel()
                 progressDlg.dismiss()
             },
             android.widget.LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(16) },
         )
         progressDlg.show()
         Thread {
-            val result = runCatching { findRelease() }
+            val result = runCatching { findRelease(operation) }
             activity.runOnUiThread {
+                activeNetwork.compareAndSet(operation, null)
+                activeNetwork.compareAndSet(operation, null)
                 busy.set(false)
                 if (!activity.alive() || cancelled.get()) return@runOnUiThread
                 progressDlg.dismiss()
@@ -256,11 +299,13 @@ internal object CastUpdate {
 
     private fun download(activity: Activity, release: Release) {
         if (!busy.compareAndSet(false, true)) return
-        val cancelled = AtomicBoolean(false)
+        val operation = NetworkOperation(activity)
+        activeNetwork.set(operation)
+        val cancelled = operation.cancelled
         val pal = OpalCastTheme.resolve(activity)
         val dp = { v: Int -> OpalCastTheme.dp(activity, v) }
         val (progressDlg, card) = buildGlassDialog(activity, cancelable = false)
-        progressDlg.setOnCancelListener { cancelled.set(true) }
+        progressDlg.setOnCancelListener { operation.cancel() }
         card.addView(android.widget.TextView(activity).apply {
             text = activity.t("正在下载更新 ${release.version}", "Downloading ${release.version}")
             setTextColor(pal.inkPrimary)
@@ -281,7 +326,7 @@ internal object CastUpdate {
         card.addView(progressBar, android.widget.LinearLayout.LayoutParams(-1, dp(10)).apply { topMargin = dp(8) })
         card.addView(
             OpalCastTheme.buildPillButton(activity, activity.t("取消下载", "Cancel download"), pal.dangerSoft, pal.danger, pal.danger, bold = true) {
-                cancelled.set(true)
+                operation.cancel()
                 progressDlg.dismiss()
             },
             android.widget.LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(16) },
@@ -294,7 +339,7 @@ internal object CastUpdate {
             val result = runCatching {
                 partial.delete()
                 val hash = MessageDigest.getInstance("SHA-256")
-                val conn = connection(release.url)
+                val conn = connection(release.url, operation)
                 var total = 0L
                 var last = -1
                 try {
@@ -322,11 +367,13 @@ internal object CastUpdate {
                             }
                         }
                     }
-                } finally { conn.disconnect() }
+                } finally { operation.close(conn) }
                 check(!cancelled.get() && total == release.size)
                 check(hash.digest().joinToString("") { "%02x".format(it.toInt() and 255) } == release.digest)
                 verifyPackage(activity, partial)
-                target.delete()
+                check(!cancelled.get())
+                // Both files live in the same private cache directory. Do not
+                // delete a previously verified installer before publication.
                 check(partial.renameTo(target))
             }
             partial.delete()
