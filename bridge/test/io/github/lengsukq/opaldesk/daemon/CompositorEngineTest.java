@@ -772,7 +772,7 @@ public class CompositorEngineTest {
     }
 
     @Test
-    public void testToggleOrientationRotatesLandscapeWindowToFullHeightPortraitAndBack() {
+    public void testDefaultPortraitWindowCanRotateToLandscapeAndBack() {
         File confF = new File(tmpDir.getRoot(), "orient_main.conf");
         File profF = new File(tmpDir.getRoot(), "orient_prof.conf");
         DaemonConfig cfg = new DaemonConfig(confF);
@@ -784,21 +784,110 @@ public class CompositorEngineTest {
         CompositorEngine engine = new CompositorEngine(cfg, pool, runtime, null);
 
         int wid = engine.openOrFocusWindow("com.ss.android.ugc.aweme", "", 0, 0, 0, 0);
-        engine.attachWindowSurface(wid, new Object(), 1200, 720, 240, 60f);
+        engine.attachWindowSurface(wid, new Object(), 0, 0, 0, 60f);
 
         WindowSession before = engine.getWindowSnapshot(wid);
-        assertTrue("Desktop window starts landscape", before.contentWidth > before.contentHeight);
+        assertTrue("New desktop window starts portrait", before.contentHeight > before.contentWidth);
 
-        // Rotate landscape -> tall portrait (eliminates side letterboxing for vertical short-video apps)
-        assertTrue(engine.performWindowAction(wid, BridgeProtocol.WIN_ACTION_TOGGLE_ORIENTATION, null));
-        WindowSession portrait = engine.getWindowSnapshot(wid);
-        assertEquals(BridgeProtocol.PRES_FLOATING, portrait.presentation);
-        assertTrue("Rotated portrait window must be taller than wide", portrait.contentHeight > portrait.contentWidth);
-
-        // Rotate portrait -> landscape desktop
+        // Manual orientation switching remains available.
         assertTrue(engine.performWindowAction(wid, BridgeProtocol.WIN_ACTION_TOGGLE_ORIENTATION, null));
         WindowSession landscape = engine.getWindowSnapshot(wid);
-        assertTrue("Second toggle restores landscape orientation", landscape.contentWidth > landscape.contentHeight);
+        assertEquals(BridgeProtocol.PRES_FLOATING, landscape.presentation);
+        assertTrue("First toggle rotates to landscape", landscape.contentWidth > landscape.contentHeight);
+
+        assertTrue(engine.performWindowAction(wid, BridgeProtocol.WIN_ACTION_TOGGLE_ORIENTATION, null));
+        WindowSession portrait = engine.getWindowSnapshot(wid);
+        assertTrue("Second toggle restores portrait orientation", portrait.contentHeight > portrait.contentWidth);
+    }
+
+    @Test
+    public void testAppOrientationRequestsAreTransientAndRespectManualOverride() {
+        DaemonConfig cfg = new DaemonConfig(new File(tmpDir.getRoot(), "app-orientation.conf"));
+        cfg.updateRuntimeConfig(BridgeProtocol.INPUT_BACKEND_AUTO, 4, 1920, 1080, 240);
+        RecordingDriver driver = new RecordingDriver();
+        CompositorEngine engine = new CompositorEngine(cfg, new VirtualDisplayPool(driver, 4, false), new FakeRuntime(), null);
+        int wid = engine.openOrFocusWindow("com.example.video", "", 0, 0, 0, 0);
+        engine.attachWindowSurface(wid, new Object(), 0, 0, 0, 60f);
+        engine.reconcileWithSystemTasks();
+        WindowSession ws = engine.getWindowSnapshot(wid);
+        IntRect original = ws.frame;
+        int task = ws.taskId, display = ws.displayId;
+        assertTrue(ws.contentHeight > ws.contentWidth);
+        assertFalse(engine.onAppOrientationRequested(task, display + 1, "com.example.video/.Player", 0, true));
+        assertFalse(engine.onAppOrientationRequested(task, display, "com.android.permissioncontroller/.Dialog", 0, true));
+        assertTrue(engine.onAppOrientationRequested(task, display, "com.example.video/.Player", 6, true));
+        assertTrue(ws.contentWidth > ws.contentHeight);
+        assertNotNull(ws.preAutoOrientationFrame);
+        int count = driver.resizeCount;
+        assertFalse(engine.onAppOrientationRequested(task, display, "com.example.video/.Player", 6, true));
+        assertFalse(engine.onAppOrientationRequested(task, display, "com.example.video/.Player", 1, false));
+        assertEquals(count, driver.resizeCount);
+        assertTrue(engine.onAppOrientationRequested(task, display, "com.example.video/.Home", -1, false));
+        assertEquals(original.left, ws.frame.left);
+        assertEquals(original.top, ws.frame.top);
+        assertEquals(original.width(), ws.frame.width());
+        assertEquals(original.height(), ws.frame.height());
+        assertNull(ws.preAutoOrientationFrame);
+        assertTrue(engine.onAppOrientationRequested(task, display, "com.example.video/.Player", 0, true));
+        assertTrue(engine.performWindowAction(wid, BridgeProtocol.WIN_ACTION_TOGGLE_ORIENTATION, null));
+        assertTrue(ws.manualOrientationOverride);
+        assertFalse(engine.onAppOrientationRequested(task, display, "com.example.video/.Player", 8, true));
+        assertTrue(ws.contentHeight > ws.contentWidth);
+    }
+
+    @Test
+    public void testAutomaticRotationDoesNotOverwriteRememberedBoundsAndCanBeDisabled() {
+        DaemonConfig cfg = new DaemonConfig(new File(tmpDir.getRoot(), "app-orientation-memory.conf"));
+        cfg.updateRuntimeConfig(BridgeProtocol.INPUT_BACKEND_AUTO, 4, 1920, 1080, 240);
+        CompositorEngine engine = new CompositorEngine(cfg,
+                new VirtualDisplayPool(new RecordingDriver(), 4, false), new FakeRuntime(), null);
+        int wid = engine.openOrFocusWindow("com.example.game", "", 0, 0, 0, 0);
+        engine.attachWindowSurface(wid, new Object(), 0, 0, 0, 60f);
+        engine.reconcileWithSystemTasks();
+        WindowSession ws = engine.getWindowSnapshot(wid);
+        IntRect original = ws.frame;
+        assertTrue(engine.onAppOrientationRequested(ws.taskId, ws.displayId, "com.example.game/.Game", 0, false));
+        cfg.updateDisplayPrefs(-1, -1, -1, -1, 0);
+        engine.restoreAutomaticOrientationWindows();
+        assertNull(ws.preAutoOrientationFrame);
+        assertTrue(ws.contentHeight > ws.contentWidth);
+        assertFalse(engine.onAppOrientationRequested(ws.taskId, ws.displayId, "com.example.game/.Game", 0, true));
+        cfg.updateDisplayPrefs(-1, -1, -1, -1, 1);
+        assertTrue(engine.onAppOrientationRequested(ws.taskId, ws.displayId, "com.example.game/.Game", 0, true));
+        assertTrue(engine.performWindowAction(wid, BridgeProtocol.WIN_ACTION_CLOSE, null));
+        int reopened = engine.openOrFocusWindow("com.example.game", "", 0, 0, 0, 0);
+        WindowSession remembered = engine.getWindowSnapshot(reopened);
+        assertEquals(original.width(), remembered.frame.width());
+        assertEquals(original.height(), remembered.frame.height());
+        assertTrue(remembered.contentHeight > remembered.contentWidth);
+    }
+
+    @Test
+    public void testRememberedWindowBoundsSurviveEmptySlotSyncAndDaemonRestart() {
+        File conf = new File(tmpDir.getRoot(), "memory.conf");
+        DaemonConfig cfg = new DaemonConfig(conf);
+        cfg.updateRuntimeConfig(BridgeProtocol.INPUT_BACKEND_AUTO, 4, 1920, 1080, 240);
+        CompositorEngine engine = new CompositorEngine(cfg,
+                new VirtualDisplayPool(new RecordingDriver(), 4, false), new FakeRuntime(), null);
+        int wid = engine.openOrFocusWindow("com.example.memory", "", 280, 160, 900, 860);
+        WindowSession first = engine.getWindowSnapshot(wid);
+        assertTrue(engine.performWindowAction(wid, BridgeProtocol.WIN_ACTION_CLOSE, null));
+        cfg.mergeWindowBounds(java.util.Collections.emptyMap());
+        cfg.updateDisplayPrefs(-1, -1, -1, WindowSnapGeometry.PRESET_DESKTOP);
+        DaemonConfig reloaded = new DaemonConfig(conf);
+        reloaded.loadAll();
+        assertEquals(WindowSnapGeometry.PRESET_DESKTOP, reloaded.getDefaultWindowPreset());
+        CompositorEngine restored = new CompositorEngine(reloaded,
+                new VirtualDisplayPool(new RecordingDriver(), 4, false), new FakeRuntime(), null);
+        int reopenedId = restored.openOrFocusWindow("com.example.memory", "", 0, 0, 0, 0);
+        WindowSession reopened = restored.getWindowSnapshot(reopenedId);
+        assertEquals(first.frame.left, reopened.frame.left);
+        assertEquals(first.frame.top, reopened.frame.top);
+        assertEquals(first.frame.width(), reopened.frame.width());
+        assertEquals(first.frame.height(), reopened.frame.height());
+        int freshId = restored.openOrFocusWindow("com.example.newapp", "", 0, 0, 0, 0);
+        WindowSession fresh = restored.getWindowSnapshot(freshId);
+        assertTrue(fresh.contentWidth > fresh.contentHeight);
     }
 
     @Test

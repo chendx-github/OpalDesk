@@ -209,6 +209,8 @@ public final class DaemonConfig {
     private int targetFps = 0; // 0 = auto match display refresh rate
     private int windowDpiScalePct = 100; // 85=compact, 100=standard/auto, 115=large
     private int windowSupersampleMode = DisplayGeometryUtil.WINDOW_SUPERSAMPLE_COMPAT;
+    private int defaultWindowPreset = WindowSnapGeometry.PRESET_PORTRAIT;
+    private boolean followAppOrientation = true;
     private int globalCustomDpi = 0; // 0 = auto (use profile + scalePct), 120..560 = fixed global DPI
     private int mouseTargetMode = BridgeProtocol.MOUSE_TARGET_EXTERNAL;
     private boolean rootEnhanced = false;
@@ -469,6 +471,14 @@ public final class DaemonConfig {
         synchronized (lock) { return windowSupersampleMode; }
     }
 
+    public int getDefaultWindowPreset() {
+        synchronized (lock) { return defaultWindowPreset; }
+    }
+
+    public boolean isFollowAppOrientation() {
+        synchronized (lock) { return followAppOrientation; }
+    }
+
     public int getGlobalCustomDpi() {
         synchronized (lock) { return globalCustomDpi; }
     }
@@ -566,6 +576,20 @@ public final class DaemonConfig {
         profileStore.saveAppWindowBounds(appWindowBounds);
     }
 
+    /** Slot synchronization overrides only apps that actually have saved bounds. */
+    public void mergeWindowBounds(Map<String, SavedWindowBounds> nextMap) {
+        if (nextMap == null || nextMap.isEmpty()) return;
+        synchronized (lock) {
+            for (Map.Entry<String, SavedWindowBounds> e : nextMap.entrySet()) {
+                if (PackagePolicy.isValidPackageName(e.getKey()) && e.getValue() != null
+                        && (appWindowBounds.size() < 512 || appWindowBounds.containsKey(e.getKey()))) {
+                    appWindowBounds.put(e.getKey(), e.getValue());
+                }
+            }
+        }
+        profileStore.saveAppWindowBounds(appWindowBounds);
+    }
+
     public void replaceAllWindowBounds(Map<String, SavedWindowBounds> nextMap) {
         synchronized (lock) {
             appWindowBounds.clear();
@@ -611,6 +635,14 @@ public final class DaemonConfig {
     }
 
     public void updateDisplayPrefs(int reqTargetFps, int reqDpiScalePct, int reqSupersampleMode) {
+        updateDisplayPrefs(reqTargetFps, reqDpiScalePct, reqSupersampleMode, -1);
+    }
+
+    public void updateDisplayPrefs(int reqTargetFps, int reqDpiScalePct, int reqSupersampleMode, int reqWindowPreset) {
+        updateDisplayPrefs(reqTargetFps, reqDpiScalePct, reqSupersampleMode, reqWindowPreset, -1);
+    }
+
+    public void updateDisplayPrefs(int reqTargetFps, int reqDpiScalePct, int reqSupersampleMode, int reqWindowPreset, int reqFollowOrientation) {
         synchronized (lock) {
             if (reqTargetFps == 0 || (reqTargetFps >= 30 && reqTargetFps <= 165)) {
                 this.targetFps = reqTargetFps;
@@ -620,6 +652,13 @@ public final class DaemonConfig {
             }
             if (reqSupersampleMode >= 0) {
                 this.windowSupersampleMode = DisplayGeometryUtil.clampWindowSupersampleMode(reqSupersampleMode);
+            }
+            if (reqWindowPreset >= WindowSnapGeometry.PRESET_PORTRAIT
+                    && reqWindowPreset <= WindowSnapGeometry.PRESET_DESKTOP) {
+                this.defaultWindowPreset = reqWindowPreset;
+            }
+            if (reqFollowOrientation == 0 || reqFollowOrientation == 1) {
+                followAppOrientation = reqFollowOrientation == 1;
             }
         }
         saveMainConf();
@@ -846,6 +885,12 @@ public final class DaemonConfig {
                 if (parts.length >= 18) {
                     pseudoBlackoutPreferred = "1".equals(parts[17].trim());
                 }
+                if (parts.length >= 19) {
+                    defaultWindowPreset = WindowSnapGeometry.normalizeInitialWindowPreset(Integer.parseInt(parts[18].trim()));
+                }
+                if (parts.length >= 20) {
+                    followAppOrientation = "1".equals(parts[19].trim());
+                }
             }
         } catch (IOException | NumberFormatException e) {
             System.err.println("OPALDESK_CONF_LOAD_WARN: " + e.getMessage());
@@ -865,7 +910,8 @@ public final class DaemonConfig {
                         + audioRouteMode + ","
                         + windowSupersampleMode + ","
                         + (forcePhoneSpeaker ? 1 : 0) + "," + (preferLocalAudio ? 1 : 0) + ","
-                        + resourceMode + "," + castAudioBitrate + "," + (pseudoBlackoutPreferred ? 1 : 0) + "\n";
+                        + resourceMode + "," + castAudioBitrate + "," + (pseudoBlackoutPreferred ? 1 : 0)
+                        + "," + defaultWindowPreset + "," + (followAppOrientation ? 1 : 0) + "\n";
             }
             try {
                 AtomicFiles.writeAtomicUtf8(confFile, content, AtomicFiles.MODE_OWNER_RW);

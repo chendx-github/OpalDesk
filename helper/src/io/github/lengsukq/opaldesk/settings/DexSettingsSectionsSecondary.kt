@@ -448,6 +448,31 @@ internal fun DexWindowsSettingsSection(
     DexSettingsGroupCard(
         title = if (isZh) "窗口与多任务" else "Windows & Multitasking",
     ) {
+        OpalText(if (isZh) "默认应用窗口尺寸" else "Default App Window Size", fontSize = 12.5.sp, color = OpalPalette.TextSecondary)
+        OpalSegmentedRow(
+            options = if (isZh) listOf("竖屏", "平板", "桌面") else listOf("Portrait", "Tablet", "Desktop"),
+            selectedIndex = status.defaultWindowPreset,
+            disabledIndices = if (status.connected && !status.restartRequired) emptySet() else setOf(0, 1, 2),
+            onSelect = { bridge.updateDefaultWindowPresetAsync(it) },
+        )
+        OpalText(
+            if (isZh) "竖屏 9:16 · 平板 4:3 · 桌面 16:10。仅用于没有窗口记忆的新应用，已记住的位置和大小优先。"
+            else "Portrait 9:16 · Tablet 4:3 · Desktop 16:10. Applies to apps without saved bounds; remembered size and position take priority.",
+            fontSize = 11.sp, color = OpalPalette.TextSecondary,
+        )
+        OpalSwitchRow(
+            title = if (isZh) "跟随应用方向请求" else "Follow App Orientation",
+            subtitle = if (isZh) "应用请求横竖屏时自动调整浮动窗口；手动调整优先，不改变长期窗口记忆。" else "Adapt floating windows to app orientation requests; manual changes take priority and saved bounds stay intact.",
+            checked = status.followAppOrientation,
+            enabled = status.connected && !status.restartRequired,
+            onCheckedChange = { bridge.updateFollowAppOrientationAsync(it) },
+        )
+        DexSettingsDivider()
+        OpalText(
+            if (isZh) "窗口记忆：自动保存单个应用的位置、大小和窗口模式。"
+            else "Remember App Window: automatically saves each app's position, size and window mode.",
+            fontSize = 11.sp, color = OpalPalette.TextSecondary,
+        )
         OpalSwitchRow(
             title = if (isZh) "台前调度" else "Stage Manager",
             subtitle = if (isZh) "在桌面侧边切换任务组；也可在控制中心快速开启" else "Switch groups from desktop thumbnails; also available in Control Center",
@@ -476,7 +501,7 @@ internal fun DexWindowsSettingsSection(
         )
         OpalSwitchRow(
             title = if (isZh) "退出时记住窗口布局" else "Keep Layout on Exit",
-            subtitle = "",
+            subtitle = if (isZh) "保存整套桌面布局；单个应用窗口大小和位置会自动记忆。" else "Save the whole desktop layout; individual app size and position are remembered automatically.",
             checked = working.keepLayoutOnExit,
             onCheckedChange = { ProfileConfigStore.setWorkingKeepLayoutOnExit(it) },
         )

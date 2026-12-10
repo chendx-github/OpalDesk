@@ -226,7 +226,7 @@ object BridgeClient {
             if (ctx != null) {
                 io.github.lengsukq.opaldesk.prefs.ProfileConfigStore.hydrate(ctx)
                 io.github.lengsukq.opaldesk.prefs.AppPrefs.hydrateFlows(ctx)
-                syncProfileToDaemonSync(next, io.github.lengsukq.opaldesk.prefs.ProfileConfigStore.workingConfig)
+                syncProfileToDaemonSync(next, io.github.lengsukq.opaldesk.prefs.ProfileConfigStore.workingConfig, reconnect = true)
                 val st = refreshStatus()
                 val micOn = io.github.lengsukq.opaldesk.prefs.AppPrefs.isRemoteMicEnabled(ctx)
                 val camOn = st.rootEnhanced && io.github.lengsukq.opaldesk.prefs.AppPrefs.isRemoteCameraEnabled(ctx)
@@ -435,6 +435,8 @@ object BridgeClient {
                 windowSupersampleMode = if (reply.dataAvail() >= 4) reply.readInt() else BridgeProtocol.WindowSupersample.COMPAT,
                 forcePhoneSpeaker = if (reply.dataAvail() >= 4) reply.readInt() != 0 else false,
                 daemonJarSha256 = if (reply.dataAvail() >= 4) reply.readString().orEmpty() else null,
+                defaultWindowPreset = if (reply.dataAvail() >= 4) reply.readInt().coerceIn(0, 2) else BridgeProtocol.WindowPreset.PORTRAIT,
+                followAppOrientation = if (reply.dataAvail() >= 4) reply.readInt() != 0 else true,
             )
         }?.let { st ->
             st.copy(versionState = io.github.lengsukq.opaldesk.protocol.DaemonVersionPolicy.evaluate(
@@ -554,6 +556,9 @@ object BridgeClient {
         windowDpiScalePct: Int,
         windowSupersampleMode: Int = -1,
     ) = updateDisplayPrefsAsyncImpl(targetFps, windowDpiScalePct, windowSupersampleMode)
+
+    fun updateDefaultWindowPresetAsync(preset: Int) = updateDefaultWindowPresetAsyncImpl(preset)
+    fun updateFollowAppOrientationAsync(enabled: Boolean) = updateFollowAppOrientationAsyncImpl(enabled)
 
     fun launchExternalDesktopOnDisplayAsync(
         displayId: Int,

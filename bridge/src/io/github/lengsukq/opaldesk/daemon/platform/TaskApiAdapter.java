@@ -70,6 +70,29 @@ public final class TaskApiAdapter {
         return invokeTaskQuery("getTasks", DEFAULT_MAX_TASKS, 0);
     }
 
+    /** One bounded task query per debounced stack event, not a per-frame poll. */
+    public void dispatchAppOrientations(java.util.Map<Integer, Integer> requests,
+            io.github.lengsukq.opaldesk.daemon.compositor.CompositorEngine compositor) {
+        List<?> tasks = getTasks();
+        if (tasks == null) return;
+        for (Object t : tasks) {
+            int displayId = readIntField(t, "displayId", -1);
+            int taskId = extractTaskId(t);
+            if (displayId <= 0 || taskId <= 0 || !readBooleanField(t, "isVisible", true)) continue;
+            Object top = readObjField(t, "topActivity");
+            if (!(top instanceof ComponentName)) continue;
+            String key = ((ComponentName) top).flattenToShortString();
+            Integer requested = requests.get(taskId);
+            Object info = readObjField(t, "topActivityInfo");
+            if (requested != null) {
+                compositor.onAppOrientationRequested(taskId, displayId, key, requested, true);
+            } else if (info instanceof android.content.pm.ActivityInfo) {
+                compositor.onAppOrientationRequested(taskId, displayId, key,
+                        ((android.content.pm.ActivityInfo) info).screenOrientation, false);
+            }
+        }
+    }
+
     public List<?> getRecentTasks() {
         return getRecentTasks(0);
     }

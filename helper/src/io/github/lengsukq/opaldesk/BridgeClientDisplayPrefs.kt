@@ -59,6 +59,32 @@ internal fun BridgeClient.setExternalDisplayModeAsyncImpl(
     }
 }
 
+internal fun BridgeClient.updateFollowAppOrientationAsyncImpl(enabled: Boolean) {
+    ioExec.execute {
+        val svc = getService() ?: return@execute
+        transact(svc, BridgeProtocol.Tx.UPDATE_DISPLAY_PREFS, oneway = false, writeArgs = { d ->
+            repeat(4) { d.writeInt(-1) }
+            d.writeInt(if (enabled) 1 else 0)
+        }) { it.readInt() }
+        refreshStatus()
+    }
+}
+
+internal fun BridgeClient.updateDefaultWindowPresetAsyncImpl(preset: Int) {
+    if (preset !in BridgeProtocol.WindowPreset.PORTRAIT..BridgeProtocol.WindowPreset.DESKTOP) return
+    ioExec.execute {
+        val svc = getService() ?: return@execute
+        transact(svc, BridgeProtocol.Tx.UPDATE_DISPLAY_PREFS, oneway = false, writeArgs = { d ->
+            d.writeInt(-1) // Leave FPS unchanged.
+            d.writeInt(-1) // Leave DPI unchanged.
+            d.writeInt(-1) // Leave supersampling unchanged.
+            d.writeInt(preset)
+        }) { it.readInt() }
+        refreshStatus()
+    }
+}
+
+
 internal fun BridgeClient.setHostScreenPowerAsyncImpl(screenOn: Boolean, onDone: ((Boolean) -> Unit)?) {
     ioExec.execute {
         val svc = getService()
@@ -372,6 +398,7 @@ internal fun BridgeClient.switchProfileSlotAndApplyDisplayAsyncImpl(
 internal fun BridgeClient.syncProfileToDaemonSync(
     svc: IBinder,
     profile: WorkspaceProfileConfig,
+    reconnect: Boolean = false,
 ) {
     transact(
         svc,
@@ -394,12 +421,22 @@ internal fun BridgeClient.syncProfileToDaemonSync(
             d.writeInt(profile.windowDpiScalePct)
         },
     ) { it.readInt() }
-    transact(
-        svc,
-        BridgeProtocol.Tx.SYNC_APP_WINDOW_BOUNDS,
-        oneway = false,
-        writeArgs = { d -> d.writeString(profile.formatAppBoundsForDaemon()) },
-    ) { it.readInt() }
+    // Reconnection must not replace the daemon's newer persisted window memory
+    // with the last explicitly saved slot. Explicit slot switches still apply
+    // their saved bounds, without dropping entries absent from the slot.
+    if (reconnect) {
+        val json = transact(svc, BridgeProtocol.Tx.GET_ADVANCED_CONFIG_STATE, oneway = false, writeArgs = {}) {
+            it.readString().orEmpty()
+        }
+        ProfileConfigStore.mergeDaemonBoundsIntoWorking(json)
+    } else {
+        transact(
+            svc,
+            BridgeProtocol.Tx.SYNC_APP_WINDOW_BOUNDS,
+            oneway = false,
+            writeArgs = { d -> d.writeString(profile.formatAppBoundsForDaemon()) },
+        ) { it.readInt() }
+    }
     transact(
         svc,
         BridgeProtocol.Tx.SET_ADVANCED_DPI_CONFIG,

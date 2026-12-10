@@ -139,6 +139,8 @@ public final class BridgeBinderService extends Binder {
                     // Optional trailing field: old clients ignore it and new clients
                     // distinguish an old daemon from one with an unavailable fingerprint.
                     reply.writeString(io.github.lengsukq.opaldesk.daemon.util.DaemonBuildIdentity.sha256());
+                    reply.writeInt(config.getDefaultWindowPreset());
+                    reply.writeInt(config.isFollowAppOrientation() ? 1 : 0);
                 }
                 return true;
             }
@@ -701,10 +703,13 @@ public final class BridgeBinderService extends Binder {
                 int targetFps = data.readInt();
                 int dpiScalePct = data.readInt();
                 int reqSupersample = (data.dataAvail() >= 4) ? data.readInt() : -1;
+                int reqWindowPreset = (data.dataAvail() >= 4) ? data.readInt() : -1;
+                int reqFollowOrientation = (data.dataAvail() >= 4) ? data.readInt() : -1;
                 int prevFps = config.getTargetFps();
                 int prevDpi = config.getWindowDpiScalePct();
                 int prevSupersample = config.getWindowSupersampleMode();
-                config.updateDisplayPrefs(targetFps, dpiScalePct, reqSupersample);
+                config.updateDisplayPrefs(targetFps, dpiScalePct, reqSupersample, reqWindowPreset, reqFollowOrientation);
+                if (reqFollowOrientation == 0) compositor.restoreAutomaticOrientationWindows();
                 int nextFps = config.getTargetFps();
                 int nextDpi = config.getWindowDpiScalePct();
                 int nextSupersample = config.getWindowSupersampleMode();
@@ -933,7 +938,7 @@ public final class BridgeBinderService extends Binder {
             }
             case BridgeProtocol.TX_SYNC_APP_WINDOW_BOUNDS: {
                 String boundsRaw = data.readString();
-                config.replaceAllWindowBounds(WindowProfileStore.parseAppBoundsPayload(boundsRaw));
+                config.mergeWindowBounds(WindowProfileStore.parseAppBoundsPayload(boundsRaw));
                 if (reply != null) reply.writeInt(1);
                 return true;
             }

@@ -255,7 +255,12 @@ public final class OpalDeskDaemon implements Runnable {
                 () -> bgExec.execute(() -> {
                     compositor.reconcileWithSystemTasks();
                     remoteBridge.refreshHostTopAppIfChanged();
-                }));
+                }),
+                requests -> {
+                    if (config.isFollowAppOrientation() && compositor.getWindowCount() > 0) {
+                        bgExec.execute(() -> taskApi.dispatchAppOrientations(requests, compositor));
+                    }
+                });
 
         BridgeBinderService binderService = new BridgeBinderService(
                 services,

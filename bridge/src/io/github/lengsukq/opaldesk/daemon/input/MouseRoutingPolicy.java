@@ -8,6 +8,8 @@ package io.github.lengsukq.opaldesk.daemon.input;
 public final class MouseRoutingPolicy {
     /** Matches {@code android.view.InputDevice.SOURCE_MOUSE} (0x00002002). */
     public static final int SOURCE_MOUSE = 0x00002002;
+    /** Matches android.view.InputDevice.SOURCE_MOUSE_RELATIVE. */
+    public static final int SOURCE_MOUSE_RELATIVE = 0x00020004;
     /** Matches {@code android.view.InputDevice.SOURCE_KEYBOARD} (0x00000101). */
     public static final int SOURCE_KEYBOARD = 0x00000101;
     /** Matches {@code android.view.InputDevice.SOURCE_TOUCHSCREEN} (0x00001002). */
@@ -214,7 +216,9 @@ public final class MouseRoutingPolicy {
         if (name != null && name.startsWith("OpalDesk Virtual")) return false;
         if (isAuxiliaryKeyboardMediaSubDevice(name)) return false;
         if (isStylusCompanionMouseDevice(name)) return false;
-        return (sources & SOURCE_MOUSE) == SOURCE_MOUSE;
+        return (sources & SOURCE_MOUSE) == SOURCE_MOUSE
+                || (sources & SOURCE_MOUSE_RELATIVE) == SOURCE_MOUSE_RELATIVE
+                || (sources & SOURCE_TOUCHPAD) == SOURCE_TOUCHPAD;
     }
 
     /**

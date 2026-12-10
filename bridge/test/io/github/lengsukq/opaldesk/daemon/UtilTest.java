@@ -46,6 +46,24 @@ public class UtilTest {
     }
 
     @Test
+    public void testAllInitialWindowPresetsFitWorkAreaAndUseDistinctContentRatios() {
+        int w = 1920, h = 1080, dpi = 240;
+        DisplayGeometryUtil.IntRect work = WindowSnapGeometry.computeWorkArea(w, h, dpi, 72, 36, 56, 40);
+        float[] expected = {9f / 16f, 4f / 3f, 16f / 10f};
+        for (int preset = 0; preset < expected.length; preset++) {
+            for (int slot = 0; slot < 6; slot++) {
+                DisplayGeometryUtil.IntRect frame = WindowSnapGeometry.computeInitialWindowFrame(
+                        slot, w, h, dpi, 72, 36, 56, 40, preset);
+                int[] content = DisplayGeometryUtil.computeContentBufferSize(frame, dpi, false);
+                assertEquals(expected[preset], (float) content[0] / content[1], 0.02f);
+                assertTrue(frame.left >= work.left && frame.top >= work.top
+                        && frame.right <= work.right && frame.bottom <= work.bottom);
+            }
+        }
+        assertEquals(WindowSnapGeometry.PRESET_PORTRAIT, WindowSnapGeometry.normalizeInitialWindowPreset(99));
+    }
+
+    @Test
     public void testAtomicFilesWriteOverwriteAndPermissions() throws Exception {
         File dir = tmpDir.newFolder("atomic");
         File target = new File(new File(dir, "nested"), "secret.conf");
@@ -125,6 +143,24 @@ public class UtilTest {
         assertEquals(0, fh % 2);
         assertTrue("Portrait initial frame must fit inside phone width", frame.left >= 0 && frame.right <= canvasW);
         assertTrue("Portrait initial frame must fit inside work height", frame.top >= work.top && frame.bottom <= work.bottom);
+        int[] content = DisplayGeometryUtil.computeContentBufferSize(frame, dpi, false);
+        assertTrue("Initial app content must be portrait", content[1] > content[0]);
+    }
+
+    @Test
+    public void testLandscapeDesktopStartsPortraitAndFitsAllCascadeSlots() {
+        for (int[] canvas : new int[][]{{1920, 1080, 240}, {2560, 1600, 320}, {3840, 2160, 320}, {1280, 720, 160}}) {
+            DisplayGeometryUtil.IntRect work = WindowSnapGeometry.computeWorkArea(
+                    canvas[0], canvas[1], canvas[2], 72, 36, 56, 40);
+            for (int slot = 0; slot < 6; slot++) {
+                DisplayGeometryUtil.IntRect frame = WindowSnapGeometry.computeInitialWindowFrame(
+                        slot, canvas[0], canvas[1], canvas[2], 72, 36, 56, 40);
+                int[] content = DisplayGeometryUtil.computeContentBufferSize(frame, canvas[2], false);
+                assertTrue("Default content is portrait", content[1] > content[0]);
+                assertTrue("Window fits work area", frame.left >= work.left && frame.top >= work.top
+                        && frame.right <= work.right && frame.bottom <= work.bottom);
+            }
+        }
     }
 
     @Test

@@ -7,6 +7,9 @@ import android.os.RemoteException;
 
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.function.Consumer;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -25,6 +28,9 @@ public final class TaskStackObserver {
     private final Object atm;
     private final Handler handler;
     private final Runnable onTaskStackDirty;
+    private final Consumer<Map<Integer, Integer>> orientationConsumer;
+    private final Map<Integer, Integer> pendingOrientations = new LinkedHashMap<>();
+    private int orientationTransaction = -1;
     private final AtomicBoolean registered = new AtomicBoolean(false);
     private final AtomicBoolean pendingDispatch = new AtomicBoolean(false);
 
@@ -33,15 +39,36 @@ public final class TaskStackObserver {
     private final Runnable dispatchTask = this::runDispatch;
 
     public TaskStackObserver(Object iActivityTaskManager, Handler handler, Runnable onTaskStackDirty) {
+        this(iActivityTaskManager, handler, onTaskStackDirty, null);
+    }
+
+    private void recordOrientation(int taskId, int request) {
+        if (orientationConsumer == null || taskId <= 0 || !registered.get()) return;
+        synchronized (pendingOrientations) {
+            if (pendingOrientations.size() >= 64 && !pendingOrientations.containsKey(taskId)) return;
+            pendingOrientations.put(taskId, request);
+        }
+    }
+
+    public TaskStackObserver(Object iActivityTaskManager, Handler handler, Runnable onTaskStackDirty,
+            Consumer<Map<Integer, Integer>> orientationConsumer) {
         this.atm = iActivityTaskManager;
         this.handler = handler;
         this.onTaskStackDirty = onTaskStackDirty;
+        this.orientationConsumer = orientationConsumer;
     }
 
     private void runDispatch() {
         pendingDispatch.set(false);
+        synchronized (pendingOrientations) { pendingOrientations.clear(); }
+        Map<Integer, Integer> requests;
+        synchronized (pendingOrientations) {
+            requests = new LinkedHashMap<>(pendingOrientations);
+            pendingOrientations.clear();
+        }
         try {
             if (onTaskStackDirty != null) onTaskStackDirty.run();
+            if (orientationConsumer != null) orientationConsumer.accept(requests);
         } catch (RuntimeException e) {
             System.err.println("OPALDESK_TASK_STACK_CB_ERR: " + e.getMessage());
         }
@@ -52,6 +79,16 @@ public final class TaskStackObserver {
         if (registered.get()) return true;
         try {
             Class<?> listenerIface = Class.forName(I_TASK_STACK_LISTENER);
+            // Resolve the OEM/build-specific code by name, never guess an ordinal.
+            try {
+                Class<?> stub = Class.forName(I_TASK_STACK_LISTENER + "$Stub");
+                java.lang.reflect.Field field = stub.getDeclaredField("TRANSACTION_onActivityRequestedOrientationChanged");
+                field.setAccessible(true);
+                orientationTransaction = field.getInt(null);
+            } catch (ReflectiveOperationException | RuntimeException ignored) {
+                orientationTransaction = -1;
+            }
+            System.out.println("OPALDESK_ORIENTATION_CALLBACK available=" + (orientationTransaction > 0));
             RawTaskStackBinder rawBinder = new RawTaskStackBinder();
             Object proxy = Proxy.newProxyInstance(
                     listenerIface.getClassLoader(),
@@ -62,6 +99,10 @@ public final class TaskStackObserver {
                         if ("toString".equals(name)) return "OpalDeskTaskStackListener";
                         if ("hashCode".equals(name)) return System.identityHashCode(p);
                         if ("equals".equals(name)) return args != null && args.length == 1 && args[0] == p;
+                        if ("onActivityRequestedOrientationChanged".equals(name) && args != null && args.length == 2
+                                && args[0] instanceof Integer && args[1] instanceof Integer) {
+                            recordOrientation((Integer) args[0], (Integer) args[1]);
+                        }
                         scheduleDebouncedSync();
                         return null;
                     });
@@ -101,7 +142,7 @@ public final class TaskStackObserver {
     private void scheduleDebouncedSync() {
         if (!registered.get()) return;
         if (handler == null) {
-            onTaskStackDirty.run();
+            runDispatch();
             return;
         }
         if (pendingDispatch.compareAndSet(false, true)) {
@@ -117,12 +158,17 @@ public final class TaskStackObserver {
                 return true;
             }
             if (code >= FIRST_CALL_TRANSACTION && code <= LAST_CALL_TRANSACTION) {
+                boolean validDescriptor = false;
                 if (data != null) {
                     try {
                         data.enforceInterface(I_TASK_STACK_LISTENER);
+                        validDescriptor = true;
                     } catch (SecurityException ignored) {
                         // Accept variant descriptors across OEM ROMs without crashing system_server.
                     }
+                }
+                if (validDescriptor && code == orientationTransaction && data.dataAvail() == 8) {
+                    recordOrientation(data.readInt(), data.readInt());
                 }
                 scheduleDebouncedSync();
                 return true;

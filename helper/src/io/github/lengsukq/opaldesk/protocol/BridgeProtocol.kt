@@ -168,6 +168,12 @@ object BridgeProtocol {
         const val NATIVE_1X = 2
     }
 
+    object WindowPreset {
+        const val PORTRAIT = 0
+        const val TABLET = 1
+        const val DESKTOP = 2
+    }
+
     object ExternalScaling {
         const val SMART_AUTO = 0
         const val NATIVE_1TO1 = 1

@@ -551,9 +551,9 @@ private class PrecisionTrackpadView(
                 val dy = cy - lastY
                 lastX = cx
                 lastY = cy
-                // Single-finger taps/holds must tolerate small stationary jitter. Keep
-                // the existing cumulative movement policy for multi-finger and edge scroll.
-                totalDistance = if (maxPointers == 1 && !edgeGesture) {
+                // Stationary taps must tolerate small jitter even in the optional edge
+                // scroll strip. Multi-finger gestures retain cumulative movement.
+                totalDistance = if (maxPointers == 1) {
                     TrackpadGesturePolicy.peakDisplacement(totalDistance, startX, startY, cx, cy)
                 } else totalDistance + hypot(dx, dy)
                 if (totalDistance > slop) {
@@ -600,13 +600,13 @@ private class PrecisionTrackpadView(
                 val elapsed = ev.eventTime - downTimeMs
                 if (dragLockActive) {
                     lastTapUpMs = 0L
-                } else if (!edgeGesture && !scrolled && TrackpadGesturePolicy.isTap(elapsed, totalDistance, tapTimeout, slop)) {
+                } else if (TrackpadGesturePolicy.shouldClick(elapsed, totalDistance, tapTimeout, slop, scrolled)) {
                     if (maxPointers == 2) {
-                        onSecondary()
+                        if (!edgeGesture) onSecondary()
                         lastTapUpMs = 0L
                     } else if (maxPointers == 1) {
                         onTap()
-                        lastTapUpMs = if (secondTap) 0L else ev.eventTime
+                        lastTapUpMs = if (secondTap || edgeGesture) 0L else ev.eventTime
                     }
                 } else lastTapUpMs = 0L
                 finishGesture(false)

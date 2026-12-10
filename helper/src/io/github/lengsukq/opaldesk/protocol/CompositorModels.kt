@@ -39,6 +39,8 @@ data class DaemonStatus(
     val forcePhoneSpeaker: Boolean = false,
     val daemonJarSha256: String? = null,
     val versionState: DaemonVersionState = DaemonVersionState.UNKNOWN,
+    val defaultWindowPreset: Int = BridgeProtocol.WindowPreset.PORTRAIT,
+    val followAppOrientation: Boolean = true,
 ) {
     val restartRequired: Boolean get() = connected && versionState == DaemonVersionState.RESTART_REQUIRED
     val injectBackendLabel: String
@@ -386,6 +388,7 @@ data class CompositorWindow(
     val taskVerified: Boolean = taskId > 0 && displayId > 0,
     val displayUniqueId: String = "",
     val widgetActionPending: Boolean = false,
+    val orientationBaseFrame: WindowRect? = null,
 ) {
     val isLive: Boolean get() = state == BridgeProtocol.WinState.LIVE && displayId > 0
     val isHibernated: Boolean get() = state == BridgeProtocol.WinState.HIBERNATED
@@ -477,6 +480,11 @@ object CompositorSceneParser {
                             taskVerified = o.optBoolean("taskVerified", o.optInt("taskId", -1) > 0 && o.optInt("displayId", -1) > 0),
                             displayUniqueId = o.optString("displayUniqueId", ""),
                             widgetActionPending = o.optBoolean("widgetActionPending", false),
+                            orientationBaseFrame = if (o.has("orientationBaseLeft") && o.has("orientationBaseTop") &&
+                                o.has("orientationBaseRight") && o.has("orientationBaseBottom")) {
+                                WindowRect(o.optInt("orientationBaseLeft"), o.optInt("orientationBaseTop"),
+                                    o.optInt("orientationBaseRight"), o.optInt("orientationBaseBottom"))
+                            } else null,
                             zOrder = o.optInt("zOrder", 0),
                             focused = o.optBoolean("focused", false),
                             snapshotVersion = o.optLong("snapshotVer", 0L),

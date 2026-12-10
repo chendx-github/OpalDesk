@@ -237,6 +237,43 @@ final class CompositorLayoutManager {
         focusWindowLocked(sessions, ws, now);
     }
 
+    boolean applyAppOrientationLocked(WindowSession ws, int direction, long now,
+            List<PendingDisplayResize> pending) {
+        if (!BridgeProtocol.PRES_FLOATING.equals(ws.presentation) || ws.preStageFrame != null) return false;
+        if (direction == AppOrientationPolicy.KEEP) return false;
+        IntRect base = ws.preAutoOrientationFrame == null ? ws.frame : ws.preAutoOrientationFrame;
+        int[] baseSpec = computeWindowSpecLocked(base, false, ws.pkg);
+        boolean basePortrait = baseSpec[1] > baseSpec[0];
+        boolean restore = direction == AppOrientationPolicy.FREE
+                || (direction == AppOrientationPolicy.PORTRAIT && basePortrait)
+                || (direction == AppOrientationPolicy.LANDSCAPE && !basePortrait);
+        if (restore) {
+            if (ws.preAutoOrientationFrame == null) return false;
+            ws.frame = WindowSnapGeometry.clampWindowFrame(base, config.getCanvasWidth(),
+                    config.getCanvasHeight(), config.getCanvasDpi(), config.getTopBarReservedDp());
+            ws.preAutoOrientationFrame = null;
+        } else {
+            boolean wantPortrait = direction == AppOrientationPolicy.PORTRAIT;
+            if (ws.preAutoOrientationFrame != null && (ws.contentHeight > ws.contentWidth) == wantPortrait) return false;
+            int cw = config.getCanvasWidth(), ch = config.getCanvasHeight(), dpi = config.getCanvasDpi();
+            int bottom = config.getDockReservedBottomDp(), top = config.getTopBarReservedDp();
+            int left = config.getDockReservedLeftDp(), right = config.getDockReservedRightDp();
+            IntRect work = WindowSnapGeometry.computeWorkArea(cw, ch, dpi, bottom, top, left, right);
+            IntRect preset = WindowSnapGeometry.computeInitialWindowFrame(0, cw, ch, dpi, bottom, top, left, right,
+                    wantPortrait ? WindowSnapGeometry.PRESET_PORTRAIT : WindowSnapGeometry.PRESET_DESKTOP);
+            int x = Math.max(work.left, Math.min(work.right - preset.width(), (base.left + base.right - preset.width()) / 2));
+            int y = Math.max(work.top, Math.min(work.bottom - preset.height(), (base.top + base.bottom - preset.height()) / 2));
+            IntRect candidate = new IntRect(x, y, x + preset.width(), y + preset.height());
+            int[] spec = computeWindowSpecLocked(candidate, false, ws.pkg);
+            if ((spec[1] > spec[0]) != wantPortrait) return false;
+            ws.preAutoOrientationFrame = base;
+            ws.frame = candidate;
+        }
+        // No focus change and no persistent bounds write for automatic adjustments.
+        recordDisplaySpecLocked(ws, computeWindowSpecLocked(ws.frame, false, ws.pkg), now, pending);
+        return true;
+    }
+
     void applyToggleFullscreenLocked(
             Collection<WindowSession> sessions, WindowSession ws, long now, List<PendingDisplayResize> outResizes) {
         int canvasW = config.getCanvasWidth();
@@ -343,6 +380,7 @@ final class CompositorLayoutManager {
         IntRect rectToSave = BridgeProtocol.PRES_FLOATING.equals(ws.presentation)
                 ? ws.frame
                 : (ws.restoreFrame != null && !ws.restoreFrame.isEmpty() ? ws.restoreFrame : ws.frame);
+        if (ws.preAutoOrientationFrame != null) rectToSave = ws.preAutoOrientationFrame;
         String presToSave = BridgeProtocol.PRES_FULLSCREEN.equals(ws.presentation)
                 ? BridgeProtocol.PRES_FLOATING : ws.presentation;
         config.rememberWindowBounds(

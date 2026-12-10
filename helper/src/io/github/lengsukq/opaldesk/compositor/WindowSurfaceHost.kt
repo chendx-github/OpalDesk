@@ -303,6 +303,7 @@ fun WindowSurfaceHost(
                         }
 
                         val sideNavTouchFilter = CompositorGeometry.SideNavigationTouchFilter()
+                        val contactSequence = WindowContactSequence()
                         tv.setOnTouchListener { v, ev ->
                             if (ev?.actionMasked == MotionEvent.ACTION_DOWN) {
                                 v.parent?.requestDisallowInterceptTouchEvent(true)
@@ -325,15 +326,32 @@ fun WindowSurfaceHost(
                                 }
                             }
                             if (sideNavTouchFilter.shouldSuppress(masked, isMouse, ev.buttonState)) {
+                                contactSequence.finish()
                                 if (masked == MotionEvent.ACTION_DOWN && !currentWin.focused) {
                                     currentFocusCb()
                                 }
                                 return@setOnTouchListener true
                             }
-                            forwardMotionEventToWindow(
+                            val win = currentWin
+                            val target = if (win.isLive) WindowContactSequence.Target(
+                                win.displayId, win.displayUniqueId, win.taskId,
+                            ) else null
+                            if (masked == MotionEvent.ACTION_DOWN) {
+                                contactSequence.begin(ev.downTime, target)
+                            } else if (!contactSequence.accepts(ev.downTime, target)) {
+                                // DOWN was discarded during restore (or belonged to a replaced
+                                // display). Never inject the orphan UP/MOVE into the new task.
+                                contactSequence.finish()
+                                return@setOnTouchListener true
+                            }
+                            val handled = forwardMotionEventToWindow(
                                 v.width, v.height, ev, currentWin, currentHeaderPx, currentCropTopPx,
                                 currentFocusCb, hoverInputState, visualGeometry,
                             )
+                            if (!handled || masked == MotionEvent.ACTION_UP || masked == MotionEvent.ACTION_CANCEL) {
+                                contactSequence.finish()
+                            }
+                            handled
                         }
                         tv.setOnGenericMotionListener { v, ev ->
                             handleGenericMotionForWindow(
@@ -345,6 +363,13 @@ fun WindowSurfaceHost(
                 },
                 update = { container ->
                     surfaceContainer = container
+                    val remoteCursor = io.github.lengsukq.opaldesk.external.ExternalTrackpadBridge.sessionFlow.value.isRemoteCastDisplay
+                    val desiredPointerIcon = if (remoteCursor) android.view.PointerIcon.getSystemIcon(
+                        container.context, android.view.PointerIcon.TYPE_NULL,
+                    ) else null
+                    if (container.textureView.pointerIcon != desiredPointerIcon) {
+                        container.textureView.pointerIcon = desiredPointerIcon
+                    }
                     val cw = window.contentWidth.coerceAtLeast(240)
                     val ch = window.contentHeight.coerceAtLeast(200)
                     container.textureView.syncBufferSize(cw, ch)

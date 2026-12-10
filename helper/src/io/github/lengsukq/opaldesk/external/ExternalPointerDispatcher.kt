@@ -261,6 +261,10 @@ class HardwareMouseDetectingFrameLayout(
             navigationInput?.cancel()
             invalidate()
             releasePrecisionPointer()
+            // Never leave TYPE_NULL behind while another window owns input.
+            pointerIcon = null
+        } else {
+            syncSystemPointerIcon()
         }
     }
 
@@ -271,6 +275,7 @@ class HardwareMouseDetectingFrameLayout(
         pointerLayoutListener?.let { precisionTarget?.removeOnLayoutChangeListener(it) }
         pointerLayoutListener = null
         precisionTarget = null
+        pointerIcon = null
         super.onDetachedFromWindow()
     }
 
@@ -293,7 +298,8 @@ class HardwareMouseDetectingFrameLayout(
     }
 
     override fun dispatchGenericMotionEvent(ev: MotionEvent): Boolean {
-        if (isHardwareMouseEvent(ev)) {
+        if (isHardwareMouseEvent(ev) && ev.actionMasked != MotionEvent.ACTION_HOVER_EXIT &&
+            ev.actionMasked != MotionEvent.ACTION_CANCEL) {
             onHardwareMouseSeen()
             precisionCapture?.observeNative(ev)
             syncSystemPointerIcon()
@@ -309,7 +315,7 @@ class HardwareMouseDetectingFrameLayout(
             try { cancelled.action = MotionEvent.ACTION_CANCEL; super.dispatchTouchEvent(cancelled) }
             finally { cancelled.recycle() }
         } == true) return true
-        if (isHardwareMouseEvent(ev)) {
+        if (isHardwareMouseEvent(ev) && ev.actionMasked != MotionEvent.ACTION_CANCEL) {
             onHardwareMouseSeen()
             syncSystemPointerIcon()
         }
@@ -325,6 +331,10 @@ class HardwareMouseDetectingFrameLayout(
     companion object {
         fun isHardwareMouseEvent(ev: MotionEvent): Boolean {
             if (ev.deviceId <= 0) return false
+            val device = ev.device ?: return false
+            // UHID injections may also have positive IDs. They must not take
+            // cursor ownership away from the software trackpad or precision pointer.
+            if (device.isVirtual || device.name.startsWith("OpalDesk Virtual")) return false
             val src = ev.source
             return (src and InputDevice.SOURCE_MOUSE) == InputDevice.SOURCE_MOUSE ||
                 (src and InputDevice.SOURCE_MOUSE_RELATIVE) == InputDevice.SOURCE_MOUSE_RELATIVE ||

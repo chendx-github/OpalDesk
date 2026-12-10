@@ -10,6 +10,12 @@ class TrackpadGesturePolicyTest {
         assertFalse(TrackpadGesturePolicy.isSecondTap(1000, 1400, 300))
         assertFalse(TrackpadGesturePolicy.isSecondTap(1000, 999, 300))
     }
+    @Test fun stationaryEdgeTapClicksWithoutWaitingButScrollingNeverClicks() {
+        assertTrue(TrackpadGesturePolicy.edgeScroll(370f, 400, 40f, true))
+        assertTrue(TrackpadGesturePolicy.shouldClick(120, 3f, 300, 8f, false))
+        assertFalse(TrackpadGesturePolicy.shouldClick(120, 3f, 300, 8f, true))
+        assertFalse(TrackpadGesturePolicy.shouldClick(120, 10f, 300, 8f, false))
+    }
     @Test fun stationaryJitterDoesNotInvalidateTapOrHoldButRealMotionDoes() {
         var peak = 0f
         repeat(30) { i ->

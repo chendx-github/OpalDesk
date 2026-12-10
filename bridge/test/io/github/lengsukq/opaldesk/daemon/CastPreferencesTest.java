@@ -27,10 +27,12 @@ public class CastPreferencesTest {
         assertFalse(config.isPseudoBlackoutPreferred());
         config.saveMainConf();
         String[] fields = new String(Files.readAllBytes(main.toPath()), StandardCharsets.UTF_8).trim().split(",");
-        assertEquals(18, fields.length);
+        assertEquals(20, fields.length);
         Files.write(main.toPath(), String.join(",", java.util.Arrays.copyOf(fields, 16)).getBytes(StandardCharsets.UTF_8));
         DaemonConfig legacy = new DaemonConfig(main);
         legacy.loadAll();
+        assertEquals(WindowSnapGeometry.PRESET_PORTRAIT, legacy.getDefaultWindowPreset());
+        assertTrue(legacy.isFollowAppOrientation());
         assertEquals(256_000, legacy.getCastAudioBitrate());
         assertFalse(legacy.isPseudoBlackoutPreferred());
         legacy.setCastAudioBitrate(320_000);

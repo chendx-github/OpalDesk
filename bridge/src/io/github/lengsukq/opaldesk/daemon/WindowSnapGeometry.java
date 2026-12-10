@@ -13,6 +13,14 @@ public final class WindowSnapGeometry {
 
     private WindowSnapGeometry() {}
 
+    public static final int PRESET_PORTRAIT = 0;
+    public static final int PRESET_TABLET = 1;
+    public static final int PRESET_DESKTOP = 2;
+
+    public static int normalizeInitialWindowPreset(int preset) {
+        return preset >= PRESET_PORTRAIT && preset <= PRESET_DESKTOP ? preset : PRESET_PORTRAIT;
+    }
+
     public static int[] alignExternalForcedSize(int width, int height) {
         if (width <= 0 || height <= 0) return null;
         boolean portrait = height > width;
@@ -198,22 +206,32 @@ public final class WindowSnapGeometry {
     public static IntRect computeInitialWindowFrame(
             int cascadeIndex, int canvasW, int canvasH, int canvasDpi,
             int dockInsetDp, int topBarInsetDp, int leftDockInsetDp, int rightDockInsetDp) {
+        return computeInitialWindowFrame(cascadeIndex, canvasW, canvasH, canvasDpi,
+                dockInsetDp, topBarInsetDp, leftDockInsetDp, rightDockInsetDp, PRESET_PORTRAIT);
+    }
+
+    public static IntRect computeInitialWindowFrame(
+            int cascadeIndex, int canvasW, int canvasH, int canvasDpi,
+            int dockInsetDp, int topBarInsetDp, int leftDockInsetDp, int rightDockInsetDp, int preset) {
         IntRect work = computeWorkArea(canvasW, canvasH, canvasDpi, dockInsetDp, topBarInsetDp,
                 leftDockInsetDp, rightDockInsetDp);
         int workW = work.width();
         int workH = work.height();
         boolean portraitCanvas = workH > workW;
 
-        int targetW, targetH;
-        if (portraitCanvas) {
-            targetW = Math.min(workW - DisplayGeometryUtil.dpToPx(12, canvasDpi), Math.round(workW * 0.92f));
-            targetH = Math.min(workH - DisplayGeometryUtil.dpToPx(20, canvasDpi), Math.round(workH * 0.54f));
-        } else {
-            targetW = Math.min(workW - DisplayGeometryUtil.dpToPx(36, canvasDpi),
-                    Math.max(DisplayGeometryUtil.dpToPx(520, canvasDpi), Math.round(workW * 0.64f)));
-            targetH = Math.min(workH - DisplayGeometryUtil.dpToPx(28, canvasDpi),
-                    Math.max(DisplayGeometryUtil.dpToPx(360, canvasDpi), Math.round(workH * 0.76f)));
-        }
+        // Default to a phone-shaped application buffer, not a landscape buffer with
+        // a portrait app letterboxed inside it. Account for the desktop title bar.
+        int header = DisplayGeometryUtil.dpToPx(DisplayGeometryUtil.WINDOW_CHROME_HEADER_DP, canvasDpi);
+        int min = DisplayGeometryUtil.MIN_WINDOW_EDGE_PX;
+        int maxW = Math.max(min, workW - DisplayGeometryUtil.dpToPx(portraitCanvas ? 12 : 36, canvasDpi));
+        int maxH = Math.max(min, workH - DisplayGeometryUtil.dpToPx(portraitCanvas ? 20 : 28, canvasDpi));
+        int mode = normalizeInitialWindowPreset(preset);
+        float aspect = mode == PRESET_TABLET ? 4f / 3f : mode == PRESET_DESKTOP ? 16f / 10f : 9f / 16f;
+        int targetH = Math.min(maxH, Math.max(min, Math.round(workH * (portraitCanvas ? 0.70f : 0.88f))));
+        int widthBudget = mode == PRESET_DESKTOP && !portraitCanvas
+                ? Math.min(maxW, Math.max(min, Math.round(workW * 0.78f))) : maxW;
+        int targetW = Math.min(widthBudget, Math.max(min, Math.round((targetH - header) * aspect)));
+        targetH = Math.min(maxH, Math.max(min, Math.round(targetW / aspect) + header));
 
         targetW = DisplayGeometryUtil.alignEven(targetW, DisplayGeometryUtil.MIN_WINDOW_EDGE_PX,
                 Math.max(DisplayGeometryUtil.MIN_WINDOW_EDGE_PX, workW));
@@ -227,8 +245,10 @@ public final class WindowSnapGeometry {
                 : work.left + Math.max(0, (workW - targetW) / 2) - DisplayGeometryUtil.dpToPx(40, canvasDpi);
         int baseTop = work.top + Math.max(0, (workH - targetH) / (portraitCanvas ? 4 : 3));
 
-        int left = baseLeft + (portraitCanvas ? 0 : step * offsetStepPx);
-        int top = baseTop + step * offsetStepPx;
+        // Cascaded windows must stay within the actual work area, including side docks.
+        int left = Math.max(work.left, Math.min(work.right - targetW,
+                baseLeft + (portraitCanvas ? 0 : step * offsetStepPx)));
+        int top = Math.max(work.top, Math.min(work.bottom - targetH, baseTop + step * offsetStepPx));
         return clampWindowFrame(
                 new IntRect(left, top, left + targetW, top + targetH), canvasW, canvasH, canvasDpi, topBarInsetDp);
     }

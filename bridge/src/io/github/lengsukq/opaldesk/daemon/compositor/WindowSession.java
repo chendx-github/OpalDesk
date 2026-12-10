@@ -31,6 +31,11 @@ public final class WindowSession {
     public IntRect preStageFrame;
     public IntRect preStageRestoreFrame;
     public String preStagePresentation;
+    /** Transient app-requested orientation never replaces the user's saved geometry. */
+    public IntRect preAutoOrientationFrame;
+    public boolean manualOrientationOverride;
+    public String orientationActivityKey = "";
+    public int orientationRequest = Integer.MIN_VALUE;
 
     public int contentWidth;      // VirtualDisplay internal pixel width
     public int contentHeight;     // VirtualDisplay internal pixel height
@@ -153,6 +158,12 @@ public final class WindowSession {
                 .put("hasSnapshot", hibernatedSnapshotBytes != null && hibernatedSnapshotBytes.length > 0);
         if (!profileType.isEmpty()) {
             b.put("profileType", profileType);
+        }
+        if (preAutoOrientationFrame != null) {
+            b.put("orientationBaseLeft", preAutoOrientationFrame.left)
+                .put("orientationBaseTop", preAutoOrientationFrame.top)
+                .put("orientationBaseRight", preAutoOrientationFrame.right)
+                .put("orientationBaseBottom", preAutoOrientationFrame.bottom);
         }
         return b.build();
     }

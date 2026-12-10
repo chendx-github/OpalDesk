@@ -231,8 +231,10 @@ internal fun handleGenericMotionForWindow(
             return false
         }
         if (masked == MotionEvent.ACTION_BUTTON_PRESS) {
-            if (!win.focused) onFocusRequested()
             val btnCode = extractMouseButtonCode(ev.actionButton, ev.buttonState)
+            // Primary DOWN is already focused by the daemon before injection. A second
+            // asynchronous focus operation here can reorder the Compose hit path.
+            if (!win.focused && btnCode != MotionEvent.BUTTON_PRIMARY) onFocusRequested()
             if (btnCode > 0 && btnCode != MotionEvent.BUTTON_PRIMARY) {
                 val matched = findMatchingMouseBinding(
                     rules = BridgeClient.inputBindingsFlow.value,

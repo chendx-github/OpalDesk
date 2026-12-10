@@ -148,6 +148,10 @@ class DesktopActivity : ComponentActivity() {
                 val remote by BridgeClient.remoteStatusFlow.collectAsState()
                 val pointerConfig by MousePointerPrefs.config.collectAsState()
                 val externalSession by ExternalTrackpadBridge.sessionFlow.collectAsState()
+                val virtualPointerVisible = pointer.showVirtualCursorState.value
+                LaunchedEffect(virtualPointerVisible) {
+                    root.syncSystemPointerIcon()
+                }
                 LaunchedEffect(pointerConfig.precision, remote.connected, externalSession.mode) {
                     root.refreshPrecisionPointer()
                 }

@@ -17,13 +17,14 @@ internal object ProfileConfigCodec {
         val cw = scene.canvasWidth.coerceAtLeast(360).toFloat()
         val ch = scene.canvasHeight.coerceAtLeast(360).toFloat()
         return scene.windows.sortedBy { it.zOrder }.map { w ->
+            val frame = w.orientationBaseFrame ?: w.frame
             SavedLayoutWindow(
                 pkg = w.pkg,
                 activityClass = w.activityClass,
-                leftRatio = (w.frame.left / cw).coerceIn(-0.5f, 0.95f),
-                topRatio = (w.frame.top / ch).coerceIn(0f, 0.95f),
-                rightRatio = (w.frame.right / cw).coerceIn(0.1f, 1.5f),
-                bottomRatio = (w.frame.bottom / ch).coerceIn(0.1f, 1.2f),
+                leftRatio = (frame.left / cw).coerceIn(-0.5f, 0.95f),
+                topRatio = (frame.top / ch).coerceIn(0f, 0.95f),
+                rightRatio = (frame.right / cw).coerceIn(0.1f, 1.5f),
+                bottomRatio = (frame.bottom / ch).coerceIn(0.1f, 1.2f),
                 presentation = if (w.isFullscreen) BridgeProtocol.Presentation.FLOATING else w.presentation,
                 minimized = w.isMinimized,
                 zOrder = w.zOrder,

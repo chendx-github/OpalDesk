@@ -37,6 +37,21 @@ public class ExternalMouseRouterTest {
     }
 
     @Test
+    public void standaloneExternalTouchpadsAndRelativePointersRouteAndInternalDevicesDoNot() {
+        for (int source : new int[]{MouseRoutingPolicy.SOURCE_TOUCHPAD, MouseRoutingPolicy.SOURCE_MOUSE_RELATIVE}) {
+            assertTrue(MouseRoutingPolicy.shouldRouteDevice("Bluetooth Trackpad", source, false, true));
+            assertTrue(MouseRoutingPolicy.isDedicatedPhysicalMouse("Bluetooth Trackpad", source, 0, false, true));
+            assertFalse(MouseRoutingPolicy.shouldRouteDevice("Built-in Trackpad", source, false, false));
+            assertFalse(MouseRoutingPolicy.shouldRouteDevice("Virtual Trackpad", source, true, true));
+            assertFalse(MouseRoutingPolicy.shouldRouteDevice("OpalDesk Virtual Pointer 21", source, false, true));
+        }
+        assertFalse(MouseRoutingPolicy.isPhysicalMouse("External Touchscreen", MouseRoutingPolicy.SOURCE_TOUCHSCREEN, false, true));
+        assertFalse(MouseRoutingPolicy.isPhysicalKeyboardForWindowRouting("Bluetooth Keyboard Touchpad",
+                MouseRoutingPolicy.SOURCE_KEYBOARD | MouseRoutingPolicy.SOURCE_TOUCHPAD,
+                MouseRoutingPolicy.KEYBOARD_TYPE_ALPHABETIC, false, true, false));
+    }
+
+    @Test
     public void shouldRoutePhysicalExternalAlphabeticKeyboardsOnly() {
         // Real external Bluetooth / USB keyboard -> routed to external/casted display
         assertTrue(MouseRoutingPolicy.shouldRouteDevice(
