@@ -66,8 +66,13 @@ internal fun contentFitAspect(window: CompositorWindow, rotation: RotationTransf
     if (rotation != null) {
         null
     } else {
+        // Letterbox whenever the VD spec does not track the window box: a locked window pins the
+        // profile preset, a per-App override pins the user's pixels and a global default pins the
+        // default spec. `profile` (and an older daemon that sends no source) keeps the legacy path.
+        val pinnedBySpec = !window.resolutionLocked &&
+            window.vdSrc.isNotEmpty() && window.vdSrc != "profile"
         WindowContentFit.lockedAspectOrNull(
-            window.resolutionLocked, window.contentWidth, window.contentHeight,
+            window.resolutionLocked || pinnedBySpec, window.contentWidth, window.contentHeight,
         )
     }
 

@@ -396,6 +396,18 @@ data class CompositorWindow(
      * Non-zero only while the app drives its own orientation; the display geometry stays frozen.
      */
     val displayRotation: Int = 0,
+    /**
+     * Rect a live "exit fullscreen" would restore, plus that presentation. Fullscreen is a render-layer
+     * state, so anything that persists a layout must store these instead of the fullscreen box.
+     * Zero rect / empty string = the daemon did not send it (older daemon) → fall back to frame/presentation.
+     */
+    val restoreLeft: Int = 0,
+    val restoreTop: Int = 0,
+    val restoreRight: Int = 0,
+    val restoreBottom: Int = 0,
+    val restorePresentation: String = "",
+    /** Where the applied VD spec came from: `custom` | `default` | `lock` | `profile`. */
+    val vdSrc: String = "",
 ) {
     val isLive: Boolean get() = state == BridgeProtocol.WinState.LIVE && displayId > 0
     val isHibernated: Boolean get() = state == BridgeProtocol.WinState.HIBERNATED
@@ -491,6 +503,12 @@ object CompositorSceneParser {
                             displayUniqueId = o.optString("displayUniqueId", ""),
                             widgetActionPending = o.optBoolean("widgetActionPending", false),
                             resolutionLocked = o.optBoolean("resolutionLocked", false),
+                            restoreLeft = o.optInt("restoreL", 0),
+                            restoreTop = o.optInt("restoreT", 0),
+                            restoreRight = o.optInt("restoreR", 0),
+                            restoreBottom = o.optInt("restoreB", 0),
+                            restorePresentation = o.optString("restoreP", "").orEmpty(),
+                            vdSrc = o.optString("vdSrc", "").orEmpty(),
                             orientationMode = BridgeProtocol.Orientation.normalize(o.optInt("orientationMode", 0)),
                             displayRotation = o.optInt("displayRotation", 0),
                             zOrder = o.optInt("zOrder", 0),

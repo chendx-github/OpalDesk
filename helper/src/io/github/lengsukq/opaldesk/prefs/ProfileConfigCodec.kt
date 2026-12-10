@@ -18,15 +18,26 @@ internal object ProfileConfigCodec {
         val cw = scene.canvasWidth.coerceAtLeast(360).toFloat()
         val ch = scene.canvasHeight.coerceAtLeast(360).toFloat()
         return scene.windows.sortedBy { it.zOrder }.map { w ->
+            // A fullscreen window must never save its fullscreen box: fullscreen is a render-layer
+            // state, so a saved layout has to store exactly what "exit fullscreen" would restore,
+            // otherwise reopening the slot leaves the window immersive.
+            val hasRestore = w.restoreRight > w.restoreLeft && w.restoreBottom > w.restoreTop
+            val src = if (w.isFullscreen && hasRestore) w.restoreLeft else w.frame.left
+            val srcTop = if (w.isFullscreen && hasRestore) w.restoreTop else w.frame.top
+            val srcRight = if (w.isFullscreen && hasRestore) w.restoreRight else w.frame.right
+            val srcBottom = if (w.isFullscreen && hasRestore) w.restoreBottom else w.frame.bottom
+            val pres = if (w.isFullscreen) {
+                w.restorePresentation.ifEmpty { BridgeProtocol.Presentation.FLOATING }
+            } else w.presentation
             SavedLayoutWindow(
                 pkg = w.pkg,
                 activityClass = w.activityClass,
                 profileCode = w.profileCode,
-                leftRatio = (w.frame.left / cw).coerceIn(-0.5f, 0.95f),
-                topRatio = (w.frame.top / ch).coerceIn(0f, 0.95f),
-                rightRatio = (w.frame.right / cw).coerceIn(0.1f, 1.5f),
-                bottomRatio = (w.frame.bottom / ch).coerceIn(0.1f, 1.2f),
-                presentation = if (w.isFullscreen) BridgeProtocol.Presentation.FLOATING else w.presentation,
+                leftRatio = (src / cw).coerceIn(-0.5f, 0.95f),
+                topRatio = (srcTop / ch).coerceIn(0f, 0.95f),
+                rightRatio = (srcRight / cw).coerceIn(0.1f, 1.5f),
+                bottomRatio = (srcBottom / ch).coerceIn(0.1f, 1.2f),
+                presentation = pres,
                 minimized = w.isMinimized,
                 zOrder = w.zOrder,
                 userId = w.userId,
