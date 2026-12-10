@@ -40,6 +40,10 @@ public final class MouseRoutingPolicy {
     public static final int BUTTON_TERTIARY = 4;
     public static final int BUTTON_BACK = 8;
     public static final int BUTTON_FORWARD = 16;
+    /** Matches {@code android.view.MotionEvent.TOOL_TYPE_FINGER} (1). */
+    public static final int TOOL_TYPE_FINGER = 1;
+    /** Matches {@code android.view.MotionEvent.TOOL_TYPE_MOUSE} (3). */
+    public static final int TOOL_TYPE_MOUSE = 3;
 
     private MouseRoutingPolicy() {}
 
@@ -60,29 +64,45 @@ public final class MouseRoutingPolicy {
     }
 
     /**
-     * Decides whether a pure {@code SOURCE_MOUSE} contact must be announced as
-     * {@code ACTION_BUTTON_PRESS} (before {@code ACTION_DOWN}) and
-     * {@code ACTION_BUTTON_RELEASE} (before {@code ACTION_UP}).
-     *
-     * <p>Coexistence with {@link #isInjectableGenericMotionAction(int)}: that rule rejects the
-     * <em>host's</em> residual {@code ACTION_BUTTON_PRESS}/{@code RELEASE} because
-     * {@code InputDispatcher} already synthesized them for the host device, and re-injecting those
-     * instances corrupts its button tracking. This rule goes the opposite direction: the host side
-     * ({@code WindowSurfaceInputMapper.handleGenericMotionForWindow}) deliberately swallows the
-     * host's button events, so a target that reacts to {@code actionButton} (WebView / Chrome and
-     * every {@code ACTION_BUTTON_PRESS}-based {@code auxclick} handler) would never see one and a
-     * real click would do nothing. Both conclusions are therefore conditionally true and live in
-     * different directions of the same pipe.
-     *
-     * <p>Opt-in because it cannot be verified without a device here, and because primary clicks are
-     * mapped to touch events ({@link #shouldMapPrimaryMouseClickToTouch}) so only
-     * secondary/tertiary button presses — which are the ones apps resolve through
-     * {@code actionButton} — take this path at all.
+     * Returns {@code true} for the actions that carry a mouse <em>contact</em> (a held button),
+     * excluding the actions that always stay passive or carry their own button semantics
+     * ({@code HOVER_*}, {@code SCROLL}, {@code BUTTON_PRESS}/{@code BUTTON_RELEASE}).
      */
-    public static boolean shouldSupplementMouseButtonPress(
-            boolean supplementEnabled, int actionMasked, boolean isMouseSource, boolean mappedToTouch) {
-        if (!supplementEnabled || !isMouseSource || mappedToTouch) return false;
-        return actionMasked == ACTION_DOWN || actionMasked == ACTION_UP;
+    public static boolean isMouseContactAction(int actionMasked) {
+        return actionMasked == ACTION_DOWN
+                || actionMasked == ACTION_MOVE
+                || actionMasked == ACTION_UP
+                || actionMasked == ACTION_CANCEL;
+    }
+
+    /**
+     * The per-app mouse semantics decision table: does this contact have to be delivered as a
+     * finger ({@code SOURCE_TOUCHSCREEN} + {@code TOOL_TYPE_FINGER}, buttons cleared)?
+     *
+     * <p>Hover, the scroll wheel, and {@code BUTTON_PRESS}/{@code RELEASE} are never degraded — they
+     * only exist for a real pointer and referencing apps (WebView, remote-desktop viewers, drag and
+     * drop) break without them. A gesture already running as a finger stays a finger until it ends,
+     * so delivery can never flip in the middle of a drag.
+     */
+    public static boolean shouldDeliverMouseContactAsTouch(
+            MouseScheme scheme,
+            int actionMasked,
+            boolean isMouseSource,
+            int buttonState,
+            boolean gestureAlreadyTouch) {
+        if (!isMouseSource) return false;
+        if (!isMouseContactAction(actionMasked)) return false;
+        if (gestureAlreadyTouch) return true;
+        MouseScheme grade = (scheme != null) ? scheme : MouseScheme.REAL_MOUSE;
+        // Secondary/middle buttons keep their real mouse semantics in every grade: an app resolves
+        // them through actionButton, which a finger contact cannot express.
+        if ((buttonState & ~BUTTON_PRIMARY) != 0) return false;
+        if (grade == MouseScheme.REAL_MOUSE) return false;
+        if (grade == MouseScheme.SCRCPY_TOUCH) {
+            // scrcpy's Controller#injectTouch: only the primary button becomes a finger.
+            return shouldMapPrimaryMouseClickToTouch(actionMasked, true, buttonState, gestureAlreadyTouch);
+        }
+        return true; // TOUCH_ONLY
     }
 
     /**

@@ -158,6 +158,25 @@ public final class BridgeProtocol {
      * dimension only, and all-zero clears the record.
      */
     public static final int TX_SET_APP_DISPLAY_OVERRIDE = 71;
+    /**
+     * Helper → daemon: per-app mouse semantics grade plus the global default
+     * ({@link io.github.lengsukq.opaldesk.daemon.input.MouseScheme}). Op
+     * {@link #MOUSE_SCHEME_OP_SET_ONE} carries {@code (pkg, wire)}; op
+     * {@link #MOUSE_SCHEME_OP_CLEAR_ONE} carries {@code pkg} only and drops that override so the app
+     * follows the global default again; op {@link #MOUSE_SCHEME_OP_REPLACE_ALL} carries the whole map as
+     * {@code pkg=wire} lines (the connect-time full sync); op {@link #MOUSE_SCHEME_OP_SET_DEFAULT}
+     * carries one {@code wire} int. The helper owns the durable copy and re-pushes on every
+     * reconnect, so the daemon keeps the runtime map only.
+     */
+    public static final int TX_SET_MOUSE_SCHEME = 72;
+    public static final int MOUSE_SCHEME_OP_SET_ONE = 0;
+    public static final int MOUSE_SCHEME_OP_REPLACE_ALL = 1;
+    public static final int MOUSE_SCHEME_OP_SET_DEFAULT = 2;
+    public static final int MOUSE_SCHEME_OP_CLEAR_ONE = 3;
+    /** Wire codes shared with {@code io.github.lengsukq.opaldesk.daemon.input.MouseScheme}. */
+    public static final int MOUSE_SCHEME_REAL_MOUSE = 0;
+    public static final int MOUSE_SCHEME_SCRCPY_TOUCH = 1;
+    public static final int MOUSE_SCHEME_TOUCH_ONLY = 2;
     public static final int TX_SHUTDOWN = 99;
 
     /** {@code TX_SET_APP_RESOLUTION_LOCK} / {@code TX_SET_APP_ORIENTATION_MODE} / {@code TX_SET_APP_DISPLAY_OVERRIDE} ops. */

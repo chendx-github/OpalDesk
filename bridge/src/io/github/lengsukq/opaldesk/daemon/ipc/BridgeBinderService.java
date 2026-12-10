@@ -16,6 +16,8 @@ import io.github.lengsukq.opaldesk.daemon.compositor.WindowSession;
 import io.github.lengsukq.opaldesk.daemon.input.DexImeManager;
 import io.github.lengsukq.opaldesk.daemon.input.BetaPeripheralRouter;
 import io.github.lengsukq.opaldesk.daemon.input.ExternalMouseRouter;
+import io.github.lengsukq.opaldesk.daemon.input.MouseScheme;
+import io.github.lengsukq.opaldesk.daemon.input.MouseSchemeStore;
 import io.github.lengsukq.opaldesk.daemon.input.PerDisplayInputRouter;
 import io.github.lengsukq.opaldesk.daemon.platform.AndroidDisplayDriver;
 import io.github.lengsukq.opaldesk.daemon.platform.AndroidServices;
@@ -1119,6 +1121,25 @@ public final class BridgeBinderService extends Binder {
                 boolean watching = globalHotkeyWatcher.setEnabled(enabled);
                 System.out.println("OPALDESK_HOTKEY_WATCH enabled=" + enabled + " watching=" + watching);
                 if (reply != null) reply.writeInt(watching ? 1 : 0);
+                return true;
+            }
+            case BridgeProtocol.TX_SET_MOUSE_SCHEME: {
+                // op 0 = one package override (empty pkg clears it); op 1 = connect-time full sync;
+                // op 2 = global default. The helper persists, the daemon only decides semantics.
+                int op = data.readInt();
+                if (op == BridgeProtocol.MOUSE_SCHEME_OP_REPLACE_ALL) {
+                    MouseSchemeStore.replaceAll(MouseSchemeStore.parsePayload(data.readString()));
+                } else if (op == BridgeProtocol.MOUSE_SCHEME_OP_SET_DEFAULT) {
+                    MouseSchemeStore.setGlobalDefault(MouseScheme.fromWire(data.readInt()));
+                } else if (op == BridgeProtocol.MOUSE_SCHEME_OP_CLEAR_ONE) {
+                    MouseSchemeStore.clear(data.readString());
+                } else {
+                    MouseSchemeStore.put(data.readString(), MouseScheme.fromWire(data.readInt()));
+                }
+                System.out.println("OPALDESK_MOUSE_SCHEME_SYNC op=" + op
+                        + " globalDefault=" + MouseSchemeStore.getGlobalDefault().name()
+                        + " perApp=" + MouseSchemeStore.formatPayload().replace('\n', ';'));
+                if (reply != null) reply.writeInt(1);
                 return true;
             }
             case BridgeProtocol.TX_SHUTDOWN: {

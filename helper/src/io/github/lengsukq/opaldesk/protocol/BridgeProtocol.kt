@@ -136,8 +136,32 @@ object BridgeProtocol {
         const val SET_GLOBAL_HOTKEY_WATCH = 70
         /** Per-app pinned pixels and/or density ([APP_DISPLAY_OP_SET_ONE] / [APP_DISPLAY_OP_REPLACE_ALL]). */
         const val SET_APP_DISPLAY_OVERRIDE = 71
+        /** Per-app mouse semantics and the global default ([MouseScheme] ops, see [MouseSemanticsOp]). */
+        const val SET_MOUSE_SCHEME = 72
         const val SHUTDOWN = 99
     }
+
+    /**
+     * Per-app mouse semantics grades; the daemon side is
+     * `io.github.lengsukq.opaldesk.daemon.input.MouseScheme` and the wire codes must match.
+     */
+    object MouseScheme {
+        /** Left-button press/drag/release, hover, wheel and secondary buttons are all real mouse events. */
+        const val REAL_MOUSE = 0
+        /** scrcpy's Controller#injectTouch: only a primary contact becomes a finger. */
+        const val SCRCPY_TOUCH = 1
+        /** Every contact becomes a finger contact. */
+        const val TOUCH_ONLY = 2
+
+        fun normalize(scheme: Int): Int =
+            if (scheme == SCRCPY_TOUCH || scheme == TOUCH_ONLY) scheme else REAL_MOUSE
+    }
+
+    /** Ops for [Tx.SET_MOUSE_SCHEME]. */
+    const val MOUSE_SCHEME_OP_SET_ONE = 0
+    const val MOUSE_SCHEME_OP_REPLACE_ALL = 1
+    const val MOUSE_SCHEME_OP_SET_DEFAULT = 2
+    const val MOUSE_SCHEME_OP_CLEAR_ONE = 3
 
     /** Per-app orientation semantics ([Tx.SET_APP_ORIENTATION_MODE]); IGNORE is the legacy default. */
     object Orientation {

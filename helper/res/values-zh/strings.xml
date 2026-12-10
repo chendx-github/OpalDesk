@@ -1116,6 +1116,11 @@
     <string name="app_display_editor_orientation_follow">跟随应用</string>
     <string name="app_display_editor_orientation_landscape">横屏</string>
     <string name="app_display_editor_orientation_portrait">竖屏</string>
+    <string name="app_display_editor_mouse_scheme">鼠标语义</string>
+    <string name="app_display_editor_mouse_scheme_real">真鼠标</string>
+    <string name="app_display_editor_mouse_scheme_scrcpy">scrcpy 触摸</string>
+    <string name="app_display_editor_mouse_scheme_touch">纯触摸</string>
+    <string name="app_display_editor_mouse_scheme_hint">真鼠标：左键按下/拖动/抬起都是真鼠标事件（列表能拖、能选文本、远程桌面不会被拖跑）。scrcpy 触摸：左键当手指。纯触摸：每次触碰都当手指。全局默认在输入设置页。</string>
     <string name="app_display_editor_orientation_hint">「桌面」固定方向，锁竖屏的应用不会把窗口掰横；「跟随应用」让应用自己转屏；横屏/竖屏则强制钉住。</string>
     <string name="app_display_editor_lock_resolution">锁定分辨率</string>
     <string name="app_display_editor_lock_resolution_hint">只钉住像素：有自定义分辨率就钉你的宽 × 高，没有就钉档位预设；与 DPI 无关。</string>

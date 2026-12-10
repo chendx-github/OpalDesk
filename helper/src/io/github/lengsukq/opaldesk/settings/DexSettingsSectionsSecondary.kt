@@ -310,6 +310,37 @@ internal fun DexInputImeSettingsSection(
         DexSettingsDivider()
         io.github.lengsukq.opaldesk.ui.MousePointerSettings()
         DexSettingsDivider()
+        // Global default; a per-app grade picked in the app display editor still wins over it.
+        val mouseSchemeDefault by io.github.lengsukq.opaldesk.prefs.DisplayAndInputPrefs.mouseSchemeDefaultFlow
+            .collectAsState()
+        OpalText(
+            text = if (isZh) "全局鼠标语义" else "Default Mouse Semantics",
+            fontSize = 12.5.sp,
+            color = OpalPalette.TextSecondary,
+        )
+        OpalSegmentedRow(
+            options = if (isZh) {
+                listOf("真鼠标", "scrcpy 触摸", "纯触摸")
+            } else {
+                listOf("Real Mouse", "scrcpy Touch", "Touch Only")
+            },
+            selectedIndex = BridgeProtocol.MouseScheme.normalize(mouseSchemeDefault),
+            onSelect = { bridge.setMouseSchemeDefaultAsync(ctx, it) },
+        )
+        OpalText(
+            text = if (isZh) {
+                "真鼠标：左键按下/拖动/抬起都是真鼠标事件（列表能拖动、能选中文本、远程桌面不被拖跑）。" +
+                    "scrcpy 触摸：左键当手指（部分 App 把它当平移）。纯触摸：每次触碰都是手指。" +
+                    "单个 App 可在窗口的「显示设置」里单独覆盖。"
+            } else {
+                "Real mouse: press, drag and release are all real mouse events (lists drag, text selects, " +
+                    "remote desktops do not pan). scrcpy touch: the left button acts as a finger. " +
+                    "Touch only: every contact is a finger. Override a single app in its display settings."
+            },
+            fontSize = 11.5.sp,
+            color = OpalPalette.TextSecondary,
+        )
+        DexSettingsDivider()
         OpalText(text = if (isZh) "外接鼠标默认目标屏" else "Default Mouse Target", fontSize = 12.5.sp, color = OpalPalette.TextSecondary)
         OpalSegmentedRow(
             options = if (isZh) listOf("手机本机屏", "外接 DeX 屏") else listOf("Host Screen", "External DeX"),
