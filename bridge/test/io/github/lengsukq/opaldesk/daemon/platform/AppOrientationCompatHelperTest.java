@@ -1,5 +1,7 @@
 package io.github.lengsukq.opaldesk.daemon.platform;
 
+import io.github.lengsukq.opaldesk.daemon.ipc.BridgeProtocol;
+
 import org.junit.Test;
 
 import java.util.ArrayList;
@@ -36,6 +38,50 @@ public class AppOrientationCompatHelperTest {
 
         String[] cmd36 = AppOrientationCompatHelper.buildApplyCommand(36, "com.example.piliplus");
         assertTrue(cmd36[2].contains("enable --no-kill 357141415"));
+    }
+
+    @Test
+    public void followingTheAppReleasesTheRequestSuppressingChanges() {
+        String[] cmd = AppOrientationCompatHelper.buildFollowAppCommand(36, "com.example.video");
+        assertEquals("sh", cmd[0]);
+        assertEquals("-c", cmd[1]);
+        // The app's own request must survive: both changes that replace or drop it are turned off, and
+        // an explicit "disable" is required because the platform default enables one of them for some
+        // apps already.
+        assertTrue(cmd[2].contains("disable --no-kill 310816437"));
+        assertTrue(cmd[2].contains("disable --no-kill 254631730"));
+        assertFalse(cmd[2].contains("enable --no-kill 310816437"));
+        assertFalse(cmd[2].contains("enable --no-kill 254631730"));
+        assertFalse(cmd[2].contains("reset --no-kill 254631730"));
+        assertTrue(cmd[2].contains("disable --no-kill 265452344"));
+        // The resizable part still applies: a followed app must still fill the VirtualDisplay.
+        assertTrue(cmd[2].contains("enable --no-kill 357141415"));
+        assertEquals("com.example.video", cmd[4]);
+    }
+
+    @Test
+    public void switchingModesReInstallsTheMatchingCompatSet() {
+        List<String[]> calls = new ArrayList<>();
+        AppOrientationCompatHelper helper = new AppOrientationCompatHelper(argv -> {
+            calls.add(argv);
+            return true;
+        });
+
+        assertTrue(helper.ensureApplied(36, "com.example.video", BridgeProtocol.ORIENTATION_IGNORE));
+        assertEquals(1, calls.size());
+        assertTrue(calls.get(0)[2].contains("enable --no-kill 254631730"));
+
+        assertTrue(helper.ensureApplied(36, "com.example.video", BridgeProtocol.ORIENTATION_FOLLOW_APP));
+        assertEquals(2, calls.size());
+        assertTrue(calls.get(1)[2].contains("disable --no-kill 254631730"));
+
+        // Idempotent while the mode does not change, so a re-applied mode costs no shell command.
+        assertTrue(helper.ensureApplied(36, "com.example.video", BridgeProtocol.ORIENTATION_FOLLOW_APP));
+        assertEquals(2, calls.size());
+
+        assertTrue(helper.ensureApplied(36, "com.example.video", BridgeProtocol.ORIENTATION_IGNORE));
+        assertEquals(3, calls.size());
+        assertTrue(calls.get(2)[2].contains("enable --no-kill 254631730"));
     }
 
     @Test

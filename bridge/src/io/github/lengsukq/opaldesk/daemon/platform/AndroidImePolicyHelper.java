@@ -89,12 +89,38 @@ final class AndroidImePolicyHelper {
     }
 
     /**
+     * Applies only the {@code ignoreOrientationRequest} half of the windowing policy.
+     *
+     * <p>Runtime orientation-mode switches need exactly this one bit: re-running
+     * {@link #configureVirtualDisplayWindowing} on a live display would also re-write the IME policy,
+     * the decor policy and the remove-content mode for a change that only concerns rotation.
+     *
+     * @return {@code true} when the platform call was made (the method may not exist on old ROMs)
+     */
+    boolean setIgnoreOrientationRequest(int displayId, boolean ignoreOrientationRequest) {
+        if (displayId <= 0 || services.iWindowManager == null
+                || services.setIgnoreOrientationRequestMethod == null) {
+            return false;
+        }
+        try {
+            services.setIgnoreOrientationRequestMethod.invoke(
+                    services.iWindowManager, displayId, ignoreOrientationRequest);
+            return true;
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            System.err.println("OPALDESK_IGNORE_ORIENTATION_WARN displayId=" + displayId
+                    + " ignore=" + ignoreOrientationRequest + ": " + AndroidServices.unwrapMessage(e));
+            return false;
+        }
+    }
+
+    /**
      * @param ignoreOrientationRequest {@code true} (legacy default) freezes the display direction so a
      *     portrait-locked app cannot twist the desktop; {@code false} lets the platform rotate this
      *     display when the hosted app requests it (paired with {@code ROTATES_WITH_CONTENT}).
      */
-    void configureVirtualDisplayWindowing(int displayId, int imePolicy, boolean ignoreOrientationRequest) {
-        if (displayId <= 0 || services.iWindowManager == null) return;
+    boolean configureVirtualDisplayWindowing(
+            int displayId, int imePolicy, boolean ignoreOrientationRequest) {
+        if (displayId <= 0 || services.iWindowManager == null) return false;
         if (services.shouldShowSystemDecorsMethod != null) {
             try {
                 services.shouldShowSystemDecorsMethod.invoke(services.iWindowManager, displayId, false);
@@ -102,13 +128,7 @@ final class AndroidImePolicyHelper {
             }
         }
         setDisplayImePolicy(displayId, imePolicy);
-        if (services.setIgnoreOrientationRequestMethod != null) {
-            try {
-                services.setIgnoreOrientationRequestMethod.invoke(
-                        services.iWindowManager, displayId, ignoreOrientationRequest);
-            } catch (ReflectiveOperationException | RuntimeException ignored) {
-            }
-        }
+        boolean ignoreApplied = setIgnoreOrientationRequest(displayId, ignoreOrientationRequest);
         if (services.setRemoveContentModeMethod != null) {
             try {
                 services.setRemoveContentModeMethod.invoke(
@@ -116,6 +136,7 @@ final class AndroidImePolicyHelper {
             } catch (ReflectiveOperationException | RuntimeException ignored) {
             }
         }
+        return ignoreApplied;
     }
 
     static int resolveRemoveContentModeDestroy() {

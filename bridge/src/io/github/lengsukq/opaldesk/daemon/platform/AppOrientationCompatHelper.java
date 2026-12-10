@@ -1,6 +1,7 @@
 package io.github.lengsukq.opaldesk.daemon.platform;
 
 import io.github.lengsukq.opaldesk.daemon.DaemonConfig.PackagePolicy;
+import io.github.lengsukq.opaldesk.daemon.ipc.BridgeProtocol;
 import io.github.lengsukq.opaldesk.daemon.util.AtomicFiles;
 import io.github.lengsukq.opaldesk.daemon.util.ShellCommand;
 
@@ -13,6 +14,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -31,6 +33,13 @@ import java.util.concurrent.ConcurrentHashMap;
  * {@code am compat ... --no-kill} (zero root, zero OEM reflection) lets portrait-locked 2nd-level
  * pages expand cleanly to fill the full VirtualDisplay without restarting the app, and resets them
  * cleanly on daemon shutdown.
+ *
+ * <p>Those same changes are exactly what must <em>not</em> be enabled for a "follow the app" package:
+ * {@code OVERRIDE_ANY_ORIENTATION_TO_USER} rewrites the app's request to the user rotation and
+ * {@code IGNORE_REQUESTED_ORIENTATION} drops it entirely, so the platform would never rotate the
+ * VirtualDisplay no matter how the display was created. For that mode the two are reset back to the
+ * platform default instead (the resize/letterbox part stays enabled), which is why the helper tracks
+ * the <em>mode</em> it last applied per package and re-applies when it changes.
  */
 public final class AppOrientationCompatHelper {
     /** Android 14 (API 34) introduced overridable {@code OVERRIDE_ANY_ORIENTATION_TO_USER}. */
@@ -53,7 +62,8 @@ public final class AppOrientationCompatHelper {
     private final CommandExecutor executor;
     private final File backupFile;
     private final Object persistLock = new Object();
-    private final Set<String> appliedPackages = ConcurrentHashMap.newKeySet();
+    /** Package → {@code BridgeProtocol.ORIENTATION_*} whose compat set is currently installed. */
+    private final Map<String, Integer> appliedModeByPackage = new ConcurrentHashMap<>();
 
     public AppOrientationCompatHelper() {
         this((File) null);
@@ -101,6 +111,31 @@ public final class AppOrientationCompatHelper {
         return new String[]{"sh", "-c", script.toString(), "_", pkg};
     }
 
+    /**
+     * The "follow the app" variant of {@link #buildApplyCommand}: turn the two changes that suppress the
+     * app's own orientation request off, keep the resizable/letterbox part that makes a fullscreen
+     * VirtualDisplay usable.
+     *
+     * <p>{@code disable} rather than {@code reset}: resetting only drops the override and restores
+     * whatever the platform does by default, which on Android 14+ large-screen builds already enables
+     * {@code IGNORE_REQUESTED_ORIENTATION} for part of the app population. Only an explicit override
+     * guarantees the platform honours the request the user asked us to follow.
+     */
+    public static String[] buildFollowAppCommand(int sdkInt, String pkg) {
+        StringBuilder script = new StringBuilder();
+        script.append("am compat disable --no-kill ")
+                .append(CHANGE_OVERRIDE_ANY_ORIENTATION_TO_USER).append(" \"$1\"; ");
+        script.append("am compat disable --no-kill ")
+                .append(CHANGE_IGNORE_REQUESTED_ORIENTATION).append(" \"$1\"; ");
+        script.append("am compat disable --no-kill ")
+                .append(CHANGE_OVERRIDE_UNDEFINED_ORIENTATION_TO_PORTRAIT).append(" \"$1\"");
+        if (sdkInt >= MIN_UNIVERSAL_RESIZABLE_SDK) {
+            script.append("; am compat enable --no-kill ")
+                    .append(CHANGE_UNIVERSAL_RESIZABLE_BY_DEFAULT).append(" \"$1\"");
+        }
+        return new String[]{"sh", "-c", script.toString(), "_", pkg};
+    }
+
     public static String[] buildResetCommand(int sdkInt, String pkg) {
         StringBuilder script = new StringBuilder();
         script.append("am compat reset --no-kill ")
@@ -121,15 +156,40 @@ public final class AppOrientationCompatHelper {
      * locked 1st/2nd-level pages fill fullscreen and landscape VirtualDisplays without pillarbox bars.
      */
     public boolean ensureApplied(int sdkInt, String pkg) {
+        return ensureApplied(sdkInt, pkg, BridgeProtocol.ORIENTATION_IGNORE);
+    }
+
+    /**
+     * Installs the compat set matching {@code orientationMode} for {@code pkg}, re-running only when
+     * that package's mode actually changed.
+     *
+     * <p>A mode switch is a runtime event, so this must be callable on a live package: switching to
+     * "follow the app" releases the request-suppressing changes, switching back reinstalls them.
+     */
+    public boolean ensureApplied(int sdkInt, String pkg, int orientationMode) {
         if (!shouldApplyForPackage(sdkInt, pkg)) return false;
-        if (!appliedPackages.add(pkg)) return true;
+        int mode = BridgeProtocol.normalizeOrientationMode(orientationMode);
+        Integer previous = appliedModeByPackage.put(pkg, mode);
+        if (previous != null && previous == mode) return true;
         // Write-ahead atomic persistence BEFORE mutating system PlatformCompat so a crash / kill -9
         // can cleanly reset every touched package on the next daemon startup.
         persistAppliedPackages();
-        boolean ok = executor.run(buildApplyCommand(sdkInt, pkg));
+        boolean followTheApp = mode == BridgeProtocol.ORIENTATION_FOLLOW_APP;
+        boolean ok = executor.run(followTheApp
+                ? buildFollowAppCommand(sdkInt, pkg)
+                : buildApplyCommand(sdkInt, pkg));
         System.out.println("OPALDESK_APP_ORIENTATION_COMPAT pkg=" + pkg
-                + " sdk=" + sdkInt + " ok=" + ok);
+                + " sdk=" + sdkInt + " mode=" + describeMode(mode) + " ok=" + ok);
         return ok;
+    }
+
+    private static String describeMode(int mode) {
+        switch (mode) {
+            case BridgeProtocol.ORIENTATION_FOLLOW_APP: return "FOLLOW_APP";
+            case BridgeProtocol.ORIENTATION_LANDSCAPE: return "LANDSCAPE";
+            case BridgeProtocol.ORIENTATION_PORTRAIT: return "PORTRAIT";
+            default: return "IGNORE";
+        }
     }
 
     /**
@@ -160,9 +220,9 @@ public final class AppOrientationCompatHelper {
      * compositor windows or remote standalone cast sessions.
      */
     public int reconcileActivePackages(int sdkInt, Set<String> activePackages) {
-        if (appliedPackages.isEmpty()) return 0;
+        if (appliedModeByPackage.isEmpty()) return 0;
         List<String> stale = new ArrayList<>();
-        for (String pkg : appliedPackages) {
+        for (String pkg : appliedModeByPackage.keySet()) {
             if (activePackages == null || !activePackages.contains(pkg)) {
                 stale.add(pkg);
             }
@@ -170,7 +230,7 @@ public final class AppOrientationCompatHelper {
         if (stale.isEmpty()) return 0;
         int resetCount = 0;
         for (String pkg : stale) {
-            if (!appliedPackages.remove(pkg)) continue;
+            if (appliedModeByPackage.remove(pkg) == null) continue;
             if (sdkInt >= MIN_COMPAT_SDK) {
                 try {
                     executor.run(buildResetCommand(sdkInt, pkg));
@@ -184,20 +244,20 @@ public final class AppOrientationCompatHelper {
         syncBackupAfterMutation();
         if (resetCount > 0) {
             System.out.println("OPALDESK_APP_ORIENTATION_COMPAT_RECONCILED reset=" + resetCount
-                    + " remaining=" + appliedPackages.size());
+                    + " remaining=" + appliedModeByPackage.size());
         }
         return resetCount;
     }
 
     /** Resets all compat overrides applied during this daemon session on clean shutdown. */
     public void resetAllApplied(int sdkInt) {
-        if (sdkInt < MIN_COMPAT_SDK || appliedPackages.isEmpty()) {
-            appliedPackages.clear();
+        if (sdkInt < MIN_COMPAT_SDK || appliedModeByPackage.isEmpty()) {
+            appliedModeByPackage.clear();
             deleteBackupQuietly();
             return;
         }
-        List<String> snapshot = new ArrayList<>(appliedPackages);
-        appliedPackages.clear();
+        List<String> snapshot = new ArrayList<>(appliedModeByPackage.keySet());
+        appliedModeByPackage.clear();
         for (String pkg : snapshot) {
             try {
                 executor.run(buildResetCommand(sdkInt, pkg));
@@ -210,7 +270,7 @@ public final class AppOrientationCompatHelper {
     private void persistAppliedPackages() {
         if (backupFile == null) return;
         synchronized (persistLock) {
-            List<String> snapshot = new ArrayList<>(appliedPackages);
+            List<String> snapshot = new ArrayList<>(appliedModeByPackage.keySet());
             if (snapshot.isEmpty()) {
                 deleteBackupQuietlyLocked();
                 return;
@@ -230,7 +290,7 @@ public final class AppOrientationCompatHelper {
     private void syncBackupAfterMutation() {
         if (backupFile == null) return;
         synchronized (persistLock) {
-            if (appliedPackages.isEmpty()) {
+            if (appliedModeByPackage.isEmpty()) {
                 deleteBackupQuietlyLocked();
             } else {
                 persistAppliedPackages();
