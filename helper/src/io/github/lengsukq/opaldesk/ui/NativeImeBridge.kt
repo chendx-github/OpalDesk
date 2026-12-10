@@ -47,6 +47,9 @@ import io.github.lengsukq.opaldesk.input.KeyMappingProbe
 import io.github.lengsukq.opaldesk.input.KeyMappingRequest
 import io.github.lengsukq.opaldesk.input.LocalInputBindingExecutor
 import io.github.lengsukq.opaldesk.input.findMatchingKeyBinding
+import io.github.lengsukq.opaldesk.input.HostKeyConsumer
+import io.github.lengsukq.opaldesk.input.HostKeyRoutingPolicy
+import io.github.lengsukq.opaldesk.input.HostKeyRoutingRequest
 import io.github.lengsukq.opaldesk.input.normalizeAndroidMetaState
 import io.github.lengsukq.opaldesk.prefs.AppPrefs
 import io.github.lengsukq.opaldesk.protocol.BridgeProtocol
@@ -404,13 +407,20 @@ object WorkstationKeyDispatcher {
     /**
      * Called by the switch writer on every explicit mode change: a press that began in the other mode
      * must not finish (or be swallowed) in this one, and the self-test probe starts from a clean slate.
+     *
+     * Clearing the owners is not enough on its own: the matching `ACTION_UP` of a modifier that was
+     * injected in the previous mode then finds no owner here and none in the gate either, so the app
+     * keeps a stuck `Alt`/`Ctrl`. The daemon releases the held keys instead — the same anti-sticky-key
+     * call `DesktopActivity.onStop` and `onWindowFocusChanged` already make.
      */
     internal fun onKeyMappingModeChanged() {
         shortcutOwners.clear()
         windowKeyOwners.clear()
         winKeySearchPolicy.cancelPending()
+        io.github.lengsukq.opaldesk.compositor.AltTabSwitcherController.clearHostState()
         KeyMappingEscapeHatch.reset()
         KeyMappingProbe.reset()
+        BridgeClient.releaseLocalInputAsync(keysOnly = true)
     }
     private fun handleAltTabKey(event: KeyEvent): Boolean =
         io.github.lengsukq.opaldesk.compositor.AltTabSwitcherController.handleHostKey(
@@ -423,27 +433,111 @@ object WorkstationKeyDispatcher {
             allowOpen = !hasActiveLocalOverlay(),
         )
 
+    /**
+     * Shared entry point of every workstation host (`DesktopActivity`, `ExternalDesktopActivity`,
+     * `ExternalMonitorPresentation`, `OpalDeskImeService`, `RemoteTrackpadActivity`).
+     *
+     * The order in which the consumers are offered a key is the contract and it is a pure function:
+     * see [HostKeyRoutingPolicy.consumersFor]. Highest priority first:
+     *
+     * ```
+     * marquee (a selection owns the keyboard)
+     *   > an already-open Alt+Tab row
+     *   > the "keys mapped to the app" gate
+     *   > custom inputBindings
+     *   > the bare-Win tap / the catalogue chords
+     * ```
+     *
+     * The open row outranks the gate, because the row is the only thing that can commit or cancel
+     * itself and the gate can take the keys back at any moment (the 30 s `Esc`×2 override expiring,
+     * or the switch being flipped) while `Alt` is still held. With no row on screen the gate still
+     * owns `Alt+Tab` and a bare `Win`, which is what the switch promises: those keys then belong to
+     * the app and no desktop chord can fire behind it.
+     *
+     * This function only performs the claims; it never decides the order itself.
+     */
     fun handleGlobalShortcut(event: KeyEvent): Boolean {
         if (event.action == KeyEvent.ACTION_DOWN) {
             lastHostKeyCode = event.keyCode
             lastHostKeyAtMs = android.os.SystemClock.uptimeMillis()
         }
-        // A live region-screenshot marquee owns the whole keyboard: Esc / Back cancel it and every
-        // other key is swallowed here, so a half-finished selection never types into the guest.
-        if (io.github.lengsukq.opaldesk.compositor.RegionScreenshotController.handleHostKey(event)) return true
-        // "按键完全映射到应用": decided here, before the Win tap, any custom binding and the
-        // catalogue, so in app mode no desktop chord can claim a key that belongs to the app.
-        when (handleAppMappedKey(event)) {
-            true -> return true
-            false -> return false
-            null -> Unit
+        val sequence = keySequence(event)
+        val altTabRowVisible = io.github.lengsukq.opaldesk.compositor.AltTabSwitcherController.isActive
+        val freshPress = event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0
+        // Only a brand-new press can be re-routed to a new consumer, and only a release/repeat can be
+        // a claimed tail, so the (pure) binding lookup and the ownership peek each run for one edge.
+        val customRule = if (freshPress) {
+            findMatchingKeyBinding(
+                rules = BridgeClient.inputBindingsFlow.value,
+                keyCode = event.keyCode,
+                androidMetaState = event.metaState,
+            )
+        } else {
+            null
         }
-        // Windows-style Alt+Tab. While the row is visible it owns every key, so nothing leaks
-        // through to the guest or to the bare-Win tap: the check runs before both.
-        val altTabActive = io.github.lengsukq.opaldesk.compositor.AltTabSwitcherController.isActive
-        if (altTabActive && handleAltTabKey(event)) return true
-        // The Win tap is decided on release, so it is fed here — before the ACTION_UP/repeat early
-        // returns — and never consumes the event: a bare Meta press does nothing in every AOSP app.
+        val route = HostKeyRoutingPolicy.consumersFor(
+            HostKeyRoutingRequest(
+                action = event.action,
+                keyCode = event.keyCode,
+                repeatCount = event.repeatCount,
+                marqueeSelecting =
+                    io.github.lengsukq.opaldesk.compositor.RegionScreenshotController.isSelecting(),
+                altTabRowVisible = altTabRowVisible,
+                appMappingEnabled = AppPrefs.keyMappingToAppEnabledFlow.value,
+                claimedKeyTailPending = !freshPress &&
+                    (shortcutOwners.owner(sequence) != null || windowKeyOwners.owner(sequence) != null),
+                customBindingMatches = customRule != null,
+                localUiOwnsInput = freshPress &&
+                    (OpalImeFocusTracker.localComposeTextFieldFocused || hasActiveLocalOverlay()),
+            ),
+        )
+        for (consumer in route) {
+            when (consumer) {
+                // A live region-screenshot marquee owns the whole keyboard: Esc / Back cancel it and
+                // every other key is swallowed here, so a half-finished selection never types into
+                // the guest.
+                HostKeyConsumer.MARQUEE ->
+                    if (io.github.lengsukq.opaldesk.compositor.RegionScreenshotController.handleHostKey(event)) {
+                        return true
+                    }
+                // Windows-style Alt+Tab: while the row is visible it owns every key, so nothing leaks
+                // through to the app or to the bare-Win tap. It is offered the key before the gate.
+                HostKeyConsumer.ALT_TAB_ROW -> if (handleAltTabKey(event)) return true
+                // "按键完全映射到应用": decided before any custom binding and the catalogue, so in app
+                // mode no desktop chord can claim a key that belongs to the app.
+                HostKeyConsumer.APP_GATE -> when (handleAppMappedKey(event)) {
+                    true -> return true
+                    false -> return false
+                    null -> Unit
+                }
+                HostKeyConsumer.HOST_GESTURE_FEED -> feedHostGestureObservers(event, altTabRowVisible)
+                // The release / auto-repeat of a claimed press keeps its owner: dropping it leaves the
+                // guest with a stuck modifier, and the marquee must not swallow it either.
+                HostKeyConsumer.KEY_TAIL -> if (forwardClaimedKeyTail(event, sequence)) return true
+                HostKeyConsumer.FRESH_PRESS_RESET -> {
+                    shortcutOwners.finish(sequence)
+                    windowKeyOwners.finish(sequence)
+                }
+                HostKeyConsumer.CUSTOM_BINDING ->
+                    if (executeCustomKeyBinding(event, sequence, customRule)) return true
+                // The desktop's own text field / overlay keeps `Esc`; the catalogue must not resolve a
+                // chord behind it.
+                HostKeyConsumer.ESC_LOCAL_UI -> return false
+                HostKeyConsumer.ALT_TAB_OPEN -> if (handleAltTabKey(event)) return true
+                HostKeyConsumer.CATALOG_CHORD -> if (handleCatalogChord(event, sequence)) return true
+                HostKeyConsumer.UNCLAIMED -> return false
+            }
+        }
+        return false
+    }
+
+    /**
+     * Feeds the two consumers that observe every key without ever claiming it: the bare-Win tap
+     * machine (its outcome only exists on the release, so it must run before the release is
+     * short-circuited) and the closed-state Alt latch, which keeps the `AltTabPolicy` "Alt is down"
+     * flag honest without swallowing a lone modifier.
+     */
+    private fun feedHostGestureObservers(event: KeyEvent, altTabRowVisible: Boolean) {
         winKeySearchPolicy.onKey(
             keyCode = event.keyCode,
             action = event.action,
@@ -460,52 +554,52 @@ object WorkstationKeyDispatcher {
                 )
             }
         }
-        // Closed-state Alt release: keep the gesture's "Alt is down" latch honest, but let the
-        // normal owner path deliver the release to the guest (never swallow a lone modifier).
-        if (!altTabActive && event.action == KeyEvent.ACTION_UP &&
+        if (!altTabRowVisible && event.action == KeyEvent.ACTION_UP &&
             io.github.lengsukq.opaldesk.compositor.AltTabPolicy.isAltKey(event.keyCode)
         ) {
             handleAltTabKey(event)
         }
-        val sequence = keySequence(event)
+    }
+
+    /**
+     * Delivers the tail (release or auto-repeat) of a key whose press was already claimed. A held
+     * shortcut must not execute a second time, and a release that never lands leaves Alt/Ctrl stuck.
+     */
+    private fun forwardClaimedKeyTail(event: KeyEvent, sequence: io.github.lengsukq.opaldesk.input.KeySequenceId): Boolean =
         if (event.action == KeyEvent.ACTION_UP) {
-            return shortcutOwners.finish(sequence) != null || forwardOwnedWindowKey(event)
+            shortcutOwners.finish(sequence) != null || forwardOwnedWindowKey(event)
+        } else {
+            shortcutOwners.owner(sequence) != null || forwardOwnedWindowKey(event)
         }
-        if (event.action != KeyEvent.ACTION_DOWN) return false
-        // A held shortcut must not execute a second time or change consumer when focus changes.
-        if (event.repeatCount > 0) return shortcutOwners.owner(sequence) != null || forwardOwnedWindowKey(event)
-        shortcutOwners.finish(sequence)
-        windowKeyOwners.finish(sequence)
+
+    /** A user-defined rule wins over the desktop: it also cancels a pending bare-Win tap. */
+    private fun executeCustomKeyBinding(
+        event: KeyEvent,
+        sequence: io.github.lengsukq.opaldesk.input.KeySequenceId,
+        rule: InputBindingRule?,
+    ): Boolean {
+        if (rule == null) return false
+        val executed = LocalInputBindingExecutor.execute(
+            actionId = rule.actionId,
+            targetWindow = BridgeClient.sceneFlow.value.focusedWindow,
+            triggerType = InputBindingRule.TRIGGER_KEY,
+            code = event.keyCode,
+            metaMask = normalizeAndroidMetaState(event.metaState),
+        )
+        if (!executed) return false
+        // The user's explicit binding wins over the Win tap.
+        winKeySearchPolicy.cancelPending()
+        shortcutOwners.remember(sequence, Unit)
+        return true
+    }
+
+    /** The catalogue chord, resolved only after every owner above declined the key. */
+    private fun handleCatalogChord(
+        event: KeyEvent,
+        sequence: io.github.lengsukq.opaldesk.input.KeySequenceId,
+    ): Boolean {
         val scene = BridgeClient.sceneFlow.value
         val focused = scene.focusedWindow
-        val customRule = findMatchingKeyBinding(
-            rules = BridgeClient.inputBindingsFlow.value,
-            keyCode = event.keyCode,
-            androidMetaState = event.metaState,
-        )
-        if (customRule != null) {
-            val executed = LocalInputBindingExecutor.execute(
-                actionId = customRule.actionId,
-                targetWindow = focused,
-                triggerType = InputBindingRule.TRIGGER_KEY,
-                code = event.keyCode,
-                metaMask = normalizeAndroidMetaState(event.metaState),
-            )
-            if (executed) {
-                // The user's explicit binding wins over the Win tap.
-                winKeySearchPolicy.cancelPending()
-                shortcutOwners.remember(sequence, Unit)
-                return true
-            }
-        }
-        if (event.keyCode == KeyEvent.KEYCODE_ESCAPE &&
-            (OpalImeFocusTracker.localComposeTextFieldFocused || hasActiveLocalOverlay())
-        ) return false
-        // This call runs only after handleAppMappedKey decided "today's desktop pipeline" (switch
-        // off, Esc×2 override, no target, system key), so it deliberately keeps the catalogue live.
-        // Opening is decided after explicit inputBindings, so a user rule bound to Alt+Tab keeps
-        // winning exactly as it did before the switcher existed.
-        if (!altTabActive && handleAltTabKey(event)) return true
         val action = WorkstationShortcutCatalog.resolveGlobalShortcutAction(
             keyCode = event.keyCode,
             metaState = event.metaState,
