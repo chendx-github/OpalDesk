@@ -91,6 +91,20 @@ internal object RegionScreenshotController {
 
     fun isSelecting(): Boolean = selecting
 
+    fun hostCount(): Int = hosts.size
+
+    /**
+     * Last accepted/refused [request] source and when it happened. The self-test reports it so a user
+     * can tell "the hotkey never arrived" from "the hotkey arrived and the marquee opened".
+     */
+    @Volatile
+    internal var lastRequestSource: String? = null
+        private set
+
+    @Volatile
+    internal var lastRequestAtMs: Long = 0L
+        private set
+
     fun attachHost(host: RegionCaptureHost) {
         // A second host taking ownership must not strand a marquee that nothing renders anymore.
         if (hosts.owner() != null && !hosts.isOwner(host)) cancelActiveSession("host-switch")
@@ -128,6 +142,8 @@ internal object RegionScreenshotController {
      */
     fun request(context: Context?, source: String): Boolean {
         val host = hosts.owner()
+        lastRequestSource = source
+        lastRequestAtMs = android.os.SystemClock.uptimeMillis()
         if (host == null) {
             OpalLogStore.w("RegionShot", "request ok=0 reason=no-host source=$source")
             toast(resolveContext(context), R.string.region_shot_unavailable)
