@@ -739,6 +739,12 @@ public final class OpalDeskDaemon implements Runnable {
         } catch (RuntimeException ignored) {
         }
         try {
+            // Window parameters are always saved: a coalesced write may still be pending, so flush it
+            // instead of dropping the last geometry/snapshot of the session on the way out.
+            config.flushPendingWindowBounds();
+        } catch (RuntimeException ignored) {
+        }
+        try {
             inputRouter.releaseAllDisplays();
         } catch (RuntimeException ignored) {
         }

@@ -285,6 +285,8 @@
     <string name="display_proj_mode_hint">Auto uses direct launch for wired displays and AOSP Presentation for wireless TVs</string>
     <string name="display_proj_mode_auto">Auto (Rec.)</string>
     <string name="display_proj_mode_pres">Force Presentation</string>
+    <string name="desktop_keep_alive_title">Keep Windows In Background (Rec.)</string>
+    <string name="desktop_keep_alive_hint">Minimising or swiping the desktop away keeps the window session and its apps loaded, so reopening never reloads them; off hands the process back to Android</string>
     <string name="display_overscan_title">TV Safe Margin (Overscan)</string>
     <string name="display_overscan_hint">Add black margin if your TV crops screen edges or the dock</string>
     <string name="display_overscan_off">0% Off</string>

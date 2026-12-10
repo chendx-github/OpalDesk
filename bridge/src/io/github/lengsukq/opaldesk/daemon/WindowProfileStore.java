@@ -28,6 +28,11 @@ public final class WindowProfileStore {
     /** Version header of {@code opaldesk_app_display.conf}; its presence marks the file as migrated. */
     private static final String APP_DISPLAY_CONF_HEADER =
             "# opaldesk per-app display overrides v1: pkg=W,H,DPI (empty field = follow)\n";
+    /**
+     * Hard cap on the unified snapshot file, mirroring the cap of the other per-App maps so a hostile
+     * or corrupted package list can never grow the file without bound.
+     */
+    static final int MAX_WINDOW_SNAPSHOTS = 512;
 
     static final class ImeConfSnapshot {
         final int displayMode;
@@ -58,6 +63,7 @@ public final class WindowProfileStore {
     private final File appResLockFile;
     private final File appOrientationFile;
     private final File appDisplayOverrideFile;
+    private final File windowSnapshotFile;
 
     WindowProfileStore(
             Object lock,
@@ -70,7 +76,8 @@ public final class WindowProfileStore {
             File inputBindingsFile,
             File appResLockFile,
             File appOrientationFile,
-            File appDisplayOverrideFile) {
+            File appDisplayOverrideFile,
+            File windowSnapshotFile) {
         this.lock = lock;
         this.ioLock = ioLock;
         this.profileFile = profileFile;
@@ -82,6 +89,62 @@ public final class WindowProfileStore {
         this.appResLockFile = appResLockFile;
         this.appOrientationFile = appOrientationFile;
         this.appDisplayOverrideFile = appDisplayOverrideFile;
+        this.windowSnapshotFile = windowSnapshotFile;
+    }
+
+    boolean hasWindowSnapshotFile() {
+        return windowSnapshotFile != null && windowSnapshotFile.isFile();
+    }
+
+    /**
+     * Loads the unified per-App window snapshots ({@code opaldesk_window_snapshots.conf}).
+     *
+     * <p>Every line is decoded through {@link WindowSnapshot#decodeLine(String)}, i.e. the single
+     * registry-driven entry, so a key this build does not know about is skipped instead of dropping
+     * the whole record. A torn or unknown header is tolerated: the file is a cache of window
+     * parameters, never the only copy of a user setting, so it must not fail the daemon start.
+     */
+    void loadWindowSnapshots(Map<String, WindowSnapshot> windowSnapshots) {
+        if (windowSnapshotFile == null || !windowSnapshotFile.isFile()) return;
+        synchronized (lock) {
+            windowSnapshots.clear();
+            try (BufferedReader br = new BufferedReader(
+                    new InputStreamReader(new FileInputStream(windowSnapshotFile), StandardCharsets.UTF_8))) {
+                String ln;
+                while ((ln = br.readLine()) != null) {
+                    WindowSnapshot snapshot = WindowSnapshot.decodeLine(ln);
+                    if (snapshot == null) continue;
+                    if (windowSnapshots.size() >= WindowProfileStore.MAX_WINDOW_SNAPSHOTS
+                            && !windowSnapshots.containsKey(snapshot.key())) continue;
+                    windowSnapshots.put(snapshot.key(), snapshot);
+                }
+            } catch (IOException e) {
+                System.err.println("OPALDESK_WINDOW_SNAPSHOT_LOAD_WARN: " + e.getMessage());
+            }
+        }
+    }
+
+    /** Writes the unified snapshot file with one version header and one registry-encoded line per App. */
+    void saveWindowSnapshots(Map<String, WindowSnapshot> windowSnapshots) {
+        if (windowSnapshotFile == null) return;
+        synchronized (ioLock) {
+            StringBuilder sb = new StringBuilder(WindowSnapshot.HEADER);
+            synchronized (lock) {
+                for (WindowSnapshot snapshot : windowSnapshots.values()) {
+                    if (snapshot == null) continue;
+                    sb.append(WindowSnapshot.encodeLine(snapshot)).append('\n');
+                }
+            }
+            try {
+                if (sb.length() == WindowSnapshot.HEADER.length()) {
+                    Files.deleteIfExists(windowSnapshotFile.toPath());
+                } else {
+                    AtomicFiles.writeAtomicUtf8(windowSnapshotFile, sb.toString(), AtomicFiles.MODE_OWNER_RW);
+                }
+            } catch (IOException e) {
+                System.err.println("OPALDESK_WINDOW_SNAPSHOT_SAVE_WARN: " + e.getMessage());
+            }
+        }
     }
 
     void loadAppProfiles(Map<String, WindowProfile> appProfiles) {
@@ -537,6 +600,7 @@ public final class WindowProfileStore {
             int globalCustomDpi,
             Map<String, Integer> appCustomDpis,
             Map<String, SavedWindowBounds> appWindowBounds,
+            Map<String, WindowSnapshot> windowSnapshots,
             int defaultWindowWidth,
             int defaultWindowHeight) {
         SimpleJson.ObjectBuilder dpisObj = new SimpleJson.ObjectBuilder();
@@ -561,7 +625,42 @@ public final class WindowProfileStore {
                 .put("defaultWindowHeight", defaultWindowHeight)
                 .putRaw("appCustomDpis", dpisObj.build())
                 .putRaw("appWindowBounds", boundsObj.build())
+                .putRaw("windowSnapshots", windowSnapshotsJson(windowSnapshots))
                 .build();
+    }
+
+    /**
+     * The dump view of the unified per-App window snapshot: identity, every stored parameter, and
+     * {@code updatedAtMs}, so the user can confirm on a real device that window parameters are being
+     * written continuously ({@code TX_GET_ADVANCED_CONFIG_STATE}).
+     */
+    private static String windowSnapshotsJson(Map<String, WindowSnapshot> windowSnapshots) {
+        SimpleJson.ArrayBuilder out = new SimpleJson.ArrayBuilder();
+        if (windowSnapshots != null) {
+            for (WindowSnapshot snapshot : windowSnapshots.values()) {
+                if (snapshot == null) continue;
+                out.addRaw(new SimpleJson.ObjectBuilder()
+                            .put("key", snapshot.key())
+                            .put("pkg", snapshot.pkg)
+                            .put("userId", snapshot.userId)
+                            .put("leftRatio", Math.round(snapshot.leftRatio * 10000f))
+                            .put("topRatio", Math.round(snapshot.topRatio * 10000f))
+                            .put("rightRatio", Math.round(snapshot.rightRatio * 10000f))
+                            .put("bottomRatio", Math.round(snapshot.bottomRatio * 10000f))
+                            .put("presentation", snapshot.presentation)
+                            .put("scalePct", snapshot.scalePct)
+                            .put("profileTier", snapshot.profileTier)
+                            .put("orientationMode", snapshot.orientationMode)
+                            .put("mouseScheme", snapshot.mouseScheme)
+                            .put("displayWidth", snapshot.displayWidth)
+                            .put("displayHeight", snapshot.displayHeight)
+                            .put("displayDpi", snapshot.displayDpi)
+                            .put("resolutionLocked", snapshot.resolutionLocked ? 1 : 0)
+                            .put("updatedAtMs", snapshot.updatedAtMs)
+                            .build());
+            }
+        }
+        return out.build();
     }
 
     public static Map<String, Integer> parseAppDpisPayload(String raw) {

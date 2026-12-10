@@ -360,6 +360,12 @@ class DesktopActivity : ComponentActivity() {
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
+        // Anchor for "why did the desktop get killed anyway": the trim level is the only warning the
+        // backgrounded workstation receives, so it is logged on both the Activity and the service.
+        io.github.lengsukq.opaldesk.diagnostics.OpalLogStore.i(
+            "KeepAlive",
+            "OPALDESK_KEEPALIVE trim activity level=$level",
+        )
         BridgeClient.onTrimMemory(level)
     }
 

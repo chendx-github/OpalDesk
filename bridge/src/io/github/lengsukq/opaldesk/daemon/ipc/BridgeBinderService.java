@@ -298,6 +298,12 @@ public final class BridgeBinderService extends Binder {
                     preSnap = taskApi.captureTaskSnapshotJpeg(ws.taskId);
                 }
                 boolean ok = compositor.performWindowAction(winId, action, preSnap);
+                if (action == BridgeProtocol.WIN_ACTION_CLOSE) {
+                    // A close is a terminal state change: write the coalesced window state now instead of
+                    // leaving it to the trailing timer, so a daemon death right after cannot lose the last
+                    // geometry/parameters of the window the user just closed.
+                    config.flushPendingWindowBounds();
+                }
                 if (reply != null) reply.writeInt(ok ? 1 : 0);
                 return true;
             }
@@ -1136,15 +1142,22 @@ public final class BridgeBinderService extends Binder {
                 // op 0 = one package override (empty pkg clears it); op 1 = connect-time full sync;
                 // op 2 = global default. The helper persists, the daemon only decides semantics.
                 int op = data.readInt();
+                String changedPkg = "";
                 if (op == BridgeProtocol.MOUSE_SCHEME_OP_REPLACE_ALL) {
                     MouseSchemeStore.replaceAll(MouseSchemeStore.parsePayload(data.readString()));
                 } else if (op == BridgeProtocol.MOUSE_SCHEME_OP_SET_DEFAULT) {
                     MouseSchemeStore.setGlobalDefault(MouseScheme.fromWire(data.readInt()));
                 } else if (op == BridgeProtocol.MOUSE_SCHEME_OP_CLEAR_ONE) {
-                    MouseSchemeStore.clear(data.readString());
+                    changedPkg = data.readString();
+                    MouseSchemeStore.clear(changedPkg);
                 } else {
-                    MouseSchemeStore.put(data.readString(), MouseScheme.fromWire(data.readInt()));
+                    changedPkg = data.readString();
+                    MouseSchemeStore.put(changedPkg, MouseScheme.fromWire(data.readInt()));
                 }
+                // The mouse grade is part of the unified window snapshot: mirror the change into it so the
+                // dump/conf shows the whole window, while the helper keeps the durable copy of this field.
+                if (op == BridgeProtocol.MOUSE_SCHEME_OP_REPLACE_ALL) config.refreshAllWindowSnapshots("mouse");
+                else if (!changedPkg.isEmpty()) config.refreshWindowSnapshot(changedPkg, "mouse");
                 System.out.println("OPALDESK_MOUSE_SCHEME_SYNC op=" + op
                         + " globalDefault=" + MouseSchemeStore.getGlobalDefault().name()
                         + " perApp=" + MouseSchemeStore.formatPayload().replace('\n', ';'));
