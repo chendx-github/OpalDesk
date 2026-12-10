@@ -39,6 +39,14 @@ internal object DisplayAndInputPrefs {
     private const val KEY_DOCK_SCALE = "dock_scale_v1"
     private const val KEY_GLOBAL_SHORTCUTS_ENABLED = "global_shortcuts_enabled_v1"
     private const val KEY_DISABLED_SHORTCUT_IDS = "disabled_shortcut_ids_v1"
+    private const val KEY_KEY_MAPPING_TO_APP = "key_mapping_to_app_v1"
+    private const val KEY_KEY_MAPPING_DOUBLE_TAP_MS = "key_mapping_double_tap_ms_v1"
+
+    // Two Esc presses further apart than this are unrelated; the default comes from the hatch itself.
+    private val KEY_MAPPING_DOUBLE_TAP_DEFAULT_MS =
+        io.github.lengsukq.opaldesk.input.KeyMappingEscapeHatch.DEFAULT_DOUBLE_TAP_MS.toInt()
+    private const val KEY_MAPPING_DOUBLE_TAP_MIN_MS = 200
+    private const val KEY_MAPPING_DOUBLE_TAP_MAX_MS = 1500
     private const val KEY_SHOW_DESKTOP_GUIDE_ICON = "show_desktop_guide_icon_v1"
     private const val KEY_SWAP_WINDOW_HEADER_BUTTONS = "swap_window_header_buttons_v1"
     private const val KEY_CTRL_WHEEL_PINCH_ENABLED = "ctrl_wheel_pinch_enabled_v1"
@@ -132,6 +140,16 @@ internal object DisplayAndInputPrefs {
     private val _disabledShortcutIdsFlow = MutableStateFlow<Set<String>>(emptySet())
     val disabledShortcutIdsFlow: StateFlow<Set<String>> = _disabledShortcutIdsFlow.asStateFlow()
 
+    // Off by default: the keyboard keeps the shipped desktop shortcut behaviour until the user opts
+    // into "keys belong to the app". Mapping on makes Win/Alt+Tab unreachable from the desktop, so
+    // it must never be a silent upgrade-time change. See AppPrefs.setKeyMappingToAppEnabled.
+    private val _keyMappingToAppEnabledFlow = MutableStateFlow(false)
+    val keyMappingToAppEnabledFlow: StateFlow<Boolean> = _keyMappingToAppEnabledFlow.asStateFlow()
+
+    // Two Esc presses further apart than this are unrelated; see KeyMappingEscapeHatch.
+    private val _keyMappingDoubleTapMsFlow = MutableStateFlow(KEY_MAPPING_DOUBLE_TAP_DEFAULT_MS.toLong())
+    val keyMappingDoubleTapMsFlow: StateFlow<Long> = _keyMappingDoubleTapMsFlow.asStateFlow()
+
     private val _showDesktopGuideIconFlow = MutableStateFlow(true)
     val showDesktopGuideIconFlow: StateFlow<Boolean> = _showDesktopGuideIconFlow.asStateFlow()
 
@@ -220,6 +238,10 @@ internal object DisplayAndInputPrefs {
         _globalShortcutsEnabledFlow.value = p.getBoolean(KEY_GLOBAL_SHORTCUTS_ENABLED, true)
         _disabledShortcutIdsFlow.value = WorkstationShortcutCatalog.parseDisabledIds(
             p.getString(KEY_DISABLED_SHORTCUT_IDS, null),
+        )
+        _keyMappingToAppEnabledFlow.value = p.getBoolean(KEY_KEY_MAPPING_TO_APP, false)
+        _keyMappingDoubleTapMsFlow.value = clampEscapeDoubleTapMs(
+            p.getInt(KEY_KEY_MAPPING_DOUBLE_TAP_MS, KEY_MAPPING_DOUBLE_TAP_DEFAULT_MS),
         )
         _showDesktopGuideIconFlow.value = p.getBoolean(KEY_SHOW_DESKTOP_GUIDE_ICON, true)
         _swapWindowHeaderButtonsFlow.value = p.getBoolean(KEY_SWAP_WINDOW_HEADER_BUTTONS, false)
@@ -514,6 +536,35 @@ internal object DisplayAndInputPrefs {
         AppPrefs.hydrateFlows(ctx)
         return _disabledShortcutIdsFlow.value
     }
+
+    /**
+     * "按键完全映射到应用": the whole keystream (chords and bare keys) belongs to the focused app, so
+     * the desktop resolves no shortcut at all. The temporary `Esc`×2 desktop override lives in
+     * [io.github.lengsukq.opaldesk.input.KeyMappingEscapeHatch], never in this pref.
+     */
+    fun isKeyMappingToAppEnabled(ctx: Context?): Boolean {
+        AppPrefs.hydrateFlows(ctx)
+        return _keyMappingToAppEnabledFlow.value
+    }
+
+    fun setKeyMappingToAppEnabled(ctx: Context?, enabled: Boolean) {
+        AppPrefs.sharedPrefs(ctx)?.edit()?.putBoolean(KEY_KEY_MAPPING_TO_APP, enabled)?.apply()
+        _keyMappingToAppEnabledFlow.value = enabled
+    }
+
+    fun getKeyMappingDoubleTapMs(ctx: Context?): Long {
+        AppPrefs.hydrateFlows(ctx)
+        return _keyMappingDoubleTapMsFlow.value
+    }
+
+    fun setKeyMappingDoubleTapMs(ctx: Context?, ms: Int) {
+        val clamped = clampEscapeDoubleTapMs(ms)
+        AppPrefs.sharedPrefs(ctx)?.edit()?.putInt(KEY_KEY_MAPPING_DOUBLE_TAP_MS, clamped.toInt())?.apply()
+        _keyMappingDoubleTapMsFlow.value = clamped
+    }
+
+    private fun clampEscapeDoubleTapMs(ms: Int): Long =
+        ms.coerceIn(KEY_MAPPING_DOUBLE_TAP_MIN_MS, KEY_MAPPING_DOUBLE_TAP_MAX_MS).toLong()
 
     fun setShortcutEnabled(ctx: Context?, shortcutId: WorkstationShortcutId, enabled: Boolean) {
         AppPrefs.hydrateFlows(ctx)

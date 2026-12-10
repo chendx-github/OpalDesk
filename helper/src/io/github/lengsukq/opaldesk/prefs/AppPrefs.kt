@@ -79,6 +79,10 @@ object AppPrefs {
     val dockScaleFlow: StateFlow<Float> = DisplayAndInputPrefs.dockScaleFlow
     val globalShortcutsEnabledFlow: StateFlow<Boolean> = DisplayAndInputPrefs.globalShortcutsEnabledFlow
     val disabledShortcutIdsFlow: StateFlow<Set<String>> = DisplayAndInputPrefs.disabledShortcutIdsFlow
+    /** "按键完全映射到应用": whole key sequences (Alt+Tab / Win / Ctrl+Alt+Q included) go to the app. */
+    val keyMappingToAppEnabledFlow: StateFlow<Boolean> = DisplayAndInputPrefs.keyMappingToAppEnabledFlow
+    /** Double-Esc window for the escape hatch (200–1500 ms, default 500 ms). */
+    val keyMappingDoubleTapMsFlow: StateFlow<Long> = DisplayAndInputPrefs.keyMappingDoubleTapMsFlow
     val showDesktopGuideIconFlow: StateFlow<Boolean> = DisplayAndInputPrefs.showDesktopGuideIconFlow
     val swapWindowHeaderButtonsFlow: StateFlow<Boolean> = DisplayAndInputPrefs.swapWindowHeaderButtonsFlow
     val ctrlWheelPinchEnabledFlow: StateFlow<Boolean> = DisplayAndInputPrefs.ctrlWheelPinchEnabledFlow
@@ -361,6 +365,18 @@ object AppPrefs {
 
     fun getDisabledShortcutIds(ctx: Context?): Set<String> =
         DisplayAndInputPrefs.getDisabledShortcutIds(ctx)
+
+    fun isKeyMappingToAppEnabled(ctx: Context?): Boolean =
+        DisplayAndInputPrefs.isKeyMappingToAppEnabled(ctx)
+
+    fun setKeyMappingToAppEnabled(ctx: Context?, enabled: Boolean) =
+        DisplayAndInputPrefs.setKeyMappingToAppEnabled(ctx, enabled)
+
+    fun getKeyMappingDoubleTapMs(ctx: Context?): Long =
+        DisplayAndInputPrefs.getKeyMappingDoubleTapMs(ctx)
+
+    fun setKeyMappingDoubleTapMs(ctx: Context?, ms: Int) =
+        DisplayAndInputPrefs.setKeyMappingDoubleTapMs(ctx, ms)
     fun isEvdevGlobalHotkeyEnabled(ctx: Context?): Boolean =
         DisplayAndInputPrefs.isEvdevGlobalHotkeyEnabled(ctx)
     fun setEvdevGlobalHotkeyEnabled(ctx: Context?, enabled: Boolean) =

@@ -1299,4 +1299,7 @@
     <string name="engine_upgrade_message">The running engine differs from the version bundled with this app. Some new features may not work until you reactivate the engine. Reactivation will interrupt open windows and cast sessions. Save your work first.</string>
     <string name="engine_upgrade_reactivate">Reactivate engine</string>
     <string name="engine_upgrade_later">Later</string>
+    <string name="keymap_switch_title">Map every key into the app</string>
+    <string name="keymap_switch_subtitle">Alt+Tab, Win, Ctrl+Alt+Q and every other chord go to the focused app instead of OpalDesk. Escape hatches always stay available: double-tap Esc to give the shortcuts back to the desktop for this session, the mouse (Dock, Control Center, title bars) always works, and from a computer run: adb shell am broadcast -a io.github.lengsukq.opaldesk.KEYMAP --ei mode 0 -p io.github.lengsukq.opaldesk (1 = map into the app, 0 = desktop). Self-test: am broadcast -a io.github.lengsukq.opaldesk.KEYMAP_SELFTEST -p io.github.lengsukq.opaldesk</string>
+    <string name="keymap_escape_toast">Keys are back on the desktop: Esc×2 released the app mapping for this session. Turn it on again in Settings → Keyboard Shortcuts.</string>
 </resources>

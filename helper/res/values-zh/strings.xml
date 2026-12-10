@@ -1299,4 +1299,7 @@
     <string name="engine_upgrade_message">当前运行的引擎与安装包内置版本不一致，重新激活前部分新功能可能无法使用。重新激活会中断已打开的窗口及投屏会话，请先保存工作。</string>
     <string name="engine_upgrade_reactivate">重新激活引擎</string>
     <string name="engine_upgrade_later">稍后处理</string>
+    <string name="keymap_switch_title">按键完全映射到应用</string>
+    <string name="keymap_switch_subtitle">Alt+Tab、单键 Win、Ctrl+Alt+Q 以及其余组合键全部交给当前应用，本软件不再响应。逃生入口始终可用：半秒内连按两下 Esc 本次会话把快捷键交回桌面；鼠标入口（Dock、控制中心、窗口标题栏）永不受影响；也可从电脑执行 adb shell am broadcast -a io.github.lengsukq.opaldesk.KEYMAP --ei mode 0 -p io.github.lengsukq.opaldesk（1 = 映射到应用，0 = 桌面）。自检判据：am broadcast -a io.github.lengsukq.opaldesk.KEYMAP_SELFTEST -p io.github.lengsukq.opaldesk</string>
+    <string name="keymap_escape_toast">已把快捷键交回桌面：Esc×2 本次会话临时关闭了「按键完全映射到应用」。如需恢复，请在 设置 → 键盘快捷键 中重新开启。</string>
 </resources>
