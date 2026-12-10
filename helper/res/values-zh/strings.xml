@@ -843,7 +843,7 @@
     <string name="region_shot_thumb_private">已存应用目录并复制</string>
     <string name="region_shot_thumb_hint">Ctrl+Alt+Q 再截一张 · 点我可关闭</string>
     <string name="evdev_hotkey_title">系统级 Ctrl+Alt+Q（daemon 旁听）</string>
-    <string name="evdev_hotkey_subtitle">由 daemon 直接旁听键盘设备，因此应用窗口独占键盘焦点时区域截图仍能触发。使用与唤醒监视相同的 rootless shell 权限，部分 ROM 会拒绝（此时只是安静不生效）。关闭后快捷键行为与之前完全一致。</string>
+    <string name="evdev_hotkey_subtitle">由 daemon 直接旁听键盘设备，因此应用窗口独占键盘焦点时区域截图仍能触发。使用与唤醒监视相同的 rootless shell 权限，部分 ROM 会拒绝（SELinux 拦下 /dev/input 读取）：此时只是安静不生效，宿主快捷键行为与之前完全一致。关闭后快捷键行为回到原样。若 Ctrl+Alt+Q 仍无反应，跑一条自检看七个环节哪一个断了：adb shell am broadcast -a io.github.lengsukq.opaldesk.REGION_SCREENSHOT_SELFTEST -p io.github.lengsukq.opaldesk</string>
     <string name="taskbar_cc_remote_opts">跨端音视频与触控板选项</string>
     <string name="taskbar_cc_auto_trackpad_sub">关闭后仅在此手动打开</string>
     <string name="taskbar_cc_tiling_label">分屏布局</string>

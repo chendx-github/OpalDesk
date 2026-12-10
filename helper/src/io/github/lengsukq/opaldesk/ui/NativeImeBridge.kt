@@ -123,6 +123,19 @@ object WorkstationKeyDispatcher {
     private val _spotlightTogglePulseFlow = MutableStateFlow(0L)
     val spotlightTogglePulseFlow: StateFlow<Long> = _spotlightTogglePulseFlow.asStateFlow()
 
+    /**
+     * Last key code that actually reached a host dispatcher, and when (uptime ms). The region-shot
+     * self-test reports the age so "no key ever reaches the host" (guest display owns the keyboard)
+     * is distinguishable from "the key arrives and a later ring is silent".
+     */
+    @Volatile
+    internal var lastHostKeyCode: Int = 0
+        private set
+
+    @Volatile
+    internal var lastHostKeyAtMs: Long = 0L
+        private set
+
     @Volatile
     private var activeSpotlightKeyHandler: ((KeyEvent) -> Boolean)? = null
 
@@ -215,6 +228,10 @@ object WorkstationKeyDispatcher {
     }
 
     fun handleGlobalShortcut(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN) {
+            lastHostKeyCode = event.keyCode
+            lastHostKeyAtMs = android.os.SystemClock.uptimeMillis()
+        }
         // A live region-screenshot marquee owns the whole keyboard: Esc / Back cancel it and every
         // other key is swallowed here, so a half-finished selection never types into the guest.
         if (io.github.lengsukq.opaldesk.compositor.RegionScreenshotController.handleHostKey(event)) return true

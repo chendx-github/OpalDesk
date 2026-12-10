@@ -35,6 +35,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -70,8 +71,10 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import io.github.lengsukq.opaldesk.BridgeClient
 import io.github.lengsukq.opaldesk.R
 import io.github.lengsukq.opaldesk.ui.CompositorWindowFocusFlags
+import io.github.lengsukq.opaldesk.ui.OpalImeFocusTracker
 import io.github.lengsukq.opaldesk.ui.WorkstationKeyDispatcher
 import kotlinx.coroutines.delay
 import java.util.concurrent.atomic.AtomicLong
@@ -159,6 +162,11 @@ internal fun RegionScreenshotLayerHost(
         )
     }
     SideEffect { host.updateCanvasSize(canvasW, canvasH) }
+    // The broadcast receivers survive recomposition, so read the freshest canvas through delegates
+    // instead of re-registering them (a re-register window would drop an arm-and-fire broadcast).
+    val liveCanvasW by rememberUpdatedState(canvasW)
+    val liveCanvasH by rememberUpdatedState(canvasH)
+    val liveCaptureWindow by rememberUpdatedState(captureWindow)
     val shot by RegionScreenshotController.resultFlow.collectAsState()
     val session by RegionScreenshotController.sessionFlow.collectAsState()
     val sessionActive = session?.let { it.hostId == host.hostId } == true
@@ -167,8 +175,20 @@ internal fun RegionScreenshotLayerHost(
         onDispose { RegionScreenshotController.detachHost(host) }
     }
     DisposableEffect(host, ctx) {
-        val receiver = RegionScreenshotRequestReceiver(host)
+        val receiver = RegionScreenshotRequestReceiver(
+            host = host,
+            runSelfTest = {
+                runRegionScreenshotSelfTest(
+                    host = host,
+                    ctx = ctx,
+                    captureWindow = liveCaptureWindow,
+                    canvasW = liveCanvasW,
+                    canvasH = liveCanvasH,
+                )
+            },
+        )
         val filter = IntentFilter(RegionScreenshotController.ACTION_REGION_SCREENSHOT)
+            .apply { addAction(ACTION_REGION_SCREENSHOT_SELFTEST) }
         // Runtime (not manifest) registration keeps the adb entry point tied to a live workspace:
         // with no mounted host there is nothing to freeze. RECEIVER_EXPORTED so a plain
         // `adb shell am broadcast -a io.github.lengsukq.opaldesk.REGION_SCREENSHOT` gets delivered.
@@ -207,6 +227,19 @@ internal fun RegionScreenshotLayerHost(
             win,
             CompositorWindowFocusFlags(notFocusable = false, altFocusableIm = false),
         )
+        // Clearing FLAG_NOT_FOCUSABLE does not move WindowManager's keyboard focus: while a guest
+        // `OpalWin-*` display owns it (the normal state after opening any app, and the only state in
+        // which the focus-independent evdev/Control-Center/adb entries are needed at all) Esc keeps
+        // being delivered to the guest app and the marquee can never be cancelled. Verified on
+        // API 36: the frozen frame stays up while the guest navigates underneath it. Ask the daemon
+        // for the same local-focus handshake the soft-IME host uses (`TX_SET_LOCAL_IME_FOCUS`), and
+        // release it on every exit path (commit, cancel, host switch, dispose).
+        val hostDisplayId = runCatching { win.decorView.display?.displayId }.getOrNull()
+            ?: android.view.Display.DEFAULT_DISPLAY
+        val claimHostKeyboard = !OpalImeFocusTracker.localComposeTextFieldFocused
+        if (claimHostKeyboard) {
+            BridgeClient.setLocalTextFieldFocusedOneway(true, hostDisplayId)
+        }
         onDispose {
             WorkstationKeyDispatcher.applyCompositorWindowFocusFlags(
                 win,
@@ -215,6 +248,9 @@ internal fun RegionScreenshotLayerHost(
                     altFocusableIm = savedFlags and WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM != 0,
                 ),
             )
+            if (claimHostKeyboard) {
+                BridgeClient.setLocalTextFieldFocusedOneway(false, hostDisplayId)
+            }
         }
     }
 
@@ -245,13 +281,21 @@ internal fun RegionScreenshotLayerHost(
 /** adb / automation entry point; only the owning workspace surface answers. */
 private class RegionScreenshotRequestReceiver(
     private val host: RegionCaptureHost,
+    private val runSelfTest: () -> Unit,
 ) : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
-        if (intent?.action != RegionScreenshotController.ACTION_REGION_SCREENSHOT) return
-        if (!RegionScreenshotController.isHostOwner(host)) return
-        val source = intent.getStringExtra(RegionScreenshotController.EXTRA_SOURCE)
-            ?.takeIf { it.isNotBlank() } ?: "adb"
-        RegionScreenshotController.request(context, source)
+        when (intent?.action) {
+            RegionScreenshotController.ACTION_REGION_SCREENSHOT -> {
+                if (!RegionScreenshotController.isHostOwner(host)) return
+                val source = intent.getStringExtra(RegionScreenshotController.EXTRA_SOURCE)
+                    ?.takeIf { it.isNotBlank() } ?: "adb"
+                RegionScreenshotController.request(context, source)
+            }
+            ACTION_REGION_SCREENSHOT_SELFTEST -> {
+                if (!RegionScreenshotController.isHostOwner(host)) return
+                runSelfTest()
+            }
+        }
     }
 }
 

@@ -7,9 +7,20 @@ import io.github.lengsukq.opaldesk.diagnostics.OpalLogStore
 import io.github.lengsukq.opaldesk.prefs.AppPrefs
 import io.github.lengsukq.opaldesk.prefs.EvdevHotkeyWatchPolicy
 import io.github.lengsukq.opaldesk.protocol.BridgeProtocol
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /** `RegionShot` log source for the daemon evdev entry point (the other three are host-side). */
 internal const val EVDEV_HOTKEY_SOURCE = "bridge_evdev_hotkey"
+
+/**
+ * Last `TX_SET_GLOBAL_HOTKEY_WATCH` reply, for the region-shot self-test ring 7: `null` means the
+ * helper never got an answer (daemon absent), `false` means the daemon refused to arm the reader.
+ */
+private val _evdevHotkeyWatchingFlow = MutableStateFlow<Boolean?>(null)
+internal val BridgeClient.evdevHotkeyWatchingFlow: StateFlow<Boolean?>
+    get() = _evdevHotkeyWatchingFlow.asStateFlow()
 
 /**
  * Daemon-delivered `Ctrl+Alt+Q` (issue #14).
@@ -52,6 +63,7 @@ internal fun BridgeClient.syncEvdevHotkeyWatchSync(svc: IBinder, ctx: Context) {
         writeArgs = { d -> d.writeInt(if (shouldWatch) 1 else 0) },
     ) { reply -> reply.readInt() != 0 }
     OpalLogStore.i("RegionShot", "evdev hotkey requested=$shouldWatch watching=$watching")
+    _evdevHotkeyWatchingFlow.value = watching
 }
 
 /** Applies a settings change without waiting for the next reconnect. */
