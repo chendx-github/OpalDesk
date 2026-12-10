@@ -180,6 +180,31 @@ internal fun BridgeClient.setGlobalCustomDpiAsyncImpl(ctx: Context?, globalCusto
     }
 }
 
+/**
+ * Sets the global default resolution of new windows (`0, 0` = follow the profile tier). No reapply is
+ * sent: the default only decides what a window opens with, so a settings change never rescales a live
+ * window under the user's hands.
+ */
+internal fun BridgeClient.setDefaultWindowSpecAsyncImpl(ctx: Context?, width: Int, height: Int) {
+    bindAppContext(ctx)
+    val updated = ProfileConfigStore.setWorkingDefaultWindowSpec(width, height)
+    val gen = defaultSpecGen.incrementAndGet()
+    dpiExec.execute {
+        if (defaultSpecGen.get() != gen) return@execute
+        val svc = getService() ?: return@execute
+        transact(
+            svc,
+            BridgeProtocol.Tx.SET_DEFAULT_WINDOW_SPEC,
+            oneway = false,
+            writeArgs = { d ->
+                d.writeInt(updated.defaultWindowWidth)
+                d.writeInt(updated.defaultWindowHeight)
+            },
+        ) { it.readInt() }
+        if (defaultSpecGen.get() == gen) refreshStatus()
+    }
+}
+
 internal fun BridgeClient.setAppCustomDpiAsyncImpl(ctx: Context?, pkg: String, customDpi: Int) {
     bindAppContext(ctx)
     val clamped = ProfileConfigStore.normalizeAppDisplayPreference(customDpi)
@@ -506,6 +531,15 @@ internal fun BridgeClient.syncProfileToDaemonSync(
             d.writeInt(profile.globalCustomDpi)
             d.writeInt(1)
             d.writeString(profile.formatAppDpisForDaemon())
+        },
+    ) { it.readInt() }
+    transact(
+        svc,
+        BridgeProtocol.Tx.SET_DEFAULT_WINDOW_SPEC,
+        oneway = false,
+        writeArgs = { d ->
+            d.writeInt(profile.defaultWindowWidth)
+            d.writeInt(profile.defaultWindowHeight)
         },
     ) { it.readInt() }
 }

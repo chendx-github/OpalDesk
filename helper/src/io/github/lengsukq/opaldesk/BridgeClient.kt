@@ -62,6 +62,7 @@ object BridgeClient {
         Thread(r, "OpalDpiApply").apply { isDaemon = true }
     }
     internal val globalDpiGen = java.util.concurrent.atomic.AtomicLong(0L)
+    internal val defaultSpecGen = java.util.concurrent.atomic.AtomicLong(0L)
     internal val appDpiGenByPkg = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
     @Volatile
@@ -226,6 +227,10 @@ object BridgeClient {
             if (ctx != null) {
                 io.github.lengsukq.opaldesk.prefs.ProfileConfigStore.hydrate(ctx)
                 io.github.lengsukq.opaldesk.prefs.AppPrefs.hydrateFlows(ctx)
+                // The daemon is the live writer of the per-app geometry memory, so its copy is newer than
+                // whatever the slot file last saved. Pull it first, otherwise the push below would
+                // overwrite the geometry the user just set with a stale slot snapshot.
+                pullDaemonWindowBoundsSync()
                 syncProfileToDaemonSync(next, io.github.lengsukq.opaldesk.prefs.ProfileConfigStore.workingConfig)
                 val st = refreshStatus()
                 val micOn = io.github.lengsukq.opaldesk.prefs.AppPrefs.isRemoteMicEnabled(ctx)
@@ -571,6 +576,10 @@ object BridgeClient {
 
     fun setGlobalCustomDpiAsync(ctx: Context?, globalCustomDpi: Int) =
         setGlobalCustomDpiAsyncImpl(ctx, globalCustomDpi)
+
+    /** Default resolution of *new* windows; `0, 0` restores "follow the profile tier". */
+    fun setDefaultWindowSpecAsync(ctx: Context?, width: Int, height: Int) =
+        setDefaultWindowSpecAsyncImpl(ctx, width, height)
 
     fun setAppCustomDpiAsync(ctx: Context?, pkg: String, customDpi: Int) =
         setAppCustomDpiAsyncImpl(ctx, pkg, customDpi)

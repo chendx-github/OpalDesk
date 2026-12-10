@@ -177,6 +177,14 @@ public final class BridgeProtocol {
     public static final int MOUSE_SCHEME_REAL_MOUSE = 0;
     public static final int MOUSE_SCHEME_SCRCPY_TOUCH = 1;
     public static final int MOUSE_SCHEME_TOUCH_ONLY = 2;
+    /**
+     * Helper → daemon: the global default resolution of <em>new</em> windows ({@code width, height}).
+     * {@code (0, 0)} means "follow the profile tier", which is the legacy behavior, so old helpers that
+     * never send this code keep working unchanged. Only windows opened afterwards use the new default:
+     * already open windows are deliberately not re-spec'd (see
+     * {@code DaemonConfig#setDefaultWindowSpec}).
+     */
+    public static final int TX_SET_DEFAULT_WINDOW_SPEC = 73;
     public static final int TX_SHUTDOWN = 99;
 
     /** {@code TX_SET_APP_RESOLUTION_LOCK} / {@code TX_SET_APP_ORIENTATION_MODE} / {@code TX_SET_APP_DISPLAY_OVERRIDE} ops. */
