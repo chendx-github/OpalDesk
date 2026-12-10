@@ -211,7 +211,6 @@ internal fun BoxScope.WorkspaceWindowLayer(
                     topBarDp = effectiveTopWorkInsetDp,
                     leftDockInsetDp = dockEdgeInsets.left,
                     rightDockInsetDp = dockEdgeInsets.right,
-                    occludedByFullscreen = (fullscreenWin != null && win.windowId != fullscreenWin.windowId),
                     animateEntrance = win.windowId in enteringIds,
                     restoringWindow = win.windowId in restoringIds,
                     suppressWindowMotion = ui.stage.busy || ui.stage.ghosts.isNotEmpty() || ui.exposeMotion.isReturning(win.windowId) ||

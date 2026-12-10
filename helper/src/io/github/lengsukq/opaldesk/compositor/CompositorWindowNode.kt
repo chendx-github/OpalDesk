@@ -83,7 +83,6 @@ fun CompositorWindowFrameNode(
     canvasH: Int,
     dockInsetDp: Float = CompositorGeometry.DOCK_INSET_DP,
     topBarDp: Float = CompositorGeometry.TOP_BAR_DP,
-    occludedByFullscreen: Boolean = false,
     onSnapPreviewChanged: (WindowRect?) -> Unit,
     modifier: Modifier = Modifier,
     onWindowInteraction: () -> Unit = {},
@@ -605,7 +604,6 @@ fun CompositorWindowFrameNode(
                 onTouchFocusRequested = {
                     BridgeClient.sendWindowActionAsync(window.windowId, BridgeProtocol.WinAction.FOCUS)
                 },
-                occludedByFullscreen = occludedByFullscreen,
                 resizeCommitToken = resizeCommitToken,
                 resizeCommitShrink = resizeCommitShrink,
                 topCropPreviewDp = topCropPreviewDp,
