@@ -50,6 +50,7 @@ import io.github.lengsukq.opaldesk.BridgeClient
 import io.github.lengsukq.opaldesk.R
 import io.github.lengsukq.opaldesk.external.ExternalTrackpadBridge
 import io.github.lengsukq.opaldesk.prefs.AppPrefs
+import io.github.lengsukq.opaldesk.prefs.DockEntryOrderStore
 import io.github.lengsukq.opaldesk.protocol.BridgeProtocol
 import io.github.lengsukq.opaldesk.protocol.CompositorGeometry
 import io.github.lengsukq.opaldesk.protocol.CompositorWindow
@@ -436,12 +437,20 @@ internal fun BoxScope.WorkspaceWindowLayer(
             stageWorkArea, stageRailWidthDp, effectiveTopWorkInsetDp, dockEdgeInsets, stageOverlayRail)
     }
 
+    // Dock icon order is a stable join order, never z-order (macdesk `Taskbar.order`). The daemon
+    // sends `windows` sorted by `zOrder` and raises that number on every focus / raise / resize, so
+    // the bar input is re-sequenced here while the canvas keeps the raw z-ordered scene list.
+    // Outside the `dockVisible` branch on purpose: hiding the bar must not forget its order.
+    val dockOrderMemo = remember(ctx) { DockEntryOrderMemo(DockEntryOrderStore.load(ctx)) }
+    val dockWindows = remember(scene.windows) { dockOrderMemo.stabilize(scene.windows) }
+    LaunchedEffect(dockWindows) { DockEntryOrderStore.save(ctx, dockOrderMemo.sequence) }
+
     // Bottom/Edge Floating Liquid Frosted Glass Dock (hidden during true app fullscreen or when disabled)
     if (fullscreenWin == null && dockVisible) {
         DesktopDockOrbHost(
             allApps = ui.allApps,
             dockPinnedPkgs = dockPinnedPkgs,
-            windows = scene.windows,
+            windows = dockWindows,
             canvasW = canvasW,
             canvasH = canvasH,
             showAppDrawer = ui.showAppDrawer,
