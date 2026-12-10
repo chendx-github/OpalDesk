@@ -58,6 +58,7 @@ internal object BackgroundDevicePool {
         entry.client = null
     }
     private fun rememberRoute(entry: Entry) {
+        if (io.github.lengsukq.opaldesk.net.UsbAdbForwardRoutes.isRoute(entry.host)) return
         verifiedRoutes[entry.key] = VerifiedRoute(entry.host, entry.port, entry.fingerprint)
         while (verifiedRoutes.size > 64) verifiedRoutes.remove(verifiedRoutes.keys.first())
     }
@@ -154,7 +155,7 @@ internal object BackgroundDevicePool {
     fun toggle(context: Context, host: String, port: Int, name: String): Boolean {
         check(Looper.myLooper() == Looper.getMainLooper())
         val key = CastTargetGate.endpoint(host, port)
-        val credential = ReceiverPrefs.backgroundCredential(context, key)
+        val credential = if (io.github.lengsukq.opaldesk.net.UsbAdbForwardRoutes.isRoute(host)) null else ReceiverPrefs.backgroundCredential(context, key)
         val existing = entryFor(key)
         if (existing != null) {
             // A different previously verified path may be chosen to recover
@@ -203,11 +204,12 @@ internal object BackgroundDevicePool {
         entry.notifications.clear()
         entry.clipboardText = null
         entry.clipboardImage = null
-        val credential = ReceiverPrefs.backgroundCredential(context, entry.key)
+        val usb = io.github.lengsukq.opaldesk.net.UsbAdbForwardRoutes.isRoute(entry.host)
+        val credential = if (usb) null else ReceiverPrefs.backgroundCredential(context, entry.key)
         val token = credential?.token.orEmpty()
         if (entry.fingerprint.isEmpty()) entry.fingerprint = credential?.fingerprint.orEmpty()
         entry.trusted = credential != null
-        val boundNetwork = if (ReceiverPrefs.isUsbTetherEnabled(context))
+        val boundNetwork = if (!usb && ReceiverPrefs.isUsbTetherEnabled(context))
             UsbTetherDiscovery.resolveBoundNetworkForHost(entry.host) else null
         fun current() = entries[entry.key] === entry && entry.generation == generation
         val client = OpalCastClient(
@@ -225,7 +227,7 @@ internal object BackgroundDevicePool {
                             (entry.fingerprint.isNotEmpty() && entry.fingerprint != certFingerprint)) {
                             entry.trusted = false
                             verifiedRoutes.remove(entry.key)
-                            ReceiverPrefs.clearBackgroundCredential(context, entry.key)
+                            if (!usb) ReceiverPrefs.clearBackgroundCredential(context, entry.key)
                             entry.state = State.FAILED
                             entry.client?.stop()
                             publish()
@@ -233,7 +235,7 @@ internal object BackgroundDevicePool {
                         }
                         entry.fingerprint = certFingerprint
                         entry.name = peerName.ifBlank { entry.name }
-                        entry.trusted = permanent && (authToken.isNotBlank() || token.isNotBlank())
+                        entry.trusted = !usb && permanent && (authToken.isNotBlank() || token.isNotBlank())
                         if (entry.trusted) ReceiverPrefs.saveBackgroundCredential(
                             context, entry.key, certFingerprint, authToken.ifBlank { token })
                         rememberRoute(entry)
@@ -286,7 +288,7 @@ internal object BackgroundDevicePool {
                         if (!current()) return@post
                         entry.trusted = false
                         verifiedRoutes.remove(entry.key)
-                        ReceiverPrefs.clearBackgroundCredential(context, entry.key)
+                        if (!usb) ReceiverPrefs.clearBackgroundCredential(context, entry.key)
                         entry.state = State.FAILED
                         publish()
                     }

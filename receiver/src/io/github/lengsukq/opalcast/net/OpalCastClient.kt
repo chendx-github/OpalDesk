@@ -71,6 +71,8 @@ class OpalCastClient(
     private val listener: Listener,
     private val pinContext: Context? = null,
     private val expectedDeviceFingerprint: String = "",
+    private val usbAdbFingerprint: String = "",
+    private val usbAdbSecret: String = "",
 ) {
     data class RemoteAppEntry(
         val pkg: String,
@@ -255,6 +257,8 @@ class OpalCastClient(
 
     @Volatile
     private var socket: SSLSocket? = null
+    private val usbForward = io.github.lengsukq.opaldesk.net.UsbAdbForwardRoutes.isRoute(host)
+    @Volatile private var usbPipe: io.github.lengsukq.opaldesk.net.UsbAdbForwardRoutes.Pipe? = null
 
     @Volatile
     private var pendingUdpSocket: DatagramSocket? = null
@@ -335,6 +339,9 @@ class OpalCastClient(
             runCatching { udpReceiver?.stop() }
             runCatching { pendingUdpSocket?.close() }
             runCatching { socket?.close() }
+            runCatching { usbPipe?.close() }
+            remoteFiles?.disconnect()
+            runCatching { usbPipe?.close() }
             mediaDecoder.releaseAll()
             remoteFiles?.disconnect()
         }
@@ -580,12 +587,19 @@ class OpalCastClient(
             ssl.startHandshake()
             val peerCert = ssl.session.peerCertificates.firstOrNull() as? X509Certificate
             val fp = if (peerCert != null) OpalCastWireCodec.sha256Hex(peerCert.encoded) else ""
+            if (usbAdbFingerprint.isNotEmpty() && (host != "127.0.0.1" ||
+                    !io.github.lengsukq.opaldesk.net.UsbAdbReceiverLaunch.validSecret(usbAdbSecret) ||
+                    !io.github.lengsukq.opaldesk.net.UsbAdbReceiverLaunch.validFingerprint(usbAdbFingerprint) ||
+                    !usbAdbFingerprint.equals(fp, ignoreCase = true))) {
+                throw javax.net.ssl.SSLHandshakeException("USB sender certificate mismatch")
+            }
             if (expectedDeviceFingerprint.isNotBlank() && !expectedDeviceFingerprint.equals(fp, ignoreCase = true)) {
                 val message = "Device certificate mismatch"
                 listener.onAuthenticationRejected(message)
                 throw javax.net.ssl.SSLHandshakeException(message)
             }
-            effectiveAuthToken = Ipv6TlsPinStore.validateBeforeAuth(pinContext, host, ssl, fp, savedAuthToken)
+            effectiveAuthToken = if (usbAdbFingerprint.isNotEmpty()) "" else
+                Ipv6TlsPinStore.validateBeforeAuth(pinContext, host, ssl, fp, savedAuthToken)
             ssl.soTimeout = 70_000
             return ssl to fp
         } catch (t: Throwable) {
@@ -603,17 +617,23 @@ class OpalCastClient(
                 preferredCodec.equals(ReceiverPolicy.WIRE_CODEC_HEVC, ignoreCase = true) -> ReceiverPolicy.WIRE_CODEC_HEVC
                 else -> AndroidApiCompat.resolvePreferredCastCodec(ReceiverPolicy.CODEC_PREF_AUTO)
             }
-            val (ssl, peerFp) = openTlsSocket()
+            val pipe = if (usbForward) io.github.lengsukq.opaldesk.net.UsbAdbForwardRoutes.open(host) else null
+            usbPipe = pipe
+            val tls = if (pipe == null) openTlsSocket() else null
+            val ssl = tls?.first
+            val peerFp = tls?.second ?: io.github.lengsukq.opaldesk.net.UsbAdbForwardRoutes.identity(host)
+            if (usbForward) effectiveAuthToken = ""
             socket = ssl
             // stop() may have run while DNS/TLS was in flight.
             if (stopping.get() || closed.get() || !running.get()) return
-            val input = BufferedInputStream(ssl.inputStream, 131_072)
-            val output = BufferedOutputStream(ssl.outputStream, 65_536)
+            if (stopping.get() || closed.get() || !running.get()) return
+            val input = BufferedInputStream(pipe?.input ?: requireNotNull(ssl).inputStream, 131_072)
+            val output = BufferedOutputStream(pipe?.output ?: requireNotNull(ssl).outputStream, 65_536)
 
             val initialBitrateKbps = if (preferredBitrateKbps > 0) {
                 preferredBitrateKbps.coerceIn(ReceiverPolicy.MIN_BITRATE_KBPS, MAX_MANUAL_BITRATE_KBPS)
             } else 0
-            val localUdp = if (isMediaSession) OpalCastUdpReceiver.openLocalSocket(targetNetwork) else null
+            val localUdp = if (isMediaSession && !usbForward && usbAdbFingerprint.isEmpty()) OpalCastUdpReceiver.openLocalSocket(targetNetwork) else null
             pendingUdpSocket = localUdp
             val helloJson = JSONObject().apply {
                 put("protocolVersion", 1)
@@ -628,8 +648,8 @@ class OpalCastClient(
                 put("displayMode", initialDisplayMode)
                 put("audioEnabled", audioEnabled)
                 put("authToken", effectiveAuthToken)
-                put("pinCode", Ipv6TlsPinStore.invitationFor(host, ssl, peerFp))
-                put("transportHint", ReceiverPolicy.resolveTransportHint(isUsbTether))
+                put("pinCode", if (usbForward) "" else if (usbAdbFingerprint.isEmpty()) Ipv6TlsPinStore.invitationFor(host, requireNotNull(ssl), peerFp) else "usb-adb:$usbAdbSecret")
+                put("transportHint", if (usbForward) "usb_adb_android" else ReceiverPolicy.resolveTransportHint(isUsbTether))
                 put("clientPlatform", CLIENT_PLATFORM_ANDROID)
                 put("sessionRole", sessionRole)
                 if (sessionRole == SESSION_ROLE_COMPANION) put("companionEvents", false)
@@ -644,7 +664,9 @@ class OpalCastClient(
             wireCodec.writeFrame(output, OpalCastWireCodec.TYPE_HELLO, 0, SystemClock.elapsedRealtimeNanos() / 1000L, helloJson)
             output.flush()
 
-            if (effectiveAuthToken.isBlank()) {
+            if (usbForward || usbAdbFingerprint.isNotEmpty()) {
+                // ADB and reverse lease authentication do not require wireless pairing.
+            } else if (effectiveAuthToken.isBlank()) {
                 listener.onWaitingForApproval()
             } else {
                 Thread({
@@ -746,11 +768,11 @@ class OpalCastClient(
         }
     }
 
-    private fun handleDownlinkFrame(frame: OpalCastRxFrame, peerFp: String, ssl: SSLSocket) {
+    private fun handleDownlinkFrame(frame: OpalCastRxFrame, peerFp: String, ssl: SSLSocket?) {
         when (frame.type) {
             OpalCastWireCodec.TYPE_AUTH_RESULT -> {
                 authCompleted.set(true)
-                try { ssl.soTimeout = AUTHENTICATED_SO_TIMEOUT_MS } catch (_: Throwable) {}
+                try { ssl?.soTimeout = AUTHENTICATED_SO_TIMEOUT_MS } catch (_: Throwable) {}
                 if (frame.payload.isEmpty()) return
                 val ok = frame.payload[0].toInt() != 0
                 val jsonText = if (frame.payload.size > 1) {
@@ -765,7 +787,7 @@ class OpalCastClient(
                     val token = obj.optString("authToken", "")
                     val permanent = obj.optBoolean("permanent", token.isNotEmpty())
                     val fp = peerFp
-                    Ipv6TlsPinStore.rememberAfterApproval(pinContext, host, ssl, peerFp, token, permanent)
+                    if (ssl != null && usbAdbFingerprint.isEmpty()) Ipv6TlsPinStore.rememberAfterApproval(pinContext, host, ssl, peerFp, token, permanent)
                     val udpPort = obj.optInt("udpMediaPort", 0)
                     val udpSid = obj.optInt("udpSessionId", 0)
                     val udpKeyB64 = obj.optString("udpKeyBase64", "")

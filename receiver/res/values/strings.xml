@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="usb_adb_forward_title">USB ADB devices (Beta)</string>
+    <string name="usb_adb_forward_hint">Connect an Android sender with USB debugging enabled using an OTG cable.</string>
+    <string name="usb_adb_forward_empty">No USB ADB devices. Check cable, USB host role and USB debugging.</string>
     <string name="app_name">OpalCast</string>
 
     <!-- Common -->

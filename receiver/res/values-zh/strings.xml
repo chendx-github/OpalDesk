@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="usb_adb_forward_title">USB ADB 设备（测试版）</string>
+    <string name="usb_adb_forward_hint">通过 OTG 数据线连接已开启 USB 调试的安卓发送端。</string>
+    <string name="usb_adb_forward_empty">未发现 USB ADB 设备，请检查数据线、USB Host 角色及 USB 调试。</string>
     <string name="app_name">OpalCast</string>
 
     <!-- Common -->

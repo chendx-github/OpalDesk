@@ -170,7 +170,7 @@ object ReceiverPrefs {
 
     fun recordRecentPeer(ctx: Context, host: String, port: Int, label: String) {
         val cleanHost = host.trim()
-        if (cleanHost.isEmpty()) return
+        if (cleanHost.isEmpty() || io.github.lengsukq.opaldesk.net.UsbAdbForwardRoutes.isRoute(cleanHost)) return
         val safeLabel = label.trim().replace("|", "").replace("\n", "").ifBlank { cleanHost }
         val existing = getRecentPeers(ctx).filterNot { it.host == cleanHost && it.port == port }
         val merged = (listOf(RecentPeer(cleanHost, port.coerceIn(1, 65535), safeLabel)) + existing).take(MAX_RECENT_PEERS)
@@ -185,6 +185,7 @@ object ReceiverPrefs {
         prefs(ctx).getBoolean(favoriteKey(host, port, appKey), false)
 
     fun toggleWorkspaceFavorite(ctx: Context, host: String, port: Int, appKey: String) {
+        if (io.github.lengsukq.opaldesk.net.UsbAdbForwardRoutes.isRoute(host)) return
         val key = favoriteKey(host, port, appKey)
         val sp = prefs(ctx)
         if (sp.getBoolean(key, false)) sp.edit().remove(key).apply()
@@ -211,6 +212,7 @@ object ReceiverPrefs {
     }
 
     fun rememberWorkspaceApp(ctx: Context, host: String, port: Int, appKey: String, label: String, launched: Boolean) {
+        if (io.github.lengsukq.opaldesk.net.UsbAdbForwardRoutes.isRoute(host)) return
         val previous = getWorkspaceApps(ctx, host, port)
         val old = previous.firstOrNull { it.appKey == appKey }
         val current = WorkspaceApp(appKey, label, if (launched) System.currentTimeMillis() else old?.lastUsed ?: 0L)
@@ -231,6 +233,7 @@ object ReceiverPrefs {
     }
 
     fun recordWorkspaceAppLaunch(ctx: Context, host: String, port: Int, appKey: String) {
+        if (io.github.lengsukq.opaldesk.net.UsbAdbForwardRoutes.isRoute(host)) return
         val sp = prefs(ctx)
         val key = workspaceUsageKey(host, port, appKey)
         sp.edit().putInt(key, (sp.getInt(key, 0).coerceIn(0, 999999) + 1)).apply()

@@ -19,6 +19,9 @@ internal class CastTargetGate {
         leases.remove(owner)
     }
 
+    @Synchronized
+    fun hasActiveMedia(): Boolean = leases.isNotEmpty()
+
     companion object {
         val shared = CastTargetGate()
         fun endpoint(host: String, port: Int): String =

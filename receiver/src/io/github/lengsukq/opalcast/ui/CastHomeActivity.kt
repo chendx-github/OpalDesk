@@ -524,6 +524,21 @@ class CastHomeActivity : Activity() {
         })
         deviceColumn.addView(discoverCard, tightCardMargins())
 
+        val usbAdbCard = buildSectionCard(pal, getString(R.string.usb_adb_forward_title), getString(R.string.usb_adb_forward_hint))
+        usbAdbCard.addView(OpalCastTheme.buildPillButton(this, getString(R.string.usb_adb_forward_title), pal.accent, Color.WHITE) {
+            io.github.lengsukq.opaldesk.net.UsbAdbForwardRoutes.choose(this,
+                getString(R.string.usb_adb_forward_title), getString(R.string.usb_adb_forward_empty),
+                object : io.github.lengsukq.opaldesk.net.UsbAdbForwardRoutes.Callback {
+                    override fun connected(host: String, label: String) {
+                        if (!isFinishing && !isDestroyed) showDeviceWorkspace(label, host, 19878, "usb-adb")
+                    }
+                    override fun failed(reason: String) {
+                        if (!isFinishing && !isDestroyed) Toast.makeText(this@CastHomeActivity, reason, Toast.LENGTH_LONG).show()
+                    }
+                })
+        })
+        deviceColumn.addView(usbAdbCard, cardMargins())
+
         // ---- Optional USB Tethering Beta Card ----
         usbSectionCard = buildSectionCard(pal, getString(R.string.home_usb_title), getString(R.string.home_usb_disclaimer)) { headerRow ->
             headerRow.addView(
@@ -1060,6 +1075,7 @@ class CastHomeActivity : Activity() {
 
     private fun renderDeviceWorkspace(device: WorkspaceDevice) {
         val (title, host, port) = device
+        val usbForward = io.github.lengsukq.opaldesk.net.UsbAdbForwardRoutes.isRoute(host)
         val pal = OpalCastTheme.resolve(this)
         val oldFocus = deviceDetail.findFocus()?.tag
         deviceDetail.removeAllViews()
@@ -1097,7 +1113,7 @@ class CastHomeActivity : Activity() {
             ellipsize = TextUtils.TruncateAt.END
         })
         titleCol.addView(TextView(this).apply {
-            text = Ipv6PairingLink.formatEndpoint(host, port)
+            text = if (usbForward) "USB ADB" else Ipv6PairingLink.formatEndpoint(host, port)
             setTextColor(pal.inkSecondary)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
         })
@@ -1176,7 +1192,7 @@ class CastHomeActivity : Activity() {
         tools.addView(toolRow, tightCardMargins())
 
         // Recent Apps Card (2-column grid)
-        val apps = ReceiverPrefs.getWorkspaceApps(this, host, port)
+        val apps = if (usbForward) emptyList() else ReceiverPrefs.getWorkspaceApps(this, host, port)
         val appPanel = buildSectionCard(pal, getString(R.string.workspace_recent_apps), getString(R.string.workspace_recent_apps_hint))
         if (apps.isEmpty()) {
             appPanel.addView(TextView(this).apply {

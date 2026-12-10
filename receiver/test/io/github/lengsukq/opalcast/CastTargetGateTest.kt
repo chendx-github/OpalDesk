@@ -5,6 +5,17 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class CastTargetGateTest {
+    @Test fun automaticReceiverCannotStartUntilLastMediaLeaseReleases() {
+        val gate = CastTargetGate()
+        val owner = Any()
+        assertFalse(gate.hasActiveMedia())
+        assertTrue(gate.acquire(owner, "host:19878"))
+        assertTrue(gate.hasActiveMedia())
+        gate.release(Any())
+        assertTrue(gate.hasActiveMedia())
+        gate.release(owner)
+        assertFalse(gate.hasActiveMedia())
+    }
     @Test fun sameDeviceCanOwnMultipleWindowsButOtherDeviceWaitsForLastLease() {
         val gate = CastTargetGate()
         val desktop = Any()
