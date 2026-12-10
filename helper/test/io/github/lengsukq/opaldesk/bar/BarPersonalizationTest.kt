@@ -120,10 +120,13 @@ class BarPersonalizationTest {
         assertNull(BarComponentRegistry.dockAppKey("app:com.example#u0"))
     }
 
-    @Test fun dockShrinksBeforeScrollingWithoutOverridingUserScale() {
-        assertEquals(1f, DockAppearancePolicy.adaptiveScale(1f, 3, 780f, false), 0.001f)
-        assertEquals(.75f, DockAppearancePolicy.adaptiveScale(1f, 100, 350f, true), 0.001f)
-        assertEquals(.5f, DockAppearancePolicy.adaptiveScale(.5f, 100, 350f, true), 0.001f)
+    @Test fun dockRetainsUserScaleWhenRegionsOverflow() {
+        val normal = DockAppearancePolicy.computeMetrics(1f, true)
+        val large = DockAppearancePolicy.computeMetrics(2f, true)
+        assertEquals(normal.appIconDp * 2f, large.appIconDp, 0.001f)
+        assertEquals(normal.appTileDp * 2f, large.appTileDp, 0.001f)
+        val allocation = allocateDockRegions(listOf(large.appTileDp * 100, 100f, 100f), 350f)
+        assertEquals(350f, allocation.sum(), 0.001f)
     }
 
     @Test fun clockSupportsSystemAndSeconds() {

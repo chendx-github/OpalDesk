@@ -198,10 +198,9 @@ fun DexMacTaskbar(
     }
 
     val requestedScale = DockAppearancePolicy.effectiveScale(dockScale, dockCustom.sizePreset)
-    val screen = androidx.compose.ui.platform.LocalConfiguration.current
-    val axisLength = if (dockCustom.position.isVertical && onCollapseToOrb == null)
-        minOf(screen.screenHeightDp.toFloat(), 560f) else minOf(screen.screenWidthDp.toFloat(), 780f * maxOf(1f, requestedScale))
-    val clampedScale = DockAppearancePolicy.adaptiveScale(requestedScale, taskbarEntries.size, axisLength, isCompactWidth)
+    // The lazy dock regions already scroll. Never silently shrink the user's
+    // selected icon size based on the number of pinned/running apps.
+    val clampedScale = requestedScale
     val metrics = remember(clampedScale, isCompactWidth) {
         DockAppearancePolicy.computeMetrics(clampedScale, isCompactWidth)
     }
@@ -231,13 +230,8 @@ fun DexMacTaskbar(
     }
     val tileCorner = ((if (isCompactWidth) 11f else 14f) * clampedScale).coerceIn(8f, 18f).dp
     val iconCorner = ((if (isCompactWidth) 8f else 9f) * clampedScale).coerceIn(6f, 13f).dp
-    val presetPadBonus = when (dockCustom.sizePreset) {
-        DockSizePreset.COMPACT -> -1.5f
-        DockSizePreset.STANDARD -> 0f
-        DockSizePreset.LARGE -> 2f
-    }
-    val hPadDp = (metrics.horizontalPaddingDp + presetPadBonus).coerceAtLeast(5f).dp
-    val vPadDp = (metrics.verticalPaddingDp + presetPadBonus * 0.6f).coerceAtLeast(3.5f).dp
+    val hPadDp = metrics.horizontalPaddingDp.dp
+    val vPadDp = metrics.verticalPaddingDp.dp
     val leadBtnSize = metrics.leadBtnDp.dp
     val searchBtnSize = metrics.searchBtnDp.dp
     val navBtnSize = metrics.navBtnDp.dp
@@ -494,19 +488,31 @@ fun DexMacTaskbar(
                         entry.appIndex, hoveredAppIndex, dockPos, onAppHover, onLaunchOrToggleApp, onContextApp, modifier = animation)
                 } else Box(animation) { renderTool(entry.component) }
             }
+            // On very narrow screens a fixed recovery cluster can otherwise
+            // consume the entire scrollable viewport at 200%.
+            val recoverySize = componentPlan.recovery.sumOf {
+                (if (it == BarComponentId.APPS) metrics.leadBtnDp else metrics.navBtnDp).toDouble()
+            }.toFloat() + componentPlan.recovery.size * metrics.itemSpacingDp
+            val screen = androidx.compose.ui.platform.LocalConfiguration.current
+            val availableAxis = if (isVertical) minOf(screen.screenHeightDp.toFloat(), if (isFloating) 560f else Float.MAX_VALUE)
+                else minOf(screen.screenWidthDp.toFloat(), if (isFloating) metrics.maxWidthDp else Float.MAX_VALUE)
+            val scrollRecovery = recoverySize + metrics.horizontalPaddingDp * 2 + metrics.appTileDp > availableAxis
+            val renderedRegions = if (scrollRecovery) regions + listOf(componentPlan.recovery.map { id ->
+                DockLayoutEntry("component:$id", id, if (id == BarComponentId.APPS) metrics.leadBtnDp else metrics.navBtnDp)
+            }) else regions
             if (isVertical) {
                 Column(Modifier.then(if (isFloating) Modifier.heightIn(max = 560.dp) else Modifier.fillMaxHeight())
                     .then(dockSurfaceModifier).padding(horizontal = vPadDp, vertical = hPadDp),
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(metrics.itemSpacingDp.dp, Alignment.CenterVertically)) {
-                    DockLayoutRenderer(regions, true, metrics.itemSpacingDp.dp, Modifier.weight(1f, fill = false), renderEntry)
-                    componentPlan.recovery.forEach { renderTool(it) }
+                    DockLayoutRenderer(renderedRegions, true, metrics.itemSpacingDp.dp, Modifier.weight(1f, fill = false), renderEntry)
+                    if (!scrollRecovery) componentPlan.recovery.forEach { renderTool(it) }
                 }
             } else {
                 Row(Modifier.then(if (isFloating) Modifier.widthIn(max = metrics.maxWidthDp.dp) else Modifier.fillMaxWidth())
                     .then(dockSurfaceModifier).padding(horizontal = hPadDp, vertical = vPadDp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(metrics.itemSpacingDp.dp, Alignment.CenterHorizontally)) {
-                    DockLayoutRenderer(regions, false, metrics.itemSpacingDp.dp, Modifier.weight(1f, fill = false), renderEntry)
-                    componentPlan.recovery.forEach { renderTool(it) }
+                    DockLayoutRenderer(renderedRegions, false, metrics.itemSpacingDp.dp, Modifier.weight(1f, fill = false), renderEntry)
+                    if (!scrollRecovery) componentPlan.recovery.forEach { renderTool(it) }
                 }
             }
         }

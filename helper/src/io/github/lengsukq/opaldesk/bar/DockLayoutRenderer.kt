@@ -44,11 +44,19 @@ internal fun DockLayoutRenderer(
         val desired = regions.map { region -> region.sumOf { it.preferredDp.toDouble() }.toFloat() + (region.size-1).coerceAtLeast(0)*spacing.value }
         val gap = spacing.value * (regions.count { it.isNotEmpty() } - 1).coerceAtLeast(0)
         val sizes = allocateDockRegions(desired, (limit-gap).coerceAtLeast(0f))
+        // A tiny region can otherwise clip every item. Use one scrollable
+        // strip in that case, retaining region order and full icon dimensions.
+        val merge = regions.indices.any { index ->
+            val region = regions[index]
+            region.isNotEmpty() && sizes[index] < region.maxOf { it.preferredDp }
+        }
+        val renderRegions = if (merge) listOf(regions.flatten()) else regions
+        val renderSizes = if (merge) listOf(limit.coerceAtLeast(0f)) else sizes
         if (vertical) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(spacing)) {
-                regions.forEachIndexed { index, region ->
-                    if (region.isNotEmpty() && sizes[index] > 0f) LazyColumn(
-                        modifier = Modifier.height(sizes[index].dp), horizontalAlignment = Alignment.CenterHorizontally,
+                renderRegions.forEachIndexed { index, region ->
+                    if (region.isNotEmpty() && renderSizes[index] > 0f) LazyColumn(
+                        modifier = Modifier.height(renderSizes[index].dp), horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(spacing, Alignment.CenterVertically),
                     ) {
                         items(region, key = { it.key }) { render(it, Modifier.animateItem()) }
@@ -57,9 +65,9 @@ internal fun DockLayoutRenderer(
             }
         } else {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(spacing)) {
-                regions.forEachIndexed { index, region ->
-                    if (region.isNotEmpty() && sizes[index] > 0f) LazyRow(
-                        modifier = Modifier.width(sizes[index].dp), verticalAlignment = Alignment.CenterVertically,
+                renderRegions.forEachIndexed { index, region ->
+                    if (region.isNotEmpty() && renderSizes[index] > 0f) LazyRow(
+                        modifier = Modifier.width(renderSizes[index].dp), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(spacing, Alignment.CenterHorizontally),
                     ) {
                         items(region, key = { it.key }) { render(it, Modifier.animateItem()) }

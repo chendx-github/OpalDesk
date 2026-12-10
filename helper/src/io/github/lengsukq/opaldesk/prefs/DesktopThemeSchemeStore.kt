@@ -19,6 +19,11 @@ data class DesktopThemeScheme(
     val glassStyle: DockGlassStyle, val dockOpacity: Float,
     val videoId: String? = null,
     val barLayouts: Map<BarKind, BarLayout>? = null,
+    val chrome: DesktopChromeAppearance? = null,
+    val dockScale: Float? = null,
+    val dockSizePreset: DockSizePreset? = null,
+    val dockFloatingStyle: Boolean? = null,
+    val dockPosition: DockPosition? = null,
 )
 
 /** Independent theme snapshots. Wallpaper files are copied, not linked to the active wallpaper. */
@@ -45,7 +50,12 @@ object DesktopThemeSchemeStore {
                     o.optString("videoId", "").takeIf { it.isNotBlank() },
                     o.optJSONObject("barLayouts")?.let { layouts ->
                         BarKind.entries.mapNotNull { kind -> layouts.optString(kind.name).takeIf { it.isNotBlank() }?.let { raw -> BarLayoutStore.decode(kind, raw) }?.let { kind to it } }.toMap()
-                    })
+                    },
+                    o.optJSONObject("chrome")?.let { DesktopChromeAppearance(it.optInt("speed", 100), it.optInt("shrink", 2), it.optInt("glass", 100)).normalized() },
+                    o.optDouble("dockScale").toFloat().takeIf { it.isFinite() }?.let { io.github.lengsukq.opaldesk.compositor.DockAppearancePolicy.clampScale(it) },
+                    runCatching { DockSizePreset.valueOf(o.optString("dockSizePreset")) }.getOrNull(),
+                    if (o.has("dockFloatingStyle")) o.optBoolean("dockFloatingStyle") else null,
+                    runCatching { DockPosition.valueOf(o.optString("dockPosition")) }.getOrNull())
             }.getOrNull()
         }.distinctBy { it.id }.take(LIMIT)
         hydrated = true
@@ -59,6 +69,11 @@ object DesktopThemeSchemeStore {
             .apply {
                 s.videoId?.let { put("videoId", it) }
                 s.barLayouts?.let { layouts -> put("barLayouts", JSONObject().apply { layouts.forEach { (kind, layout) -> put(kind.name, BarLayoutStore.encode(layout)) } }) }
+                s.chrome?.let { put("chrome", JSONObject().put("speed", it.speed).put("shrink", it.shrink).put("glass", it.glass)) }
+                s.dockScale?.let { put("dockScale", it.toDouble()) }
+                s.dockSizePreset?.let { put("dockSizePreset", it.name) }
+                s.dockFloatingStyle?.let { put("dockFloatingStyle", it) }
+                s.dockPosition?.let { put("dockPosition", it.name) }
             }) }
         if (!prefs(ctx).edit().putString("schemes", array.toString()).commit()) return false
         state.value = next
@@ -86,7 +101,8 @@ object DesktopThemeSchemeStore {
         }
         val scheme = DesktopThemeScheme(id, label, AppPrefs.themeModeFlow.value, AppPrefs.wallpaperPresetFlow.value,
             video != null || path.isNotBlank(), config.accent, config.iconStyle, dock.glassStyle, AppPrefs.dockOpacityFlow.value,
-            video?.id, BarLayoutStore.observe(ctx).value)
+            video?.id, BarLayoutStore.observe(ctx).value, config.chrome, AppPrefs.dockScaleFlow.value,
+            dock.sizePreset, dock.floatingStyle, dock.position)
         if (!persist(ctx, state.value + scheme)) { file.delete(); VideoWallpaperStore.release(ctx, id); return@synchronized false }
         true
     }
@@ -102,8 +118,12 @@ object DesktopThemeSchemeStore {
         } else AppPrefs.clearCustomWallpaper(ctx)
         AppPrefs.setWallpaperPreset(ctx, s.wallpaperPreset)
         AppPrefs.setThemeMode(ctx, s.themeMode)
-        DesktopThemePrefs.update(ctx) { it.copy(accent = s.accent, iconStyle = s.icons) }
-        DockCustomizationStore.update(ctx) { it.copy(glassStyle = s.glassStyle) }
+        DesktopThemePrefs.update(ctx) { it.copy(accent = s.accent, iconStyle = s.icons, chrome = s.chrome ?: it.chrome) }
+        DockCustomizationStore.update(ctx) { it.copy(glassStyle = s.glassStyle,
+            sizePreset = s.dockSizePreset ?: it.sizePreset,
+            floatingStyle = s.dockFloatingStyle ?: it.floatingStyle,
+            position = s.dockPosition ?: it.position) }
+        s.dockScale?.let { AppPrefs.setDockScale(ctx, it) }
         AppPrefs.setDockOpacity(ctx, s.dockOpacity)
         s.barLayouts?.let { if (!BarLayoutStore.replaceAll(ctx, it)) return@synchronized false }
         true
