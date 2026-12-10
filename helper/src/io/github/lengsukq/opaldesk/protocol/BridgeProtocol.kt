@@ -136,6 +136,8 @@ object BridgeProtocol {
         const val SET_GLOBAL_HOTKEY_WATCH = 70
         /** Per-app pinned pixels and/or density ([APP_DISPLAY_OP_SET_ONE] / [APP_DISPLAY_OP_REPLACE_ALL]). */
         const val SET_APP_DISPLAY_OVERRIDE = 71
+        /** Global default resolution of new windows; `(0, 0)` = follow the profile tier. */
+        const val SET_DEFAULT_WINDOW_SPEC = 72
         const val SHUTDOWN = 99
     }
 

@@ -62,6 +62,7 @@ object BridgeClient {
         Thread(r, "OpalDpiApply").apply { isDaemon = true }
     }
     internal val globalDpiGen = java.util.concurrent.atomic.AtomicLong(0L)
+    internal val defaultSpecGen = java.util.concurrent.atomic.AtomicLong(0L)
     internal val appDpiGenByPkg = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
     @Volatile
@@ -574,6 +575,10 @@ object BridgeClient {
 
     fun setGlobalCustomDpiAsync(ctx: Context?, globalCustomDpi: Int) =
         setGlobalCustomDpiAsyncImpl(ctx, globalCustomDpi)
+
+    /** Default resolution of *new* windows; `0, 0` restores "follow the profile tier". */
+    fun setDefaultWindowSpecAsync(ctx: Context?, width: Int, height: Int) =
+        setDefaultWindowSpecAsyncImpl(ctx, width, height)
 
     fun setAppCustomDpiAsync(ctx: Context?, pkg: String, customDpi: Int) =
         setAppCustomDpiAsyncImpl(ctx, pkg, customDpi)

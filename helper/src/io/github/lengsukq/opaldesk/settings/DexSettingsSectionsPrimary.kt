@@ -510,9 +510,15 @@ internal fun DexDisplayCastSettingsSection(bridge: BridgeClient, isZh: Boolean) 
             onCommit = { bridge.updateDisplayPrefsAsync(curFps, it.roundToInt(), status.windowSupersampleMode) },
         )
 
-        OpalText(text = if (isZh) "全局自定义 DPI" else "Global Custom DPI", fontSize = 12.5.sp, color = OpalPalette.TextSecondary)
+        OpalText(text = if (isZh) "新窗口默认 DPI" else "Default DPI for New Windows", fontSize = 12.5.sp, color = OpalPalette.TextSecondary)
+        OpalText(
+            text = if (isZh) "只对之后打开的窗口生效；当前没有单独设置 DPI 的窗口会立即跟随"
+            else "Applies to windows opened afterwards; open windows without their own DPI follow immediately",
+            fontSize = 10.5.sp,
+            color = OpalPalette.TextMuted,
+        )
         OpalSegmentedRow(
-            options = if (isZh) listOf("自动", "自定义") else listOf("Auto", "Custom"),
+            options = if (isZh) listOf("跟随档位", "自定义") else listOf("Follow Profile", "Custom"),
             selectedIndex = if (curGlobalDpi > 0) 1 else 0,
             onSelect = { idx -> bridge.setGlobalCustomDpiAsync(ctx, if (idx == 0) 0 else curGlobalDpi.takeIf { it > 0 } ?: 240) },
         )
@@ -521,6 +527,8 @@ internal fun DexDisplayCastSettingsSection(bridge: BridgeClient, isZh: Boolean) 
             defaultValue = 240f, suffix = " DPI", step = 1f,
             onCommit = { bridge.setGlobalCustomDpiAsync(ctx, it.roundToInt()) },
         )
+
+        NewWindowDefaultResolutionSetting(bridge = bridge, isZh = isZh)
 
         OpalText(text = if (isZh) "窗口渲染清晰度" else "Window Clarity", fontSize = 12.5.sp, color = OpalPalette.TextSecondary)
         val ssIdx = status.windowSupersampleMode.coerceIn(BridgeProtocol.WindowSupersample.COMPAT, BridgeProtocol.WindowSupersample.NATIVE_1X)
@@ -643,3 +651,80 @@ internal fun DexDisplayCastSettingsSection(bridge: BridgeClient, isZh: Boolean) 
         )
     }
 }
+
+/**
+ * Global default resolution of *new* windows ("跟随档位" = the legacy profile derivation). Windows that
+ * are already open are never re-spec'd, so changing this cannot rescale a live window under the user's
+ * hands — the hint in the UI says so explicitly.
+ */
+@Composable
+private fun NewWindowDefaultResolutionSetting(bridge: BridgeClient, isZh: Boolean) {
+    val ctx = LocalContext.current
+    val profileState by ProfileConfigStore.stateFlow.collectAsState()
+    val defaultW = profileState.workingConfig.defaultWindowWidth
+    val defaultH = profileState.workingConfig.defaultWindowHeight
+    val followsProfile = defaultW <= 0 || defaultH <= 0
+
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        OpalText(
+            text = if (isZh) "新窗口默认分辨率" else "Default Resolution for New Windows",
+            fontSize = 12.5.sp,
+            color = OpalPalette.TextSecondary,
+        )
+        OpalText(
+            text = if (isZh) "只对之后打开的窗口生效，已打开的窗口保持原样"
+            else "Applies to windows opened afterwards; open windows keep their current size",
+            fontSize = 10.5.sp,
+            color = OpalPalette.TextMuted,
+        )
+        OpalSegmentedRow(
+            options = if (isZh) listOf("跟随档位", "自定义") else listOf("Follow Profile", "Custom"),
+            selectedIndex = if (followsProfile) 0 else 1,
+            onSelect = { idx ->
+                if (idx == 0) {
+                    bridge.setDefaultWindowSpecAsync(ctx, 0, 0)
+                } else {
+                    bridge.setDefaultWindowSpecAsync(
+                        ctx,
+                        defaultW.takeIf { it > 0 } ?: DEFAULT_NEW_WINDOW_WIDTH,
+                        defaultH.takeIf { it > 0 } ?: DEFAULT_NEW_WINDOW_HEIGHT,
+                    )
+                }
+            },
+        )
+        if (!followsProfile) {
+            OpalNumericControl(
+                value = defaultW.toFloat(),
+                range = ProfileConfigStore.MIN_DEFAULT_WINDOW_EDGE.toFloat()..
+                    ProfileConfigStore.MAX_DEFAULT_WINDOW_EDGE.toFloat(),
+                defaultValue = DEFAULT_NEW_WINDOW_WIDTH.toFloat(),
+                suffix = " px",
+                step = 2f,
+                onCommit = { bridge.setDefaultWindowSpecAsync(ctx, it.roundToInt(), defaultH) },
+            )
+            OpalNumericControl(
+                value = defaultH.toFloat(),
+                range = ProfileConfigStore.MIN_DEFAULT_WINDOW_EDGE.toFloat()..
+                    ProfileConfigStore.MAX_DEFAULT_WINDOW_EDGE.toFloat(),
+                defaultValue = DEFAULT_NEW_WINDOW_HEIGHT.toFloat(),
+                suffix = " px",
+                step = 2f,
+                onCommit = { bridge.setDefaultWindowSpecAsync(ctx, defaultW, it.roundToInt()) },
+            )
+            OpalSegmentedRow(
+                options = NEW_WINDOW_PRESET_LABELS,
+                selectedIndex = NEW_WINDOW_PRESET_LABELS.indexOf(
+                    NEW_WINDOW_PRESETS.firstOrNull { it.first == defaultW && it.second == defaultH }?.let {
+                        "${it.first}×${it.second}"
+                    },
+                ),
+                onSelect = { idx -> NEW_WINDOW_PRESETS.getOrNull(idx)?.let { (w, h) -> bridge.setDefaultWindowSpecAsync(ctx, w, h) } },
+            )
+        }
+    }
+}
+
+private const val DEFAULT_NEW_WINDOW_WIDTH = 1280
+private const val DEFAULT_NEW_WINDOW_HEIGHT = 800
+private val NEW_WINDOW_PRESETS = listOf(1280 to 800, 1600 to 900, 1920 to 1200)
+private val NEW_WINDOW_PRESET_LABELS = NEW_WINDOW_PRESETS.map { "${it.first}×${it.second}" }

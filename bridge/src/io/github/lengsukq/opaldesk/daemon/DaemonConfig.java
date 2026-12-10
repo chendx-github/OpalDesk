@@ -122,8 +122,19 @@ public final class DaemonConfig {
         }
     }
 
-    /** Which input produced a window's applied VirtualDisplay pixels ({@code vdSrc} in the scene JSON). */
-    public static final String VD_SPEC_SRC_CUSTOM = "custom";
+    /**
+     * Which of the three inputs of the {@code per-App override > 全局默认 > profile 档位推导} chain
+     * produced a window's applied VirtualDisplay pixels (see {@link #describeWindowSpecSource}).
+     *
+     * <ul>
+     *   <li>{@code app} - the user pinned pixels for this package (only while locked).</li>
+     *   <li>{@code default} - the global default resolution for new windows.</li>
+     *   <li>{@code lock} - locked, but to the profile preset rather than to user pixels.</li>
+     *   <li>{@code profile} - follows the live window.</li>
+     * </ul>
+     */
+    public static final String VD_SPEC_SRC_APP = "app";
+    public static final String VD_SPEC_SRC_DEFAULT = "default";
     public static final String VD_SPEC_SRC_LOCK = "lock";
     public static final String VD_SPEC_SRC_PROFILE = "profile";
 
@@ -378,6 +389,9 @@ public final class DaemonConfig {
     private int windowDpiScalePct = 100; // 85=compact, 100=standard/auto, 115=large
     private int windowSupersampleMode = DisplayGeometryUtil.WINDOW_SUPERSAMPLE_COMPAT;
     private int globalCustomDpi = 0; // 0 = auto (use profile + scalePct), 120..560 = fixed global DPI
+    // Default VirtualDisplay pixels of a new window; 0 = follow the profile tier (the legacy behavior).
+    private int defaultWindowWidth = 0;
+    private int defaultWindowHeight = 0;
     private int mouseTargetMode = BridgeProtocol.MOUSE_TARGET_EXTERNAL;
     private boolean rootEnhanced = false;
     private boolean secureCaptureEnabled = false;
@@ -657,6 +671,50 @@ public final class DaemonConfig {
         synchronized (lock) { return globalCustomDpi; }
     }
 
+    /**
+     * Default VirtualDisplay pixels of a newly opened window, or {@code 0}/{@code 0} when new windows
+     * follow the profile tier. This is the second tier of
+     * {@code per-App 覆盖 > 全局默认 > profile 档位推导} (see {@link #resolveEffectiveCustomDpi} for the
+     * density half of the same chain).
+     */
+    public int getDefaultWindowWidth() {
+        synchronized (lock) { return defaultWindowWidth; }
+    }
+
+    public int getDefaultWindowHeight() {
+        synchronized (lock) { return defaultWindowHeight; }
+    }
+
+    /** {@code true} when a user-set default resolution should drive new windows' buffers. */
+    public boolean hasDefaultWindowPixels() {
+        synchronized (lock) { return defaultWindowWidth > 0 && defaultWindowHeight > 0; }
+    }
+
+    /**
+     * Sets the default resolution of new windows; {@code (0, 0)} (or an invalid pair) means "follow the
+     * profile tier", which is the zero-change default. Windows that are already open are not re-spec'd:
+     * a default only decides what a window opens with, so a settings change never rescales a live window
+     * under the user's hands.
+     */
+    public boolean setDefaultWindowSpec(int width, int height) {
+        int nextW = 0;
+        int nextH = 0;
+        if (width > 0 && height > 0) {
+            nextW = DisplayGeometryUtil.alignEven(
+                    width, DisplayGeometryUtil.MIN_WINDOW_EDGE_PX, DisplayGeometryUtil.MAX_WINDOW_EDGE_PX);
+            nextH = DisplayGeometryUtil.alignEven(
+                    height, DisplayGeometryUtil.MIN_WINDOW_EDGE_PX, DisplayGeometryUtil.MAX_WINDOW_EDGE_PX);
+        }
+        boolean changed;
+        synchronized (lock) {
+            changed = nextW != defaultWindowWidth || nextH != defaultWindowHeight;
+            defaultWindowWidth = nextW;
+            defaultWindowHeight = nextH;
+        }
+        if (changed) saveMainConf();
+        return changed;
+    }
+
     public void setGlobalCustomDpi(int dpi) {
         synchronized (lock) {
             if (dpi <= 0) {
@@ -676,7 +734,10 @@ public final class DaemonConfig {
 
     /**
      * Resolves the effective custom DPI override for {@code pkg}: the per-app display override's
-     * {@code dpi} takes precedence over the global custom DPI; returns {@code 0} for Auto mode.
+     * {@code dpi} takes precedence over the global default DPI; returns {@code 0} for Auto mode.
+     *
+     * <p>This is the density half of the single {@code per-App 覆盖 > 全局默认 > profile 档位推导} chain
+     * (the pixels half lives in {@code CompositorLayoutManager#computeWindowSpecLocked}).
      *
      * <p>An explicit per-app density is deliberately independent of the window's pixels: it is
      * returned unchanged no matter how the window is dragged, maximized or made fullscreen (#7).
@@ -848,15 +909,22 @@ public final class DaemonConfig {
 
     /**
      * Which of the three inputs produced this window's applied VirtualDisplay pixels, for the scene
-     * JSON's {@code vdSrc}: pinned to the user's own pixels, pinned to the profile preset, or driven
-     * by the live window. The density is reported separately by {@link #resolveEffectiveCustomDpi}.
+     * JSON's {@code vdSrc}: pinned to the user's own pixels ({@code app}), pinned to the global default
+     * resolution ({@code default}), pinned to the profile preset ({@code lock}), or driven by the live
+     * window ({@code profile}). The density is reported separately by {@link #resolveEffectiveCustomDpi}.
      */
     public String describeWindowSpecSource(String pkg) {
+        boolean valid = PackagePolicy.isValidPackageName(pkg);
         synchronized (lock) {
-            boolean locked = PackagePolicy.isValidPackageName(pkg) && appResolutionLocks.contains(pkg);
-            if (!locked) return VD_SPEC_SRC_PROFILE;
-            DisplayOverride override = PackagePolicy.isValidPackageName(pkg) ? appDisplayOverrides.get(pkg) : null;
-            return (override != null && override.hasPixels()) ? VD_SPEC_SRC_CUSTOM : VD_SPEC_SRC_LOCK;
+            DisplayOverride override = valid ? appDisplayOverrides.get(pkg) : null;
+            if (valid && appResolutionLocks.contains(pkg) && override != null && override.hasPixels()) {
+                return VD_SPEC_SRC_APP;
+            }
+            // The default pixels are applied whether or not the app is locked, so they outrank the
+            // profile-preset branch below exactly like they do in the spec resolver.
+            if (defaultWindowWidth > 0 && defaultWindowHeight > 0) return VD_SPEC_SRC_DEFAULT;
+            if (valid && appResolutionLocks.contains(pkg)) return VD_SPEC_SRC_LOCK;
+            return VD_SPEC_SRC_PROFILE;
         }
     }
 
@@ -1111,7 +1179,8 @@ public final class DaemonConfig {
 
     public String toAdvancedStateJson() {
         synchronized (lock) {
-            return WindowProfileStore.toAdvancedStateJson(globalCustomDpi, appCustomDpis, appWindowBounds);
+            return WindowProfileStore.toAdvancedStateJson(
+                    globalCustomDpi, appCustomDpis, appWindowBounds, defaultWindowWidth, defaultWindowHeight);
         }
     }
 
@@ -1385,6 +1454,17 @@ public final class DaemonConfig {
                 if (parts.length >= 18) {
                     pseudoBlackoutPreferred = "1".equals(parts[17].trim());
                 }
+                if (parts.length >= 20) {
+                    // Older confs stop before these fields: absent keys keep the "follow the profile" default.
+                    int defW = Integer.parseInt(parts[18].trim());
+                    int defH = Integer.parseInt(parts[19].trim());
+                    defaultWindowWidth = (defW > 0 && defH > 0)
+                            ? DisplayGeometryUtil.alignEven(defW, DisplayGeometryUtil.MIN_WINDOW_EDGE_PX,
+                                    DisplayGeometryUtil.MAX_WINDOW_EDGE_PX) : 0;
+                    defaultWindowHeight = defaultWindowWidth > 0
+                            ? DisplayGeometryUtil.alignEven(defH, DisplayGeometryUtil.MIN_WINDOW_EDGE_PX,
+                                    DisplayGeometryUtil.MAX_WINDOW_EDGE_PX) : 0;
+                }
             }
         } catch (IOException | NumberFormatException e) {
             System.err.println("OPALDESK_CONF_LOAD_WARN: " + e.getMessage());
@@ -1404,7 +1484,8 @@ public final class DaemonConfig {
                         + audioRouteMode + ","
                         + windowSupersampleMode + ","
                         + (forcePhoneSpeaker ? 1 : 0) + "," + (preferLocalAudio ? 1 : 0) + ","
-                        + resourceMode + "," + castAudioBitrate + "," + (pseudoBlackoutPreferred ? 1 : 0) + "\n";
+                        + resourceMode + "," + castAudioBitrate + "," + (pseudoBlackoutPreferred ? 1 : 0) + ","
+                        + defaultWindowWidth + "," + defaultWindowHeight + "\n";
             }
             try {
                 AtomicFiles.writeAtomicUtf8(confFile, content, AtomicFiles.MODE_OWNER_RW);

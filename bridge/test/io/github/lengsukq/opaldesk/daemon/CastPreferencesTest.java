@@ -27,7 +27,9 @@ public class CastPreferencesTest {
         assertFalse(config.isPseudoBlackoutPreferred());
         config.saveMainConf();
         String[] fields = new String(Files.readAllBytes(main.toPath()), StandardCharsets.UTF_8).trim().split(",");
-        assertEquals(18, fields.length);
+        // 20 fields since the default resolution of new windows was appended (was 18). Older files with
+        // fewer fields must keep loading with their defaults, which the legacy part below verifies.
+        assertEquals(20, fields.length);
         Files.write(main.toPath(), String.join(",", java.util.Arrays.copyOf(fields, 16)).getBytes(StandardCharsets.UTF_8));
         DaemonConfig legacy = new DaemonConfig(main, profiles);
         legacy.loadAll();
