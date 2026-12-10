@@ -65,6 +65,30 @@ class DesktopActivity : ComponentActivity() {
         super.attachBaseContext(OpalLocalePolicy.wrapContext(newBase))
     }
 
+    private var savedAppHostOrientation: Int? = null
+    private var appliedAppHostOrientation: Int? = null
+
+    private fun applyTemporaryAppOrientation(direction: Int) {
+        val desired = when (direction) {
+            1 -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+            2 -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            else -> null
+        }
+        if (desired == null) {
+            val saved = savedAppHostOrientation
+            if (saved != null && requestedOrientation == appliedAppHostOrientation) requestedOrientation = saved
+            savedAppHostOrientation = null
+            appliedAppHostOrientation = null
+            return
+        }
+        if (BridgeClient.remoteStatusFlow.value.connected || ExternalTrackpadBridge.sessionFlow.value.mode != ExternalDesktopMode.NONE) return
+        // An explicit host orientation change during playback takes precedence.
+        if (appliedAppHostOrientation != null && requestedOrientation != appliedAppHostOrientation) return
+        if (savedAppHostOrientation == null) savedAppHostOrientation = requestedOrientation
+        appliedAppHostOrientation = desired
+        if (requestedOrientation != desired) requestedOrientation = desired
+    }
+
     companion object {
         const val EXTRA_FORCE_LANDSCAPE = "force_landscape"
     }
@@ -146,6 +170,16 @@ class DesktopActivity : ComponentActivity() {
                 val imeRequest by BridgeClient.imeBridgeRequestFlow.collectAsState()
                 val scene by BridgeClient.sceneFlow.collectAsState()
                 val remote by BridgeClient.remoteStatusFlow.collectAsState()
+                // Only the local desktop Activity can rotate. External and remote
+                // renderers keep their canvas and use a fitted app window instead.
+                val directionWindow = scene.focusedWindow?.takeIf {
+                    it.isLive && !it.isMinimized && (it.isFullscreen || it.isMaximized)
+                }
+                val playbackDirection = if (status.connected && status.followAppOrientation && !remote.connected)
+                    directionWindow?.appOrientationDirection ?: 0 else 0
+                LaunchedEffect(playbackDirection) {
+                    applyTemporaryAppOrientation(playbackDirection)
+                }
                 val pointerConfig by MousePointerPrefs.config.collectAsState()
                 val externalSession by ExternalTrackpadBridge.sessionFlow.collectAsState()
                 val virtualPointerVisible = pointer.showVirtualCursorState.value
