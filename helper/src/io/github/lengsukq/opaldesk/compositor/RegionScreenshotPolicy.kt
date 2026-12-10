@@ -25,6 +25,11 @@ internal object RegionScreenshotKeyPolicy {
      * Esc and Back cancel, but only on the fresh down edge (Android also delivers auto-repeat downs
      * and the matching up edge, which must not cancel twice).
      *
+     * One exception lives one level up, in `HostKeyRoutingPolicy`: the release / auto-repeat of a key
+     * whose press was already injected into a window is delivered to that owner before this table may
+     * swallow it. Dropping that tail left the guest with a stuck Ctrl/Alt after `Ctrl+Alt+Q`, because
+     * the modifiers go down before the marquee exists (`REVIEW-KEYPIPELINE.md` Should-fix 3).
+     *
      * The key combination itself is resolved by [io.github.lengsukq.opaldesk.ui.WorkstationShortcutCatalog],
      * the single source of truth for workstation shortcuts, so no chord test lives here.
      */
