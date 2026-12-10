@@ -1116,6 +1116,11 @@
     <string name="app_display_editor_orientation_follow">Follow app</string>
     <string name="app_display_editor_orientation_landscape">Landscape</string>
     <string name="app_display_editor_orientation_portrait">Portrait</string>
+    <string name="app_display_editor_mouse_scheme">Mouse semantics</string>
+    <string name="app_display_editor_mouse_scheme_real">Real mouse</string>
+    <string name="app_display_editor_mouse_scheme_scrcpy">scrcpy touch</string>
+    <string name="app_display_editor_mouse_scheme_touch">Touch only</string>
+    <string name="app_display_editor_mouse_scheme_hint">Real mouse keeps press, drag and release as mouse events (lists drag, text selects, remote desktops stop panning). scrcpy touch delivers the left button as a finger. Touch only makes every contact a finger. The global default is on the input settings page.</string>
     <string name="app_display_editor_orientation_hint">Desktop freezes the direction so a portrait-locked app cannot twist the window. Follow app lets the app rotate its own display; Landscape/Portrait pin it.</string>
     <string name="app_display_editor_lock_resolution">Lock resolution</string>
     <string name="app_display_editor_lock_resolution_hint">Pin the pixels only: with a custom resolution it pins your width × height, otherwise the profile preset. DPI is not affected.</string>

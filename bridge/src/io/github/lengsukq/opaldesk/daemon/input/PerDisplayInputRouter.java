@@ -80,53 +80,119 @@ public final class PerDisplayInputRouter {
     }
 
     /**
-     * Injects the {@code ACTION_BUTTON_PRESS} / {@code ACTION_BUTTON_RELEASE} companion of a pure
-     * {@code SOURCE_MOUSE} contact.
+     * Injects one step of a {@link MouseInjectionPlan}: a button announcement, a self-heal repair,
+     * or the real host event itself.
      *
-     * <p>{@code buttonState} and {@code actionButton} follow the platform convention: the press
-     * carries the pressed bit in both, the release carries it only in {@code actionButton}, and
-     * {@code setActionButton} goes through reflection because it is {@code @hide}.
+     * <p>{@code buttonState} and {@code actionButton} follow the platform convention decided by the
+     * plan (the press carries the pressed bit in both, the release carries it only in
+     * {@code actionButton}); {@code setActionButton} is {@code @hide} so it goes through reflection.
      */
-    private void injectSupplementalMouseButton(WindowSession ws, int masked, MotionTarget previous,
-            int normButtonState, float x, float y, long downTime, long eventTime, int source,
-            boolean allowAutoUhidFallback) {
-        int button = (masked == MotionEvent.ACTION_DOWN)
-                ? (normButtonState != 0 ? normButtonState : MouseRoutingPolicy.BUTTON_PRIMARY)
-                : ((previous != null && previous.event.getButtonState() != 0)
-                        ? previous.event.getButtonState() : MouseRoutingPolicy.BUTTON_PRIMARY);
-        int action = (masked == MotionEvent.ACTION_DOWN)
-                ? MotionEvent.ACTION_BUTTON_PRESS : MotionEvent.ACTION_BUTTON_RELEASE;
+    private void injectMouseStep(WindowSession ws, MouseInjectionPlan.Step step, int source, int toolType,
+            float x, float y, boolean allowAutoUhidFallback) {
         MotionEvent.PointerProperties prop = new MotionEvent.PointerProperties();
         prop.id = 0;
-        prop.toolType = MotionEvent.TOOL_TYPE_MOUSE;
+        prop.toolType = toolType;
         MotionEvent.PointerCoords coord = new MotionEvent.PointerCoords();
         coord.x = x;
         coord.y = y;
-        coord.pressure = (action == MotionEvent.ACTION_BUTTON_PRESS) ? 1.0f : 0.0f;
+        boolean pressed = step.action == MotionEvent.ACTION_DOWN
+                || step.action == MotionEvent.ACTION_MOVE
+                || step.action == MotionEvent.ACTION_BUTTON_PRESS;
+        coord.pressure = pressed ? 1.0f : 0.0f;
         coord.size = 0.0f;
-        int buttonState = (action == MotionEvent.ACTION_BUTTON_PRESS) ? button : 0;
+        long now = SystemClock.uptimeMillis();
         MotionEvent ev = MotionEvent.obtain(
-                (downTime > 0L) ? downTime : eventTime,
-                eventTime,
-                action,
+                Math.min(step.downTime, now),
+                now,
+                step.action,
                 1,
                 new MotionEvent.PointerProperties[]{prop},
                 new MotionEvent.PointerCoords[]{coord},
                 0,
-                buttonState,
+                step.buttonState,
                 1.0f,
                 1.0f,
                 0,
                 0,
                 source,
                 0);
-        AndroidServices.setActionButton(ev, button);
+        AndroidServices.setActionButton(ev, step.actionButton);
         try {
             dispatchToDisplay(ev, ws.displayId, ws.vdUniqueId, ws.contentWidth, ws.contentHeight,
                     allowAutoUhidFallback);
         } finally {
             ev.recycle();
         }
+    }
+
+    /**
+     * Injects a group of planned steps in order, honouring the button-announcement escape hatch.
+     *
+     * <p>Repairs and announcements never trigger the {@code /dev/uhid} fallback themselves: they are
+     * only meaningful to the platform injector, and letting them latch the global backend would move
+     * the whole input path because one supplementary event was rejected.
+     */
+    private void injectMouseSteps(WindowSession ws, java.util.List<MouseInjectionPlan.Step> steps,
+            MouseInjectionPlan plan, float x, float y) {
+        if (steps.isEmpty()) return;
+        boolean suppressButtons = DaemonInputToggles.suppressMouseButtonPress();
+        for (MouseInjectionPlan.Step step : steps) {
+            if (suppressButtons
+                    && (step.action == MotionEvent.ACTION_BUTTON_PRESS
+                            || step.action == MotionEvent.ACTION_BUTTON_RELEASE)) {
+                continue;
+            }
+            injectMouseStep(ws, step, plan.getSource(), plan.getToolType(), x, y, false);
+        }
+    }
+
+    /** Per-display mirror of what the target believes is held; guarded by its own monitor. */
+    private MouseInjectionState mouseStateFor(int displayId) {
+        synchronized (mouseStateLock) {
+            MouseInjectionState state = mouseStates.get(displayId);
+            if (state == null) {
+                state = new MouseInjectionState();
+                mouseStates.put(displayId, state);
+            }
+            return state;
+        }
+    }
+
+    /**
+     * Drops the mirror for a display whose gesture was just cancelled.
+     *
+     * <p>A cancel is delivered to the target as {@code ACTION_CANCEL}, which resets its button
+     * state, so believing a button is still held afterwards would suppress the next real
+     * {@code ACTION_DOWN}.
+     */
+    private void resetMouseStates(int displayId) {
+        synchronized (mouseStateLock) {
+            if (displayId > 0) mouseStates.remove(displayId);
+            else mouseStates.clear();
+        }
+    }
+
+    /**
+     * Emits the self-heal trail. Named exactly {@code mouse heal: reason=…} so a device-side
+     * {@code logcat | grep "mouse heal"} answers "why did clicks stop working" without a rebuild.
+     */
+    private void logMouseHeal(WindowSession ws, int action, String reason) {
+        long now = SystemClock.uptimeMillis();
+        if (lastMouseHealLogMs != 0 && now - lastMouseHealLogMs < 1000L) return;
+        lastMouseHealLogMs = now;
+        System.err.println("OPALDESK_MOUSE_HEAL wid=" + ws.windowId + " displayId=" + ws.displayId
+                + " pkg=" + ws.pkg + " action=" + action + " mouse heal: reason=" + reason);
+    }
+
+    /** Logs the effective grade of a window once per change so {@code dumpsys}/logs can be diffed. */
+    private void logMouseScheme(WindowSession ws, MouseScheme scheme) {
+        synchronized (loggedMouseSchemes) {
+            MouseScheme previous = loggedMouseSchemes.get(ws.displayId);
+            if (previous == scheme) return;
+            loggedMouseSchemes.put(ws.displayId, scheme);
+        }
+        System.out.println("OPALDESK_MOUSE_SCHEME wid=" + ws.windowId + " displayId=" + ws.displayId
+                + " pkg=" + ws.pkg + " mouseScheme=" + scheme.name());
     }
 
     private void cancelLocalMotions(int displayId) {
@@ -144,6 +210,7 @@ public final class PerDisplayInputRouter {
                     }
                 } finally { motion.event.recycle(); }
             }
+            resetMouseStates(displayId);
             if (activeMotions.isEmpty()) {
                 lastDownWinId = -1;
                 activeMouseTouchEmulation = false;
@@ -255,6 +322,10 @@ public final class PerDisplayInputRouter {
     private float lastHoverPrimeX = Float.NaN;
     private float lastHoverPrimeY = Float.NaN;
     private long lastHoverPrimeUptimeMs = 0L;
+    private final Object mouseStateLock = new Object();
+    private final Map<Integer, MouseInjectionState> mouseStates = new HashMap<>();
+    private final Map<Integer, MouseScheme> loggedMouseSchemes = new HashMap<>();
+    private long lastMouseHealLogMs = 0L;
 
     public PerDisplayInputRouter(AndroidServices services, DaemonConfig config) {
         this.services = services;
@@ -471,6 +542,10 @@ public final class PerDisplayInputRouter {
 
         boolean firstPen = toolTypes.length > 0 && (toolTypes[0] == MotionEvent.TOOL_TYPE_STYLUS
                 || toolTypes[0] == MotionEvent.TOOL_TYPE_ERASER);
+        // The mask comparison is deliberate: `SOURCE_MOUSE` (0x2002) and `SOURCE_TOUCHSCREEN`
+        // (0x1002) overlap in their low bits, so `(source & SOURCE_MOUSE) != 0` would classify a
+        // plain touchscreen as a mouse. Requiring the whole class mask keeps a pure touchscreen out
+        // while still accepting composite devices (mouse + touchpad) that set extra source bits.
         boolean isMouse = !firstPen && ((source & InputDevice.SOURCE_MOUSE) == InputDevice.SOURCE_MOUSE
                 || (toolTypes.length > 0 && toolTypes[0] == MotionEvent.TOOL_TYPE_MOUSE));
         if (MouseRoutingPolicy.shouldSuppressSideNavigationMouseTouch(
@@ -569,8 +644,26 @@ public final class PerDisplayInputRouter {
             lastDownWinId = -1;
         }
         boolean isScroll = (masked == MotionEvent.ACTION_SCROLL);
-        boolean mapMouseClickToTouch = !isScroll && MouseRoutingPolicy.shouldMapPrimaryMouseClickToTouch(
-                masked, isMouse, buttonState, activeMouseTouchEmulation);
+        long effEventTime = (eventTime > 0L) ? eventTime : SystemClock.uptimeMillis();
+        // The whole mouse semantics decision (grade, degraded-or-not, button announcements, self-heal)
+        // is a pure function of the app's grade and the host's reported button state, so it lives in
+        // MouseInjectionPlan and is asserted cell by cell in JVM tests. Here we only execute it.
+        MouseInjectionState mouseState = null;
+        MouseInjectionPlan mousePlan = null;
+        if (isMouse) {
+            mouseState = mouseStateFor(ws.displayId);
+            MouseScheme scheme = MouseSchemeStore.resolve(ws.pkg);
+            logMouseScheme(ws, scheme);
+            mousePlan = MouseInjectionPlan.plan(
+                    mouseState,
+                    scheme,
+                    masked,
+                    MouseRoutingPolicy.normalizeMouseButtonState(masked, true, buttonState),
+                    downTime,
+                    effEventTime,
+                    activeMouseTouchEmulation);
+        }
+        boolean mapMouseClickToTouch = mousePlan != null && mousePlan.isTouch();
         if (mapMouseClickToTouch) {
             if (masked == MotionEvent.ACTION_DOWN) {
                 activeMouseTouchEmulation = true;
@@ -588,18 +681,24 @@ public final class PerDisplayInputRouter {
         } else if (masked == MotionEvent.ACTION_UP || masked == MotionEvent.ACTION_CANCEL) {
             activeMouseTouchEmulation = false;
         }
-        int effSource = isScroll
-                ? InputDevice.SOURCE_MOUSE
-                : (mapMouseClickToTouch
-                        ? InputDevice.SOURCE_TOUCHSCREEN
-                        : (isMouse ? InputDevice.SOURCE_MOUSE : ((source != 0) ? source : InputDevice.SOURCE_TOUCHSCREEN)));
-        int normButtonState = (isScroll || mapMouseClickToTouch)
-                ? 0
-                : MouseRoutingPolicy.normalizeMouseButtonState(masked, isMouse, buttonState);
-        long effEventTime = (eventTime > 0L) ? eventTime : SystemClock.uptimeMillis();
-        long effDownTime = isScroll
-                ? effEventTime
-                : (downTime > 0L ? downTime : effEventTime);
+        int effSource;
+        int normButtonState;
+        long effDownTime;
+        if (mousePlan != null) {
+            effSource = mousePlan.getSource();
+            normButtonState = mousePlan.mainStep().buttonState;
+            effDownTime = mousePlan.mainStep().downTime;
+        } else {
+            effSource = isScroll
+                    ? InputDevice.SOURCE_MOUSE
+                    : ((source != 0) ? source : InputDevice.SOURCE_TOUCHSCREEN);
+            normButtonState = isScroll
+                    ? 0
+                    : MouseRoutingPolicy.normalizeMouseButtonState(masked, false, buttonState);
+            effDownTime = isScroll
+                    ? effEventTime
+                    : (downTime > 0L ? downTime : effEventTime);
+        }
         // Multi-pointer events that change the pointer set are injected synchronously: dropping one
         // of them asynchronously leaves the target permanently believing a finger is still down.
         int injectMode = MouseRoutingPolicy.shouldInjectSynchronously(masked, count)
@@ -654,10 +753,16 @@ public final class PerDisplayInputRouter {
                 && PenAxes.validHistory(penTimes, penHistory, count, effDownTime, effEventTime);
         MotionEvent.PointerCoords[] initialCoords = history
                 ? PenAxes.historyFrame(coords, props, penHistory, 0, ws.contentWidth, ws.contentHeight) : coords;
+        // The plan may have turned this host event into a different action: a second button pressed
+        // inside a gesture is only announced (BUTTON_PRESS, no second ACTION_DOWN) and a movement the
+        // host reports with no button held is delivered as the hover it is.
+        int effAction = (mousePlan != null) ? mousePlan.mainStep().action : action;
+        boolean effPassiveHover = isPassiveHover
+                || (mousePlan != null && MouseRoutingPolicy.isPassiveHoverAction(effAction & MotionEvent.ACTION_MASK));
         MotionEvent ev = MotionEvent.obtain(
                 effDownTime,
                 history ? penTimes[0] : effEventTime,
-                action,
+                effAction,
                 count,
                 props,
                 initialCoords,
@@ -676,8 +781,9 @@ public final class PerDisplayInputRouter {
             }
             ev.addBatch(effEventTime, coords, 0);
         }
-        if (actionButton != 0) {
-            AndroidServices.setActionButton(ev, actionButton);
+        int effActionButton = (mousePlan != null) ? mousePlan.mainStep().actionButton : actionButton;
+        if (effActionButton != 0) {
+            AndroidServices.setActionButton(ev, effActionButton);
         }
         try {
             boolean ok;
@@ -719,19 +825,44 @@ public final class PerDisplayInputRouter {
                     logMotionDrop(ws, masked, "display-geometry-changed");
                     return false;
                 }
-                boolean supplementButtonPress = MouseRoutingPolicy.shouldSupplementMouseButtonPress(
-                        DaemonInputToggles.supplementMouseButtonPress(), masked, isMouse, mapMouseClickToTouch);
-                if (supplementButtonPress) {
-                    injectSupplementalMouseButton(ws, masked, previous, normButtonState,
-                            coords[0].x, coords[0].y, effDownTime, effEventTime, effSource, !isPassiveHover);
+                // Repairs first, then the host event, then the button announcement that belongs
+                // after it: a BUTTON_RELEASE that closes a stale gesture has to reach the target
+                // before the new DOWN, and a BUTTON_PRESS only means something after its DOWN.
+                if (mousePlan != null) {
+                    // The continuation may already have been re-created as a real DOWN above
+                    // ("missing-down"); injecting the plan's own DOWN as well would start the same
+                    // gesture twice and reset every drag detector in the app.
+                    boolean downAlreadyRestored = MouseInjectionPlan.HEAL_DRAG_WITHOUT_DOWN.equals(mousePlan.getHealReason())
+                            && mouseState != null && mouseState.getInjectedButtons() != 0;
+                    if (!downAlreadyRestored) {
+                        injectMouseSteps(ws, mousePlan.preludeSteps(), mousePlan, coords[0].x, coords[0].y);
+                        if (mousePlan.getHealReason() != null) {
+                            logMouseHeal(ws, masked, mousePlan.getHealReason());
+                        }
+                    }
                 }
                 ok = dispatchToDisplay(ev, ws.displayId, ws.vdUniqueId, ws.contentWidth, ws.contentHeight,
-                        !isPassiveHover, injectMode);
-                if (!ok && !isPassiveHover) logMotionDrop(ws, masked, "injection-failed");
-                if (masked == MotionEvent.ACTION_UP || masked == MotionEvent.ACTION_CANCEL) {
+                        !effPassiveHover, injectMode);
+                if (!ok && !effPassiveHover) logMotionDrop(ws, masked, "injection-failed");
+                if (mousePlan != null) {
+                    if (ok) {
+                        injectMouseSteps(ws, mousePlan.postludeSteps(), mousePlan, coords[0].x, coords[0].y);
+                    }
+                    // Mirror only what really reached the target: mirroring a dropped event is how
+                    // the belief becomes wrong and clicks start disappearing.
+                    if (ok && mouseState != null) {
+                        mouseState.record(mousePlan.mainStep().action, mousePlan.mainStep().buttonState,
+                                mousePlan.mainStep().downTime);
+                    }
+                }
+                // A movement the plan delivered as a hover means the gesture was closed by a heal,
+                // so the stored contact must not stay behind as a phantom drag.
+                boolean planClosedGesture = mousePlan != null && masked == MotionEvent.ACTION_MOVE
+                        && MouseRoutingPolicy.isPassiveHoverAction(mousePlan.mainStep().action & MotionEvent.ACTION_MASK);
+                if (masked == MotionEvent.ACTION_UP || masked == MotionEvent.ACTION_CANCEL || planClosedGesture) {
                     MotionTarget removed = activeMotions.remove(ws.displayId);
                     if (removed != null) removed.event.recycle();
-                } else if (ok && (masked == MotionEvent.ACTION_DOWN || continuation)) {
+                } else if (ok && !effPassiveHover && (masked == MotionEvent.ACTION_DOWN || continuation)) {
                     MotionTarget removed = activeMotions.put(ws.displayId, new MotionTarget(ws, ev));
                     if (removed != null) removed.event.recycle();
                 }

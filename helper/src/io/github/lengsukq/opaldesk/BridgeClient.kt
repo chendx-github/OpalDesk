@@ -240,6 +240,7 @@ object BridgeClient {
                 syncAudioPrefsOnConnectSync(next, ctx)
                 syncDexImeConfigSync(next, ctx)
                 syncEvdevHotkeyWatchSync(next, ctx)
+                syncMouseSemanticsSync(next, ctx)
             }
             if (activeDexSessionTags.isNotEmpty()) {
                 transact(next, BridgeProtocol.Tx.SET_DEX_IME_SESSION_ACTIVE, oneway = false, writeArgs = { d ->
@@ -581,6 +582,18 @@ object BridgeClient {
     /** Per-app direction: IGNORE (legacy), FOLLOW_APP, LANDSCAPE or PORTRAIT. */
     fun setAppOrientationModeAsync(ctx: Context?, pkg: String, mode: Int) =
         setAppOrientationModeAsyncImpl(ctx, pkg, mode)
+
+    /** Per-app mouse semantics: REAL_MOUSE (default), SCRCPY_TOUCH or TOUCH_ONLY. */
+    fun setAppMouseSchemeAsync(ctx: Context?, pkg: String, scheme: Int) =
+        setAppMouseSchemeAsyncImpl(ctx, pkg, scheme)
+
+    /** Drops one app's mouse semantics override so it follows the global default. */
+    fun clearAppMouseSchemeAsync(ctx: Context?, pkg: String) =
+        clearAppMouseSchemeAsyncImpl(ctx, pkg)
+
+    /** Global default mouse semantics; per-app overrides still win. */
+    fun setMouseSchemeDefaultAsync(ctx: Context?, scheme: Int) =
+        setMouseSchemeDefaultAsyncImpl(ctx, scheme)
 
     /** Per-app pinned pixels and/or density; both dimensions are independent and 0 = follow. */
     fun setAppDisplayOverrideAsync(

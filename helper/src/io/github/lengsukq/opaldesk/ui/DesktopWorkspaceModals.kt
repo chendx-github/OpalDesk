@@ -386,6 +386,9 @@ fun PerAppDpiEditorModal(
                         color = OpalPalette.TextSecondary,
                     )
                 }
+                // Mouse semantics: only this per-app grade decides how an injected physical mouse
+                // contact reaches the app (see io.github.lengsukq.opaldesk.daemon.input.MouseScheme).
+                PerAppMouseSchemeEditor(pkg = pkg, isOpen = isOpen)
                 PerAppResolutionEditor(
                     override = displayOverride,
                     baseDpi = baseDpi,
@@ -425,6 +428,57 @@ fun PerAppDpiEditorModal(
 
 /** Effective VirtualDisplay spec of an open window, as reported by the daemon's scene JSON. */
 data class AppliedWindowSpec(val width: Int, val height: Int, val dpi: Int)
+
+/**
+ * Mouse semantics block of [PerAppDpiEditorModal].
+ *
+ * <p>Reads and writes the preference directly instead of threading callbacks through the editor's
+ * host: the choice is one per app, it is persisted by `DisplayAndInputPrefs`, and it is pushed to
+ * the daemon immediately, so there is nothing to stage until "Done".
+ */
+@Composable
+private fun PerAppMouseSchemeEditor(pkg: String, isOpen: Boolean) {
+    val ctx = LocalContext.current
+    val schemes by io.github.lengsukq.opaldesk.prefs.DisplayAndInputPrefs.appMouseSchemesFlow.collectAsState()
+    val defaultScheme by io.github.lengsukq.opaldesk.prefs.DisplayAndInputPrefs.mouseSchemeDefaultFlow.collectAsState()
+    val selected = schemes[pkg] ?: defaultScheme
+    val options = listOf(
+        stringResource(R.string.app_display_editor_mouse_scheme_real),
+        stringResource(R.string.app_display_editor_mouse_scheme_scrcpy),
+        stringResource(R.string.app_display_editor_mouse_scheme_touch),
+    )
+    val codes = listOf(
+        BridgeProtocol.MouseScheme.REAL_MOUSE,
+        BridgeProtocol.MouseScheme.SCRCPY_TOUCH,
+        BridgeProtocol.MouseScheme.TOUCH_ONLY,
+    )
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        OpalText(
+            text = stringResource(R.string.app_display_editor_mouse_scheme),
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+        )
+        OpalSegmentedRow(
+            options = options,
+            selectedIndex = codes.indexOf(BridgeProtocol.MouseScheme.normalize(selected)).coerceAtLeast(0),
+            onSelect = select@{ idx ->
+                if (!isOpen) return@select
+                if (codes[idx] == defaultScheme) {
+                    BridgeClient.clearAppMouseSchemeAsync(ctx, pkg)
+                } else {
+                    BridgeClient.setAppMouseSchemeAsync(ctx, pkg, codes[idx])
+                }
+            },
+            disabledIndices = if (isOpen) emptySet() else codes.indices.toSet(),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        OpalText(
+            text = stringResource(R.string.app_display_editor_mouse_scheme_hint),
+            fontSize = 11.sp,
+            color = OpalPalette.TextSecondary,
+        )
+    }
+}
 
 /**
  * 分辨率 block of [PerAppDpiEditorModal]: `跟随窗口` or a user-typed `宽 × 高`.
