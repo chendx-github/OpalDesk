@@ -99,6 +99,29 @@ internal object ProfileConfigCodec {
         return parsed
     }
 
+    /**
+     * Reads the daemon's unified per-App window snapshots out of
+     * [io.github.lengsukq.opaldesk.protocol.BridgeProtocol.Tx.GET_ADVANCED_CONFIG_STATE]: the record key
+     * (pkg, or pkg@userId for an app clone) mapped to the time that record was last written.
+     *
+     * <p>The daemon keeps one record per App with every window parameter, whether or not the user ever
+     * pressed "save layout", so this map is the client-side proof that the parameters are being persisted
+     * continuously. A payload without the key (an older daemon) simply yields an empty map.
+     */
+    fun parseDaemonWindowSnapshots(advancedStateJson: String?): Map<String, Long> {
+        if (advancedStateJson.isNullOrBlank()) return emptyMap()
+        val root = MiniJson.parseObject(advancedStateJson) ?: return emptyMap()
+        val arr = root.arr("windowSnapshots") ?: return emptyMap()
+        val out = LinkedHashMap<String, Long>()
+        for (raw in arr) {
+            val o = raw as? Map<*, *> ?: continue
+            val key = o.str("key", "").trim()
+            if (key.isEmpty()) continue
+            out[key] = o.long("updatedAtMs", 0L)
+        }
+        return out
+    }
+
     fun toJson(state: ProfileStoreState): String = buildString(1024) {
         append("{\"version\":3")
         append(",\"activeProfileId\":").append(state.activeSlotId.coerceIn(0, ProfileConfigStore.SLOT_COUNT - 1))

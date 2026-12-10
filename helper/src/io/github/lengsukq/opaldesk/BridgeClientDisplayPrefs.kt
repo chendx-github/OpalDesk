@@ -550,6 +550,13 @@ internal fun BridgeClient.pullDaemonWindowBoundsSyncImpl() {
         it.readString().orEmpty()
     }
     ProfileConfigStore.mergeDaemonBoundsIntoWorking(json)
+    // Observability: the daemon dumps the unified snapshot of every App it has ever opened, so one log
+    // line per pull answers "is it really saving my window parameters?" on a device without a shell.
+    val snapshots = io.github.lengsukq.opaldesk.prefs.ProfileConfigCodec.parseDaemonWindowSnapshots(json)
+    OpalLogStore.i(
+        "Snapshot",
+        "OPALDESK_WINDOW_SNAPSHOT_PULL apps=${snapshots.size} newestWrite=${snapshots.values.maxOrNull() ?: 0L}",
+    )
 }
 
 internal fun BridgeClient.pullDaemonWindowBoundsAsyncImpl(onDone: (() -> Unit)?) {
