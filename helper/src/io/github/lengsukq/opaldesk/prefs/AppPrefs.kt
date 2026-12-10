@@ -91,6 +91,14 @@ object AppPrefs {
         hydrateFlows(ctx)
         return desktopKeepAliveEnabledFlow.value
     }
+    /** "Suspend windows while the desktop is hidden" (default off = keep every hosted App running). */
+    val suspendWhenHiddenFlow: StateFlow<Boolean> = DisplayAndInputPrefs.suspendWhenHiddenFlow
+    fun setSuspendWhenHidden(ctx: Context?, enabled: Boolean) =
+        DisplayAndInputPrefs.setSuspendWhenHidden(ctx, enabled)
+    fun isSuspendWindowsWhenHiddenEnabled(ctx: Context?): Boolean {
+        hydrateFlows(ctx)
+        return suspendWhenHiddenFlow.value
+    }
     val customResolutionPresetsFlow: StateFlow<List<CustomResolutionSpec>> = DisplayAndInputPrefs.customResolutionPresetsFlow
     val usbTetherCastEnabledFlow: StateFlow<Boolean> = CastAndCompanionPrefs.usbTetherCastEnabledFlow
     val dexImeDisplayModeFlow: StateFlow<Int> = DisplayAndInputPrefs.dexImeDisplayModeFlow

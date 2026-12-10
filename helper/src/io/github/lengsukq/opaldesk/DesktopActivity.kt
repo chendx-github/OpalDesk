@@ -294,6 +294,9 @@ class DesktopActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        // Host visibility, not a window action: the daemon parks the displays this desktop stops drawing so
+        // a reconcile tick never reads "nobody is looking" as "the user left the window".
+        BridgeClient.setHostForegroundAsync(this, "local_desktop", true)
         if (!BridgeClient.remoteStatusFlow.value.connected) {
             BridgeClient.setLocalDesktopMousePinAsync(true)
             BridgeClient.setDexImeSessionActive("local_desktop", true)
@@ -344,6 +347,9 @@ class DesktopActivity : ComponentActivity() {
         BridgeClient.releaseLocalInputAsync()
         BridgeClient.setLocalDesktopMousePinAsync(false)
         BridgeClient.setDexImeSessionActive("local_desktop", false)
+        // The desktop is no longer drawing: report it before the TextureViews die so the daemon never has a
+        // tick that sees an unattended display and mistakes it for an abandoned window.
+        BridgeClient.setHostForegroundAsync(this, "local_desktop", false)
         super.onStop()
     }
 
