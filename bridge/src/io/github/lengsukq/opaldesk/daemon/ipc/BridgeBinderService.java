@@ -104,7 +104,7 @@ public final class BridgeBinderService extends Binder {
             System.err.println("OPALDESK_BINDER_REJECTED uid=" + callerUid + " code=" + code);
             throw new SecurityException("Untrusted OpalDesk caller uid=" + callerUid);
         }
-        if (code >= 10 && code <= 99) {
+        if (code >= 10 && code <= BridgeProtocol.TX_INJECT_NATIVE_WINDOW_MOTION) {
             if (data == null) return false;
             data.enforceInterface(BridgeProtocol.BINDER_DESC);
         }
@@ -142,6 +142,7 @@ public final class BridgeBinderService extends Binder {
                     reply.writeInt(config.getDefaultWindowPreset());
                     reply.writeInt(config.isFollowAppOrientation() ? 1 : 0);
                     reply.writeInt(config.isMouseTouchCompatibility() ? 1 : 0);
+                    reply.writeInt(inputRouter.supportsNativeWindowMotion() ? 1 : 0);
                 }
                 return true;
             }
@@ -443,6 +444,45 @@ public final class BridgeBinderService extends Binder {
                 float y = data.readFloat();
                 boolean ok = inputRouter.injectAutomationTap(compositor.getWindowSnapshot(windowId),
                         displayId, taskId, uniqueId, width, height, x, y);
+                if (reply != null) reply.writeInt(ok ? 1 : 0);
+                return true;
+            }
+            case BridgeProtocol.TX_INJECT_NATIVE_WINDOW_MOTION: {
+                int winId = data.readInt();
+                int displayId = data.readInt(), taskId = data.readInt();
+                String uniqueId = data.readString();
+                int width = data.readInt(), height = data.readInt();
+                int viewWidth = data.readInt(), viewHeight = data.readInt(), cropTop = data.readInt();
+                WindowSession ws = compositor.getWindowSnapshot(winId);
+                boolean ok = false;
+                // Binder calls are already UID/interface checked above.
+                // Reject oversized parcels and stale/replaced window targets before decoding.
+                if (ws != null && ws.isLive() && displayId > 0 && ws.displayId == displayId
+                        && ws.taskId == taskId && java.util.Objects.equals(ws.vdUniqueId, uniqueId)
+                        && ws.contentWidth == width && ws.contentHeight == height
+                        && viewWidth > 1 && viewHeight > 1 && viewWidth <= 32768 && viewHeight <= 32768
+                        && data.dataAvail() > 0 && data.dataAvail() <= 262144) {
+                    android.view.MotionEvent event = null;
+                    try {
+                        event = android.view.MotionEvent.CREATOR.createFromParcel(data);
+                        if (data.dataAvail() == 0 && inputRouter.isValidNativeWindowMotion(event)) {
+                            if (event.getActionMasked() == android.view.MotionEvent.ACTION_DOWN && !ws.focused) {
+                                inputRouter.releaseAllHeldKeys();
+                                compositor.performWindowAction(winId, BridgeProtocol.WIN_ACTION_FOCUS, null);
+                                ws = compositor.getWindowSnapshot(winId);
+                            }
+                            if (ws != null && ws.displayId == displayId && ws.taskId == taskId
+                                    && java.util.Objects.equals(ws.vdUniqueId, uniqueId)
+                                    && ws.contentWidth == width && ws.contentHeight == height) {
+                                ok = inputRouter.injectNativeWindowMotion(ws, event, viewWidth, viewHeight, cropTop);
+                            }
+                        }
+                    } catch (RuntimeException malformed) {
+                        // Never reinterpret an invalid raw event as a different click.
+                    } finally {
+                        if (event != null) event.recycle();
+                    }
+                }
                 if (reply != null) reply.writeInt(ok ? 1 : 0);
                 return true;
             }

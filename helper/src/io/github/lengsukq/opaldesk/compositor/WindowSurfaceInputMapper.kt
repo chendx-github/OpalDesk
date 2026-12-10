@@ -10,6 +10,7 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import io.github.lengsukq.opaldesk.BridgeClient
+import io.github.lengsukq.opaldesk.injectNativeWindowMotionOneway
 import io.github.lengsukq.opaldesk.input.InputBindingRule
 import io.github.lengsukq.opaldesk.input.LocalInputBindingExecutor
 import io.github.lengsukq.opaldesk.input.extractMouseButtonCode
@@ -26,6 +27,7 @@ import io.github.lengsukq.opaldesk.protocol.CompositorWindow
  * ancestor `pointerInput` modifiers exist. Forwarding hover here keeps the VirtualDisplay
  * cursor and stylus hover state synchronized before press transitions.
  */
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 internal fun Modifier.windowSurfaceHoverAndScrollInput(
     windowId: Int,
     getCurrentWindow: () -> CompositorWindow,
@@ -45,6 +47,28 @@ internal fun Modifier.windowSurfaceHoverAndScrollInput(
                         !it.pressed && !it.previousPressed
                 }
             } ?: continue
+            // Compose pointerInput may consume generic events before the AndroidView
+            // listener sees them. Use its original MotionEvent when available.
+            val original = ev.motionEvent
+            if (original != null && original.pointerCount == 1 &&
+                isNativeGeneric(original.actionMasked) && nativeMotionEligible(original)) {
+                val win = getCurrentWindow()
+                val localX = change.position.x
+                val localY = (if (win.isFullscreen) 0 else getCurrentHeaderPx()) + change.position.y
+                val occluded = original.actionMasked != MotionEvent.ACTION_HOVER_EXIT &&
+                    visualGeometry.isWindowPointOccluded(win, localX, localY, BridgeClient.sceneFlow.value.visibleWindows)
+                if (!occluded && win.isLive && win.displayId > 0 && size.width > 1 && size.height > 1) {
+                    if (hoverInputState.claimRawGeneric(original.actionMasked, original.eventTime, original.deviceId)) {
+                        val local = MotionEvent.obtain(original)
+                        try {
+                            local.offsetLocation(change.position.x - local.x, change.position.y - local.y)
+                            BridgeClient.injectNativeWindowMotionOneway(win, local, size.width, size.height, getCurrentCropTopPx())
+                        } finally { local.recycle() }
+                    }
+                    if (ev.type == PointerEventType.Scroll) change.consume()
+                    continue
+                }
+            }
             if (ev.type == PointerEventType.Scroll) {
                 val delta = change.scrollDelta
                 val vScroll = -delta.y
@@ -169,6 +193,27 @@ internal fun isMouseMotionEvent(ev: MotionEvent): Boolean =
 private fun nativePenRoutingEnabled(): Boolean =
     io.github.lengsukq.opaldesk.input.BetaPeripheralLockClient.state.value.enabled
 
+private fun isNativeGeneric(action: Int): Boolean =
+    action == MotionEvent.ACTION_SCROLL || action == MotionEvent.ACTION_HOVER_ENTER ||
+        action == MotionEvent.ACTION_HOVER_MOVE || action == MotionEvent.ACTION_HOVER_EXIT
+
+private fun nativeMotionEligible(ev: MotionEvent): Boolean {
+    val status = BridgeClient.statusFlow.value
+    if (!status.connected || !status.nativeMotionPassthrough || status.restartRequired ||
+        status.inputBackendMode == BridgeProtocol.InputBackend.UHID ||
+        status.injectStatus == BridgeProtocol.InputBackend.STATUS_UHID ||
+        io.github.lengsukq.opaldesk.external.AirMouseDispatchScope.active ||
+        ev.pointerCount !in 1..32 || ev.historySize > 256 ||
+        ev.source and InputDevice.SOURCE_CLASS_POINTER == 0) return false
+    if (isMouseMotionEvent(ev)) {
+        // Local generated trackpad events have deviceId=0 and do not contain native button edges.
+        // AOSP injected remote events normally have VIRTUAL_KEYBOARD_ID (-1).
+        return !status.mouseTouchCompatibility && ev.deviceId != 0
+    }
+    if (WindowStylusInputPolicy.isStylusToolType(ev.getToolType(0))) return nativePenRoutingEnabled()
+    return ev.isFromSource(InputDevice.SOURCE_TOUCHSCREEN)
+}
+
 internal fun applyTopCropTransform(view: FixedBufferTextureView, cropTopDisplayPx: Int, contentH: Int) {
     val viewH = view.height
     if (cropTopDisplayPx <= 0 || contentH <= 2 || viewH <= 0 || cropTopDisplayPx >= contentH - 2) {
@@ -253,8 +298,14 @@ internal fun handleGenericMotionForWindow(
                 }
             }
         }
-        // Consume mouse button generic events locally without injecting invalid ACTION_BUTTON_PRESS/RELEASE
-        // into IInputManager (actual click press/release is delivered cleanly via onTouchListener ACTION_DOWN/UP).
+        if (hoverInputState.hasNativeContact(ev.downTime) && win.isLive && win.displayId > 0 &&
+            ev.actionButton != 0 && viewW > 1 && viewH > 1) {
+            val bound = ev.actionButton != MotionEvent.BUTTON_PRIMARY &&
+                findMatchingMouseBinding(BridgeClient.inputBindingsFlow.value, ev.actionButton, ev.metaState) != null
+            if (!bound) BridgeClient.injectNativeWindowMotionOneway(win, ev, viewW, viewH, cropTopDisplayPx)
+            return true
+        }
+        // Reconstructed compatibility path owns its own supplementary edges.
         return isMouseMotionEvent(ev)
     }
     if (masked == MotionEvent.ACTION_HOVER_ENTER ||
@@ -263,7 +314,8 @@ internal fun handleGenericMotionForWindow(
     ) {
         val tool0 = if (ev.pointerCount > 0) ev.getToolType(0) else MotionEvent.TOOL_TYPE_UNKNOWN
         val isStylusOrEraser = WindowStylusInputPolicy.isStylusToolType(tool0)
-        if (!hoverInputState.tryClaimHover(isStylusOrEraser, masked, ev.eventTime, nativePenRoutingEnabled())) {
+        if (!nativeMotionEligible(ev) &&
+            !hoverInputState.tryClaimHover(isStylusOrEraser, masked, ev.eventTime, nativePenRoutingEnabled())) {
             return true
         }
         return forwardMotionEventToWindow(
@@ -359,6 +411,24 @@ internal fun forwardMotionEventToWindow(
     if (!win.isLive || win.displayId <= 0) {
         if (!win.focused && masked == MotionEvent.ACTION_DOWN) {
             onFocusRequested()
+        }
+        return true
+    }
+
+    // Retain the actual MotionEvent rather than flattening its pointer/axis/history data.
+    // The compatibility path is still selected for synthetic trackpads, older daemons,
+    // explicit touch compatibility and an already-active UHID backend.
+    val raw = if (isNativeGeneric(masked)) nativeMotionEligible(ev)
+        else hoverInputState?.selectNativeContact(masked, ev.downTime, nativeMotionEligible(ev)) ?: false
+    if (raw && viewW > 1 && viewH > 1) {
+        if (!isNativeGeneric(masked) || hoverInputState == null ||
+            hoverInputState.claimRawGeneric(masked, ev.eventTime, ev.deviceId)) {
+            if (masked == MotionEvent.ACTION_DOWN) {
+                if (!isMouseMotionEvent(ev) && !WindowStylusInputPolicy.isStylusToolType(ev.getToolType(0))) {
+                    flushStylusHoverExitIfActive(win, hoverInputState, ev.eventTime)
+                } else hoverInputState?.activeStylusHover?.set(null)
+            }
+            BridgeClient.injectNativeWindowMotionOneway(win, ev, viewW, viewH, cropTopDisplayPx)
         }
         return true
     }

@@ -210,6 +210,44 @@ internal fun BridgeClient.performWindowActionSync(windowId: Int, action: Int): B
     ) { it.readInt() != 0 } ?: false
 }
 
+/** Transport the actual Android event, including historical samples and arbitrary axes.
+ * The event supplied by View/Compose is borrowed; only the owned copy crosses the executor. */
+internal fun BridgeClient.injectNativeWindowMotionOneway(
+    window: io.github.lengsukq.opaldesk.protocol.CompositorWindow,
+    event: MotionEvent,
+    viewWidth: Int,
+    viewHeight: Int,
+    cropTop: Int,
+) {
+    val expectedBinder = currentBinderFast() ?: return
+    val copy = MotionEvent.obtain(event)
+    try {
+        if (airMouseQueueUsed) airMouseWindowQueue.breakBatch()
+        inputExec.execute {
+            try {
+                val svc = expectedBinder.takeIf { isCurrentBinderFast(it) } ?: return@execute
+                transact(svc, BridgeProtocol.Tx.INJECT_NATIVE_WINDOW_MOTION, oneway = true,
+                    writeArgs = { d ->
+                        d.writeInt(window.windowId)
+                        d.writeInt(window.displayId)
+                        d.writeInt(window.taskId)
+                        d.writeString(window.displayUniqueId)
+                        d.writeInt(window.contentWidth)
+                        d.writeInt(window.contentHeight)
+                        d.writeInt(viewWidth)
+                        d.writeInt(viewHeight)
+                        d.writeInt(cropTop)
+                        copy.writeToParcel(d, 0)
+                    }, readReply = { Unit })
+            } finally {
+                copy.recycle()
+            }
+        }
+    } catch (e: RuntimeException) {
+        copy.recycle()
+    }
+}
+
 internal fun BridgeClient.injectWindowMotionOnewayImpl(
     windowId: Int,
     action: Int,

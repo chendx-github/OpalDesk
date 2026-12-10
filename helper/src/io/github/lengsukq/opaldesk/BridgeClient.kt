@@ -438,6 +438,7 @@ object BridgeClient {
                 defaultWindowPreset = if (reply.dataAvail() >= 4) reply.readInt().coerceIn(0, 2) else BridgeProtocol.WindowPreset.PORTRAIT,
                 followAppOrientation = if (reply.dataAvail() >= 4) reply.readInt() != 0 else true,
                 mouseTouchCompatibility = if (reply.dataAvail() >= 4) reply.readInt() != 0 else false,
+                nativeMotionPassthrough = if (reply.dataAvail() >= 4) reply.readInt() != 0 else false,
             )
         }?.let { st ->
             st.copy(versionState = io.github.lengsukq.opaldesk.protocol.DaemonVersionPolicy.evaluate(

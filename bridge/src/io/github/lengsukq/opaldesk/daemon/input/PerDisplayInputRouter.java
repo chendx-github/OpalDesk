@@ -118,15 +118,21 @@ public final class PerDisplayInputRouter {
         final MotionEvent event;
         final int width, height;
         final int nativeButton;
+        final boolean raw, uhid;
         MotionTarget(WindowSession ws, MotionEvent event) {
             this(ws, event, 0);
         }
         MotionTarget(WindowSession ws, MotionEvent event, int nativeButton) {
+            this(ws, event, nativeButton, false, false);
+        }
+        MotionTarget(WindowSession ws, MotionEvent event, int nativeButton, boolean raw, boolean uhid) {
             this.target = new KeyTarget(ws);
             this.event = MotionEvent.obtain(event);
             this.width = ws.contentWidth;
             this.height = ws.contentHeight;
             this.nativeButton = nativeButton;
+            this.raw = raw;
+            this.uhid = uhid;
         }
     }
 
@@ -160,7 +166,9 @@ public final class PerDisplayInputRouter {
                     WindowSession ws = motion.target.window;
                     if (motion.target.matches(ws)) {
                         motion.event.setAction(MotionEvent.ACTION_CANCEL);
-                        dispatchToDisplay(motion.event, ws.displayId, ws.vdUniqueId, ws.contentWidth, ws.contentHeight);
+                        if (motion.raw) dispatcher.dispatchPinned(motion.event, motion.target.display,
+                                motion.target.unique, motion.width, motion.height, motion.uhid);
+                        else dispatchToDisplay(motion.event, ws.displayId, ws.vdUniqueId, ws.contentWidth, ws.contentHeight);
                     }
                 } finally { motion.event.recycle(); }
             }
@@ -287,9 +295,10 @@ public final class PerDisplayInputRouter {
             public boolean injectViaSystem(Object ev, int displayId) throws Exception {
                 if (services == null || !(ev instanceof InputEvent)) return false;
                 InputEvent ie = (InputEvent) ev;
-                if (services.setDisplayIdMethod != null) {
-                    services.setDisplayIdMethod.invoke(ie, displayId);
-                }
+                // Never let a display-targeted injection silently land on the
+                // source/default display if this ROM hides setDisplayId.
+                if (services.setDisplayIdMethod == null) return false;
+                services.setDisplayIdMethod.invoke(ie, displayId);
                 return services.invokeSystemInjectInputEvent(ie, 0);
             }
 
@@ -705,7 +714,7 @@ public final class PerDisplayInputRouter {
                 boolean continuation = masked == MotionEvent.ACTION_MOVE || masked == MotionEvent.ACTION_POINTER_DOWN ||
                         masked == MotionEvent.ACTION_POINTER_UP || masked == MotionEvent.ACTION_UP || masked == MotionEvent.ACTION_CANCEL;
                 // Do not forward an orphaned drag after route/focus teardown.
-                if (continuation && previous == null) {
+                if (continuation && (previous == null || previous.raw)) {
                     logMotionDrop(ws, masked, "no-active-down");
                     return false;
                 }
@@ -875,7 +884,132 @@ public final class PerDisplayInputRouter {
         return down || up;
     }
 
-    /** Returns {@code true} when input routing is currently using Linux {@code /dev/uhid}. */
+    public boolean supportsNativeWindowMotion() {
+        return services != null && services.setDisplayIdMethod != null && services.hasSystemInputInjector();
+    }
+
+    /** Validate the borrowed native event without reconstructing or normalizing it. */
+    public boolean isValidNativeWindowMotion(MotionEvent event) {
+        if (event == null || event.getPointerCount() < 1 || event.getPointerCount() > 32
+                || event.getHistorySize() > 256 || event.getDownTime() > event.getEventTime()
+                || (event.getSource() & InputDevice.SOURCE_CLASS_MASK) != InputDevice.SOURCE_CLASS_POINTER) return false;
+        int action = event.getActionMasked();
+        if (!NativeMotionPolicy.isSupportedAction(action)) return false;
+        if ((action == MotionEvent.ACTION_POINTER_DOWN || action == MotionEvent.ACTION_POINTER_UP)
+                && event.getActionIndex() >= event.getPointerCount()) return false;
+        if (NativeMotionPolicy.isButtonEdge(action) && Integer.bitCount(event.getActionButton()) != 1) return false;
+        if ((action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_UP) && event.getPointerCount() != 1) return false;
+        if ((action == MotionEvent.ACTION_POINTER_DOWN || action == MotionEvent.ACTION_POINTER_UP)
+                && event.getPointerCount() < 2) return false;
+        int ids = 0;
+        for (int i = 0; i < event.getPointerCount(); i++) {
+            int id = event.getPointerId(i);
+            if (id < 0 || id >= 32 || (ids & (1 << id)) != 0) return false;
+            ids |= 1 << id;
+            if (!Float.isFinite(event.getX(i)) || !Float.isFinite(event.getY(i))
+                    || !Float.isFinite(event.getPressure(i))) return false;
+            for (int h = 0; h < event.getHistorySize(); h++) {
+                if (!Float.isFinite(event.getHistoricalX(i, h)) || !Float.isFinite(event.getHistoricalY(i, h))
+                        || !Float.isFinite(event.getHistoricalPressure(i, h))) return false;
+            }
+        }
+        return true;
+    }
+
+    /** True pass-through of the Android framework event across the compositor boundary.
+     * Preserve the actual edges, history, axes, source and flags. Never synthesize a second click. */
+    public boolean injectNativeWindowMotion(WindowSession ws, MotionEvent event, int viewW, int viewH, int cropTop) {
+        if (ws == null || !ws.isLive() || viewW <= 1 || viewH <= 1 || !isValidNativeWindowMotion(event)) return false;
+        final int action = event.getActionMasked();
+        final boolean mouse = event.isFromSource(InputDevice.SOURCE_MOUSE);
+        final boolean down = action == MotionEvent.ACTION_DOWN;
+        final boolean terminal = NativeMotionPolicy.isTerminal(action);
+        final boolean edge = NativeMotionPolicy.isButtonEdge(action);
+        final boolean passive = NativeMotionPolicy.isIndependentGeneric(action);
+        final int display = ws.displayId, width = ws.contentWidth, height = ws.contentHeight;
+        final String unique = ws.vdUniqueId;
+        if (width <= 1 || height <= 1) return false;
+        int crop = io.github.lengsukq.opaldesk.input.RectInputMatrix.validTopCrop(cropTop, height);
+        android.graphics.Matrix matrix = new android.graphics.Matrix();
+        matrix.setScale((float) width / viewW, (float) (height - crop) / viewH);
+        matrix.postTranslate(0f, crop);
+        event.transform(matrix);
+        // Do not clamp continuing contacts: the native app must see a drag outside its bounds.
+        boolean accepted;
+        boolean tap = false;
+        long tapDown = 0L;
+        boolean touch = !mouse;
+        synchronized (motionLock) {
+            MotionTarget previous = activeMotions.get(display);
+            if (down) {
+                cancelLocalMotions(display);
+                previous = null;
+                ws.lastActiveAtMs = System.currentTimeMillis();
+                notifyDexInteraction(display, touch);
+                if (!localImeActive) services.focusDisplayIfNeeded(display);
+                lastDownWinId = ws.windowId;
+                lastDownX = event.getX();
+                lastDownY = event.getY();
+                lastDownUptimeMs = SystemClock.uptimeMillis();
+                lastDownIsTouch = touch;
+                tapMovedTooFar = false;
+            } else if (!passive) {
+                if (previous == null || !previous.raw || !previous.target.matches(ws)
+                        || previous.event.getDownTime() != event.getDownTime()
+                        || previous.event.getDeviceId() != event.getDeviceId()
+                        || previous.width != width || previous.height != height) {
+                    logMotionDrop(ws, action, "raw-target-or-contact-changed");
+                    return false;
+                }
+            }
+            if (edge && previous != null && previous.uhid) return true;
+            if (passive && dispatcher.isUsingUhid()) return true;
+            boolean acceptedViaUhid = previous != null && previous.uhid;
+            if (down) {
+                int route = dispatcher.dispatchWithBackend(event, display, unique, width, height, true);
+                accepted = route != io.github.lengsukq.opaldesk.daemon.ipc.BridgeProtocol.INJECT_STATUS_BLOCKED;
+                acceptedViaUhid = route == io.github.lengsukq.opaldesk.daemon.ipc.BridgeProtocol.INJECT_STATUS_UHID;
+            } else if (passive) {
+                accepted = dispatcher.dispatchPinned(event, display, unique, width, height, false);
+            } else {
+                accepted = dispatcher.dispatchPinned(event, display, unique, width, height, previous.uhid);
+            }
+            if (!passive && !edge) {
+                if (action == MotionEvent.ACTION_POINTER_DOWN || event.getPointerCount() > 1) tapMovedTooFar = true;
+                if (action == MotionEvent.ACTION_MOVE && lastDownWinId == ws.windowId) {
+                    float dx = event.getX() - lastDownX, dy = event.getY() - lastDownY;
+                    if (dx * dx + dy * dy > TAP_SLOP_PX * TAP_SLOP_PX) tapMovedTooFar = true;
+                }
+                if (terminal) {
+                    if (!accepted && previous != null) cancelLocalMotions(display);
+                    MotionTarget removed = activeMotions.remove(display);
+                    if (removed != null) removed.event.recycle();
+                    tap = accepted && action == MotionEvent.ACTION_UP && lastDownWinId == ws.windowId
+                            && !tapMovedTooFar && !localImeActive;
+                    tapDown = lastDownUptimeMs;
+                    lastDownWinId = -1;
+                } else if (accepted) {
+                    MotionTarget removed = activeMotions.put(display, new MotionTarget(ws, event, 0, true, acceptedViaUhid));
+                    if (removed != null) removed.event.recycle();
+                } else if (!down && previous != null) {
+                    cancelLocalMotions(display);
+                }
+            }
+            if (down && logInitialInputRoute(ws, mouse ? "mouse" : "touch", "native-parcel", accepted, lastMouseRouteLogMs)) {
+                sampledWindowMouseDownTime = event.getDownTime();
+                sampledWindowMouseDisplay = display;
+            }
+            if ((down || terminal || edge) && sampledWindowMouseDownTime == event.getDownTime()
+                    && sampledWindowMouseDisplay == display) {
+                System.out.println("OPALDESK_NATIVE_MOTION_EDGE wid=" + ws.windowId + " displayId=" + display
+                        + " action=" + action + " downTime=" + event.getDownTime() + " accepted=" + accepted);
+                if (terminal) sampledWindowMouseDownTime = -1L;
+            }
+        }
+        if (tap && tapUpListener != null) tapUpListener.onWindowTapUp(ws.windowId, display, tapDown, touch);
+        return accepted;
+    }
+
     public boolean isUsingUhid() {
         return dispatcher.isUsingUhid();
     }

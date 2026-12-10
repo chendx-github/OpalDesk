@@ -102,6 +102,7 @@ object BridgeProtocol {
         const val SET_BETA_PERIPHERAL_LOCK = 93
         const val GET_BETA_PERIPHERAL_STATE = 94
         const val GET_GAMESTREAM_STATE = 85
+        const val INJECT_NATIVE_WINDOW_MOTION = 102
         const val GAMESTREAM_COMMAND = 86
         const val OFFICIAL_PLUGIN_STATE = 87
         const val OFFICIAL_PLUGIN_INSTALL = 88

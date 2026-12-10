@@ -120,6 +120,7 @@ public final class BridgeProtocol {
     public static final int TX_OFFICIAL_PLUGIN_SETTINGS = 91;
     public static final int TX_OFFICIAL_PLUGIN_SETTING_CHANGE = 92;
     public static final int TX_OFFICIAL_PLUGIN_EXPORT_IPV6 = 95;
+    public static final int TX_INJECT_NATIVE_WINDOW_MOTION = 102;
     public static final int TX_LAUNCH_EXTERNAL_DESKTOP = 45;
     public static final int TX_SET_DEX_IME_CONFIG = 46;
     public static final int TX_SET_DEX_IME_SESSION_ACTIVE = 47;
