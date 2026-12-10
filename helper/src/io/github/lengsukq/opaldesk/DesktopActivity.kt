@@ -35,11 +35,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.Lifecycle
+import kotlinx.coroutines.launch
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import io.github.lengsukq.opaldesk.compositor.OpalCompositorWorkspace
 import io.github.lengsukq.opaldesk.diagnostics.OpalLogStore
-import io.github.lengsukq.opaldesk.external.ExternalDesktopMode
 import io.github.lengsukq.opaldesk.external.ExternalTrackpadBridge
 import io.github.lengsukq.opaldesk.wallpaper.WallpaperPickerHandler
 import io.github.lengsukq.opaldesk.prefs.OpalLocalePolicy
@@ -81,7 +83,7 @@ class DesktopActivity : ComponentActivity() {
             appliedAppHostOrientation = null
             return
         }
-        if (BridgeClient.remoteStatusFlow.value.connected || ExternalTrackpadBridge.sessionFlow.value.mode != ExternalDesktopMode.NONE) return
+        if (!ownsDesktopSession || !DesktopSessionCoordinator.canEnterLocal()) return
         // An explicit host orientation change during playback takes precedence.
         if (appliedAppHostOrientation != null && requestedOrientation != appliedAppHostOrientation) return
         if (savedAppHostOrientation == null) savedAppHostOrientation = requestedOrientation
@@ -94,6 +96,8 @@ class DesktopActivity : ComponentActivity() {
     }
 
     private var mouseRoot: HardwareMouseDetectingFrameLayout? = null
+    private var desktopComposeView: ComposeView? = null
+    private var ownsDesktopSession = false
     private var imeVisible by mutableStateOf(false)
     private var localOverlayNeedsFocus by mutableStateOf(false)
     private var activeImeController: io.github.lengsukq.opaldesk.ui.NativeImeHostController? = null
@@ -119,11 +123,30 @@ class DesktopActivity : ComponentActivity() {
             finish()
             return
         }
-        if (BridgeClient.remoteStatusFlow.value.connected) {
+        if (BridgeClient.currentBinderFast() == null || DesktopSessionCoordinator.phase.value == DesktopSessionPhase.STOPPING) {
+            lifecycleScope.launch {
+                if (!DesktopSessionCoordinator.awaitBinderAndDrain(this@DesktopActivity)) {
+                    if (!isFinishing && !isDestroyed) finish()
+                    return@launch
+                }
+                if (isFinishing || isDestroyed) return@launch
+                initializeDesktop()
+                if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) resumeDesktop()
+            }
+        } else initializeDesktop()
+    }
+
+    private fun initializeDesktop() {
+        if (DesktopSessionCoordinator.resumeLocalFallback(this)) {
+            finish()
+            return
+        }
+        if (!DesktopSessionCoordinator.claimLocal(this)) {
             Toast.makeText(this, getString(R.string.toast_cast_locks_local_desktop), Toast.LENGTH_SHORT).show()
             finish()
             return
         }
+        ownsDesktopSession = true
         applyOrientationPreference(intent)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -145,6 +168,7 @@ class DesktopActivity : ComponentActivity() {
         )
 
         val composeView = ComposeView(this)
+        desktopComposeView = composeView
         val pointer = ExternalPointerDispatcher(
             resources.displayMetrics.widthPixels, resources.displayMetrics.heightPixels,
             targetViewProvider = { composeView },
@@ -155,7 +179,7 @@ class DesktopActivity : ComponentActivity() {
         ).apply {
             addView(composeView, android.widget.FrameLayout.LayoutParams(-1, -1))
             bindPrecisionPointer(pointer, { composeView }) {
-                !BridgeClient.remoteStatusFlow.value.connected && ExternalTrackpadBridge.sessionFlow.value.mode == ExternalDesktopMode.NONE
+                DesktopSessionCoordinator.canEnterLocal()
             }
         }
         mouseRoot = root
@@ -217,9 +241,9 @@ class DesktopActivity : ComponentActivity() {
                     applyPreferredDisplayRefreshRate(status.targetFps)
                 }
 
-                // Never allow Local DeX to stay active concurrently with an outgoing remote cast
-                LaunchedEffect(remote.connected) {
-                    if (remote.connected) {
+                // Revoke the local workspace when another session takes ownership.
+                LaunchedEffect(remote, externalSession) {
+                    if (!DesktopSessionCoordinator.canEnterLocal(remote)) {
                         finish()
                     }
                 }
@@ -230,8 +254,7 @@ class DesktopActivity : ComponentActivity() {
                     lastHandledImeSeq = req.seq
                     if (req.show) {
                         val activeLocally = lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) &&
-                            !BridgeClient.remoteStatusFlow.value.connected &&
-                            ExternalTrackpadBridge.sessionFlow.value.mode == ExternalDesktopMode.NONE
+                            DesktopSessionCoordinator.canEnterLocal()
                         val focused = BridgeClient.sceneFlow.value.focusedWindow
                         if (activeLocally &&
                             focused != null && !focused.isMinimized &&
@@ -275,6 +298,7 @@ class DesktopActivity : ComponentActivity() {
                         modifier = Modifier.align(Alignment.BottomStart),
                     )
                     OpalCompositorWorkspace(
+                        renderGrant = DesktopSessionCoordinator.renderGrant(this@DesktopActivity),
                         isExternalMonitor = false,
                         virtualCursorPx = pointer.cursorPosState.value.takeIf { pointer.showVirtualCursorState.value },
                         imeActive = imeVisible,
@@ -318,6 +342,11 @@ class DesktopActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (!ownsDesktopSession) return
+        if (!DesktopSessionCoordinator.canEnterLocal()) {
+            finish()
+            return
+        }
         applyOrientationPreference(intent)
     }
 
@@ -332,7 +361,7 @@ class DesktopActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        if (!BridgeClient.remoteStatusFlow.value.connected) {
+        if (ownsDesktopSession && DesktopSessionCoordinator.canEnterLocal()) {
             BridgeClient.setLocalDesktopMousePinAsync(true)
             BridgeClient.setDexImeSessionActive("local_desktop", true)
         }
@@ -340,8 +369,13 @@ class DesktopActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (BridgeClient.remoteStatusFlow.value.connected) {
-            Toast.makeText(this, "投屏进行中，已锁定本机桌面", Toast.LENGTH_SHORT).show()
+        resumeDesktop()
+    }
+
+    private fun resumeDesktop() {
+        if (!ownsDesktopSession) return
+        if (!DesktopSessionCoordinator.canEnterLocal()) {
+            Toast.makeText(this, R.string.toast_cast_locks_local_desktop, Toast.LENGTH_SHORT).show()
             BridgeClient.setLocalDesktopMousePinAsync(false)
             BridgeClient.setDexImeSessionActive("local_desktop", false)
             finish()
@@ -359,7 +393,7 @@ class DesktopActivity : ComponentActivity() {
             BridgeClient.refreshDexImeState()
             BridgeClient.fetchInputBindingsAsync()
             val r = BridgeClient.refreshRemoteStatus()
-            if (r.connected) {
+            if (!DesktopSessionCoordinator.canEnterLocal(r)) {
                 runOnUiThread {
                     BridgeClient.setLocalDesktopMousePinAsync(false)
                     BridgeClient.setDexImeSessionActive("local_desktop", false)
@@ -370,30 +404,48 @@ class DesktopActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        if (!ownsDesktopSession) {
+            super.onPause()
+            return
+        }
         mouseRoot?.releasePrecisionPointer()
         // Release Display 0 mouse/keyboard pinning as soon as another system window (e.g. OEM
         // sidebar floating window) takes focus over DesktopActivity, so Display 0 retains its hardware keyboard.
-        BridgeClient.setLocalDesktopMousePinAsync(false)
+        if (DesktopSessionCoordinator.ownsCurrentDaemon(this)) BridgeClient.setLocalDesktopMousePinAsync(false)
         super.onPause()
     }
 
     override fun onStop() {
+        if (!ownsDesktopSession) {
+            super.onStop()
+            return
+        }
         WorkstationKeyDispatcher.clearKeyOwners()
-        BridgeClient.releaseLocalInputAsync()
-        BridgeClient.setLocalDesktopMousePinAsync(false)
-        BridgeClient.setDexImeSessionActive("local_desktop", false)
+        if (DesktopSessionCoordinator.ownsCurrentDaemon(this)) {
+            BridgeClient.releaseLocalInputAsync()
+            BridgeClient.setLocalDesktopMousePinAsync(false)
+            BridgeClient.setDexImeSessionActive("local_desktop", false)
+        }
         super.onStop()
     }
 
     override fun onDestroy() {
+        if (!ownsDesktopSession) {
+            super.onDestroy()
+            return
+        }
+        desktopComposeView?.disposeComposition()
+        desktopComposeView = null
         mouseRoot?.releasePrecisionPointer()
         mouseRoot = null
-        BridgeClient.setLocalDesktopMousePinAsync(false)
-        BridgeClient.setDexImeSessionActive("local_desktop", false)
-        if (BridgeClient.statusFlow.value.hostScreenOff) {
-            BridgeClient.setHostScreenPowerAsync(true)
+        if (DesktopSessionCoordinator.ownsCurrentDaemon(this)) {
+            BridgeClient.setLocalDesktopMousePinAsync(false)
+            BridgeClient.setDexImeSessionActive("local_desktop", false)
+            if (BridgeClient.statusFlow.value.hostScreenOff) BridgeClient.setHostScreenPowerAsync(true)
         }
         super.onDestroy()
+        DesktopSessionCoordinator.release(this)
+        ownsDesktopSession = false
     }
 
     override fun onTrimMemory(level: Int) {
@@ -403,7 +455,8 @@ class DesktopActivity : ComponentActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (!hasFocus) {
+        if (!ownsDesktopSession) return
+        if (!hasFocus && DesktopSessionCoordinator.ownsCurrentDaemon(this)) {
             WorkstationKeyDispatcher.clearKeyOwners()
             // A focused app on an isolated display can take WM focus while this
             // desktop still receives touch. Do not cancel its in-flight gesture.
@@ -413,6 +466,7 @@ class DesktopActivity : ComponentActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (!ownsDesktopSession || !DesktopSessionCoordinator.canEnterLocal()) return super.dispatchKeyEvent(event)
         if (BridgeClient.tryWakeHostScreenFromKeyEvent(event)) return true
         if (WorkstationKeyDispatcher.consumeDuplicateMouseBackKey(event)) return true
         if (WorkstationKeyDispatcher.handleGlobalShortcut(event)) return true

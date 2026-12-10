@@ -20,6 +20,9 @@ internal class ExternalAutoLaunchTracker {
     private var lastProjectedDisplayId: Int = -1
     private var userDismissedDisplayId: Int = -1
     private var launchGeneration: Long = 1L
+    private var ready = false
+    private var failureDisplayId = -1
+    private var failureCount = 0
 
     @Synchronized
     fun currentLaunchToken(): Long = launchGeneration
@@ -32,6 +35,7 @@ internal class ExternalAutoLaunchTracker {
         if (!autoExternalEnabled || primaryDisplayId <= 0) return false
         if (primaryDisplayId == userDismissedDisplayId) return false
         if (primaryDisplayId == lastProjectedDisplayId) return false
+        if (primaryDisplayId == failureDisplayId && failureCount >= 3) return false
         return true
     }
 
@@ -46,10 +50,14 @@ internal class ExternalAutoLaunchTracker {
     ): Long {
         if (displayId <= 0) return -1L
         if (!userInitiated && (displayId == userDismissedDisplayId || displayId == lastProjectedDisplayId)) return -1L
+        if (!userInitiated && displayId == failureDisplayId && failureCount >= 3) return -1L
         if (userInitiated) {
             userDismissedDisplayId = -1
+            failureDisplayId = -1
+            failureCount = 0
         }
         lastProjectedDisplayId = displayId
+        ready = false
         launchGeneration += 1L
         return launchGeneration
     }
@@ -66,6 +74,39 @@ internal class ExternalAutoLaunchTracker {
             displayId != userDismissedDisplayId
 
     @Synchronized
+    fun markReady(displayId: Int, token: Long): Boolean {
+        if (!isLaunchTokenActive(displayId, token)) return false
+        ready = true
+        failureDisplayId = -1
+        failureCount = 0
+        return true
+    }
+
+    @Synchronized
+    fun beginFallback(displayId: Int, token: Long): Long {
+        if (!isLaunchTokenActive(displayId, token)) return -1L
+        ready = false
+        return ++launchGeneration
+    }
+
+    @Synchronized
+    fun isPending(displayId: Int, token: Long): Boolean = isLaunchTokenActive(displayId, token) && !ready
+
+    @Synchronized
+    fun failLaunch(displayId: Int, token: Long): Boolean {
+        if (!isLaunchTokenActive(displayId, token) || ready) return false
+        lastProjectedDisplayId = -1
+        ready = false
+        launchGeneration++
+        if (failureDisplayId != displayId) {
+            failureDisplayId = displayId
+            failureCount = 0
+        }
+        failureCount++
+        return true
+    }
+
+    @Synchronized
     fun markUserDismissed(displayId: Int) {
         launchGeneration += 1L
         val effectiveId = if (displayId > 0) displayId else lastProjectedDisplayId
@@ -80,9 +121,14 @@ internal class ExternalAutoLaunchTracker {
         if (displayId == lastProjectedDisplayId) {
             lastProjectedDisplayId = -1
             launchGeneration += 1L
+            ready = false
         }
         if (displayId == userDismissedDisplayId) {
             userDismissedDisplayId = -1
+        }
+        if (displayId == failureDisplayId) {
+            failureDisplayId = -1
+            failureCount = 0
         }
     }
 
@@ -102,7 +148,10 @@ internal class ExternalAutoLaunchTracker {
     fun reset() {
         lastProjectedDisplayId = -1
         userDismissedDisplayId = -1
-        launchGeneration = 1L
+        launchGeneration++
+        ready = false
+        failureDisplayId = -1
+        failureCount = 0
     }
 }
 

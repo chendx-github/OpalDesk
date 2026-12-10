@@ -359,8 +359,8 @@ public final class AndroidServices {
     public boolean launchExternalDesktopHost(int displayId, boolean includeExternalExtras, boolean isWireless) {
         return activityLauncher.launchExternalDesktopHost(displayId, includeExternalExtras, isWireless);
     }
-    public boolean launchExternalDesktopOnDisplay(int displayId, boolean isWireless) {
-        return activityLauncher.launchExternalDesktopOnDisplay(displayId, isWireless);
+    public boolean launchExternalDesktopOnDisplay(int displayId, boolean isWireless, long reservation, long launchToken) {
+        return activityLauncher.launchExternalDesktopOnDisplay(displayId, isWireless, reservation, launchToken);
     }
     public List<ActivityManager.RunningAppProcessInfo> getRunningAppProcesses() {
         return activityLauncher.getRunningAppProcesses();

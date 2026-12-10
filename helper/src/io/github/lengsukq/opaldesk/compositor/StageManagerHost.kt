@@ -46,7 +46,7 @@ internal fun StageManagerHost(
     modifier: Modifier = Modifier,
 ) {
     val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
+    val scope = rememberDesktopCommandScope()
     val language by AppPrefs.languagePrefFlow.collectAsState()
     val zh = io.github.lengsukq.opaldesk.settings.isDexSettingsZh(language)
     fun label(zhText: String, en: String) = if (zh) zhText else en

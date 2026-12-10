@@ -42,7 +42,7 @@ import java.util.Locale
  */
 @Composable
 internal fun rememberWorkspaceSystemTrayInfo(ctx: Context): SystemTrayInfo {
-    val scope = rememberCoroutineScope()
+    val scope = rememberDesktopCommandScope()
     var trayInfo by remember { mutableStateOf(SystemTrayInfo()) }
     val appearance by TopBarAppearanceStore.observe(ctx).collectAsState()
     val currentAppearance by rememberUpdatedState(appearance)

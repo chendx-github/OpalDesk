@@ -22,12 +22,15 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import io.github.lengsukq.opaldesk.BridgeClient
+import io.github.lengsukq.opaldesk.DesktopRenderGrant
+import io.github.lengsukq.opaldesk.DesktopSessionCoordinator
 import io.github.lengsukq.opaldesk.diagnostics.OpalLogStore
 import io.github.lengsukq.opaldesk.prefs.ProfileConfigStore
 import io.github.lengsukq.opaldesk.protocol.CompositorGeometry
@@ -39,6 +42,20 @@ import kotlinx.coroutines.withContext
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.roundToInt
+
+internal val LocalDesktopRenderGrant = staticCompositionLocalOf<DesktopRenderGrant?> { null }
+
+@androidx.compose.runtime.Composable
+internal fun rememberDesktopCommandScope(): kotlinx.coroutines.CoroutineScope {
+    val grant = LocalDesktopRenderGrant.current ?: DesktopSessionCoordinator.commandGrant()
+    return androidx.compose.runtime.rememberCoroutineScope { DesktopSessionCoordinator.commandContext(grant) }
+}
+
+internal fun drainWindowSurfaceOperations(onDrained: () -> Unit) =
+    WindowSurfaceCoordinator.drain(onDrained)
+
+internal fun completeWindowSurfaceRelease(grant: DesktopRenderGrant) =
+    WindowSurfaceCoordinator.completeRelease(grant)
 
 /**
  * Hardware-accelerated `TextureView` (`GL_TEXTURE_EXTERNAL_OES`) client surface host for a single
@@ -61,6 +78,7 @@ fun WindowSurfaceHost(
     topCropPreviewDp: Int? = null,
 ) {
     val hostCtx = LocalContext.current
+    val renderGrant = LocalDesktopRenderGrant.current
     val visualGeometry = LocalWindowVisualGeometry.current
     val profileState by ProfileConfigStore.stateFlow.collectAsState()
     val cropDp = topCropPreviewDp ?: profileState.workingConfig.appTopCropDps[window.pkg] ?: 0
@@ -153,9 +171,9 @@ fun WindowSurfaceHost(
             ),
     ) {
         if (!window.isHibernated && !occludedByFullscreen) {
-            val holderState = remember(window.windowId) { SurfaceBindHolder(window.windowId) }
+            val holderState = remember(window.windowId, renderGrant) { SurfaceBindHolder(window.windowId, renderGrant) }
 
-            DisposableEffect(window.windowId) {
+            DisposableEffect(window.windowId, holderState) {
                 onDispose {
                     flushStylusHoverExitIfActive(currentWin, hoverInputState)
                     surfaceContainer?.let { container ->
@@ -633,18 +651,38 @@ private object WindowSurfaceCoordinator {
     }
     // Confined strictly to bindExec so Surface creation, Parcel marshaling, and release() never race.
     private val boundSurfaceByHolder = HashMap<Long, Surface>()
+    private data class DeferredRelease(val grant: DesktopRenderGrant, val surface: Surface?,
+                                       val texture: SurfaceTexture?, var destroyed: Boolean)
+    private val deferred = mutableListOf<DeferredRelease>()
+
+    fun completeRelease(grant: DesktopRenderGrant) {
+        bindExec.execute {
+            val done = deferred.filter { it.grant === grant }
+            deferred.removeAll(done.toSet())
+            done.forEach {
+                runCatching { it.surface?.release() }
+                if (it.destroyed) runCatching { it.texture?.release() }
+            }
+        }
+    }
 
     fun allocateHolderToken(): Long = nextHolderToken.getAndIncrement()
 
+    fun drain(onDrained: () -> Unit) {
+        bindExec.execute { onDrained() }
+    }
+
     fun attachAsync(
+        grant: DesktopRenderGrant?,
         windowId: Int,
         holderToken: Long,
         st: SurfaceTexture,
         fps: Float,
     ) {
+        if (grant == null || !DesktopSessionCoordinator.isCurrent(grant)) return
         val opGen = gate.onAttachRequested(windowId, holderToken)
         bindExec.execute {
-            if (!gate.isAttachStillValid(windowId, holderToken, opGen)) {
+            if (!DesktopSessionCoordinator.isCurrent(grant) || !gate.isAttachStillValid(windowId, holderToken, opGen)) {
                 return@execute
             }
             val surf = try {
@@ -657,7 +695,7 @@ private object WindowSurfaceCoordinator {
                 prev?.release()
             } catch (_: Throwable) {
             }
-            if (!gate.isAttachStillValid(windowId, holderToken, opGen)) {
+            if (!DesktopSessionCoordinator.isCurrent(grant) || !gate.isAttachStillValid(windowId, holderToken, opGen)) {
                 boundSurfaceByHolder.remove(holderToken, surf)
                 try {
                     surf.release()
@@ -666,19 +704,22 @@ private object WindowSurfaceCoordinator {
                 return@execute
             }
             // Use daemon committed geometry, not a stale client-side snapshot.
-            BridgeClient.attachWindowSurface(windowId, surf, 0, 0, 0, fps)
+            BridgeClient.attachWindowSurface(grant, windowId, surf, 0, 0, 0, fps)
         }
     }
 
-    fun releaseDestroyedTexture(windowId: Int, holderToken: Long, st: SurfaceTexture) {
+    fun releaseDestroyedTexture(grant: DesktopRenderGrant?, windowId: Int, holderToken: Long, st: SurfaceTexture) {
         val shouldDetachFirst = gate.onTextureDestroyed(windowId, holderToken)
         bindExec.execute {
             // Detach VirtualDisplay producer BEFORE releasing Surface & SurfaceTexture consumer
             // so high-FPS MediaCodec/GLES producers never hit an abandoned BufferQueue.
-            if (shouldDetachFirst) {
-                BridgeClient.detachWindowSurface(windowId, releaseDisplay = false)
-            }
             val prev = boundSurfaceByHolder.remove(holderToken)
+            if (shouldDetachFirst && grant != null &&
+                !BridgeClient.detachWindowSurface(grant, windowId, releaseDisplay = false) &&
+                DesktopSessionCoordinator.hasGrant(grant)) {
+                deferred.add(DeferredRelease(grant, prev, st, true))
+                return@execute
+            }
             try {
                 prev?.release()
             } catch (_: Throwable) {
@@ -690,13 +731,27 @@ private object WindowSurfaceCoordinator {
         }
     }
 
-    fun disposeHolder(windowId: Int, holderToken: Long, notifyDaemon: Boolean) {
+    fun releaseObsoleteTexture(st: SurfaceTexture) {
+        bindExec.execute {
+            val retained = deferred.firstOrNull { it.texture === st }
+            if (retained != null) {
+                retained.destroyed = true
+                return@execute
+            }
+            try { st.release() } catch (_: Throwable) {}
+        }
+    }
+
+    fun disposeHolder(grant: DesktopRenderGrant?, windowId: Int, holderToken: Long, notifyDaemon: Boolean, texture: SurfaceTexture?) {
         val shouldDetach = gate.onHolderDisposed(windowId, holderToken) && notifyDaemon
         bindExec.execute {
-            if (shouldDetach) {
-                BridgeClient.detachWindowSurface(windowId, releaseDisplay = false)
-            }
             val prev = boundSurfaceByHolder.remove(holderToken)
+            if (shouldDetach && grant != null &&
+                !BridgeClient.detachWindowSurface(grant, windowId, releaseDisplay = false) &&
+                DesktopSessionCoordinator.hasGrant(grant)) {
+                deferred.add(DeferredRelease(grant, prev, texture, false))
+                return@execute
+            }
             try {
                 prev?.release()
             } catch (_: Throwable) {
@@ -705,7 +760,7 @@ private object WindowSurfaceCoordinator {
     }
 }
 
-private class SurfaceBindHolder(private val windowId: Int) {
+private class SurfaceBindHolder(private val windowId: Int, private val grant: DesktopRenderGrant?) {
     private val holderToken = WindowSurfaceCoordinator.allocateHolderToken()
 
     @Volatile
@@ -713,7 +768,7 @@ private class SurfaceBindHolder(private val windowId: Int) {
 
     fun attachAsync(st: SurfaceTexture, fps: Float) {
         surfaceTexture = st
-        WindowSurfaceCoordinator.attachAsync(windowId, holderToken, st, fps)
+        WindowSurfaceCoordinator.attachAsync(grant, windowId, holderToken, st, fps)
     }
 
     fun isCurrentTexture(st: SurfaceTexture): Boolean = surfaceTexture === st
@@ -726,14 +781,17 @@ private class SurfaceBindHolder(private val windowId: Int) {
     }
 
     fun onTextureDestroyed(st: SurfaceTexture) {
-        if (surfaceTexture === st) {
-            surfaceTexture = null
+        if (surfaceTexture !== st) {
+            WindowSurfaceCoordinator.releaseObsoleteTexture(st)
+            return
         }
-        WindowSurfaceCoordinator.releaseDestroyedTexture(windowId, holderToken, st)
+        surfaceTexture = null
+        WindowSurfaceCoordinator.releaseDestroyedTexture(grant, windowId, holderToken, st)
     }
 
     fun releaseAll(notifyDaemon: Boolean) {
+        val previous = surfaceTexture
         surfaceTexture = null
-        WindowSurfaceCoordinator.disposeHolder(windowId, holderToken, notifyDaemon)
+        WindowSurfaceCoordinator.disposeHolder(grant, windowId, holderToken, notifyDaemon, previous)
     }
 }

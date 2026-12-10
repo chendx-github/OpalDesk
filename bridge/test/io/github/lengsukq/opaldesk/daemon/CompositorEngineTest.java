@@ -37,6 +37,14 @@ public class CompositorEngineTest {
         int resizeCount = 0;
         int detachSurfaceCount = 0;
         int releaseDisplayCount = 0;
+        boolean failDetach;
+
+        @Override
+        public boolean detachVirtualDisplaySurface(Object handle) {
+            if (failDetach) return false;
+            setVirtualDisplaySurface(handle, null);
+            return true;
+        }
 
         @Override
         public CreatedDisplay createVirtualDisplay(
@@ -314,6 +322,30 @@ public class CompositorEngineTest {
 
         @Override
         public void releaseSurfaceHandle(Object surface) { releasedSurfaceCount++; }
+    }
+
+    @Test
+    public void testFailedSurfaceDetachRetainsHandleUntilSuccessfulRetry() throws Exception {
+        DaemonConfig cfg = new DaemonConfig(new File(tmpDir.getRoot(), "detach.conf"));
+        cfg.updateRuntimeConfig(BridgeProtocol.INPUT_BACKEND_AUTO, 4, 1920, 1200, 240);
+        RecordingDriver driver = new RecordingDriver();
+        FakeRuntime runtime = new FakeRuntime();
+        CompositorEngine engine = new CompositorEngine(cfg, new VirtualDisplayPool(driver, 4, false), runtime, null);
+        int wid = engine.openOrFocusWindow("org.mozilla.firefox", "", 0, 0, 0, 0);
+        assertTrue(engine.attachWindowSurface(wid, new Object(), 0, 0, 0, 60f) > 0);
+        int released = runtime.releasedSurfaceCount;
+        driver.failDetach = true;
+        assertFalse(engine.detachWindowSurface(wid, false));
+        try {
+            engine.detachAllClientSurfaces();
+            throw new AssertionError("Unconfirmed detach must fail cleanup");
+        } catch (IllegalStateException expected) {
+            assertEquals(released, runtime.releasedSurfaceCount);
+        }
+        driver.failDetach = false;
+        engine.detachAllClientSurfaces();
+        assertEquals(released + 1, runtime.releasedSurfaceCount);
+        assertNotNull(engine.getWindowSnapshot(wid));
     }
 
     @Test

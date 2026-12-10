@@ -64,7 +64,7 @@ internal fun WorkspaceContextMenusHost(
 ) {
     val ctx = LocalContext.current
     val density = LocalDensity.current
-    val scope = rememberCoroutineScope()
+    val scope = rememberDesktopCommandScope()
 
     // Built-in Desktop "使用指南" Icon Right-Click / Long-Press Context Menu
     RetiringMenuAnchor(ui.guideIconMenuPos) { pos, visible, opacity ->

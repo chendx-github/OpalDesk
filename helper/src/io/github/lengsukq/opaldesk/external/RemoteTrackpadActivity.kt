@@ -24,7 +24,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.core.view.WindowCompat
 import io.github.lengsukq.opaldesk.BridgeClient
-import io.github.lengsukq.opaldesk.DesktopActivity
 import io.github.lengsukq.opaldesk.MainActivity
 import io.github.lengsukq.opaldesk.R
 import io.github.lengsukq.opaldesk.prefs.AppPrefs
@@ -150,7 +149,7 @@ class RemoteTrackpadActivity : ComponentActivity() {
                         externalDisplayId = extSession.displayId,
                         sessionReady = directSink != null,
                         badgePrefix = if (extSession.isWirelessDisplay) "无线电视" else "外接扩展屏",
-                        allowSwitchToLocalDesktop = true,
+                        allowSwitchToLocalDesktop = false,
                         exitButtonLabel = "退出投射",
                         showOverscanControl = true,
                         isWirelessDisplay = extSession.isWirelessDisplay,
@@ -163,11 +162,7 @@ class RemoteTrackpadActivity : ComponentActivity() {
                         onCommitTextToFocusedWindow = ::commitTextToFocusedWindow,
                         onSwitchToLocalDesktop = {
                             ExternalTrackpadBridge.getDirectSink()?.closeExternalDesktop()
-                            startActivity(
-                                Intent(this, DesktopActivity::class.java).apply {
-                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                                },
-                            )
+                            openConsole()
                             finish()
                         },
                         onOpenConsole = ::openConsole,

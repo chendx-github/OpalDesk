@@ -37,6 +37,7 @@ import io.github.lengsukq.opaldesk.protocol.RemoteStreamStatus
 @Composable
 internal fun HostSessionHero(
     stage: HostSessionStage, status: DaemonStatus, remote: RemoteStreamStatus,
+    localEntryAllowed: Boolean,
     extDisplay: BridgeService.ExternalDisplayInfo?, wireless: Boolean, displaySummary: String,
     windowCount: Int, nav: ConsoleNavigationController?, onActivation: () -> Unit,
     onEnter: () -> Unit, onRemoteTrackpad: () -> Unit, onPhysicalTrackpad: () -> Unit,
@@ -136,36 +137,48 @@ internal fun HostSessionHero(
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(24.dp)) {
                     HostSessionCopy(title, summary, Modifier.weight(1f), tone, working)
-                    HostSessionLauncher(primaryLabel, glyph, launch)
+                    if (stage != HostSessionStage.READY || localEntryAllowed) {
+                        HostSessionLauncher(primaryLabel, glyph, launch)
+                    }
                 }
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     HostSessionCopy(title, summary, tone = tone, active = working)
-                    HostSessionLauncher(primaryLabel, glyph, launch, Modifier.fillMaxWidth())
+                    if (stage != HostSessionStage.READY || localEntryAllowed) {
+                        HostSessionLauncher(primaryLabel, glyph, launch, Modifier.fillMaxWidth())
+                    }
                 }
             }
         }
         if (casting || external) {
             Spacer(Modifier.height(8.dp))
             val powerIsPrimary = stage == HostSessionStage.REMOTE_APP && (nav == null || status.hostScreenOff)
-            val alternateLabel = stringResource(if (casting) R.string.dash_hero_disconnect_cast else R.string.dash_hero_enter_local)
-            val alternate = if (casting) onDisconnect else onEnter
-            if (powerIsPrimary) {
-                HostSessionAction(alternateLabel, alternate, Modifier.fillMaxWidth(), destructive = casting)
+            if (external) {
+                HostSessionAction(powerLabel, power, Modifier.fillMaxWidth())
+            } else if (powerIsPrimary) {
+                HostSessionAction(stringResource(R.string.dash_hero_disconnect_cast), onDisconnect, Modifier.fillMaxWidth(), destructive = true)
             } else {
                 HostQuickActionPair(Modifier.fillMaxWidth(),
                     first = { HostSessionAction(powerLabel, power, it) },
-                    second = { HostSessionAction(alternateLabel, alternate, it, destructive = casting) },
+                    second = { HostSessionAction(stringResource(R.string.dash_hero_disconnect_cast), onDisconnect, it, destructive = true) },
                 )
             }
-            if (casting || wireless) {
+            if (casting || external) {
                 Spacer(Modifier.height(10.dp))
-                OpalText(stringResource(if (casting) R.string.dash_hero_cast_lock_hint else R.string.dash_hero_wireless_dim_hint),
+                OpalText(stringResource(R.string.dash_hero_cast_lock_hint),
                     color = OpalPalette.TextSecondary, fontSize = 12.sp)
+                if (external && wireless) {
+                    OpalText(stringResource(R.string.dash_hero_wireless_dim_hint),
+                        color = OpalPalette.TextSecondary, fontSize = 12.sp)
+                }
             }
         }
         if (local) {
-            if (stage == HostSessionStage.REACTIVATE) {
+            if (!localEntryAllowed) {
+                Spacer(Modifier.height(8.dp))
+                OpalText(stringResource(R.string.toast_desktop_session_busy), color = OpalPalette.TextSecondary, fontSize = 12.sp)
+            }
+            if (stage == HostSessionStage.REACTIVATE && localEntryAllowed) {
                 Spacer(Modifier.height(8.dp))
                 HostSessionAction(stringResource(R.string.dash_hero_enter_dex), onEnter, Modifier.fillMaxWidth())
             }

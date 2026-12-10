@@ -40,6 +40,20 @@ public final class AndroidDisplayDriver
                 String name, int width, int height, int dpi, int flags, float refreshRate, Surface surface);
     }
 
+    @Override
+    public boolean detachVirtualDisplaySurface(Object handle) {
+        if (!(handle instanceof VirtualDisplay)) return false;
+        VirtualDisplay vd = (VirtualDisplay) handle;
+        try {
+            if (vd.getDisplay() == null || !vd.getDisplay().isValid()) return true;
+            vd.setSurface(null);
+            return vd.getSurface() == null;
+        } catch (RuntimeException failure) {
+            System.err.println("OPALDESK_VD_DETACH_FAILED " + failure.getMessage());
+            return false;
+        }
+    }
+
     private final AndroidServices services;
     private final TaskApiAdapter taskApi;
     private final VirtualDisplayStatusBarInset statusBarInset;

@@ -34,6 +34,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.lengsukq.opaldesk.BridgeClient
 import io.github.lengsukq.opaldesk.BridgeService
+import io.github.lengsukq.opaldesk.DesktopSessionCoordinator
+import io.github.lengsukq.opaldesk.DesktopSessionPolicy
 import io.github.lengsukq.opaldesk.R
 import io.github.lengsukq.opaldesk.cast.OpalPeerCastMutex
 import io.github.lengsukq.opaldesk.cast.OpalPeerDiscovery
@@ -79,6 +81,11 @@ fun ConsoleDashboardTab(
 ) {
     val ctx = LocalContext.current
     val extSession by ExternalTrackpadBridge.sessionFlow.collectAsState()
+    val heldSession by DesktopSessionCoordinator.leaseMode.collectAsState()
+    val sessionPhase by DesktopSessionCoordinator.phase.collectAsState()
+    val localEntryAllowed = sessionPhase != io.github.lengsukq.opaldesk.DesktopSessionPhase.STOPPING &&
+        sessionPhase != io.github.lengsukq.opaldesk.DesktopSessionPhase.RECOVERING &&
+        DesktopSessionPolicy.canEnterLocal(DesktopSessionCoordinator.resolve(remote, extSession, heldSession))
     val peerRole by OpalPeerCastMutex.roleFlow.collectAsState()
     val discoveredPeers by OpalPeerDiscovery.discoveredPeersFlow.collectAsState()
     val trustedPeers by BridgeClient.trustedPeersFlow.collectAsState()
@@ -145,6 +152,7 @@ fun ConsoleDashboardTab(
             physicalExtActive, status.restartRequired)
         HostSessionHero(
             stage = stage, status = status, remote = remote, extDisplay = extDisplay,
+            localEntryAllowed = localEntryAllowed,
             wireless = extSession.isWirelessDisplay, displaySummary = activeExtSummary,
             windowCount = scene.windows.size, nav = navController, onActivation = onOpenActivation,
             onEnter = onEnterLocalDesktop, onRemoteTrackpad = onOpenRemoteTrackpad,

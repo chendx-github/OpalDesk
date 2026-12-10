@@ -43,6 +43,11 @@ public final class VirtualDisplayPool {
 
         void setVirtualDisplaySurface(Object handle, Object surface);
 
+        default boolean detachVirtualDisplaySurface(Object handle) {
+            setVirtualDisplaySurface(handle, null);
+            return true;
+        }
+
         default void setSurfaceFrameRate(Object surface, float fps) {}
 
         void releaseVirtualDisplay(Object handle, int displayId);
@@ -366,15 +371,15 @@ public final class VirtualDisplayPool {
         }
     }
 
-    public void detachSurfaceOnly(int windowId) {
+    public boolean detachSurfaceOnly(int windowId) {
         Lease lease;
         synchronized (this) {
             lease = activeLeases.get(windowId);
         }
-        if (lease == null) return;
+        if (lease == null) return true;
         synchronized (lease) {
-            if (lease.released) return;
-            driver.setVirtualDisplaySurface(lease.handle, null);
+            if (lease.released) return true;
+            return driver.detachVirtualDisplaySurface(lease.handle);
         }
     }
 

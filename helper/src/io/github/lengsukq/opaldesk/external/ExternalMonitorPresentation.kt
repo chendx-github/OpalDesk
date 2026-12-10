@@ -49,6 +49,7 @@ import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import io.github.lengsukq.opaldesk.BridgeClient
+import io.github.lengsukq.opaldesk.DesktopSessionCoordinator
 import io.github.lengsukq.opaldesk.compositor.OpalCompositorWorkspace
 import io.github.lengsukq.opaldesk.prefs.AppPrefs
 import io.github.lengsukq.opaldesk.ui.NativeImeBridgeHost
@@ -73,7 +74,7 @@ import io.github.lengsukq.opaldesk.ui.rememberNativeImeHostController
  * - Display 0 Precision Trackpad synthetic cursor/touch/scroll injection via [ExternalPointerDispatcher]
  */
 class ExternalMonitorPresentation(
-    hostActivity: ComponentActivity,
+    private val hostActivity: ComponentActivity,
     private val targetDisplay: Display,
     private val displayLabelOverride: String? = null,
     private val primaryWidthPx: Int = 0,
@@ -284,6 +285,7 @@ class ExternalMonitorPresentation(
                                 modifier = Modifier.align(Alignment.BottomStart),
                             )
                             OpalCompositorWorkspace(
+                                renderGrant = DesktopSessionCoordinator.renderGrant(hostActivity),
                                 isExternalMonitor = true,
                                 externalNavigationController = navigationController,
                                 externalMonitorSummary = monitorSummary,

@@ -7,6 +7,9 @@ import android.view.Display
 import android.view.KeyEvent
 import android.view.KeyCharacterMap
 import io.github.lengsukq.opaldesk.BridgeClient
+import io.github.lengsukq.opaldesk.DesktopRenderGrant
+import io.github.lengsukq.opaldesk.DesktopSessionCoordinator
+import io.github.lengsukq.opaldesk.writeDesktopGrant
 import io.github.lengsukq.opaldesk.compositor.LiveWindowPreviewRegistry
 import io.github.lengsukq.opaldesk.compositor.WorkspaceUiState
 import io.github.lengsukq.opaldesk.compositor.WorkspaceWindowActions
@@ -26,10 +29,18 @@ internal data class McpGrants(val windows: Boolean = false, val capture: Boolean
 
 /** Main-thread registry; ambiguous workspace ownership fails closed. No polling or render hooks. */
 internal object McpWorkspaceRegistry {
-    private val owners = LinkedHashMap<WorkspaceUiState, Context>()
-    fun attach(ui: WorkspaceUiState, context: Context) { owners[ui] = context.applicationContext }
+    private data class Entry(val context: Context, val grant: DesktopRenderGrant?)
+    private val owners = LinkedHashMap<WorkspaceUiState, Entry>()
+    fun attach(ui: WorkspaceUiState, context: Context, grant: DesktopRenderGrant?) {
+        owners[ui] = Entry(context.applicationContext, grant)
+    }
     fun detach(ui: WorkspaceUiState) { owners.remove(ui) }
-    fun single(): Pair<WorkspaceUiState, Context>? = owners.entries.singleOrNull()?.let { it.key to it.value }
+    fun currentGrant(): DesktopRenderGrant? = owners.entries.singleOrNull()?.value?.grant
+        ?.takeIf { DesktopSessionCoordinator.isCurrent(it) }
+    fun single(): Pair<WorkspaceUiState, Context>? = owners.entries.singleOrNull()?.let { entry ->
+        val grant = entry.value.grant ?: return@let null
+        if (DesktopSessionCoordinator.isCurrent(grant)) entry.key to entry.value.context else null
+    }
 }
 
 /** Per-listener capabilities are immutable; revocation prevents new dispatches. */
@@ -92,6 +103,7 @@ internal class McpDesktopSession(val grants: McpGrants = McpGrants()) {
     suspend fun launch(args: JSONObject): JSONObject = withContext(Dispatchers.Main.immediate) {
         if (!grants.windows || !available()) return@withContext result("denied")
         val (ui, ctx) = McpWorkspaceRegistry.single() ?: return@withContext result("workspace_unavailable")
+        val grant = McpWorkspaceRegistry.currentGrant() ?: return@withContext result("workspace_unavailable")
         if (ui.stageRequested) return@withContext result("stage_mode_unsupported")
         val pkg = args.opt("package") as? String ?: return@withContext result("invalid_arguments")
         val activity = args.opt("activity") as? String ?: return@withContext result("invalid_arguments")
@@ -104,8 +116,8 @@ internal class McpDesktopSession(val grants: McpGrants = McpGrants()) {
             WorkspaceWindowActions.focus(ui, existing)
             return@withContext accepted().put("windowId", existing.windowId)
         }
-        withContext(Dispatchers.IO) {
-            if (!available()) return@withContext result("denied")
+        withContext(Dispatchers.IO + DesktopSessionCoordinator.commandContext(grant)) {
+            if (!available() || !DesktopSessionCoordinator.isCurrent(grant)) return@withContext result("stale_or_revoked")
             AppPrefs.recordAppLaunch(ctx, app.pkg)
             val id = BridgeClient.openWindow(app.pkg, app.activityClass, userId = app.userId)
             if (id > 0) accepted().put("windowId", id) else result("rejected")
@@ -164,7 +176,7 @@ internal class McpDesktopSession(val grants: McpGrants = McpGrants()) {
     /** Coordinates are content pixels from window.list, not physical screen or screenshot pixels. */
     suspend fun tap(args: JSONObject): JSONObject = withContext(Dispatchers.Main.immediate) {
         if (!grants.input || !available()) return@withContext result("denied")
-        if (McpWorkspaceRegistry.single() == null) return@withContext result("workspace_unavailable")
+        val grant = McpWorkspaceRegistry.currentGrant() ?: return@withContext result("workspace_unavailable")
         val window = target(args) ?: return@withContext result("stale_or_missing_window")
         if (!window.isLive || !window.focused || !window.taskVerified ||
             window.displayUniqueId.isBlank() || !LiveWindowPreviewRegistry.hasRenderedSurface(window.windowId)) {
@@ -179,10 +191,11 @@ internal class McpDesktopSession(val grants: McpGrants = McpGrants()) {
             return@withContext result("invalid_coordinates")
         val binder = BridgeClient.currentBinderIdentity() ?: return@withContext result("disconnected")
         withContext(Dispatchers.IO) {
-            if (!available() || BridgeClient.currentBinderIdentity() !== binder ||
+            if (!available() || !DesktopSessionCoordinator.isCurrent(grant) || BridgeClient.currentBinderIdentity() !== binder ||
                 target(args) != window) return@withContext result("stale_or_revoked")
             val ok = BridgeClient.transact(binder, BridgeProtocol.Tx.AUTOMATION_TAP, oneway = false,
                 writeArgs = {
+                    it.writeDesktopGrant(grant)
                     it.writeInt(window.windowId)
                     it.writeInt(window.displayId)
                     it.writeInt(window.taskId)
@@ -255,24 +268,27 @@ internal class McpDesktopSession(val grants: McpGrants = McpGrants()) {
     }
 
     private suspend fun captureOnce(args: JSONObject): JSONObject {
-        val bitmap = withContext(Dispatchers.Main.immediate) {
+        val captured = withContext(Dispatchers.Main.immediate) {
             if (!grants.capture || !available() || args.length() != 2) return@withContext null
             val (_, ctx) = McpWorkspaceRegistry.single() ?: return@withContext null
+            val grant = McpWorkspaceRegistry.currentGrant() ?: return@withContext null
             val window = target(args) ?: return@withContext null
             if (!window.isLive || !window.taskVerified || window.displayUniqueId.isBlank()) return@withContext null
             val display = ctx.getSystemService(DisplayManager::class.java)?.getDisplay(window.displayId)
                 ?: return@withContext null
             // Never export secure-capable or protected display buffers. Do not use cached previews.
             if ((display.flags and (Display.FLAG_SECURE or Display.FLAG_SUPPORTS_PROTECTED_BUFFERS)) != 0) return@withContext null
-            LiveWindowPreviewRegistry.captureFreshAutomationFrame(window.windowId, 1024)
+            LiveWindowPreviewRegistry.captureFreshAutomationFrame(window.windowId, 1024)?.let { it to grant }
         } ?: return result("denied_or_unavailable")
+        val (bitmap, grant) = captured
         return withContext(Dispatchers.Default) {
             try {
-                if (!available()) return@withContext result("denied")
+                if (!available() || !DesktopSessionCoordinator.isCurrent(grant)) return@withContext result("stale_or_revoked")
                 val out = ByteArrayOutputStream()
                 if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 80, out) || out.size() > 1_048_576) {
                     return@withContext result("capture_failed")
                 }
+                if (!available() || !DesktopSessionCoordinator.isCurrent(grant)) return@withContext result("stale_or_revoked")
                 result("ok").put("width", bitmap.width).put("height", bitmap.height)
                     .put("image", Base64.getEncoder().encodeToString(out.toByteArray()))
             } finally { bitmap.recycle() }

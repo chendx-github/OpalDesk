@@ -205,13 +205,13 @@ internal fun OpalConsoleScreen(
                 userManuallyCancelled = !autoEnterDexArmed,
                 userStopping = BridgeService.sUserStopping,
                 engineConnected = status.connected,
-                remoteCastConnected = freshRemote.connected,
+                remoteCastConnected = freshRemote.connected || freshRemote.moonlightActive,
                 physicalExternalActive = ExternalTrackpadBridge.sessionFlow.value.isPhysicalActive,
                 hasPendingPairing = BridgeClient.pendingPairingFlow.value != null,
             ),
         )
         onDisarmAutoEnterDex()
-        if (decision == QuickEntryPolicy.AutoEnterDecision.ENTER_DEX) {
+        if (decision == QuickEntryPolicy.AutoEnterDecision.ENTER_DEX && DesktopSessionCoordinator.canEnterLocal(freshRemote)) {
             onEnterDesktop()
         }
     }

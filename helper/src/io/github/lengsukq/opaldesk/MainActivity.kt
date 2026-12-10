@@ -297,7 +297,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun launchDesktopWorkstation(forceLandscape: Boolean = false) {
-        if (BridgeClient.remoteStatusFlow.value.connected) {
+        if (!DesktopSessionCoordinator.canEnterLocal()) {
             Toast.makeText(
                 this,
                 getString(R.string.toast_cast_locks_local_desktop),

@@ -13,7 +13,12 @@ import io.github.lengsukq.opaldesk.protocol.CompositorSceneParser
 
 @Volatile private var airMouseQueueUsed = false
 private val airMouseWindowQueue by lazy { AirMouseWindowQueue { BridgeClient.inputExec.execute(it) } }
-private data class AirMoveKey(val service: android.os.IBinder?, val window: Int, val action: Int,
+internal data class IdleMaintenance(val daemon: android.os.IBinder, val epoch: Long) {
+    fun service(): android.os.IBinder? = daemon.takeIf {
+        BridgeClient.currentBinderFast() === it && DesktopSessionCoordinator.isIdleEpochCurrent(epoch)
+    }
+}
+private data class AirMoveKey(val service: android.os.IBinder?, val generation: Long, val window: Int, val action: Int,
     val downTime: Long, val buttons: Int)
 
 internal fun discardAirMousePendingWindowMoves() {
@@ -49,9 +54,11 @@ internal fun BridgeClient.openWindowImpl(
     bottom: Int,
     userId: Int,
     independent: Boolean = false,
+    grant: DesktopRenderGrant? = DesktopSessionCoordinator.commandGrant(),
+    idle: IdleMaintenance? = null,
 ): Int {
     val safeUserId = userId.coerceAtLeast(0)
-    val svc = getService() ?: run {
+    val svc = grant?.takeIf { DesktopSessionCoordinator.isCurrent(it) }?.daemon ?: idle?.service() ?: run {
         OpalLogStore.w("IPC", "openWindow($pkg, u=$safeUserId) aborted: daemon not connected")
         return -1
     }
@@ -60,6 +67,7 @@ internal fun BridgeClient.openWindowImpl(
         if (independent) BridgeProtocol.Tx.OPEN_INDEPENDENT_WINDOW else BridgeProtocol.Tx.OPEN_WINDOW,
         oneway = false,
         writeArgs = { d ->
+            d.writeDesktopGrant(grant)
             d.writeString(pkg)
             d.writeString(activityClass)
             d.writeInt(left)
@@ -79,6 +87,7 @@ internal fun BridgeClient.openWindowImpl(
 }
 
 internal fun BridgeClient.attachWindowSurfaceImpl(
+    grant: DesktopRenderGrant,
     windowId: Int,
     surface: Surface,
     contentW: Int,
@@ -86,7 +95,7 @@ internal fun BridgeClient.attachWindowSurfaceImpl(
     dpi: Int,
     fps: Float,
 ): Int {
-    val svc = getService() ?: run {
+    val svc = currentBinderFast()?.takeIf { it === grant.daemon } ?: run {
         OpalLogStore.w("Surface", "attachWindowSurface(wid=$windowId) aborted: daemon not connected")
         return -1
     }
@@ -95,6 +104,8 @@ internal fun BridgeClient.attachWindowSurfaceImpl(
         BridgeProtocol.Tx.ATTACH_WINDOW_SURFACE,
         oneway = false,
         writeArgs = { d ->
+            d.writeStrongBinder(grant.owner)
+            d.writeLong(grant.generation)
             d.writeInt(windowId)
             d.writeInt(contentW)
             d.writeInt(contentH)
@@ -113,13 +124,15 @@ internal fun BridgeClient.attachWindowSurfaceImpl(
     return displayId
 }
 
-internal fun BridgeClient.detachWindowSurfaceImpl(windowId: Int, releaseDisplay: Boolean): Boolean {
-    val svc = getService() ?: return false
+internal fun BridgeClient.detachWindowSurfaceImpl(grant: DesktopRenderGrant, windowId: Int, releaseDisplay: Boolean): Boolean {
+    val svc = currentBinderFast()?.takeIf { it === grant.daemon } ?: return false
     return transact(
         svc,
         BridgeProtocol.Tx.DETACH_WINDOW_SURFACE,
         oneway = false,
         writeArgs = { d ->
+            d.writeStrongBinder(grant.owner)
+            d.writeLong(grant.generation)
             d.writeInt(windowId)
             d.writeInt(if (releaseDisplay) 1 else 0)
         },
@@ -134,19 +147,22 @@ internal fun BridgeClient.updateWindowFrameAsyncImpl(
     bottom: Int,
     presentation: String,
 ) {
+    val grant = DesktopSessionCoordinator.commandGrant() ?: return
     ioExec.execute {
-        updateWindowFrameSync(windowId, left, top, right, bottom, presentation)
+        updateWindowFrameSync(windowId, left, top, right, bottom, presentation, grant)
     }
 }
 
 /** Ordered frame update for stage layout transactions; call off the main thread. */
-internal fun BridgeClient.updateWindowFrameSync(windowId: Int, left: Int, top: Int, right: Int, bottom: Int, presentation: String): Boolean {
-        val svc = getService() ?: return false
+internal fun BridgeClient.updateWindowFrameSync(windowId: Int, left: Int, top: Int, right: Int, bottom: Int, presentation: String,
+    grant: DesktopRenderGrant? = DesktopSessionCoordinator.commandGrant(), idle: IdleMaintenance? = null): Boolean {
+        val svc = grant?.takeIf { DesktopSessionCoordinator.isCurrent(it) }?.daemon ?: idle?.service() ?: return false
         return transact(
             svc,
             BridgeProtocol.Tx.UPDATE_WINDOW_FRAME,
             oneway = false,
             writeArgs = { d ->
+                d.writeDesktopGrant(grant)
                 d.writeInt(windowId)
                 d.writeInt(left)
                 d.writeInt(top)
@@ -158,13 +174,15 @@ internal fun BridgeClient.updateWindowFrameSync(windowId: Int, left: Int, top: I
 }
 
 internal fun BridgeClient.resizeWindowDisplayOnewayImpl(windowId: Int, contentW: Int, contentH: Int, dpi: Int) {
+    val grant = DesktopSessionCoordinator.commandGrant() ?: return
     inputExec.execute {
-        val svc = getService() ?: return@execute
+        val svc = grant.takeIf { DesktopSessionCoordinator.isCurrent(it) }?.daemon ?: return@execute
         transact(
             svc,
             BridgeProtocol.Tx.RESIZE_WINDOW_DISPLAY,
             oneway = true,
             writeArgs = { d ->
+                d.writeDesktopGrant(grant)
                 d.writeInt(windowId)
                 d.writeInt(contentW)
                 d.writeInt(contentH)
@@ -176,11 +194,12 @@ internal fun BridgeClient.resizeWindowDisplayOnewayImpl(windowId: Int, contentW:
 }
 
 internal fun BridgeClient.sendWindowActionAsyncImpl(windowId: Int, action: Int) {
+    val grant = DesktopSessionCoordinator.commandGrant() ?: return
     val onMain = android.os.Looper.myLooper() == android.os.Looper.getMainLooper()
     if (onMain && action == BridgeProtocol.WinAction.CLOSE) {
         if (io.github.lengsukq.opaldesk.compositor.WindowCloseMotion.begin(setOf(windowId)) { onFailure ->
                 ioExec.execute {
-                    val success = performWindowActionSync(windowId, action)
+                    val success = performWindowActionSync(windowId, action, grant)
                     if (!success) onFailure()
                     refreshSceneSnapshot()
                 }
@@ -192,18 +211,20 @@ internal fun BridgeClient.sendWindowActionAsyncImpl(windowId: Int, action: Int) 
         }
     }
     ioExec.execute {
-        performWindowActionSync(windowId, action)
+        performWindowActionSync(windowId, action, grant)
     }
 }
 
 /** Blocking IPC for ordered workspace transactions; callers must dispatch off the UI thread. */
-internal fun BridgeClient.performWindowActionSync(windowId: Int, action: Int): Boolean {
-    val svc = getService() ?: return false
+internal fun BridgeClient.performWindowActionSync(windowId: Int, action: Int,
+    grant: DesktopRenderGrant? = DesktopSessionCoordinator.commandGrant(), idle: IdleMaintenance? = null): Boolean {
+    val svc = grant?.takeIf { DesktopSessionCoordinator.isCurrent(it) }?.daemon ?: idle?.service() ?: return false
     return transact(
         svc,
         BridgeProtocol.Tx.WINDOW_ACTION,
         oneway = false,
         writeArgs = { d ->
+            d.writeDesktopGrant(grant)
             d.writeInt(windowId)
             d.writeInt(action)
         },
@@ -219,15 +240,16 @@ internal fun BridgeClient.injectNativeWindowMotionOneway(
     viewHeight: Int,
     cropTop: Int,
 ) {
-    val expectedBinder = currentBinderFast() ?: return
+    val grant = DesktopSessionCoordinator.commandGrant() ?: return
     val copy = MotionEvent.obtain(event)
     try {
         if (airMouseQueueUsed) airMouseWindowQueue.breakBatch()
         inputExec.execute {
             try {
-                val svc = expectedBinder.takeIf { isCurrentBinderFast(it) } ?: return@execute
+                val svc = grant.daemon.takeIf { DesktopSessionCoordinator.isCurrent(grant) } ?: return@execute
                 transact(svc, BridgeProtocol.Tx.INJECT_NATIVE_WINDOW_MOTION, oneway = true,
                     writeArgs = { d ->
+                        d.writeDesktopGrant(grant)
                         d.writeInt(window.windowId)
                         d.writeInt(window.displayId)
                         d.writeInt(window.taskId)
@@ -271,9 +293,10 @@ internal fun BridgeClient.injectWindowMotionOnewayImpl(
     penHistorySamples: FloatArray? = null,
 ) {
     val airMouse = AirMouseDispatchScope.active
-    val expectedBinder = if (airMouse) currentBinderFast() else null
+    val grant = DesktopSessionCoordinator.commandGrant() ?: return
+    val expectedBinder = grant.daemon
     val send: () -> Unit = send@ {
-        val svc = (if (airMouse) expectedBinder?.takeIf { isCurrentBinderFast(it) } else getService()) ?: return@send
+        val svc = expectedBinder.takeIf { DesktopSessionCoordinator.isCurrent(grant) } ?: return@send
         val count = pointerIds.size
         if (count <= 0) return@send
         transact(
@@ -281,6 +304,7 @@ internal fun BridgeClient.injectWindowMotionOnewayImpl(
             BridgeProtocol.Tx.INJECT_WINDOW_MOTION,
             oneway = !airMouse,
             writeArgs = { d ->
+                d.writeDesktopGrant(grant)
                 d.writeInt(windowId)
                 d.writeInt(action)
                 d.writeLong(downTime)
@@ -322,7 +346,7 @@ internal fun BridgeClient.injectWindowMotionOnewayImpl(
         airMouseQueueUsed = true
         val masked = action and MotionEvent.ACTION_MASK
         val key = if (masked == MotionEvent.ACTION_MOVE || masked == MotionEvent.ACTION_HOVER_MOVE)
-            AirMoveKey(expectedBinder, windowId, masked, if (masked == MotionEvent.ACTION_MOVE) downTime else 0L, buttonState)
+            AirMoveKey(expectedBinder, grant.generation, windowId, masked, if (masked == MotionEvent.ACTION_MOVE) downTime else 0L, buttonState)
         else null
         airMouseWindowQueue.submit(key, send)
     } else {
@@ -342,15 +366,15 @@ internal fun BridgeClient.injectWindowKeyAsyncImpl(
     repeatCount: Int,
     expected: io.github.lengsukq.opaldesk.protocol.CompositorWindow? = null,
 ) {
-    val originalService = if (expected != null) currentBinderIdentity() ?: return else null
+    val grant = DesktopSessionCoordinator.commandGrant() ?: return
     inputExec.execute {
-        val svc = getService() ?: return@execute
-        if (expected != null && svc !== originalService) return@execute
+        val svc = grant.takeIf { DesktopSessionCoordinator.isCurrent(it) }?.daemon ?: return@execute
         transact(
             svc,
             BridgeProtocol.Tx.INJECT_WINDOW_KEY,
             oneway = true,
             writeArgs = { d ->
+                d.writeDesktopGrant(grant)
                 d.writeInt(windowId)
                 d.writeInt(action)
                 d.writeInt(keyCode)
@@ -426,9 +450,14 @@ internal fun BridgeClient.updateCompositorConfigAsyncImpl(
 }
 
 internal fun BridgeClient.closeAllWindowsAsyncImpl(removeTasks: Boolean) {
+    val grant = DesktopSessionCoordinator.commandGrant()
+    val daemon = currentBinderFast()
+    val idleEpoch = DesktopSessionCoordinator.idleEpoch()
     fun submit(onFailure: () -> Unit) {
         ioExec.execute {
-            val svc = getService()
+            val svc = daemon?.takeIf { currentBinderFast() === it &&
+                (if (grant != null) DesktopSessionCoordinator.isCurrent(grant)
+                else idleEpoch != null && DesktopSessionCoordinator.isIdleEpochCurrent(idleEpoch)) }
             if (svc == null) {
                 onFailure()
                 return@execute
@@ -437,9 +466,9 @@ internal fun BridgeClient.closeAllWindowsAsyncImpl(removeTasks: Boolean) {
                 svc,
                 BridgeProtocol.Tx.CLOSE_ALL_WINDOWS,
                 oneway = false,
-                writeArgs = { d -> d.writeInt(if (removeTasks) 1 else 0) },
+                writeArgs = { d -> d.writeDesktopGrant(grant); d.writeInt(if (removeTasks) 1 else 0) },
             ) { it.readInt() }
-            if (result == null) onFailure()
+            if (result != 1) onFailure()
             refreshSceneSnapshot()
         }
     }
@@ -471,23 +500,28 @@ internal fun BridgeClient.restoreLayoutWindowsAsync(
         if (onDone != null) mainHandler.post { onDone(0) }
         return
     }
+    val grant = DesktopSessionCoordinator.commandGrant()
+    val idle = if (grant == null) currentBinderFast()?.let { daemon ->
+        DesktopSessionCoordinator.idleEpoch()?.let { IdleMaintenance(daemon, it) }
+    } else null
     ioExec.execute {
         val w = canvasW.coerceAtLeast(360).toFloat()
         val h = canvasH.coerceAtLeast(360).toFloat()
         var restored = 0
         for (entry in windows.sortedBy { it.zOrder }) {
+            if (grant != null && !DesktopSessionCoordinator.isCurrent(grant) || grant == null && idle?.service() == null) break
             val l = (entry.leftRatio * w).toInt()
             val t = (entry.topRatio * h).toInt()
             val r = (entry.rightRatio * w).toInt()
             val b = (entry.bottomRatio * h).toInt()
-            val winId = openWindow(entry.pkg, entry.activityClass, l, t, r, b, entry.userId)
+            val winId = openWindowImpl(entry.pkg, entry.activityClass, l, t, r, b, entry.userId, grant = grant, idle = idle)
             if (winId > 0) {
                 restored++
                 if (forceSyncBounds || entry.presentation != BridgeProtocol.Presentation.FLOATING) {
-                    updateWindowFrameAsync(winId, l, t, r, b, entry.presentation)
+                    updateWindowFrameSync(winId, l, t, r, b, entry.presentation, grant, idle)
                 }
                 if (entry.minimized) {
-                    sendWindowActionAsync(winId, BridgeProtocol.WinAction.MINIMIZE)
+                    performWindowActionSync(winId, BridgeProtocol.WinAction.MINIMIZE, grant, idle)
                 }
             }
         }

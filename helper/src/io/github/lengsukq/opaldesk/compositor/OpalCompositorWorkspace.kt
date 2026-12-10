@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.zIndex
 import io.github.lengsukq.opaldesk.BridgeClient
+import io.github.lengsukq.opaldesk.DesktopRenderGrant
 import io.github.lengsukq.opaldesk.R
 import io.github.lengsukq.opaldesk.external.ExternalTrackpadBridge
 import io.github.lengsukq.opaldesk.external.ExternalTrackpadPolicy
@@ -59,7 +60,8 @@ import kotlin.math.roundToInt
  * [io.github.lengsukq.opaldesk.external.ExternalMonitorPresentation] (full-bleed native external monitor).
  */
 @Composable
-fun OpalCompositorWorkspace(
+internal fun OpalCompositorWorkspace(
+    renderGrant: DesktopRenderGrant?,
     isExternalMonitor: Boolean,
     externalMonitorSummary: String = "",
     suppressFullscreenExitOverlay: Boolean = false,
@@ -74,7 +76,9 @@ fun OpalCompositorWorkspace(
     externalNavigationController: ExternalNavigationController? = null,
 ) {
     val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
+    val scope = rememberCoroutineScope {
+        io.github.lengsukq.opaldesk.DesktopSessionCoordinator.commandContext(renderGrant)
+    }
 
     val status by BridgeClient.statusFlow.collectAsState()
     val scene by BridgeClient.sceneFlow.collectAsState()
@@ -90,12 +94,19 @@ fun OpalCompositorWorkspace(
         if (ui.stageRequested) WorkspaceStageInputRouter.attach(ui)
         onDispose { WorkspaceStageInputRouter.detach(ui) }
     }
-    DisposableEffect(ui) {
-        io.github.lengsukq.opaldesk.automation.McpWorkspaceRegistry.attach(ui, ctx)
+    DisposableEffect(ui, renderGrant) {
+        io.github.lengsukq.opaldesk.automation.McpWorkspaceRegistry.attach(ui, ctx, renderGrant)
         onDispose {
             io.github.lengsukq.opaldesk.automation.McpWorkspaceRegistry.detach(ui)
             ui.exposeMotion.clear()
             ui.stage.ghosts = emptyList()
+        }
+    }
+    LaunchedEffect(renderGrant) {
+        // A composed workspace is ready to host windows; this is not an app first-frame guarantee.
+        if (renderGrant != null) {
+            androidx.compose.runtime.withFrameNanos { }
+            io.github.lengsukq.opaldesk.DesktopSessionCoordinator.reportRendererReady(renderGrant)
         }
     }
     LaunchedEffect(status.connected) {
@@ -130,7 +141,7 @@ fun OpalCompositorWorkspace(
             workspaceDensity.density, constraints.maxWidth, constraints.maxHeight),
         workspaceDensity.fontScale,
     )
-    CompositionLocalProvider(LocalDensity provides safeDensity) {
+    CompositionLocalProvider(LocalDensity provides safeDensity, LocalDesktopRenderGrant provides renderGrant) {
     ProvideOpalModalPortal(modifier = Modifier.fillMaxSize()) { modalPortal ->
         // Handler belongs to this particular host, not the global shortcut dispatcher.
         val navigationHandler by rememberUpdatedState<(ExternalNavigationAction) -> Unit>({ action ->
@@ -345,7 +356,7 @@ private fun BoxWithConstraintsScope.WorkspaceCanvasContent(
 ) {
     val ctx = LocalContext.current
     val density = LocalDensity.current
-    val scope = rememberCoroutineScope()
+    val scope = rememberDesktopCommandScope()
 
     val status by BridgeClient.statusFlow.collectAsState()
     val scene by BridgeClient.sceneFlow.collectAsState()
@@ -614,7 +625,7 @@ private fun WorkspaceSpotlightHost(
 ) {
     val ctx = LocalContext.current
     val desktopCaptureWindow = LocalDesktopCaptureWindow.current
-    val scope = rememberCoroutineScope()
+    val scope = rememberDesktopCommandScope()
 
     val status by BridgeClient.statusFlow.collectAsState()
     val scene by BridgeClient.sceneFlow.collectAsState()

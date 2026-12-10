@@ -167,7 +167,7 @@ internal fun BoxScope.WorkspaceOverlayHost(
     onExitDesktop: () -> Unit,
 ) {
     val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
+    val scope = rememberDesktopCommandScope()
     val status by BridgeClient.statusFlow.collectAsState()
     val scene by BridgeClient.sceneFlow.collectAsState()
     val desktopPkgs by AppPrefs.desktopShortcutsFlow.collectAsState()
@@ -614,7 +614,7 @@ private fun BoxScope.WorkspaceNotificationsHost(
     hasFullscreenWindow: Boolean,
 ) {
     val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
+    val scope = rememberDesktopCommandScope()
     val scene by BridgeClient.sceneFlow.collectAsState()
     val notifications by io.github.lengsukq.opaldesk.notifications.OpalNotificationStore.notificationsFlow.collectAsState()
     val liveNotificationBanner by io.github.lengsukq.opaldesk.notifications.OpalNotificationStore.bannerFlow.collectAsState()
@@ -716,7 +716,7 @@ private fun BoxScope.WorkspaceUtilityModalsHost(
     onExitDesktop: () -> Unit,
 ) {
     val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
+    val scope = rememberDesktopCommandScope()
     val status by BridgeClient.statusFlow.collectAsState()
     val scene by BridgeClient.sceneFlow.collectAsState()
     val remote by BridgeClient.remoteStatusFlow.collectAsState()

@@ -521,7 +521,8 @@ public final class CompositorEngine {
         boolean becameZeroAttachedSurfaces;
         synchronized (lock) {
             WindowSession ws = sessionsById.get(windowId);
-            if (ws == null) return false;
+            if (ws == null) return true;
+            if (!releaseDisplay && !vdPool.detachSurfaceOnly(windowId)) return false;
             boolean hadSurfaces = !attachedSurfaces.isEmpty();
             Object surf = attachedSurfaces.remove(windowId);
             if (releaseDisplay && ws.displayId > 0) {
@@ -531,8 +532,6 @@ public final class CompositorEngine {
                 ws.taskConfirmedDisplayId = -1;
                 ws.vdUniqueId = "";
                 if (!ws.isMinimized()) ws.state = BridgeProtocol.STATE_HIBERNATED;
-            } else {
-                vdPool.detachSurfaceOnly(windowId);
             }
             if (surf != null) runtimeBridge.releaseSurfaceHandle(surf);
             becameZeroAttachedSurfaces = hadSurfaces && attachedSurfaces.isEmpty();
@@ -599,15 +598,20 @@ public final class CompositorEngine {
     public void detachAllClientSurfaces() {
         List<Object> surfacesToRelease = new ArrayList<>();
         boolean hadAny;
+        boolean failed = false;
         synchronized (lock) {
             hadAny = !attachedSurfaces.isEmpty() || !sessionsById.isEmpty();
-            for (WindowSession ws : sessionsById.values()) {
-                if (ws.displayId > 0) vdPool.detachSurfaceOnly(ws.windowId);
+            for (int windowId : new ArrayList<>(attachedSurfaces.keySet())) {
+                if (!vdPool.detachSurfaceOnly(windowId)) {
+                    failed = true;
+                    continue;
+                }
+                Object surface = attachedSurfaces.remove(windowId);
+                if (surface != null) surfacesToRelease.add(surface);
             }
-            surfacesToRelease.addAll(attachedSurfaces.values());
-            attachedSurfaces.clear();
         }
         for (Object s : surfacesToRelease) runtimeBridge.releaseSurfaceHandle(s);
+        if (failed) throw new IllegalStateException("Client Surface detach unconfirmed");
         if (hadAny) runtimeBridge.onAllClientSurfacesDetached();
     }
 

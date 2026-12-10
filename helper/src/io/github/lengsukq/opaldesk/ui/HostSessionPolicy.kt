@@ -1,17 +1,22 @@
 package io.github.lengsukq.opaldesk.ui
 
+import io.github.lengsukq.opaldesk.DesktopSessionMode
+import io.github.lengsukq.opaldesk.DesktopSessionPolicy
+
 /** Never recommend disrupting a running session to reactivate the engine. */
 internal enum class HostSessionStage { OFFLINE, REMOTE_DESKTOP, REMOTE_APP, EXTERNAL, REACTIVATE, READY }
 
 internal fun hostSessionStage(
     engineConnected: Boolean, remoteConnected: Boolean, remoteDesktop: Boolean,
     externalActive: Boolean, restartRequired: Boolean,
-): HostSessionStage = when {
-    !engineConnected -> HostSessionStage.OFFLINE
-    remoteConnected -> if (remoteDesktop) HostSessionStage.REMOTE_DESKTOP else HostSessionStage.REMOTE_APP
-    externalActive -> HostSessionStage.EXTERNAL
-    restartRequired -> HostSessionStage.REACTIVATE
-    else -> HostSessionStage.READY
+): HostSessionStage {
+    if (!engineConnected) return HostSessionStage.OFFLINE
+    return when (DesktopSessionPolicy.resolve(remoteConnected, remoteDesktop, false, externalActive, false)) {
+        DesktopSessionMode.REMOTE_DESKTOP -> HostSessionStage.REMOTE_DESKTOP
+        DesktopSessionMode.REMOTE_APP -> HostSessionStage.REMOTE_APP
+        DesktopSessionMode.WIRED, DesktopSessionMode.WIRELESS -> HostSessionStage.EXTERNAL
+        else -> if (restartRequired) HostSessionStage.REACTIVATE else HostSessionStage.READY
+    }
 }
 
 /** Keep full tab labels and 48dp touch targets instead of collapsing them at large font scales. */
