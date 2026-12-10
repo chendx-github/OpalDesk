@@ -298,6 +298,9 @@ public final class CompositorEngine {
                     // The client only corrects for a rotation while following the app, so a stale turn
                     // would leave the next mode drawing the old landscape buffer sideways.
                     ws.displayRotation = 0;
+                    // The window shape only follows the app while it is being followed: give the user's
+                    // upright box back instead of leaving a landscape window around an upright app.
+                    layoutManager.clearRotationShapeLocked(ws);
                     changed = true;
                 }
                 if (ws.displayId > 0) {

@@ -1,5 +1,6 @@
 package io.github.lengsukq.opaldesk.daemon;
 
+import io.github.lengsukq.opaldesk.daemon.DisplayGeometryUtil.IntRect;
 import io.github.lengsukq.opaldesk.daemon.compositor.CompositorEngine;
 import io.github.lengsukq.opaldesk.daemon.compositor.VirtualDisplayPool;
 import io.github.lengsukq.opaldesk.daemon.compositor.WindowSession;
@@ -31,6 +32,8 @@ public class AppOrientationModeTest {
         final List<Integer> requestedOrientationModes = new CopyOnWriteArrayList<>();
         final List<String> createdNames = new CopyOnWriteArrayList<>();
         final List<Integer> releasedDisplayIds = new CopyOnWriteArrayList<>();
+        /** Every {@code resize()} the daemon emitted; a shape swap must never add one (issue #8). */
+        final List<String> resizes = new CopyOnWriteArrayList<>();
 
         @Override
         public CreatedDisplay createVirtualDisplay(
@@ -42,7 +45,9 @@ public class AppOrientationModeTest {
         }
 
         @Override
-        public void resizeVirtualDisplay(Object handle, int width, int height, int dpi) {}
+        public void resizeVirtualDisplay(Object handle, int width, int height, int dpi) {
+            resizes.add(width + "x" + height + "@" + dpi);
+        }
 
         @Override
         public void setVirtualDisplaySurface(Object handle, Object surface) {}
@@ -182,6 +187,171 @@ public class AppOrientationModeTest {
         assertEquals(0, landscape.displayRotation);
         assertTrue("geometry must follow the frame again once rotation cleared",
                 landscape.contentWidth != baseW || landscape.contentHeight != baseH);
+    }
+
+    @Test
+    public void quarterTurnSwapsTheWindowBoxWithoutTouchingTheDisplaySpec() throws Exception {
+        DaemonConfig cfg = newConfig("follow-shape");
+        cfg.setAppOrientationMode("com.example.video", BridgeProtocol.ORIENTATION_FOLLOW_APP);
+        FakeRuntime runtime = new FakeRuntime();
+        RecordingDriver driver = new RecordingDriver();
+        CompositorEngine engine = new CompositorEngine(
+                cfg, new VirtualDisplayPool(driver, 4, false), runtime, null);
+        int wid = engine.openOrFocusWindow("com.example.video", "", BridgeProtocol.PROFILE_DESKTOP, 0, 0, 0, 0);
+        assertTrue(engine.attachWindowSurface(wid, new Object(), 0, 0, 0, 60f) > 0);
+        engine.updateWindowFrame(wid, 120, 80, 760, 980, BridgeProtocol.PRES_FLOATING);
+        WindowSession portrait = engine.getWindowSnapshot(wid);
+        IntRect portraitFrame = portrait.frame;
+        String frozenSpec = specOf(portrait);
+        assertTrue("the fixture starts from a portrait window", portraitFrame.height() > portraitFrame.width());
+        int resizesBefore = driver.resizes.size();
+
+        runtime.rotation = 1;
+        engine.pollDisplayRotations();
+
+        WindowSession landscape = engine.getWindowSnapshot(wid);
+        assertEquals(1, landscape.displayRotation);
+        assertTrue("the window itself has to turn into a landscape box, not only the picture",
+                landscape.frame.width() > landscape.frame.height());
+        assertEquals("the two edges swap: the long edge becomes the short one",
+                portraitFrame.width(), landscape.frame.height());
+        assertEquals(portraitFrame.height(), landscape.frame.width());
+        assertEquals("the area is preserved (a rotation is not a maximize)",
+                portraitFrame.width() * portraitFrame.height(),
+                landscape.frame.width() * landscape.frame.height());
+        assertEquals("the VirtualDisplay geometry stays frozen", frozenSpec, specOf(landscape));
+        assertEquals("a shape swap must never resize the display", resizesBefore, driver.resizes.size());
+
+        // 1 -> 3 is the same orientation: the box must not be swapped a second time.
+        IntRect landscapeFrame = landscape.frame;
+        runtime.rotation = 3;
+        engine.pollDisplayRotations();
+        assertEquals(landscapeFrame, engine.getWindowSnapshot(wid).frame);
+        assertEquals(resizesBefore, driver.resizes.size());
+
+        runtime.rotation = 0;
+        engine.pollDisplayRotations();
+        WindowSession back = engine.getWindowSnapshot(wid);
+        assertEquals(0, back.displayRotation);
+        assertEquals("the reverse turn gives the remembered upright box back", portraitFrame, back.frame);
+        assertEquals(frozenSpec, specOf(back));
+        assertEquals("neither direction may resize the display", resizesBefore, driver.resizes.size());
+    }
+
+    @Test
+    public void aResizeWhileLandscapeIsWhatTheReverseTurnSwapsBack() throws Exception {
+        DaemonConfig cfg = newConfig("follow-shape-resize");
+        cfg.setAppOrientationMode("com.example.video", BridgeProtocol.ORIENTATION_FOLLOW_APP);
+        FakeRuntime runtime = new FakeRuntime();
+        CompositorEngine engine = new CompositorEngine(
+                cfg, new VirtualDisplayPool(new RecordingDriver(), 4, false), runtime, null);
+        int wid = engine.openOrFocusWindow("com.example.video", "", BridgeProtocol.PROFILE_DESKTOP, 0, 0, 0, 0);
+        assertTrue(engine.attachWindowSurface(wid, new Object(), 0, 0, 0, 60f) > 0);
+        engine.updateWindowFrame(wid, 120, 80, 760, 980, BridgeProtocol.PRES_FLOATING);
+        IntRect portraitFrame = engine.getWindowSnapshot(wid).frame;
+
+        runtime.rotation = 1;
+        engine.pollDisplayRotations();
+        // The user drags the now-landscape window to their own size.
+        engine.updateWindowFrame(wid, 100, 100, 1000, 700, BridgeProtocol.PRES_FLOATING);
+        int userW = engine.getWindowSnapshot(wid).frame.width();
+        int userH = engine.getWindowSnapshot(wid).frame.height();
+        assertEquals(900, userW);
+        assertEquals(600, userH);
+
+        runtime.rotation = 0;
+        engine.pollDisplayRotations();
+        WindowSession back = engine.getWindowSnapshot(wid);
+        assertEquals("the user's own box is swapped back instead of a stale pre-rotation one",
+                userH, back.frame.width());
+        assertEquals(userW, back.frame.height());
+        assertTrue("the user's gesture wins over the remembered box", !portraitFrame.equals(back.frame));
+    }
+
+    @Test
+    public void displaySettingsSurviveARotationSwap() throws Exception {
+        String pkg = "com.example.video";
+        DaemonConfig cfg = newConfig("follow-shape-settings");
+        cfg.setAppOrientationMode(pkg, BridgeProtocol.ORIENTATION_FOLLOW_APP);
+        cfg.setAppResolutionLocked(pkg, true);
+        cfg.setAppCustomDpi(pkg, 300);
+        cfg.updateDisplayPrefs(0, 115);
+        FakeRuntime runtime = new FakeRuntime();
+        RecordingDriver driver = new RecordingDriver();
+        CompositorEngine engine = new CompositorEngine(
+                cfg, new VirtualDisplayPool(driver, 4, false), runtime, null);
+        int wid = engine.openOrFocusWindow(pkg, "", BridgeProtocol.PROFILE_DESKTOP, 0, 0, 0, 0);
+        assertTrue(engine.attachWindowSurface(wid, new Object(), 0, 0, 0, 60f) > 0);
+        engine.updateWindowFrame(wid, 120, 80, 760, 980, BridgeProtocol.PRES_FLOATING);
+        WindowSession portrait = engine.getWindowSnapshot(wid);
+        String lockedSpec = specOf(portrait);
+        int resizesBefore = driver.resizes.size();
+
+        runtime.rotation = 1;
+        engine.pollDisplayRotations();
+        WindowSession landscape = engine.getWindowSnapshot(wid);
+        assertTrue(landscape.frame.width() > landscape.frame.height());
+        assertEquals("pinned pixels are not rewritten by a rotation", lockedSpec, specOf(landscape));
+        assertTrue("the resolution lock is not touched by a rotation", landscape.resolutionLocked);
+        assertEquals(115, cfg.getWindowDpiScalePct());
+        assertEquals(300, cfg.resolveEffectiveCustomDpi(pkg));
+        assertEquals(resizesBefore, driver.resizes.size());
+    }
+
+    @Test
+    public void aFullscreenWindowKeepsItsCanvasBoxWhenTheAppRotates() throws Exception {
+        String pkg = "com.example.video";
+        DaemonConfig cfg = newConfig("follow-shape-fullscreen");
+        cfg.setAppOrientationMode(pkg, BridgeProtocol.ORIENTATION_FOLLOW_APP);
+        FakeRuntime runtime = new FakeRuntime();
+        CompositorEngine engine = new CompositorEngine(
+                cfg, new VirtualDisplayPool(new RecordingDriver(), 4, false), runtime, null);
+        int wid = engine.openOrFocusWindow(pkg, "", BridgeProtocol.PROFILE_DESKTOP, 0, 0, 0, 0);
+        assertTrue(engine.attachWindowSurface(wid, new Object(), 0, 0, 0, 60f) > 0);
+        engine.updateWindowFrame(wid, 120, 80, 760, 980, BridgeProtocol.PRES_FLOATING);
+        IntRect floating = engine.getWindowSnapshot(wid).frame;
+        assertTrue(engine.performWindowAction(wid, BridgeProtocol.WIN_ACTION_TOGGLE_FULLSCREEN, null));
+        IntRect fullscreen = engine.getWindowSnapshot(wid).frame;
+
+        runtime.rotation = 1;
+        engine.pollDisplayRotations();
+        assertEquals("a canvas-derived box is not a subject of the shape swap",
+                fullscreen, engine.getWindowSnapshot(wid).frame);
+
+        runtime.rotation = 0;
+        engine.pollDisplayRotations();
+        assertTrue(engine.performWindowAction(wid, BridgeProtocol.WIN_ACTION_TOGGLE_FULLSCREEN, null));
+        WindowSession back = engine.getWindowSnapshot(wid);
+        assertEquals(BridgeProtocol.PRES_FLOATING, back.presentation);
+        assertEquals(floating, back.frame);
+    }
+
+    @Test
+    public void leavingFollowTheAppGivesTheUprightBoxBack() throws Exception {
+        String pkg = "com.example.video";
+        DaemonConfig cfg = newConfig("follow-shape-leave");
+        cfg.setAppOrientationMode(pkg, BridgeProtocol.ORIENTATION_FOLLOW_APP);
+        FakeRuntime runtime = new FakeRuntime();
+        CompositorEngine engine = new CompositorEngine(
+                cfg, new VirtualDisplayPool(new RecordingDriver(), 4, false), runtime, null);
+        int wid = engine.openOrFocusWindow(pkg, "", BridgeProtocol.PROFILE_DESKTOP, 0, 0, 0, 0);
+        assertTrue(engine.attachWindowSurface(wid, new Object(), 0, 0, 0, 60f) > 0);
+        engine.updateWindowFrame(wid, 120, 80, 760, 980, BridgeProtocol.PRES_FLOATING);
+        IntRect portraitFrame = engine.getWindowSnapshot(wid).frame;
+        runtime.rotation = 1;
+        engine.pollDisplayRotations();
+        assertTrue(engine.getWindowSnapshot(wid).frame.width() > engine.getWindowSnapshot(wid).frame.height());
+
+        cfg.setAppOrientationMode(pkg, BridgeProtocol.ORIENTATION_PORTRAIT);
+        engine.reapplyAppOrientationMode(pkg);
+
+        WindowSession pinned = engine.getWindowSnapshot(wid);
+        assertEquals(0, pinned.displayRotation);
+        assertEquals("a pinned mode is not a landscape window", portraitFrame, pinned.frame);
+    }
+
+    private static String specOf(WindowSession ws) {
+        return ws.contentWidth + "x" + ws.contentHeight + "@" + ws.contentDpi;
     }
 
     @Test

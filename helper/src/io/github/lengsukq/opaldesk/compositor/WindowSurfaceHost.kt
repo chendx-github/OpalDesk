@@ -47,6 +47,10 @@ import kotlin.math.roundToInt
  * Because `TextureView` participates directly in the parent RenderNode tree (unlike `SurfaceView`
  * holes), moving, clipping, rounding corners, and scaling the window happens in strict 0-frame-lag
  * lockstep with the integrated macOS window chrome at native display refresh rate (60–165Hz).
+ *
+ * <p>Fullscreen belongs to the window the user put there: a window that another window's fullscreen box
+ * merely covers keeps its live surface, task and position. Only hibernation (an LRU snapshot fallback)
+ * replaces the picture, so entering fullscreen never makes the rest of the desktop look collapsed.
  */
 @SuppressLint("ClickableViewAccessibility")
 @Composable
@@ -54,7 +58,6 @@ fun WindowSurfaceHost(
     window: CompositorWindow,
     headerHeightPx: Int,
     onTouchFocusRequested: () -> Unit,
-    occludedByFullscreen: Boolean = false,
     resizeCommitToken: Long = 0L,
     resizeCommitShrink: Boolean = false,
     modifier: Modifier = Modifier,
@@ -93,9 +96,9 @@ fun WindowSurfaceHost(
     var surfaceEpoch by remember(window.windowId) { mutableLongStateOf(0L) }
     var restoreTimedOut by remember(window.windowId) { mutableStateOf(false) }
     val restoreReady = window.displayId > 0 && window.taskVerified && hasRenderedLiveFrame
-    LaunchedEffect(window.windowId, surfaceEpoch, window.isHibernated, occludedByFullscreen, restoreReady) {
+    LaunchedEffect(window.windowId, surfaceEpoch, window.isHibernated, restoreReady) {
         restoreTimedOut = false
-        if (!restoreReady && !window.isHibernated && !occludedByFullscreen) {
+        if (!restoreReady && !window.isHibernated) {
             delay(8_000)
             restoreTimedOut = true
         }
@@ -110,7 +113,7 @@ fun WindowSurfaceHost(
     val liveFrameCounter = remember(window.windowId) { AtomicLong(0L) }
     val hoverInputState = remember(window.windowId) { WindowHoverInputState() }
 
-    LaunchedEffect(window.windowId, window.isHibernated, window.snapshotVersion, occludedByFullscreen) {
+    LaunchedEffect(window.windowId, window.isHibernated, window.snapshotVersion) {
         if (window.hasSnapshot) {
             val bmp = withContext(Dispatchers.IO) {
                 BridgeClient.fetchWindowSnapshotBitmap(window.windowId, window.snapshotVersion)
@@ -119,7 +122,7 @@ fun WindowSurfaceHost(
                 hibernateBitmap = bmp
             }
         }
-        if (window.isHibernated || occludedByFullscreen) {
+        if (window.isHibernated) {
             hasRenderedLiveFrame = false
             flushStylusHoverExitIfActive(currentWin, hoverInputState)
             surfaceContainer?.clearResizeBridgeImmediately()
@@ -130,7 +133,7 @@ fun WindowSurfaceHost(
     LaunchedEffect(resizeCommitToken) {
         if (resizeCommitToken != lastHandledCommitToken) {
             lastHandledCommitToken = resizeCommitToken
-            if (hasRenderedLiveFrame && !window.isHibernated && !occludedByFullscreen) {
+            if (hasRenderedLiveFrame && !window.isHibernated) {
                 val container = surfaceContainer
                 if (container != null && container.isResizeBridgeShowing) {
                     val animScale = readTransitionAnimationScale(hostCtx)
@@ -164,7 +167,7 @@ fun WindowSurfaceHost(
                 visualGeometry = visualGeometry,
             ),
     ) {
-        if (!window.isHibernated && !occludedByFullscreen) {
+        if (!window.isHibernated) {
             val holderState = remember(window.windowId) { SurfaceBindHolder(window.windowId) }
 
             DisposableEffect(window.windowId) {
@@ -383,10 +386,6 @@ fun WindowSurfaceHost(
                 WindowWakeSnapshotOverlay(window = window, hibernateBitmap = hibernateBitmap, readiness = readiness,
                     showSnapshot = !hasRenderedLiveFrame || window.displayId <= 0)
             }
-        } else if (occludedByFullscreen && !window.isHibernated) {
-            // Completely covered by a fullscreen window: Surface is detached so SurfaceFlinger halts
-            // background VirtualDisplay rendering while preserving the live task & display lease.
-            Box(modifier = Modifier.fillMaxSize().background(OpalPalette.WindowCanvasBg))
         } else {
             // Hibernated window view: renders frozen TaskSnapshot with one-tap instant wake
             WindowHibernateCard(window = window, hibernateBitmap = hibernateBitmap)

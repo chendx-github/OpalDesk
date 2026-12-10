@@ -305,7 +305,7 @@ final class CompositorLayoutManager {
     /**
      * Re-derives geometry for windows whose rotation just changed. Mirrors what a frame update does,
      * but is driven by the rotation poll: the freeze (or its release) has to be applied even when the
-     * host frame itself did not move.
+     * host frame itself did not move, and a quarter turn has to swap the window's own shape.
      */
     boolean reapplyRotationGeometryLocked(
             Collection<WindowSession> sessions, java.util.Set<Integer> windowIds, List<PendingDisplayResize> outResizes) {
@@ -313,6 +313,7 @@ final class CompositorLayoutManager {
         boolean changed = false;
         for (WindowSession ws : sessions) {
             if (ws == null || !windowIds.contains(ws.windowId)) continue;
+            if (applyRotationShapeLocked(ws)) changed = true;
             boolean isFs = BridgeProtocol.PRES_FULLSCREEN.equals(ws.presentation);
             int[] spec = computeResizeWindowSpecLocked(ws, ws.frame, isFs, ws.profile);
             if (spec[0] != ws.contentWidth || spec[1] != ws.contentHeight || spec[2] != ws.contentDpi) {
@@ -321,6 +322,107 @@ final class CompositorLayoutManager {
             }
         }
         return changed;
+    }
+
+    /**
+     * The window-shape half of issue #8's "follow the app" rotation: while the platform has the
+     * display turned a quarter turn the <em>window</em> becomes a landscape box, and the reverse turn
+     * puts the remembered upright box back.
+     *
+     * <p>Why the shape follows the app at all: {@code ROTATES_WITH_CONTENT} gives the app a landscape
+     * logical space, so a portrait window around it would letterbox the picture into a pillar. The
+     * sibling implementation reached the same conclusion ({@code DesktopView#applyRotation}: "转横屏 =
+     * 长高互换，窗口面积不变").
+     *
+     * <p>Why the box keeps its area instead of being re-laid-out over the work area: swapping the two
+     * edges keeps {@code w/h} inverted exactly like the content does, so an unlocked window fills the
+     * box and a locked one fits it without a second letterbox - and a window that merely rotated never
+     * looks like the user just maximized it (the same reason macdesk rejected "fill the work area").
+     *
+     * <p>Only a FLOATING box is derived from the user's own rect; fullscreen / maximized / snapped boxes
+     * are canvas-derived and stay untouched, exactly like a fullscreen window in the reference
+     * implementation ("方向变化但窗口已全屏，保持全屏"). The VirtualDisplay spec is not touched either -
+     * {@link #recordDisplaySpecLocked} freezes it for the whole rotated interval.
+     */
+    private boolean applyRotationShapeLocked(WindowSession ws) {
+        boolean landscape = DisplayOrientationPolicy.isQuarterTurnLandscape(ws.displayRotation);
+        // 1 <-> 3 are quarter turns of the same orientation: only the texture/pointer matrix changes,
+        // the box must not be swapped twice (the reference implementation logs the same decision).
+        if (landscape == ws.rotationLandscape) return false;
+        ws.rotationLandscape = landscape;
+        if (!BridgeProtocol.PRES_FLOATING.equals(ws.presentation)) {
+            // No shape was derived from this window's own rect, so there is nothing to give back.
+            if (!landscape) ws.preRotationFrame = null;
+            System.out.println("OPALDESK_ROTATION_SHAPE wid=" + ws.windowId + " pkg=" + ws.pkg
+                    + " rot=" + ws.displayRotation + " landscape=" + (landscape ? 1 : 0)
+                    + " pres=" + ws.presentation + " frame=" + describeRect(ws.frame) + " (canvas-derived, kept)");
+            return true;
+        }
+        IntRect before = ws.frame;
+        if (landscape) {
+            ws.preRotationFrame = before;
+            ws.frame = computeRotationSwappedFrameLocked(before);
+        } else {
+            IntRect upright = ws.preRotationFrame;
+            ws.preRotationFrame = null;
+            ws.frame = (upright != null && !upright.isEmpty())
+                    ? WindowSnapGeometry.clampWindowFrame(upright, config.getCanvasWidth(),
+                            config.getCanvasHeight(), config.getCanvasDpi(), config.getTopBarReservedDp())
+                    // The bookmark is gone (schedule changed while rotated): swapping back is the same
+                    // operation, so the window still returns to a portrait box instead of staying wide.
+                    : computeRotationSwappedFrameLocked(before);
+        }
+        System.out.println("OPALDESK_ROTATION_SHAPE wid=" + ws.windowId + " pkg=" + ws.pkg
+                + " rot=" + ws.displayRotation + " landscape=" + (landscape ? 1 : 0)
+                + " frame=" + describeRect(before) + "->" + describeRect(ws.frame)
+                + " vd=" + ws.contentWidth + "x" + ws.contentHeight + "@" + ws.contentDpi
+                + (landscape ? " (swapped)" : " (back to upright)"));
+        return true;
+    }
+
+    /**
+     * Gives the upright box back once the app-driven rotation stops applying to a window (its orientation
+     * mode left "follow the app", so the platform will no longer turn that display). The caller keeps the
+     * spec in step: the restored box is the one the frozen spec was derived from, so nothing resizes.
+     */
+    void clearRotationShapeLocked(WindowSession ws) {
+        if (ws == null || !ws.rotationLandscape) return;
+        IntRect upright = ws.preRotationFrame;
+        ws.clearRotationShape();
+        if (!BridgeProtocol.PRES_FLOATING.equals(ws.presentation)) return;
+        if (upright != null && !upright.isEmpty()) {
+            ws.frame = WindowSnapGeometry.clampWindowFrame(upright, config.getCanvasWidth(),
+                    config.getCanvasHeight(), config.getCanvasDpi(), config.getTopBarReservedDp());
+        }
+    }
+
+    /**
+     * The landscape shape of a floating box: the two edges swap around the same centre and the area is
+     * preserved. A box that no longer fits the work area (a tall strip that became wider than the
+     * canvas) is scaled down uniformly - never cropped - and pushed back inside it with its size kept.
+     */
+    private IntRect computeRotationSwappedFrameLocked(IntRect frame) {
+        int canvasW = config.getCanvasWidth();
+        int canvasH = config.getCanvasHeight();
+        int canvasDpi = config.getCanvasDpi();
+        int topBarInsetDp = config.getTopBarReservedDp();
+        IntRect source = (frame != null && !frame.isEmpty())
+                ? frame
+                : new IntRect(0, 0, DisplayGeometryUtil.MIN_WINDOW_EDGE_PX, DisplayGeometryUtil.MIN_WINDOW_EDGE_PX);
+        IntRect work = WindowSnapGeometry.computeWorkArea(canvasW, canvasH, canvasDpi,
+                config.getDockReservedBottomDp(), topBarInsetDp,
+                config.getDockReservedLeftDp(), config.getDockReservedRightDp());
+        int targetW = Math.max(DisplayGeometryUtil.MIN_WINDOW_EDGE_PX, source.height());
+        int targetH = Math.max(DisplayGeometryUtil.MIN_WINDOW_EDGE_PX, source.width());
+        float fit = Math.min(1f, Math.min(work.width() / (float) targetW, work.height() / (float) targetH));
+        targetW = Math.max(1, Math.round(targetW * fit));
+        targetH = Math.max(1, Math.round(targetH * fit));
+        int centerX = (source.left + source.right) / 2;
+        int centerY = (source.top + source.bottom) / 2;
+        int left = Math.max(work.left, Math.min(Math.max(work.left, work.right - targetW), centerX - targetW / 2));
+        int top = Math.max(work.top, Math.min(Math.max(work.top, work.bottom - targetH), centerY - targetH / 2));
+        return WindowSnapGeometry.clampWindowFrame(
+                new IntRect(left, top, left + targetW, top + targetH), canvasW, canvasH, canvasDpi, topBarInsetDp);
     }
 
     /**
@@ -432,6 +534,12 @@ final class CompositorLayoutManager {
                 || nextFrame.height() != ws.frame.height()
                 || wasFullscreen != nextFullscreen;
         ws.frame = nextFrame;
+        // A user gesture on a window whose landscape shape is currently derived from the rotation wins
+        // over the box remembered for the reverse turn: the bookmark is re-derived from the rect the user
+        // just chose, so returning to portrait swaps *their* window back instead of a stale one.
+        if (ws.rotationLandscape && BridgeProtocol.PRES_FLOATING.equals(nextPres)) {
+            ws.preRotationFrame = computeRotationSwappedFrameLocked(nextFrame);
+        }
         // setPresentation() drops the fullscreen restore bookmark as soon as the window is no longer
         // fullscreen: a frame update is a legitimate way out of fullscreen (stage enter, client push),
         // and a bookmark kept past that point would describe a presentation the window no longer has.
@@ -718,6 +826,10 @@ final class CompositorLayoutManager {
         } else {
             rectToSave = firstUsableFrame(ws.restoreFrame, ws.frame);
         }
+        // The landscape shape of a rotated "follow the app" window is derived from the upright box, so it
+        // must never reach the bounds file: reopening a window at the derived size and rotating again
+        // would hand the app a portrait box while it asks for landscape (see WindowSession#uprightFrame).
+        if (ws.rotationLandscape) rectToSave = firstUsableFrame(ws.preRotationFrame, rectToSave);
         config.rememberWindowBounds(
                 ws.pkg, ws.userId, rectToSave,
                 config.getCanvasWidth(), config.getCanvasHeight(), presToSave);
@@ -739,7 +851,7 @@ final class CompositorLayoutManager {
     /** The rect the bounds file remembers: the floating frame, or the pre-snap/pre-fullscreen restore frame. */
     private static IntRect savedFrameLocked(WindowSession ws) {
         return BridgeProtocol.PRES_FLOATING.equals(ws.presentation)
-                ? ws.frame
+                ? ws.uprightFrame()
                 : (ws.restoreFrame != null && !ws.restoreFrame.isEmpty() ? ws.restoreFrame : ws.frame);
     }
 

@@ -246,6 +246,38 @@ class RotationTransformTest {
     }
 
     @Test
+    fun landscapeWindowBoxDrawsTheRotatedPictureWithoutASecondLetterbox() {
+        // The daemon swaps the window box's edges when the app turns its own display (issue #8), so a
+        // 640x900 buffer becomes a 900x640 window. The upright content and the box then share one
+        // aspect: the texture matrix alone has to fill it, with no layout fit on top of it.
+        val rotated = transform(1, contentW = 640, contentH = 900)
+        assertEquals(900, rotated.uprightWidth)
+        assertEquals(640, rotated.uprightHeight)
+
+        val filled = rotated.contentToView(900, 640)
+        assertClose(1f, filled.a, "unlocked x scale")
+        assertClose(1f, filled.e, "unlocked y scale")
+        assertClose(0f, filled.c, "unlocked x offset")
+        assertClose(0f, filled.f, "unlocked y offset")
+
+        // A locked (pixel-pinned) window fits the same aspect into the same box: scale 1, no bands.
+        val locked = transform(1, contentW = 640, contentH = 900, letterbox = true)
+        val fitted = locked.contentToView(900, 640)
+        assertClose(1f, fitted.a, "locked x scale")
+        assertClose(1f, fitted.e, "locked y scale")
+        assertClose(0f, fitted.c, "locked x offset")
+        assertClose(0f, fitted.f, "locked y offset")
+
+        // ... and the layout must never letterbox a rotated window again (the matrix owns the fit).
+        val window = sampleWindow(BridgeProtocol.Orientation.FOLLOW_APP, 1).copy(
+            contentWidth = 640,
+            contentHeight = 900,
+            resolutionLocked = true,
+        )
+        assertNull(contentFitAspect(window, RotationTransform.forWindow(window, 0)))
+    }
+
+    @Test
     fun logAnchorCarriesTheAppliedRotation() {
         val line = transform(1).logLine(windowId = 7, viewW = 1600, viewH = 900)
         assertTrue(line.startsWith("OPALDESK_ROTATE_RENDER win=7 rot=1 tex=270 box=1600x900"))
