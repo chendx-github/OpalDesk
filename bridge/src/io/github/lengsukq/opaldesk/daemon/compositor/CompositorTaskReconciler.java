@@ -198,7 +198,10 @@ final class CompositorTaskReconciler {
         synchronized (lock) {
             if (sessionsById.isEmpty()) return;
             for (WindowSession ws : sessionsById.values()) {
-                if (ws.isLive() && ws.displayId > 0) {
+                // A window whose client surface went away with the UI process is deliberately not
+                // reconciled: its display renders to nobody, so every task-visibility answer would be
+                // "not visible" and the window would be minimized, then idle-released, for no reason.
+                if (ws.isLive() && ws.displayId > 0 && !ws.awaitingHelperReattach) {
                     checkWindowIds.add(ws.windowId);
                     checkDisplayIds.add(ws.displayId);
                     checkTaskIds.add(ws.taskId);
@@ -232,6 +235,7 @@ final class CompositorTaskReconciler {
         synchronized (lock) {
             boolean dirty = false;
             for (WindowSession ws : sessionsById.values()) {
+                if (ws.awaitingHelperReattach) continue;
                 Integer liveTid = discoveredVisibleTasks.get(ws.windowId);
                 if (liveTid != null && liveTid > 0 && checkedDisplays.get(ws.windowId) == ws.displayId
                         && !claimedBySiblingLocked(ws.windowId, liveTid)) {
@@ -280,6 +284,7 @@ final class CompositorTaskReconciler {
             List<WindowSession> idleMinimizedToRelease = new ArrayList<>();
             for (WindowSession ws : sessionsById.values()) {
                 if (ws.isMinimized()
+                        && !ws.awaitingHelperReattach
                         && ws.displayId > 0
                         && ws.minimizedAtMs > 0L
                         && (now - ws.minimizedAtMs) >= MINIMIZED_VD_IDLE_RELEASE_MS) {

@@ -131,6 +131,13 @@ public final class CompositorEngine {
     public static final long EMPTY_DISPLAY_SETTLE_MS = 900L;
     public static final long RESIZE_RECONCILE_GRACE_MS = 2_500L;
     /**
+     * How long the UI client may stay away after its Binder died before its displays are handed back.
+     * Deliberately independent of the helper's own keep-alive/daemon-loss timers: nothing is released
+     * before this deadline, so a killed Helper that comes straight back re-attaches to the windows, tasks
+     * and {@code VirtualDisplay}s it already had instead of reopening them.
+     */
+    public static final long HELPER_ABSENT_RELEASE_MS_DEFAULT = 60_000L;
+    /**
      * Grace between switching a window to "follow the app" and probing whether the platform actually
      * honoured the app's request: the app only calls {@code setRequestedOrientation} when its page
      * changes, so the rotation can show up a moment after the user flipped the mode.
@@ -155,6 +162,11 @@ public final class CompositorEngine {
     private final AtomicLong stateSeq = new AtomicLong(1L);
     private volatile IntConsumer backReconcileScheduler;
     private volatile java.util.function.BooleanSupplier comboKeyboardOuterSupplier;
+    /** Whether the UI client's Binder is currently registered; guarded by {@link #lock}. */
+    private boolean helperConnected;
+    /** Wall clock of the disconnect that started the current absence, {@code 0} when connected. */
+    private long helperAbsentSinceMs;
+    private volatile long helperAbsentReleaseMs = HELPER_ABSENT_RELEASE_MS_DEFAULT;
 
     public CompositorEngine(
             DaemonConfig config,
@@ -700,7 +712,7 @@ public final class CompositorEngine {
         if (surface == null) return -1;
         String pkgToLaunch, clsToLaunch;
         int userIdToLaunch, prevTaskId, assignedDisplayId, modeToLaunch;
-        boolean reusedExistingLease, forceExplicitLaunch, independentTask, waitForWidgetAction;
+        boolean reusedExistingLease, forceExplicitLaunch, independentTask, waitForWidgetAction, awaitingReattach;
 
         synchronized (lock) {
             WindowSession ws = sessionsById.get(windowId);
@@ -765,6 +777,10 @@ public final class CompositorEngine {
             independentTask = ws.independentTask;
             forceExplicitLaunch = ws.pendingActivitySwitch;
             ws.pendingActivitySwitch = false;
+            awaitingReattach = ws.awaitingHelperReattach;
+            // The window is back under a client surface either way; the reuse decision below is a
+            // one-shot so a later attach (a real relaunch, a geometry change) follows the normal path.
+            ws.awaitingHelperReattach = false;
             waitForWidgetAction = ws.widgetActionOnly || ws.widgetActionUntilMs > nowMs;
             markDirtyAndNotifyLocked();
         }
@@ -780,6 +796,43 @@ public final class CompositorEngine {
 
         int existingTopTid = (reusedExistingLease && !forceExplicitLaunch)
                 ? runtimeBridge.findTopVisibleTaskIdOnDisplay(assignedDisplayId, pkgToLaunch, userIdToLaunch) : -1;
+
+        // A returning client re-mounts the surface of a display the daemon never released. If its task is
+        // still on that display - present but not reported visible is the normal outcome, since nothing
+        // drew to the display while the client was away - focusing it is the whole operation: no
+        // VirtualDisplay was created, no task removed, no Activity started, so the App never reloads.
+        if (awaitingReattach && reusedExistingLease && !forceExplicitLaunch && prevTaskId > 0) {
+            boolean stillOnDisplay = existingTopTid == prevTaskId
+                    || runtimeBridge.findTopTaskIdOnDisplay(assignedDisplayId, pkgToLaunch, userIdToLaunch)
+                            == prevTaskId;
+            if (stillOnDisplay) {
+                runtimeBridge.focusDisplay(assignedDisplayId);
+                synchronized (lock) {
+                    WindowSession cur = sessionsById.get(windowId);
+                    if (cur != null && cur.displayId == assignedDisplayId && cur.taskId == prevTaskId) {
+                        cur.taskConfirmedDisplayId = assignedDisplayId;
+                        markDirtyAndNotifyLocked();
+                    }
+                }
+                System.out.println("OPALDESK_REATTACH reused=1 display=" + assignedDisplayId
+                        + " task=" + prevTaskId
+                        + " wid=" + windowId
+                        + " pkg=" + pkgToLaunch
+                        + " user=" + userIdToLaunch
+                        + " vdCreate=0 launch=0 removeTask=0 forceStop=0");
+                return assignedDisplayId;
+            }
+            // The task left the display: either it was reparented elsewhere (a move re-surfaces it with
+            // its state) or the system reclaimed it (the one case that has to start the App again).
+            boolean taskAlive = runtimeBridge.isTaskRunningWithActivities(prevTaskId, -1);
+            System.out.println("OPALDESK_REATTACH reused=0 display=" + assignedDisplayId
+                    + " task=" + prevTaskId
+                    + " wid=" + windowId
+                    + " pkg=" + pkgToLaunch
+                    + " user=" + userIdToLaunch
+                    + (taskAlive ? " reason=task_moved action=move_once" : " reason=task_lost action=launch_once"));
+        }
+
         int launchedTid;
         if (independentTask) {
             launchedTid = runtimeBridge.launchIndependentFullscreenApp(pkgToLaunch, clsToLaunch, userIdToLaunch, assignedDisplayId, prevTaskId);
@@ -845,6 +898,7 @@ public final class CompositorEngine {
                 ws.displayId = -1;
                 ws.taskConfirmedDisplayId = -1;
                 ws.vdUniqueId = "";
+                ws.awaitingHelperReattach = false;
                 if (!ws.isMinimized()) ws.state = BridgeProtocol.STATE_HIBERNATED;
             } else {
                 vdPool.detachSurfaceOnly(windowId);
@@ -853,11 +907,21 @@ public final class CompositorEngine {
             becameZeroAttachedSurfaces = hadSurfaces && attachedSurfaces.isEmpty();
             markDirtyAndNotifyLocked();
         }
-        if (releasedDisplayId > 0) runtimeBridge.onDisplayReleased(releasedDisplayId);
+        if (releasedDisplayId > 0) {
+            System.out.println("OPALDESK_RELEASE reason=user display=" + releasedDisplayId
+                    + " wid=" + windowId + " releaseDisplay=1");
+            runtimeBridge.onDisplayReleased(releasedDisplayId);
+        }
         if (becameZeroAttachedSurfaces) runtimeBridge.onAllClientSurfacesDetached();
         return true;
     }
 
+    /**
+     * Releases every client {@code Surface} without freezing the windows: the UI is going away while its
+     * process stays alive (leaving {@code DesktopActivity}), so the reconciler keeps deciding what an
+     * abandoned window is worth. A dead UI process must use {@link #markHelperDisconnected(String, long)},
+     * which additionally parks every display until the client returns.
+     */
     public void detachAllClientSurfaces() {
         List<Object> surfacesToRelease = new ArrayList<>();
         boolean hadAny;
@@ -871,6 +935,128 @@ public final class CompositorEngine {
         }
         for (Object s : surfacesToRelease) runtimeBridge.releaseSurfaceHandle(s);
         if (hadAny) runtimeBridge.onAllClientSurfacesDetached();
+    }
+
+    /**
+     * Overrides the absent-client display deadline. {@code 0} or less disables it, which keeps every
+     * {@code VirtualDisplay} leased until the user closes the window.
+     */
+    public void setHelperAbsentReleaseMs(long releaseMs) {
+        this.helperAbsentReleaseMs = releaseMs;
+    }
+
+    /** True while the UI client's Binder is registered with the daemon. */
+    public boolean isHelperConnected() {
+        synchronized (lock) {
+            return helperConnected;
+        }
+    }
+
+    /** True when at least one client {@code Surface} is mounted, i.e. a desktop UI is drawing windows. */
+    public boolean hasAttachedClientSurfaces() {
+        synchronized (lock) {
+            return !attachedSurfaces.isEmpty();
+        }
+    }
+
+    /**
+     * The UI client handed its Binder over again. Only the absence clock moves: windows keep waiting for
+     * their {@code attachWindowSurface} call, which is where the display is actually re-bound.
+     */
+    public void markHelperConnected(long nowMs) {
+        synchronized (lock) {
+            if (helperConnected) return;
+            helperConnected = true;
+            long absentMs = (helperAbsentSinceMs > 0L) ? Math.max(0L, nowMs - helperAbsentSinceMs) : 0L;
+            helperAbsentSinceMs = 0L;
+            int awaiting = 0;
+            for (WindowSession ws : sessionsById.values()) {
+                if (ws.awaitingHelperReattach) awaiting++;
+            }
+            System.out.println("OPALDESK_HELPER_RECONNECT absentMs=" + absentMs + " displaysAwaiting=" + awaiting);
+        }
+    }
+
+    /**
+     * The UI process is gone (killed, crashed, or reclaimed). Detaches the client Surfaces and marks every
+     * window that still owns a display, and nothing else: the {@code VirtualDisplay} stays leased, the task
+     * is neither removed nor relaunched, no package is force-stopped, and the window keeps its geometry,
+     * spec, direction and presentation. {@link CompositorTaskReconciler} skips marked windows so a display
+     * that renders to nobody is never mistaken for a window the user abandoned.
+     */
+    public void markHelperDisconnected(String reason, long nowMs) {
+        List<Object> surfacesToRelease;
+        List<WindowSession> detached;
+        synchronized (lock) {
+            helperConnected = false;
+            if (helperAbsentSinceMs <= 0L) helperAbsentSinceMs = nowMs;
+            surfacesToRelease = new ArrayList<>(attachedSurfaces.values());
+            attachedSurfaces.clear();
+            detached = new ArrayList<>();
+            for (WindowSession ws : sessionsById.values()) {
+                if (ws.displayId <= 0) continue;
+                vdPool.detachSurfaceOnly(ws.windowId);
+                ws.awaitingHelperReattach = true;
+                detached.add(ws);
+            }
+            if (!detached.isEmpty()) markDirtyAndNotifyLocked();
+        }
+        for (Object s : surfacesToRelease) runtimeBridge.releaseSurfaceHandle(s);
+        for (WindowSession ws : detached) {
+            System.out.println("OPALDESK_DETACH reason=" + reason
+                    + " display=" + ws.displayId
+                    + " wid=" + ws.windowId
+                    + " pkg=" + ws.pkg
+                    + " user=" + ws.userId
+                    + " task=" + ws.taskId
+                    + " state=" + ws.state);
+        }
+        if (!detached.isEmpty() || !surfacesToRelease.isEmpty()) runtimeBridge.onAllClientSurfacesDetached();
+    }
+
+    /**
+     * Hands the displays of an absent client back after {@link #setHelperAbsentReleaseMs(long)}. Only the
+     * {@code VirtualDisplay} is released: the window session, its task and every stored parameter survive,
+     * exactly like the minimized idle release, so a late return wakes with a snapshot card and the App that
+     * is still running underneath it.
+     */
+    public void expireHelperAbsence(long nowMs) {
+        long releaseMs = helperAbsentReleaseMs;
+        List<Integer> expiredDisplays = new ArrayList<>();
+        List<String> expiredLog = new ArrayList<>();
+        synchronized (lock) {
+            if (helperConnected || helperAbsentSinceMs <= 0L || releaseMs <= 0L) return;
+            if (nowMs - helperAbsentSinceMs < releaseMs) return;
+            for (WindowSession ws : sessionsById.values()) {
+                if (!ws.awaitingHelperReattach || ws.displayId <= 0) continue;
+                int releasedDisplayId = ws.displayId;
+                if (ws.taskId > 0 && (ws.hibernatedSnapshotBytes == null || ws.hibernatedSnapshotBytes.length == 0)) {
+                    byte[] snap = vdPool.captureSnapshotIfPossible(ws.taskId);
+                    if (snap != null && snap.length > 0) {
+                        ws.hibernatedSnapshotBytes = snap;
+                        ws.snapshotVersion++;
+                    }
+                }
+                vdPool.releaseLease(ws.windowId);
+                ws.displayId = -1;
+                ws.taskConfirmedDisplayId = -1;
+                ws.vdUniqueId = "";
+                ws.displayRotation = 0;
+                ws.awaitingHelperReattach = false;
+                if (!ws.isMinimized()) ws.state = BridgeProtocol.STATE_HIBERNATED;
+                expiredDisplays.add(releasedDisplayId);
+                expiredLog.add("OPALDESK_RELEASE reason=threshold display=" + releasedDisplayId
+                        + " wid=" + ws.windowId + " pkg=" + ws.pkg + " user=" + ws.userId + " task=" + ws.taskId);
+            }
+            if (!expiredDisplays.isEmpty()) {
+                helperAbsentSinceMs = 0L;
+                markDirtyAndNotifyLocked();
+            }
+        }
+        for (int i = 0; i < expiredDisplays.size(); i++) {
+            System.out.println(expiredLog.get(i));
+            runtimeBridge.onDisplayReleased(expiredDisplays.get(i));
+        }
     }
 
     public boolean updateWindowFrame(int windowId, int left, int top, int right, int bottom, String presentation) {
@@ -1073,6 +1259,8 @@ public final class CompositorEngine {
         }
         for (int tid : tasksToRemoveOnClose) runtimeBridge.removeTask(tid);
         if (displayToRelease > 0) {
+            System.out.println("OPALDESK_RELEASE reason=user display=" + displayToRelease
+                    + " wid=" + windowId + " pkg=" + pkgToClose + " user=" + closeUserId + " action=close");
             vdPool.releaseLease(windowId);
             runtimeBridge.onDisplayReleased(displayToRelease);
         }
@@ -1202,15 +1390,27 @@ public final class CompositorEngine {
     }
 
     public void closeAllWindows(boolean removeUnderlyingTasks) {
+        closeAllWindows(removeUnderlyingTasks, "user");
+    }
+
+    /**
+     * Closes every window. {@code releaseReason} names who asked ({@code user} for "exit desktop", a Dock
+     * or cast close, {@code shutdown} for the daemon teardown) so one log anchor explains every
+     * {@code VirtualDisplay} the compositor gives up.
+     */
+    public void closeAllWindows(boolean removeUnderlyingTasks, String releaseReason) {
         List<Integer> tasksToRemove = new ArrayList<>();
         List<Integer> displaysToClean = new ArrayList<>();
         List<Object> surfacesToRelease = new ArrayList<>();
+        List<String> releaseLog = new ArrayList<>();
         synchronized (lock) {
             for (WindowSession ws : sessionsById.values()) {
                 layoutManager.rememberWindowBoundsLocked(ws);
                 if (ws.displayId > 0) {
                     vdPool.detachSurfaceOnly(ws.windowId);
                     displaysToClean.add(ws.displayId);
+                    releaseLog.add("OPALDESK_RELEASE reason=" + releaseReason + " display=" + ws.displayId
+                            + " wid=" + ws.windowId + " pkg=" + ws.pkg + " user=" + ws.userId);
                 }
                 if (removeUnderlyingTasks && ws.taskId > 0) tasksToRemove.add(ws.taskId);
             }
@@ -1219,6 +1419,7 @@ public final class CompositorEngine {
             sessionsById.clear();
             markDirtyAndNotifyLocked();
         }
+        for (String line : releaseLog) System.out.println(line);
         for (Object s : surfacesToRelease) runtimeBridge.releaseSurfaceHandle(s);
         if (removeUnderlyingTasks) {
             Set<Integer> allTasksToRemove = new LinkedHashSet<>(tasksToRemove);
@@ -1249,6 +1450,8 @@ public final class CompositorEngine {
         victim.displayId = -1;
         victim.taskConfirmedDisplayId = -1;
         victim.vdUniqueId = "";
+        // The display it was waiting to re-attach to is gone; the wake from here is a fresh lease.
+        victim.awaitingHelperReattach = false;
         // A hibernated window wakes on a freshly created display, so the rescue probe has to re-arm.
         orientationRescueArmedAtMs.remove(victim.windowId);
         orientationRescueDone.remove(victim.windowId);

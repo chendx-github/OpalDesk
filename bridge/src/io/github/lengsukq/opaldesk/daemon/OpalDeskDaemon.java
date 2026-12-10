@@ -149,6 +149,9 @@ public final class OpalDeskDaemon implements Runnable {
                 vdPool,
                 displayDriver,
                 this::pushSceneSnapshotAsync);
+        // The absent-client deadline is a tuning knob, not a user setting; the daemon process environment is
+        // the only configuration channel this lane owns (DaemonConfig persistence belongs to another lane).
+        this.compositor.setHelperAbsentReleaseMs(helperAbsentReleaseMsFromEnv());
         this.betaPeripheralRouter = new io.github.lengsukq.opaldesk.daemon.input.BetaPeripheralRouter(
                 services,
                 new File(config.getExtImePolicyBackupFile().getParentFile(), "beta-peripheral-lock.journal"),
@@ -277,6 +280,7 @@ public final class OpalDeskDaemon implements Runnable {
         binderService.bindBetaPeripheralRouter(betaPeripheralRouter);
         helperBridge.setControlBinder(binderService);
         helperBridge.setOnHelperBound(() -> {
+            compositor.markHelperConnected(System.currentTimeMillis());
             String pending = remoteBridge.getPendingPairingJson();
             if (pending != null && !pending.isEmpty()) {
                 helperBridge.pushPairingEvent(pending);
@@ -296,7 +300,9 @@ public final class OpalDeskDaemon implements Runnable {
             } catch (RuntimeException ignored) {
             }
             betaPeripheralRouter.shutdown();
-            compositor.detachAllClientSurfaces();
+            // Disconnect is not a close: every window keeps its VirtualDisplay, task and parameters so a
+            // Helper that comes back re-attaches to the windows it left instead of reloading every App.
+            compositor.markHelperDisconnected("binder_death", System.currentTimeMillis());
             mouseRouter.releaseToLocal();
             inputRouter.releaseAllDisplays();
             imeManager.setClientDexSessionActive(false);
@@ -481,6 +487,14 @@ public final class OpalDeskDaemon implements Runnable {
         try {
             long now = SystemClock.uptimeMillis();
             helperBridge.maybePushBinderOnTick(now);
+            long wallNowMs = System.currentTimeMillis();
+            // A client Surface can outlive its process when linkToDeath never fired. Freeze the windows in
+            // that case too, so the reconciler never tears down displays nobody is drawing to.
+            if (compositor.hasAttachedClientSurfaces() && !helperBridge.isHelperAlive()
+                    && !helperBridge.isHelperProcessRunning()) {
+                compositor.markHelperDisconnected("client_surface_orphaned", wallNowMs);
+            }
+            compositor.expireHelperAbsence(wallNowMs);
             vdPool.setConfiguredMaxDisplays(config.getMaxActiveDisplays());
             int tick = ++reconcileTickCounter;
             if (tick % TASK_RECONCILE_EVERY_N_TICKS == 0) {
@@ -516,6 +530,24 @@ public final class OpalDeskDaemon implements Runnable {
         }
         if (!config.shuttingDown) {
             mainHandler.postDelayed(this, RECONCILE_TICK_MS);
+        }
+    }
+
+    /**
+     * Reads the absent-client display deadline from {@code OPALDESK_HELPER_ABSENT_MS} (milliseconds;
+     * {@code 0} keeps every display leased until the user closes the window). Anything unparseable or out
+     * of the 10s..30min range falls back to {@link CompositorEngine#HELPER_ABSENT_RELEASE_MS_DEFAULT}.
+     */
+    private static long helperAbsentReleaseMsFromEnv() {
+        String raw = System.getenv("OPALDESK_HELPER_ABSENT_MS");
+        if (raw == null || raw.isBlank()) return CompositorEngine.HELPER_ABSENT_RELEASE_MS_DEFAULT;
+        try {
+            long parsed = Long.parseLong(raw.trim());
+            if (parsed == 0L) return 0L;
+            return (parsed >= 10_000L && parsed <= 1_800_000L)
+                    ? parsed : CompositorEngine.HELPER_ABSENT_RELEASE_MS_DEFAULT;
+        } catch (NumberFormatException ignored) {
+            return CompositorEngine.HELPER_ABSENT_RELEASE_MS_DEFAULT;
         }
     }
 
@@ -735,7 +767,7 @@ public final class OpalDeskDaemon implements Runnable {
         } catch (RuntimeException ignored) {
         }
         try {
-            compositor.closeAllWindows(false);
+            compositor.closeAllWindows(false, "shutdown");
         } catch (RuntimeException ignored) {
         }
         try {

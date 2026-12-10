@@ -613,7 +613,7 @@ public class CompositorEngineTest {
         assertTrue(engine.detachWindowSurface(w1, false));
         assertEquals(beforeDetachCb + 1, runtime.allSurfacesDetachedCount);
 
-        // Re-attach and verify helper-death detachAllClientSurfaces also triggers Display 0 focus restore
+        // Re-attach and verify a UI-exit detachAllClientSurfaces also triggers Display 0 focus restore
         engine.attachWindowSurface(w1, new Object(), 1920, 1080, 240, 120f);
         ws.lastLaunchAtMs = t0 - 10_000L;
         ws.lastActiveAtMs = t0 - 500L;
