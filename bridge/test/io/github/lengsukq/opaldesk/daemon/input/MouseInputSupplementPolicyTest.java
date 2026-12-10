@@ -6,34 +6,11 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 /**
- * Verifies the three mouse/touch injection policies added for the tracking-pointer fixes:
- * supplemental {@code ACTION_BUTTON_PRESS}/{@code RELEASE}, synchronous multi-pointer injection,
- * and the missing-{@code ACTION_DOWN} self-heal.
+ * Verifies the mouse/touch injection policies: synchronous multi-pointer injection, the
+ * missing-{@code ACTION_DOWN} self-heal, and the button-announcement escape hatch. The semantics
+ * grade table itself is covered by {@link MouseSchemeDecisionTest} and {@link MouseInjectionPlannerTest}.
  */
 public class MouseInputSupplementPolicyTest {
-
-    @Test
-    public void supplementalButtonPressIsOptInAndNeverTouchesTouchMappedClicks() {
-        int down = MouseRoutingPolicy.ACTION_DOWN;
-        int up = MouseRoutingPolicy.ACTION_UP;
-
-        // Shipping default: disabled, so the injected stream stays exactly as before.
-        assertFalse(MouseRoutingPolicy.shouldSupplementMouseButtonPress(false, down, true, false));
-        assertFalse(MouseRoutingPolicy.shouldSupplementMouseButtonPress(false, up, true, false));
-
-        assertTrue(MouseRoutingPolicy.shouldSupplementMouseButtonPress(true, down, true, false));
-        assertTrue(MouseRoutingPolicy.shouldSupplementMouseButtonPress(true, up, true, false));
-
-        // Primary clicks are already delivered as touch, so no button companion is needed.
-        assertFalse(MouseRoutingPolicy.shouldSupplementMouseButtonPress(true, down, true, true));
-        assertFalse(MouseRoutingPolicy.shouldSupplementMouseButtonPress(true, up, true, true));
-
-        // Never for touch/stylus sources or for move/hover/scroll actions.
-        assertFalse(MouseRoutingPolicy.shouldSupplementMouseButtonPress(true, down, false, false));
-        assertFalse(MouseRoutingPolicy.shouldSupplementMouseButtonPress(true, MouseRoutingPolicy.ACTION_MOVE, true, false));
-        assertFalse(MouseRoutingPolicy.shouldSupplementMouseButtonPress(true, MouseRoutingPolicy.ACTION_HOVER_MOVE, true, false));
-        assertFalse(MouseRoutingPolicy.shouldSupplementMouseButtonPress(true, MouseRoutingPolicy.ACTION_SCROLL, true, false));
-    }
 
     @Test
     public void onlyPointerSetChangesOfMultiTouchGesturesAreInjectedSynchronously() {
@@ -73,8 +50,9 @@ public class MouseInputSupplementPolicyTest {
     }
 
     @Test
-    public void supplementSwitchDefaultsToTheCurrentStream() {
-        // No system property in a plain JVM test: the opt-in stays off.
-        assertTrue(!DaemonInputToggles.supplementMouseButtonPress());
+    public void buttonAnnouncementEscapeHatchDefaultsToShippingBehavior() {
+        // No system property in a plain JVM test: the companion BUTTON_PRESS/RELEASE stays enabled,
+        // which is what every actionButton-based click handler needs.
+        assertFalse(DaemonInputToggles.suppressMouseButtonPress());
     }
 }
