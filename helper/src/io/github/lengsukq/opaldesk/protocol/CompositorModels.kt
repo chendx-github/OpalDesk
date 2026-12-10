@@ -389,6 +389,7 @@ data class CompositorWindow(
     val displayUniqueId: String = "",
     val widgetActionPending: Boolean = false,
     val orientationBaseFrame: WindowRect? = null,
+    val appOrientationDirection: Int = 0,
 ) {
     val isLive: Boolean get() = state == BridgeProtocol.WinState.LIVE && displayId > 0
     val isHibernated: Boolean get() = state == BridgeProtocol.WinState.HIBERNATED
@@ -485,6 +486,7 @@ object CompositorSceneParser {
                                 WindowRect(o.optInt("orientationBaseLeft"), o.optInt("orientationBaseTop"),
                                     o.optInt("orientationBaseRight"), o.optInt("orientationBaseBottom"))
                             } else null,
+                            appOrientationDirection = o.optInt("appOrientationDirection", 0),
                             zOrder = o.optInt("zOrder", 0),
                             focused = o.optBoolean("focused", false),
                             snapshotVersion = o.optLong("snapshotVer", 0L),

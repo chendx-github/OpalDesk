@@ -46,6 +46,25 @@ public final class CompositorEngine {
         }
     }
 
+    /** Refit only direction-managed maximized/fullscreen windows when the host canvas rotates. */
+    public void refitAppOrientationWindows() {
+        List<CompositorLayoutManager.PendingDisplayResize> pending = new ArrayList<>();
+        synchronized (lock) {
+            for (WindowSession ws : sessionsById.values()) {
+                if (BridgeProtocol.PRES_FLOATING.equals(ws.presentation) || !layoutManager.canFollowOrientationLocked(ws)) continue;
+                int direction = config.isFollowAppOrientation() && !ws.manualOrientationOverride
+                        && ws.orientationRequest != Integer.MIN_VALUE
+                        ? AppOrientationPolicy.direction(ws.orientationRequest) : AppOrientationPolicy.FREE;
+                layoutManager.applyAppOrientationLocked(ws, direction == AppOrientationPolicy.KEEP ? AppOrientationPolicy.FREE : direction,
+                        System.currentTimeMillis(), pending);
+            }
+            if (pending.isEmpty()) return;
+            stateSeq.incrementAndGet();
+        }
+        flushPendingResizes(pending);
+        notifySceneDirty();
+    }
+
     /** Platform bridge for launching/moving/removing fullscreen Android tasks on a displayId. */
     public interface AppRuntimeBridge {
         String resolveAppLabel(String pkg);
@@ -133,6 +152,10 @@ public final class CompositorEngine {
                     @Override public void markDirtyAndNotifyLocked() { CompositorEngine.this.markDirtyAndNotifyLocked(); }
                     @Override public void performAction(int windowId, int action, boolean forceStopOnClose) {
                         performWindowActionInternal(windowId, action, null, forceStopOnClose);
+                    }
+                    @Override public boolean performGuardedAction(int windowId, int action, boolean forceStopOnClose,
+                            java.util.function.Predicate<WindowSession> guard) {
+                        return performWindowActionInternal(windowId, action, null, forceStopOnClose, null, guard);
                     }
                 });
     }
@@ -534,7 +557,10 @@ public final class CompositorEngine {
             }
             if (target == null || target.manualOrientationOverride || activityKey == null
                     || !activityKey.startsWith(target.pkg + "/")) return false;
-            if (!BridgeProtocol.PRES_FLOATING.equals(target.presentation) || target.preStageFrame != null) return false;
+            if (!layoutManager.canFollowOrientationLocked(target)) {
+                System.out.println("OPALDESK_ORIENTATION_DEFER wid=" + target.windowId + " presentation=" + target.presentation);
+                return false;
+            }
             // Manifest fallback only applies when the top Activity changes. Repeated
             // task-stack callbacks must never override a dynamic orientation request.
             if (!runtimeRequest && activityKey.equals(target.orientationActivityKey)) return false;
@@ -542,7 +568,11 @@ public final class CompositorEngine {
             if (activityKey.equals(target.orientationActivityKey) && target.orientationRequest == request) return false;
             target.orientationActivityKey = activityKey;
             target.orientationRequest = request;
-            if (!layoutManager.applyAppOrientationLocked(target, direction, System.currentTimeMillis(), pending)) return false;
+            boolean resized = layoutManager.applyAppOrientationLocked(target, direction, System.currentTimeMillis(), pending);
+            System.out.println("OPALDESK_ORIENTATION_REQUEST wid=" + target.windowId + " task=" + taskId
+                    + " display=" + displayId + " request=" + request + " source=" + (runtimeRequest ? "runtime" : "manifest")
+                    + " presentation=" + target.presentation + " resized=" + resized
+                    + " buffer=" + target.contentWidth + "x" + target.contentHeight);
             stateSeq.incrementAndGet();
         }
         flushPendingResizes(pending);
@@ -554,11 +584,12 @@ public final class CompositorEngine {
         List<CompositorLayoutManager.PendingDisplayResize> pending = new ArrayList<>();
         synchronized (lock) {
             for (WindowSession ws : sessionsById.values()) {
-                layoutManager.applyAppOrientationLocked(ws, AppOrientationPolicy.FREE, System.currentTimeMillis(), pending);
+                if (!ws.manualOrientationOverride && (ws.orientationRequest != Integer.MIN_VALUE || ws.preAutoOrientationFrame != null)) {
+                    layoutManager.applyAppOrientationLocked(ws, AppOrientationPolicy.FREE, System.currentTimeMillis(), pending);
+                }
                 ws.orientationActivityKey = "";
                 ws.orientationRequest = Integer.MIN_VALUE;
             }
-            if (pending.isEmpty()) return;
             stateSeq.incrementAndGet();
         }
         flushPendingResizes(pending);
@@ -591,11 +622,16 @@ public final class CompositorEngine {
                 layoutManager.applyAppOrientationLocked(ws, AppOrientationPolicy.FREE, System.currentTimeMillis(), pending);
             } else if (ws.frame.left != left || ws.frame.top != top || ws.frame.right != right
                     || ws.frame.bottom != bottom || (presentation != null && !presentation.equals(ws.presentation))) {
-                ws.manualOrientationOverride = true;
                 ws.preAutoOrientationFrame = null;
             }
             layoutManager.applyFrameUpdateLocked(
                     sessionsById.values(), ws, left, top, right, bottom, presentation, pending);
+            if (!stage && config.isFollowAppOrientation() && !ws.manualOrientationOverride
+                    && ws.orientationRequest != Integer.MIN_VALUE
+                    && !BridgeProtocol.PRES_FLOATING.equals(ws.presentation)) {
+                layoutManager.applyAppOrientationLocked(ws, AppOrientationPolicy.direction(ws.orientationRequest),
+                        System.currentTimeMillis(), pending);
+            }
             stateSeq.incrementAndGet();
         }
         flushPendingResizes(pending);
@@ -642,6 +678,12 @@ public final class CompositorEngine {
 
     private boolean performWindowActionInternal(
             int windowId, int action, byte[] optionalPreMinimizeSnapshot, boolean forceStopOnClose, Object rejectedSurface) {
+        return performWindowActionInternal(windowId, action, optionalPreMinimizeSnapshot, forceStopOnClose, rejectedSurface, null);
+    }
+
+    private boolean performWindowActionInternal(
+            int windowId, int action, byte[] optionalPreMinimizeSnapshot, boolean forceStopOnClose,
+            Object rejectedSurface, java.util.function.Predicate<WindowSession> guard) {
         int taskToRemove = -1, displayToRelease = -1, closeUserId = 0;
         String pkgToClose = null, pkgToReload = null, reloadCls = "";
         int reloadUserId = 0, reloadOldTaskId = -1, reloadDisplayId = -1;
@@ -652,6 +694,7 @@ public final class CompositorEngine {
         synchronized (lock) {
             WindowSession ws = sessionsById.get(windowId);
             if (ws == null) return false;
+            if (guard != null && !guard.test(ws)) return false;
             if (rejectedSurface != null && (attachedSurfaces.get(windowId) != rejectedSurface
                     || ws.taskId > 0 || !ws.isLive())) return false;
             long now = System.currentTimeMillis();
@@ -684,12 +727,16 @@ public final class CompositorEngine {
                 case BridgeProtocol.WIN_ACTION_TOGGLE_MAXIMIZE:
                     layoutManager.applyAppOrientationLocked(ws, AppOrientationPolicy.FREE, now, pendingResizes);
                     layoutManager.applyToggleMaximizeLocked(sessionsById.values(), ws, now, pendingResizes);
+                    if (config.isFollowAppOrientation() && !ws.manualOrientationOverride && ws.orientationRequest != Integer.MIN_VALUE)
+                        layoutManager.applyAppOrientationLocked(ws, AppOrientationPolicy.direction(ws.orientationRequest), now, pendingResizes);
                     stateSeq.incrementAndGet();
                     notifyDirtyAfterResize = true;
                     break;
                 case BridgeProtocol.WIN_ACTION_TOGGLE_FULLSCREEN:
                     layoutManager.applyAppOrientationLocked(ws, AppOrientationPolicy.FREE, now, pendingResizes);
                     layoutManager.applyToggleFullscreenLocked(sessionsById.values(), ws, now, pendingResizes);
+                    if (config.isFollowAppOrientation() && !ws.manualOrientationOverride && ws.orientationRequest != Integer.MIN_VALUE)
+                        layoutManager.applyAppOrientationLocked(ws, AppOrientationPolicy.direction(ws.orientationRequest), now, pendingResizes);
                     stateSeq.incrementAndGet();
                     notifyDirtyAfterResize = true;
                     break;
@@ -824,7 +871,7 @@ public final class CompositorEngine {
         }
     }
 
-    public void reconcileWindowAfterBack(int windowId) { taskReconciler.reconcileWindowAfterBack(windowId); }
+    public boolean reconcileWindowAfterBack(int windowId) { return taskReconciler.reconcileWindowAfterBack(windowId); }
     public void reconcileWithSystemTasks() { taskReconciler.reconcileWithSystemTasks(System.currentTimeMillis()); }
     public void reconcileWithSystemTasks(long now) { taskReconciler.reconcileWithSystemTasks(now); }
 

@@ -31,6 +31,12 @@ final class CompositorLayoutManager {
         }
     }
 
+    boolean canFollowOrientationLocked(WindowSession ws) {
+        return ws.preStageFrame == null && (BridgeProtocol.PRES_FLOATING.equals(ws.presentation)
+                || BridgeProtocol.PRES_MAXIMIZED.equals(ws.presentation)
+                || BridgeProtocol.PRES_FULLSCREEN.equals(ws.presentation));
+    }
+
     private final DaemonConfig config;
     private final CompositorEngine.AppRuntimeBridge runtimeBridge;
     private int nextZOrder = 1;
@@ -239,8 +245,37 @@ final class CompositorLayoutManager {
 
     boolean applyAppOrientationLocked(WindowSession ws, int direction, long now,
             List<PendingDisplayResize> pending) {
-        if (!BridgeProtocol.PRES_FLOATING.equals(ws.presentation) || ws.preStageFrame != null) return false;
+        if (ws.preStageFrame != null) return false;
+        boolean floating = BridgeProtocol.PRES_FLOATING.equals(ws.presentation);
+        boolean fullscreen = BridgeProtocol.PRES_FULLSCREEN.equals(ws.presentation);
+        boolean maximized = BridgeProtocol.PRES_MAXIMIZED.equals(ws.presentation);
+        if (!floating && !fullscreen && !maximized) return false;
         if (direction == AppOrientationPolicy.KEEP) return false;
+        if (!floating) {
+            int cw = config.getCanvasWidth(), ch = config.getCanvasHeight(), dpi = config.getCanvasDpi();
+            IntRect base = WindowSnapGeometry.computeSnapFrame(ws.presentation, cw, ch, dpi,
+                    config.getDockReservedBottomDp(), config.getTopBarReservedDp(),
+                    config.getDockReservedLeftDp(), config.getDockReservedRightDp());
+            IntRect next = base;
+            int[] baseSpec = computeWindowSpecLocked(base, fullscreen, ws.pkg);
+            if (direction != AppOrientationPolicy.FREE
+                    && (baseSpec[1] > baseSpec[0]) != (direction == AppOrientationPolicy.PORTRAIT)) {
+                int header = fullscreen ? 0 : DisplayGeometryUtil.dpToPx(DisplayGeometryUtil.WINDOW_CHROME_HEADER_DP, dpi);
+                float aspect = direction == AppOrientationPolicy.PORTRAIT ? 9f / 16f : 16f / 9f;
+                int width = Math.min(base.width(), Math.round(Math.max(1, base.height() - header) * aspect));
+                int height = Math.min(base.height(), Math.round(width / aspect) + header);
+                int x = base.left + (base.width() - width) / 2;
+                int y = base.top + (base.height() - height) / 2;
+                next = new IntRect(x, y, x + width, y + height);
+            }
+            int[] spec = computeWindowSpecLocked(next, fullscreen, ws.pkg);
+            if (ws.frame.left == next.left && ws.frame.top == next.top
+                    && ws.frame.right == next.right && ws.frame.bottom == next.bottom
+                    && ws.contentWidth == spec[0] && ws.contentHeight == spec[1] && ws.contentDpi == spec[2]) return false;
+            ws.frame = next;
+            recordDisplaySpecLocked(ws, spec, now, pending);
+            return true;
+        }
         IntRect base = ws.preAutoOrientationFrame == null ? ws.frame : ws.preAutoOrientationFrame;
         int[] baseSpec = computeWindowSpecLocked(base, false, ws.pkg);
         boolean basePortrait = baseSpec[1] > baseSpec[0];

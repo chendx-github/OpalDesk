@@ -159,6 +159,9 @@ public final class WindowSession {
         if (!profileType.isEmpty()) {
             b.put("profileType", profileType);
         }
+        if (!manualOrientationOverride && orientationRequest != Integer.MIN_VALUE && preStageFrame == null) {
+            b.put("appOrientationDirection", AppOrientationPolicy.direction(orientationRequest));
+        }
         if (preAutoOrientationFrame != null) {
             b.put("orientationBaseLeft", preAutoOrientationFrame.left)
                 .put("orientationBaseTop", preAutoOrientationFrame.top)

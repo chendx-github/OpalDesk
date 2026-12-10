@@ -7,7 +7,6 @@ import android.os.RemoteException;
 
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
-import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.function.Consumer;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -29,7 +28,7 @@ public final class TaskStackObserver {
     private final Handler handler;
     private final Runnable onTaskStackDirty;
     private final Consumer<Map<Integer, Integer>> orientationConsumer;
-    private final Map<Integer, Integer> pendingOrientations = new LinkedHashMap<>();
+    private final PendingOrientationRequests pendingOrientations = new PendingOrientationRequests();
     private int orientationTransaction = -1;
     private final AtomicBoolean registered = new AtomicBoolean(false);
     private final AtomicBoolean pendingDispatch = new AtomicBoolean(false);
@@ -44,10 +43,7 @@ public final class TaskStackObserver {
 
     private void recordOrientation(int taskId, int request) {
         if (orientationConsumer == null || taskId <= 0 || !registered.get()) return;
-        synchronized (pendingOrientations) {
-            if (pendingOrientations.size() >= 64 && !pendingOrientations.containsKey(taskId)) return;
-            pendingOrientations.put(taskId, request);
-        }
+        pendingOrientations.record(taskId, request);
     }
 
     public TaskStackObserver(Object iActivityTaskManager, Handler handler, Runnable onTaskStackDirty,
@@ -60,14 +56,10 @@ public final class TaskStackObserver {
 
     private void runDispatch() {
         pendingDispatch.set(false);
-        synchronized (pendingOrientations) { pendingOrientations.clear(); }
-        Map<Integer, Integer> requests;
-        synchronized (pendingOrientations) {
-            requests = new LinkedHashMap<>(pendingOrientations);
-            pendingOrientations.clear();
-        }
+        Map<Integer, Integer> requests = pendingOrientations.drain();
         try {
             if (onTaskStackDirty != null) onTaskStackDirty.run();
+            if (!requests.isEmpty()) System.out.println("OPALDESK_ORIENTATION_EVENTS " + requests);
             if (orientationConsumer != null) orientationConsumer.accept(requests);
         } catch (RuntimeException e) {
             System.err.println("OPALDESK_TASK_STACK_CB_ERR: " + e.getMessage());
@@ -125,6 +117,7 @@ public final class TaskStackObserver {
             handler.removeCallbacks(dispatchTask);
         }
         pendingDispatch.set(false);
+        pendingOrientations.clear();
         if (!registered.getAndSet(false) || proxy == null || atm == null) return;
         try {
             Class<?> listenerIface = Class.forName(I_TASK_STACK_LISTENER);

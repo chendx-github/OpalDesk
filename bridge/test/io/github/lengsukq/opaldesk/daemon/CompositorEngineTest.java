@@ -73,6 +73,102 @@ public class CompositorEngineTest {
         }
     }
 
+    @Test
+    public void testBackDuringVideoOrientationRestoreDoesNotMinimizeOrDetachSurface() {
+        DaemonConfig cfg = new DaemonConfig(new File(tmpDir.getRoot(), "back-video-rotation.conf"));
+        cfg.updateRuntimeConfig(BridgeProtocol.INPUT_BACKEND_AUTO, 4, 1200, 2608, 320);
+        RecordingDriver driver = new RecordingDriver();
+        FakeRuntime runtime = new FakeRuntime(driver.events);
+        CompositorEngine engine = new CompositorEngine(cfg, new VirtualDisplayPool(driver, 4, false), runtime, null);
+        int wid = engine.openOrFocusWindow("com.example.video", "", 0, 0, 0, 0);
+        int display = engine.attachWindowSurface(wid, new Object(), 0, 0, 0, 60f);
+        engine.reconcileWithSystemTasks();
+        WindowSession ws = engine.getWindowSnapshot(wid);
+        int task = ws.taskId;
+        assertTrue(engine.onAppOrientationRequested(task, display, "com.example.video/.Player", 0, true));
+        assertTrue(engine.onAppOrientationRequested(task, display, "com.example.video/.Player", 1, true));
+        assertTrue(ws.contentHeight > ws.contentWidth);
+        int releases = runtime.releasedSurfaceCount;
+        int launches = runtime.launchCount;
+        runtime.visibleTaskByDisplay.remove(display);
+        assertTrue(engine.reconcileWindowAfterBack(wid));
+        assertEquals(BridgeProtocol.STATE_LIVE, ws.state);
+        // Some OEMs temporarily report neither a visible nor a running activity.
+        runtime.runningBgTasks.remove(task);
+        assertTrue(engine.reconcileWindowAfterBack(wid));
+        assertTrue(ws == engine.getWindowSnapshot(wid));
+        assertEquals(BridgeProtocol.STATE_LIVE, ws.state);
+        assertEquals(display, ws.displayId);
+        assertEquals(releases, runtime.releasedSurfaceCount);
+        assertEquals(launches, runtime.launchCount);
+        assertEquals(0, ws.emptyDisplayTicks);
+        runtime.runningBgTasks.add(task);
+        runtime.visibleTaskByDisplay.put(display, task);
+        assertFalse(engine.reconcileWindowAfterBack(wid));
+        engine.reconcileWithSystemTasks(ws.lastResizeAtMs + CompositorEngine.RESIZE_RECONCILE_GRACE_MS + 100L);
+        assertEquals(BridgeProtocol.STATE_LIVE, ws.state);
+        // A genuine root Back after the transition still minimizes.
+        ws.lastResizeAtMs = System.currentTimeMillis() - CompositorEngine.RESIZE_RECONCILE_GRACE_MS - 100L;
+        runtime.visibleTaskByDisplay.remove(display);
+        assertFalse(engine.reconcileWindowAfterBack(wid));
+        assertEquals(BridgeProtocol.STATE_MINIMIZED, ws.state);
+    }
+
+    @Test
+    public void testBackTaskQueryCannotCommitObservationAcrossResize() {
+        DaemonConfig cfg = new DaemonConfig(new File(tmpDir.getRoot(), "back-query-race.conf"));
+        cfg.updateRuntimeConfig(BridgeProtocol.INPUT_BACKEND_AUTO, 4, 1920, 1080, 240);
+        FakeRuntime runtime = new FakeRuntime();
+        CompositorEngine engine = new CompositorEngine(cfg, new VirtualDisplayPool(new RecordingDriver(), 4, false), runtime, null);
+        int wid = engine.openOrFocusWindow("com.example.video", "", 0, 0, 0, 0);
+        int display = engine.attachWindowSurface(wid, new Object(), 0, 0, 0, 60f);
+        WindowSession ws = engine.getWindowSnapshot(wid);
+        ws.lastResizeAtMs = 0L;
+        runtime.visibleTaskByDisplay.remove(display);
+        runtime.onRunningTaskQuery = () -> ws.markResized(System.currentTimeMillis());
+        assertTrue(engine.reconcileWindowAfterBack(wid));
+        assertEquals(BridgeProtocol.STATE_LIVE, ws.state);
+        assertEquals(0, runtime.releasedSurfaceCount);
+    }
+
+    @Test
+    public void testVideoLandscapeRequestOnPortraitCanvasWithFullscreenAndMaximized() {
+        DaemonConfig cfg = new DaemonConfig(new File(tmpDir.getRoot(), "portrait-video.conf"));
+        cfg.updateRuntimeConfig(BridgeProtocol.INPUT_BACKEND_AUTO, 4, 1200, 2608, 320);
+        CompositorEngine engine = new CompositorEngine(cfg,
+                new VirtualDisplayPool(new RecordingDriver(), 4, false), new FakeRuntime(), null);
+        int wid = engine.openOrFocusWindow("com.example.video", "", 0, 0, 0, 0);
+        engine.attachWindowSurface(wid, new Object(), 0, 0, 0, 60f);
+        engine.reconcileWithSystemTasks();
+        WindowSession ws = engine.getWindowSnapshot(wid);
+        assertTrue(engine.updateWindowFrame(wid, 100, 200, 900, 1700, BridgeProtocol.PRES_FLOATING));
+        assertFalse(ws.manualOrientationOverride);
+        IntRect original = ws.frame;
+        assertTrue(engine.performWindowAction(wid, BridgeProtocol.WIN_ACTION_TOGGLE_FULLSCREEN, null));
+        assertTrue(engine.onAppOrientationRequested(ws.taskId, ws.displayId, "com.example.video/.Player", 0, true));
+        assertEquals(BridgeProtocol.PRES_FULLSCREEN, ws.presentation);
+        assertTrue(ws.contentWidth > ws.contentHeight);
+        assertTrue(ws.frame.left >= 0 && ws.frame.right <= 1200 && ws.frame.bottom <= 2608);
+        assertEquals(original.width(), ws.restoreFrame.width());
+        cfg.updateRuntimeConfig(BridgeProtocol.INPUT_BACKEND_AUTO, 4, 2608, 1200, 320);
+        engine.refitAppOrientationWindows();
+        assertEquals(2608, ws.frame.width());
+        assertEquals(1200, ws.frame.height());
+        assertTrue(engine.onAppOrientationRequested(ws.taskId, ws.displayId, "com.example.video/.Player", -1, true));
+        cfg.updateRuntimeConfig(BridgeProtocol.INPUT_BACKEND_AUTO, 4, 1200, 2608, 320);
+        engine.refitAppOrientationWindows();
+        assertTrue(ws.contentHeight > ws.contentWidth);
+        assertTrue(engine.performWindowAction(wid, BridgeProtocol.WIN_ACTION_TOGGLE_FULLSCREEN, null));
+        assertTrue(engine.performWindowAction(wid, BridgeProtocol.WIN_ACTION_TOGGLE_MAXIMIZE, null));
+        assertTrue(engine.onAppOrientationRequested(ws.taskId, ws.displayId, "com.example.video/.Player", 6, true));
+        assertEquals(BridgeProtocol.PRES_MAXIMIZED, ws.presentation);
+        assertTrue(ws.contentWidth > ws.contentHeight);
+        cfg.updateDisplayPrefs(-1, -1, -1, -1, 0);
+        engine.restoreAutomaticOrientationWindows();
+        assertTrue(ws.contentHeight > ws.contentWidth);
+        assertEquals(Integer.MIN_VALUE, ws.orientationRequest);
+    }
+
     private static final class FakeRuntime implements CompositorEngine.AppRuntimeBridge {
         final AtomicInteger nextTaskId = new AtomicInteger(900);
         final Set<Integer> aliveTasks = new HashSet<>();
@@ -89,6 +185,8 @@ public class CompositorEngineTest {
         int independentLaunchCount = 0;
         int focusDisplayCount = 0;
         int allSurfacesDetachedCount = 0;
+        int releasedSurfaceCount = 0;
+        Runnable onRunningTaskQuery;
 
         FakeRuntime() {
             this(new ArrayList<>());
@@ -170,6 +268,7 @@ public class CompositorEngineTest {
 
         @Override
         public boolean isTaskRunningWithActivities(int taskId, int displayId) {
+            if (onRunningTaskQuery != null) onRunningTaskQuery.run();
             if (aliveTasks.contains(taskId) && runningBgTasks.contains(taskId)) {
                 return true;
             }
@@ -214,7 +313,7 @@ public class CompositorEngineTest {
         }
 
         @Override
-        public void releaseSurfaceHandle(Object surface) {}
+        public void releaseSurfaceHandle(Object surface) { releasedSurfaceCount++; }
     }
 
     @Test

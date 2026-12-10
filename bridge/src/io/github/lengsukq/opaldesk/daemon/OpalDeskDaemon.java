@@ -155,7 +155,15 @@ public final class OpalDeskDaemon implements Runnable {
                 () -> helperBridge.pushSceneState(compositor.toSceneJson(), compositor.getStateSeq())));
         this.compositor.setBackReconcileScheduler(winId -> {
             mainHandler.postDelayed(() -> bgExec.execute(() -> compositor.reconcileWindowAfterBack(winId)), 240L);
-            mainHandler.postDelayed(() -> bgExec.execute(() -> compositor.reconcileWindowAfterBack(winId)), 560L);
+            mainHandler.postDelayed(() -> bgExec.execute(() -> {
+                if (compositor.reconcileWindowAfterBack(winId)) {
+                    // A video exit can resize its VD and then rotate the local host.
+                    // One bounded normal reconciliation after the grace period; never
+                    // reuse the old Back observation to minimize a newly focused window.
+                    mainHandler.postDelayed(() -> bgExec.execute(compositor::reconcileWithSystemTasks),
+                            CompositorEngine.RESIZE_RECONCILE_GRACE_MS + 100L);
+                }
+            }), 560L);
         });
         this.inputRouter.setDexInteractionListener((dispId, isTouch) -> {
             if (imeManager.reclaimBridgeImeIfYielded()) {
