@@ -178,6 +178,72 @@ public final class DaemonConfig {
                     frame.bottom / (float) canvasH,
                     presentation);
         }
+
+        @Override
+        public boolean equals(Object o) {
+            if (this == o) return true;
+            if (!(o instanceof SavedWindowBounds)) return false;
+            SavedWindowBounds other = (SavedWindowBounds) o;
+            return Float.compare(leftRatio, other.leftRatio) == 0
+                    && Float.compare(topRatio, other.topRatio) == 0
+                    && Float.compare(rightRatio, other.rightRatio) == 0
+                    && Float.compare(bottomRatio, other.bottomRatio) == 0
+                    && presentation.equals(other.presentation);
+        }
+
+        @Override
+        public int hashCode() {
+            return presentation.hashCode() + 31 * (Float.floatToIntBits(leftRatio) * 31
+                    + Float.floatToIntBits(topRatio) * 31 + Float.floatToIntBits(rightRatio) * 31
+                    + Float.floatToIntBits(bottomRatio));
+        }
+    }
+
+    /**
+     * Leading-edge + trailing throttle for the per-app geometry file, kept free of clocks and IO so the
+     * JVM tests can drive it with plain timestamps instead of sleeping.
+     *
+     * <p>A drag or a snap burst can change the frame many times per second, and rewriting the whole
+     * {@code opaldesk_app_bounds.conf} on every change was wasted work. A change that arrives after a
+     * quiet period is written at once (a window close or an isolated drag end must survive a crash),
+     * while changes that arrive within {@link #GEOMETRY_WRITE_MIN_INTERVAL_MS} of the last write are
+     * coalesced into one trailing write {@link #GEOMETRY_WRITE_DEBOUNCE_MS} after the last of them.
+     */
+    static final class GeometryPersistGate {
+        private boolean dirty;
+        private boolean writtenOnce;
+        private long lastChangeMs;
+        private long lastWriteMs;
+
+        /**
+         * Records a change. Returns {@code 0} when it should be written right away - the leading edge,
+         * where the geometry settled and the previous write is old enough - otherwise the delay to wait
+         * for, because the change is part of a burst that is being coalesced.
+         */
+        long markChanged(long nowMs) {
+            dirty = true;
+            lastChangeMs = nowMs;
+            if (!writtenOnce || nowMs - lastWriteMs >= GEOMETRY_WRITE_MIN_INTERVAL_MS) return 0L;
+            return delayUntilWriteMs(nowMs);
+        }
+
+        /** Milliseconds until a write is due; a negative value means "nothing pending". */
+        long delayUntilWriteMs(long nowMs) {
+            if (!dirty) return -1L;
+            long due = lastChangeMs + GEOMETRY_WRITE_DEBOUNCE_MS;
+            if (writtenOnce) due = Math.max(due, lastWriteMs + GEOMETRY_WRITE_MIN_INTERVAL_MS);
+            return Math.max(0L, due - nowMs);
+        }
+
+        boolean isDirty() {
+            return dirty;
+        }
+
+        void markWritten(long nowMs) {
+            dirty = false;
+            writtenOnce = true;
+            lastWriteMs = nowMs;
+        }
     }
 
     public boolean isPseudoBlackoutPreferred() {
@@ -259,6 +325,13 @@ public final class DaemonConfig {
         }
     }
 
+    /**
+     * Quiet period after the last geometry change before {@code opaldesk_app_bounds.conf} is rewritten.
+     */
+    static final long GEOMETRY_WRITE_DEBOUNCE_MS = 800L;
+    /** Minimum spacing between two writes of the same file (a drag never costs more than one write). */
+    static final long GEOMETRY_WRITE_MIN_INTERVAL_MS = 3000L;
+
     private final Object lock = new Object();
     private final Object ioLock = new Object();
     private final File confFile;
@@ -274,6 +347,12 @@ public final class DaemonConfig {
     private final Map<String, Integer> appLaunchCounts = new HashMap<>();
     private final Map<String, Integer> appCustomDpis = new LinkedHashMap<>();
     private final Map<String, SavedWindowBounds> appWindowBounds = new LinkedHashMap<>();
+    /** Debounce state of the {@code appWindowBounds} map; the map itself is always up to date. */
+    private final GeometryPersistGate windowBoundsGate = new GeometryPersistGate();
+    /** Last geometry-restore outcome logged per package, so a reopen loop cannot spam the log. */
+    private final Map<String, String> lastGeometryRestoreSignature = new LinkedHashMap<>();
+    private java.util.concurrent.ScheduledExecutorService windowBoundsFlusher;
+    private java.util.concurrent.ScheduledFuture<?> pendingWindowBoundsWrite;
     /** Packages whose VirtualDisplay pixels/dpi stay pinned to their profile preset while the window resizes. */
     private final java.util.Set<String> appResolutionLocks = new java.util.LinkedHashSet<>();
     /** Per-app user-pinned pixels ({@code w}/{@code h}) and/or density ({@code dpi}); see {@link DisplayOverride}. */
@@ -877,26 +956,138 @@ public final class DaemonConfig {
         profileStore.saveAppOrientationModes(appOrientationModes);
     }
 
+    /**
+     * Loads the normalized last geometry of {@code pkg}, or {@code null} when it has none.
+     *
+     * <p>This is also the restore anchor: the caller turns the ratios into a canvas rect, which is
+     * clamped to the live workspace, so a window remembered on a larger display lands inside the
+     * current one instead of off-screen. One log line per distinct outcome records whether the
+     * remembered rect was restored as-is or clamped (a silently moved window is unexplainable).
+     */
     public SavedWindowBounds getSavedWindowBounds(String pkg) {
         if (!PackagePolicy.isValidPackageName(pkg)) return null;
+        SavedWindowBounds bounds;
         synchronized (lock) {
-            return appWindowBounds.get(pkg);
+            bounds = appWindowBounds.get(pkg);
         }
+        if (bounds == null) return null;
+        int canvasW = getCanvasWidth();
+        int canvasH = getCanvasHeight();
+        IntRect applied = bounds.toCanvasRect(canvasW, canvasH, getCanvasDpi(), getTopBarReservedDp());
+        noteGeometryRestore(pkg, bounds, applied, canvasW, canvasH);
+        return bounds;
+    }
+
+    /**
+     * One log anchor per distinct restore outcome: {@code moved=1} means the remembered position did
+     * not fit this workspace and was clamped into it (the size is kept, only the position moves).
+     */
+    private void noteGeometryRestore(String pkg, SavedWindowBounds bounds, IntRect applied, int canvasW, int canvasH) {
+        int rawLeft = Math.round(bounds.leftRatio * Math.max(360, canvasW));
+        int rawTop = Math.round(bounds.topRatio * Math.max(360, canvasH));
+        boolean moved = rawLeft != applied.left || rawTop != applied.top;
+        String signature = applied.left + "," + applied.top + "," + applied.width() + "x" + applied.height()
+                + "," + bounds.presentation + "," + canvasW + "x" + canvasH;
+        synchronized (lock) {
+            if (signature.equals(lastGeometryRestoreSignature.get(pkg))) return;
+            if (lastGeometryRestoreSignature.size() >= 512 && !lastGeometryRestoreSignature.containsKey(pkg)) return;
+            lastGeometryRestoreSignature.put(pkg, signature);
+        }
+        System.out.println("OPALDESK_APP_GEOMETRY_RESTORE pkg=" + pkg
+                + " pres=" + bounds.presentation
+                + " canvas=" + canvasW + "x" + canvasH
+                + " remembered=" + rawLeft + "," + rawTop
+                + " applied=" + applied.left + "," + applied.top
+                + " size=" + applied.width() + "x" + applied.height()
+                + (moved ? " moved=1" : " moved=0"));
     }
 
     public void rememberWindowBounds(String pkg, IntRect frame, int curCanvasW, int curCanvasH, String presentation) {
         if (!PackagePolicy.isValidPackageName(pkg) || frame == null || frame.isEmpty()) return;
         SavedWindowBounds bounds = SavedWindowBounds.fromCanvasRect(frame, curCanvasW, curCanvasH, presentation);
         if (bounds == null) return;
+        Map<String, SavedWindowBounds> snapshot = null;
         synchronized (lock) {
-            if (appWindowBounds.size() < 512 || appWindowBounds.containsKey(pkg)) {
-                appWindowBounds.put(pkg, bounds);
+            SavedWindowBounds previous = appWindowBounds.get(pkg);
+            // An unchanged frame (focus change, re-apply, no-op drag tick) must not dirty the file at all.
+            if (bounds.equals(previous)) return;
+            if (appWindowBounds.size() >= 512 && !appWindowBounds.containsKey(pkg)) return;
+            appWindowBounds.put(pkg, bounds);
+            long delayMs = windowBoundsGate.markChanged(System.currentTimeMillis());
+            if (delayMs <= 0L) {
+                // Leading edge: the geometry settled and the last write is old enough, so persist now. A
+                // window close or an isolated drag ends here, and nothing may be lost if the daemon dies.
+                snapshot = new LinkedHashMap<>(appWindowBounds);
+                if (pendingWindowBoundsWrite != null) {
+                    pendingWindowBoundsWrite.cancel(false);
+                    pendingWindowBoundsWrite = null;
+                }
+            } else {
+                armWindowBoundsWriteLocked(delayMs);
             }
         }
-        profileStore.saveAppWindowBounds(appWindowBounds);
+        if (snapshot != null) persistWindowBounds(snapshot);
+    }
+
+    /** Arms the coalescing (trailing) write; the in-memory map is authoritative in the meantime. */
+    private void armWindowBoundsWriteLocked(long delayMs) {
+        if (windowBoundsFlusher == null) {
+            windowBoundsFlusher = java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> {
+                Thread t = new Thread(r, "opaldesk-app-bounds");
+                t.setDaemon(true);
+                return t;
+            });
+        }
+        if (pendingWindowBoundsWrite != null) pendingWindowBoundsWrite.cancel(false);
+        pendingWindowBoundsWrite = windowBoundsFlusher.schedule(
+                this::runWindowBoundsWrite, delayMs, java.util.concurrent.TimeUnit.MILLISECONDS);
+    }
+
+    private void runWindowBoundsWrite() {
+        Map<String, SavedWindowBounds> snapshot;
+        synchronized (lock) {
+            long delayMs = windowBoundsGate.delayUntilWriteMs(System.currentTimeMillis());
+            if (delayMs < 0L) {
+                pendingWindowBoundsWrite = null;
+                return;
+            }
+            if (delayMs > 0L) {
+                // A newer change arrived while this task was waiting: coalesce once more.
+                pendingWindowBoundsWrite = windowBoundsFlusher.schedule(
+                        this::runWindowBoundsWrite, delayMs, java.util.concurrent.TimeUnit.MILLISECONDS);
+                return;
+            }
+            snapshot = new LinkedHashMap<>(appWindowBounds);
+            pendingWindowBoundsWrite = null;
+        }
+        persistWindowBounds(snapshot);
+    }
+
+    /** Writes a pending (coalesced) geometry change now instead of dropping it. */
+    void flushPendingWindowBounds() {
+        Map<String, SavedWindowBounds> snapshot;
+        synchronized (lock) {
+            if (!windowBoundsGate.isDirty()) return;
+            if (pendingWindowBoundsWrite != null) {
+                pendingWindowBoundsWrite.cancel(false);
+                pendingWindowBoundsWrite = null;
+            }
+            snapshot = new LinkedHashMap<>(appWindowBounds);
+        }
+        persistWindowBounds(snapshot);
+    }
+
+    private void persistWindowBounds(Map<String, SavedWindowBounds> snapshot) {
+        profileStore.saveAppWindowBounds(snapshot);
+        synchronized (lock) {
+            windowBoundsGate.markWritten(System.currentTimeMillis());
+        }
     }
 
     public void replaceAllWindowBounds(Map<String, SavedWindowBounds> nextMap) {
+        // A coalesced write still in flight belongs to the map this sync is about to replace.
+        flushPendingWindowBounds();
+        Map<String, SavedWindowBounds> snapshot;
         synchronized (lock) {
             appWindowBounds.clear();
             if (nextMap != null) {
@@ -907,8 +1098,9 @@ public final class DaemonConfig {
                     }
                 }
             }
+            snapshot = new LinkedHashMap<>(appWindowBounds);
         }
-        profileStore.saveAppWindowBounds(appWindowBounds);
+        persistWindowBounds(snapshot);
     }
 
     public Map<String, SavedWindowBounds> getAllSavedWindowBoundsSnapshot() {

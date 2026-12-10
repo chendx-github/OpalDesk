@@ -226,6 +226,10 @@ object BridgeClient {
             if (ctx != null) {
                 io.github.lengsukq.opaldesk.prefs.ProfileConfigStore.hydrate(ctx)
                 io.github.lengsukq.opaldesk.prefs.AppPrefs.hydrateFlows(ctx)
+                // The daemon is the live writer of the per-app geometry memory, so its copy is newer than
+                // whatever the slot file last saved. Pull it first, otherwise the push below would
+                // overwrite the geometry the user just set with a stale slot snapshot.
+                pullDaemonWindowBoundsSync()
                 syncProfileToDaemonSync(next, io.github.lengsukq.opaldesk.prefs.ProfileConfigStore.workingConfig)
                 val st = refreshStatus()
                 val micOn = io.github.lengsukq.opaldesk.prefs.AppPrefs.isRemoteMicEnabled(ctx)
