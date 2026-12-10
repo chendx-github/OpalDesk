@@ -35,6 +35,49 @@ final class RemoteTlsAcceptor {
     interface ClientDispatch {
         void onUsbClientAccepted(LocalSocket client);
         void onWifiClientAccepted(SSLSocket client);
+        default void onUsbReverseClientAccepted(SSLSocket client, String secret) {
+            ClientSession.closeTransportQuietly(client);
+        }
+    }
+
+    int usbReverseState(String secret) {
+        synchronized (lifecycleLock) {
+            return usbReverseListener != null && usbReverseListener.secret().equals(secret)
+                    ? usbReverseListener.state(sessions) : -1;
+        }
+    }
+
+    RemoteStreamServer.UsbReverseConfig openUsbReverse() {
+        synchronized (lifecycleLock) {
+            if (stopped || usbReverseListener != null) return null;
+            try {
+                if (tlsIdentity == null) {
+                    String lanIp = RemoteStreamServer.detectLanIpv4Address();
+                    List<String> sans = (lanIp != null && !lanIp.isEmpty())
+                            ? Collections.singletonList(lanIp) : null;
+                    tlsIdentity = SelfSignedCertGenerator.loadOrCreate(certStoreFile, deviceName, sans);
+                }
+                UsbReverseTlsListener listener = new UsbReverseTlsListener(
+                        SelfSignedCertGenerator.createServerSSLContext(tlsIdentity),
+                        dispatch::onUsbReverseClientAccepted);
+                usbReverseListener = listener;
+                listener.start();
+                return new RemoteStreamServer.UsbReverseConfig(listener.port(), getCertFingerprint(), listener.secret());
+            } catch (Exception e) {
+                if (usbReverseListener != null) usbReverseListener.close();
+                usbReverseListener = null;
+                return null;
+            }
+        }
+    }
+
+    boolean closeUsbReverse(String secret) {
+        synchronized (lifecycleLock) {
+            if (usbReverseListener == null || !usbReverseListener.secret().equals(secret)) return false;
+            usbReverseListener.close();
+            usbReverseListener = null;
+            return true;
+        }
     }
 
     long installPublicIpv6Plugin(java.io.InputStream source) throws java.io.IOException, java.security.GeneralSecurityException {
@@ -68,6 +111,7 @@ final class RemoteTlsAcceptor {
 
     private LocalServerSocket usbServerSocket;
     private Thread usbAcceptThread;
+    private UsbReverseTlsListener usbReverseListener;
 
     private volatile boolean wifiEnabled = false;
     private volatile int wifiPort = RemoteStreamServer.DEFAULT_WIFI_PORT;
@@ -317,6 +361,8 @@ final class RemoteTlsAcceptor {
     void shutdown() {
         synchronized (lifecycleLock) {
             stopped = true;
+            if (usbReverseListener != null) usbReverseListener.close();
+            usbReverseListener = null;
             stopWifiListenerLocked();
             publicDeadlines.shutdownNow();
             if (usbServerSocket != null) {

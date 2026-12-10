@@ -1,5 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="usb_adb_forward_title">Connect USB ADB device</string>
+    <string name="usb_adb_forward_empty">No USB ADB devices. Check the OTG cable and USB debugging.</string>
+    <string name="usb_adb_title">USB ADB direct connection (Beta)</string>
+    <string name="usb_adb_mirror_title">Start in mirror mode</string>
+    <string name="usb_adb_mirror_subtitle">Off: start DeX. Applies to the next USB connection.</string>
+    <string name="usb_adb_idle">Use an OTG data cable. After USB authorization, opens OpalCast or OpalDesk on the other device.</string>
+    <string name="usb_adb_wait">Waiting for one USB device and an idle engine</string>
+    <string name="usb_adb_multiple">Multiple ADB devices attached; connect only one</string>
+    <string name="usb_adb_permission">Allow USB access on this device</string>
+    <string name="usb_adb_authorizing">Approve USB debugging on the other device</string>
+    <string name="usb_adb_opening">Opening USB-only channel</string>
+    <string name="usb_adb_receiving">Receiver started; waiting for projection</string>
+    <string name="usb_adb_connected">USB ADB projection connected</string>
+    <string name="usb_adb_no_receiver">Install OpalCast or OpalDesk on the receiving device, then reconnect.</string>
+    <string name="usb_adb_launch_failed">Could not open the receiver. Update the receiving app, unlock the device, then reconnect.</string>
+    <string name="usb_adb_error">Connection stopped or failed. Reconnect the cable or turn this option off and on.</string>
     <!-- Core App, Shortcuts, Quick Tiles & IME (14 canonical keys preserved) -->
     <string name="app_name">OpalDesk</string>
     <string name="shortcut_workstation_short">Enter DeX</string>
@@ -100,7 +116,8 @@
     <string name="video_wallpaper_preview_hint">Loops silently; shows a still image during power saving or casting.</string>
     <string name="video_wallpaper_apply">Apply wallpaper</string>
     <string name="toast_wallpaper_read_failed">Unable to read selected image</string>
-    <string name="toast_cast_locks_local_desktop">Casting active; use phone trackpad or disconnect cast first</string>
+    <string name="toast_cast_locks_local_desktop">Another desktop session is active; use the phone trackpad or exit that session first</string>
+    <string name="toast_desktop_session_busy">Exit the current desktop session before starting another</string>
     <string name="toast_not_in_external_or_cast">Not currently on external display or desktop cast</string>
     <string name="toast_open_dev_settings_manual">Open System Settings → Developer Options manually</string>
     <string name="toast_open_tether_settings_manual">Open System Settings → Portable Hotspot / USB Tethering</string>

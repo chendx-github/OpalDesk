@@ -106,6 +106,11 @@ final class RemoteSessionRegistry {
         return s != null && !s.isClosed();
     }
 
+    boolean hasDesktopTransport(java.io.Closeable transport) {
+        ClientSession s = desktopSession;
+        return s != null && !s.isClosed() && s.usesTransport(transport);
+    }
+
     boolean hasActiveSession() {
         if (hasDesktopSession()) return true;
         synchronized (sessionLock) {
@@ -284,9 +289,16 @@ final class RemoteSessionRegistry {
                     allSessions.put(current.sessionId, current);
                 }
             } else {
-                replaced = desktopSession;
-                desktopSession = current;
-                allSessions.put(current.sessionId, current);
+                // A newly arriving automatic USB reverse connection must not replace
+                // an already active desktop cast, even if it raced the hello check.
+                if (current.sinkType == io.github.lengsukq.opaldesk.daemon.sink.DisplaySink.SINK_REMOTE_USB
+                        && !current.isAdbLocalSocket && desktopSession != null && !desktopSession.isClosed()) {
+                    capacityExceeded = true;
+                } else {
+                    replaced = desktopSession;
+                    desktopSession = current;
+                    allSessions.put(current.sessionId, current);
+                }
             }
             if (!capacityExceeded) cleanupPending.add(current.sessionId);
         }

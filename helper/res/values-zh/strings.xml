@@ -1,5 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="usb_adb_forward_title">连接 USB ADB 设备</string>
+    <string name="usb_adb_forward_empty">未发现 USB ADB 设备，请检查 OTG 数据线及 USB 调试。</string>
+    <string name="usb_adb_title">USB ADB 有线直连（测试版）</string>
+    <string name="usb_adb_mirror_title">默认进入镜像模式</string>
+    <string name="usb_adb_mirror_subtitle">关闭时进入 DeX 桌面，下次 USB 连接生效。</string>
+    <string name="usb_adb_idle">使用支持 OTG 的数据线，授权后自动打开对方的 OpalCast 或 OpalDesk。</string>
+    <string name="usb_adb_wait">等待单台 USB 设备连接及引擎空闲</string>
+    <string name="usb_adb_multiple">检测到多台 ADB 设备，请仅连接一台</string>
+    <string name="usb_adb_permission">请在本机允许 USB 访问</string>
+    <string name="usb_adb_authorizing">请在对方设备允许 USB 调试</string>
+    <string name="usb_adb_opening">正在建立纯 USB 通道</string>
+    <string name="usb_adb_receiving">接收端已启动，正在等待投屏</string>
+    <string name="usb_adb_connected">USB ADB 投屏已连接</string>
+    <string name="usb_adb_no_receiver">请在接收设备安装 OpalCast 或 OpalDesk，再重新插线。</string>
+    <string name="usb_adb_launch_failed">无法打开接收端，请更新接收应用、解锁设备后重新插线。</string>
+    <string name="usb_adb_error">连接已停止或失败，请重新插线或关闭后再开启此功能。</string>
     <!-- Core App, Shortcuts, Quick Tiles & IME (14 canonical keys preserved) -->
     <string name="app_name">OpalDesk</string>
     <string name="shortcut_workstation_short">进入 DeX</string>
@@ -100,7 +116,8 @@
     <string name="video_wallpaper_preview_hint">视频将静音循环播放，节能或投屏时显示静态封面。</string>
     <string name="video_wallpaper_apply">应用壁纸</string>
     <string name="toast_wallpaper_read_failed">无法读取所选图片</string>
-    <string name="toast_cast_locks_local_desktop">投屏进行中，无法进入本机桌面，请使用本机触控板或先断开投屏</string>
+    <string name="toast_cast_locks_local_desktop">其他桌面会话正在运行，请使用手机触控板或先退出当前会话</string>
+    <string name="toast_desktop_session_busy">请先退出当前桌面会话，再启动其他桌面</string>
     <string name="toast_not_in_external_or_cast">当前未处于外接屏或桌面投屏状态</string>
     <string name="toast_open_dev_settings_manual">请手动打开系统「设置 → 开发者选项」</string>
     <string name="toast_open_tether_settings_manual">请手动前往系统「设置 → 便携式热点 / USB 网络共享」开启</string>

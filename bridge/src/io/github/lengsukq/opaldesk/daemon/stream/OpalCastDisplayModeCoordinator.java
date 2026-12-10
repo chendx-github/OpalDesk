@@ -315,7 +315,7 @@ final class OpalCastDisplayModeCoordinator {
             }
             return;
         }
-        if (!sessionHandler.launchRemoteDesktopHost(s.displayId)) {
+        if (!sessionHandler.launchRemoteDesktopHost(s.displayId, s.sessionId)) {
             server.disconnectSession(s.sessionId, "desktop_launch_failed");
             return;
         }

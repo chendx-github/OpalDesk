@@ -67,6 +67,8 @@ class OpalCastPeerClient(
     private val preferredBitrateKbps: Int = 0,
     private val listener: Listener,
     private val pinContext: Context? = null,
+    private val usbAdbFingerprint: String = "",
+    private val usbAdbSecret: String = "",
 ) {
     data class RemoteAppEntry(
         val pkg: String,
@@ -263,6 +265,8 @@ class OpalCastPeerClient(
 
     @Volatile
     private var socket: SSLSocket? = null
+    private val usbForward = io.github.lengsukq.opaldesk.net.UsbAdbForwardRoutes.isRoute(host)
+    @Volatile private var usbPipe: io.github.lengsukq.opaldesk.net.UsbAdbForwardRoutes.Pipe? = null
 
     @Volatile
     private var pendingUdpSocket: DatagramSocket? = null
@@ -339,6 +343,8 @@ class OpalCastPeerClient(
             runCatching { udpReceiver?.stop() }
             runCatching { pendingUdpSocket?.close() }
             runCatching { socket?.close() }
+            runCatching { usbPipe?.close() }
+            runCatching { usbPipe?.close() }
             mediaDecoder.releaseAll()
         }
         if (isOnMainThread()) {
@@ -596,7 +602,14 @@ class OpalCastPeerClient(
             ssl.startHandshake()
             val peerCert = ssl.session.peerCertificates.firstOrNull() as? X509Certificate
             val fp = if (peerCert != null) frameCodec.sha256Hex(peerCert.encoded) else ""
-            effectiveAuthToken = Ipv6TlsPinStore.validateBeforeAuth(pinContext, host, ssl, fp, savedAuthToken)
+            if (usbAdbFingerprint.isNotEmpty() && (host != "127.0.0.1" ||
+                    !io.github.lengsukq.opaldesk.net.UsbAdbReceiverLaunch.validSecret(usbAdbSecret) ||
+                    !io.github.lengsukq.opaldesk.net.UsbAdbReceiverLaunch.validFingerprint(usbAdbFingerprint) ||
+                    !usbAdbFingerprint.equals(fp, ignoreCase = true))) {
+                throw javax.net.ssl.SSLHandshakeException("USB sender certificate mismatch")
+            }
+            effectiveAuthToken = if (usbAdbFingerprint.isNotEmpty()) "" else
+                Ipv6TlsPinStore.validateBeforeAuth(pinContext, host, ssl, fp, savedAuthToken)
             ssl.soTimeout = 70_000
             return ssl to fp
         } catch (t: Throwable) {
@@ -614,15 +627,21 @@ class OpalCastPeerClient(
                 "Connecting role=$sessionRole mode=$initialDisplayMode port=$port ${reqWidth}x${reqHeight}@${reqFps}fps " +
                     "audio=$audioEnabled pkg=${appPackage.ifBlank { "-" }}",
             )
-            val (ssl, peerFp) = openTlsSocket()
+            val pipe = if (usbForward) io.github.lengsukq.opaldesk.net.UsbAdbForwardRoutes.open(host) else null
+            usbPipe = pipe
+            val tls = if (pipe == null) openTlsSocket() else null
+            val ssl = tls?.first
+            val peerFp = tls?.second ?: io.github.lengsukq.opaldesk.net.UsbAdbForwardRoutes.identity(host)
+            if (usbForward) effectiveAuthToken = ""
             socket = ssl
-            val input = BufferedInputStream(ssl.inputStream, 131_072)
-            val output = BufferedOutputStream(ssl.outputStream, 65_536)
+            if (stopping.get() || closed.get() || !running.get()) return
+            val input = BufferedInputStream(pipe?.input ?: requireNotNull(ssl).inputStream, 131_072)
+            val output = BufferedOutputStream(pipe?.output ?: requireNotNull(ssl).outputStream, 65_536)
 
             val initialBitrateKbps = if (preferredBitrateKbps > 0) {
                 preferredBitrateKbps.coerceIn(MIN_BITRATE_KBPS, MAX_MANUAL_BITRATE_KBPS)
             } else 0
-            val localUdp = if (sessionRole != SESSION_ROLE_APP_CATALOG) OpalCastUdpReceiver.openLocalSocket(targetNetwork) else null
+            val localUdp = if (sessionRole != SESSION_ROLE_APP_CATALOG && !usbForward && usbAdbFingerprint.isEmpty()) OpalCastUdpReceiver.openLocalSocket(targetNetwork) else null
             pendingUdpSocket = localUdp
             val helloJson = JSONObject().apply {
                 put("protocolVersion", 1)
@@ -637,8 +656,8 @@ class OpalCastPeerClient(
                 put("displayMode", initialDisplayMode)
                 put("audioEnabled", audioEnabled)
                 put("authToken", effectiveAuthToken)
-                put("pinCode", Ipv6TlsPinStore.invitationFor(host, ssl, peerFp))
-                put("transportHint", resolveTransportHint(isUsbTether))
+                put("pinCode", if (usbForward) "" else if (usbAdbFingerprint.isEmpty()) Ipv6TlsPinStore.invitationFor(host, requireNotNull(ssl), peerFp) else "usb-adb:$usbAdbSecret")
+                put("transportHint", if (usbForward) "usb_adb_android" else resolveTransportHint(isUsbTether))
                 put("clientPlatform", CLIENT_PLATFORM_ANDROID)
                 put("sessionRole", sessionRole)
                 if (localUdp != null && localUdp.localPort > 0) {
@@ -652,7 +671,9 @@ class OpalCastPeerClient(
             frameCodec.writeFrame(output, TYPE_HELLO, 0, SystemClock.elapsedRealtimeNanos() / 1000L, helloJson)
             output.flush()
 
-            if (effectiveAuthToken.isBlank()) {
+            if (usbForward || usbAdbFingerprint.isNotEmpty()) {
+                // ADB and reverse lease authentication do not require wireless pairing.
+            } else if (effectiveAuthToken.isBlank()) {
                 listener.onWaitingForApproval()
             } else {
                 Thread({
@@ -761,11 +782,11 @@ class OpalCastPeerClient(
         }
     }
 
-    private fun handleDownlinkFrame(frame: OpalCastRxFrame, peerFp: String, ssl: SSLSocket) {
+    private fun handleDownlinkFrame(frame: OpalCastRxFrame, peerFp: String, ssl: SSLSocket?) {
         when (frame.type) {
             TYPE_AUTH_RESULT -> {
                 authCompleted.set(true)
-                try { ssl.soTimeout = AUTHENTICATED_SO_TIMEOUT_MS } catch (_: Throwable) {}
+                try { ssl?.soTimeout = AUTHENTICATED_SO_TIMEOUT_MS } catch (_: Throwable) {}
                 frameCodec.dispatchAuthResult(
                     frame.payload, host, sessionRole, peerFp, listener,
                     onUdpNegotiated = { udpPort, udpSid, udpKeyB64, _ ->
@@ -785,7 +806,7 @@ class OpalCastPeerClient(
                     },
                     onRejected = { stop() },
                     onVerifiedAuth = { token, permanent ->
-                        Ipv6TlsPinStore.rememberAfterApproval(pinContext, host, ssl, peerFp, token, permanent)
+                        if (ssl != null && usbAdbFingerprint.isEmpty()) Ipv6TlsPinStore.rememberAfterApproval(pinContext, host, ssl, peerFp, token, permanent)
                     },
                 )
             }

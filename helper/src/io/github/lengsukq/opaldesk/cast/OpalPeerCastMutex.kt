@@ -32,13 +32,26 @@ object OpalPeerCastMutex {
     val roleFlow: StateFlow<CastRoleState> = _roleFlow.asStateFlow()
 
     private val activeReceiverTags = LinkedHashSet<String>()
+    private var usbSenderOwner: Any? = null
+
+    @Synchronized
+    fun tryReserveUsbSender(owner: Any): Boolean {
+        if (usbSenderOwner != null || _roleFlow.value.role != Role.IDLE) return false
+        usbSenderOwner = owner
+        return true
+    }
+
+    @Synchronized
+    fun releaseUsbSender(owner: Any) {
+        if (usbSenderOwner === owner) usbSenderOwner = null
+    }
 
     val isReceivingActive: Boolean
         get() = _roleFlow.value.role == Role.RECEIVING
 
     @Synchronized
     fun beginReceiving(host: String, port: Int, peerName: String = "", sessionTag: String = "default"): Boolean {
-        if (_roleFlow.value.role == Role.SENDING) return false
+        if (_roleFlow.value.role == Role.SENDING || usbSenderOwner != null) return false
         activeReceiverTags.add(sessionTag)
         _roleFlow.value = CastRoleState(
             role = Role.RECEIVING,

@@ -12,6 +12,7 @@ import android.view.Surface;
 import io.github.lengsukq.opaldesk.daemon.DaemonConfig;
 import io.github.lengsukq.opaldesk.daemon.WindowProfileStore;
 import io.github.lengsukq.opaldesk.daemon.compositor.CompositorEngine;
+import io.github.lengsukq.opaldesk.daemon.compositor.DesktopOwnership;
 import io.github.lengsukq.opaldesk.daemon.compositor.WindowSession;
 import io.github.lengsukq.opaldesk.daemon.input.DexImeManager;
 import io.github.lengsukq.opaldesk.daemon.input.BetaPeripheralRouter;
@@ -57,9 +58,49 @@ public final class BridgeBinderService extends Binder {
     private volatile DexImeManager imeManager;
     private volatile Runnable imePolicySyncTrigger;
     private volatile BetaPeripheralRouter betaPeripheralRouter;
+    private final Object usbReverseLock = new Object();
+    private IBinder usbReverseOwner;
+    private IBinder.DeathRecipient usbReverseDeath;
+    private String usbReverseSecret;
+
+    private RemoteStreamServer.UsbReverseConfig openUsbReverse(IBinder owner) {
+        synchronized (usbReverseLock) {
+            if (remoteBridge == null || owner == null || usbReverseOwner != null) return null;
+            RemoteStreamServer.UsbReverseConfig cfg = remoteBridge.openUsbReverse();
+            if (cfg == null) return null;
+            usbReverseOwner = owner;
+            usbReverseSecret = cfg.secret;
+            usbReverseDeath = () -> closeUsbReverse(cfg.secret);
+            try {
+                owner.linkToDeath(usbReverseDeath, 0);
+                return cfg;
+            } catch (RemoteException | RuntimeException e) {
+                closeUsbReverse(cfg.secret);
+                return null;
+            }
+        }
+    }
+
+    private boolean closeUsbReverse(String secret) {
+        synchronized (usbReverseLock) {
+            if (usbReverseOwner == null || !usbReverseSecret.equals(secret)) return false;
+            try { usbReverseOwner.unlinkToDeath(usbReverseDeath, 0); }
+            catch (RuntimeException ignored) {}
+            usbReverseOwner = null;
+            usbReverseDeath = null;
+            usbReverseSecret = null;
+            return remoteBridge.closeUsbReverse(secret);
+        }
+    }
 
     public void bindBetaPeripheralRouter(BetaPeripheralRouter router) {
         this.betaPeripheralRouter = router;
+    }
+
+    private static boolean permitsIdleMaintenance(int code) {
+        return code == BridgeProtocol.TX_CLOSE_ALL_WINDOWS || code == BridgeProtocol.TX_OPEN_WINDOW
+                || code == BridgeProtocol.TX_OPEN_INDEPENDENT_WINDOW || code == BridgeProtocol.TX_UPDATE_WINDOW_FRAME
+                || code == BridgeProtocol.TX_WINDOW_ACTION;
     }
 
     public BridgeBinderService(
@@ -104,12 +145,79 @@ public final class BridgeBinderService extends Binder {
             System.err.println("OPALDESK_BINDER_REJECTED uid=" + callerUid + " code=" + code);
             throw new SecurityException("Untrusted OpalDesk caller uid=" + callerUid);
         }
-        if (code >= 10 && code <= BridgeProtocol.TX_INJECT_NATIVE_WINDOW_MOTION) {
+        if (code >= 10 && code <= BridgeProtocol.TX_USB_REVERSE_STATE) {
             if (data == null) return false;
             data.enforceInterface(BridgeProtocol.BINDER_DESC);
         }
 
+        boolean windowCommand = requiresWindowGrant(code);
+        if (windowCommand) {
+            IBinder owner = data.readStrongBinder();
+            long token = data.readLong();
+            boolean allowed = permitsIdleMaintenance(code) && owner == null && token == 0
+                    ? DesktopOwnership.INSTANCE.beginIdleMaintenance()
+                    : DesktopOwnership.INSTANCE.beginSurface(owner, token, true);
+            if (!allowed) {
+                if (reply != null) reply.writeInt(code == BridgeProtocol.TX_OPEN_WINDOW
+                        || code == BridgeProtocol.TX_OPEN_INDEPENDENT_WINDOW
+                        || code == BridgeProtocol.TX_PREPARE_WIDGET_ACTION ? -1 : 0);
+                return true;
+            }
+        }
+        try {
         switch (code) {
+            case BridgeProtocol.TX_OPEN_USB_REVERSE: {
+                if (reply == null) return false;
+                RemoteStreamServer.UsbReverseConfig cfg = openUsbReverse(data.readStrongBinder());
+                reply.writeInt(cfg == null ? 0 : cfg.port);
+                reply.writeString(cfg == null ? "" : cfg.fingerprint);
+                reply.writeString(cfg == null ? "" : cfg.secret);
+                return true;
+            }
+            case BridgeProtocol.TX_CLOSE_USB_REVERSE: {
+                boolean closed = closeUsbReverse(data.readString());
+                if (reply != null) reply.writeInt(closed ? 1 : 0);
+                return true;
+            }
+            case BridgeProtocol.TX_USB_REVERSE_STATE: {
+                String secret = data.readString();
+                if (reply != null) reply.writeInt(remoteBridge == null ? -1 : remoteBridge.usbReverseState(secret));
+                return true;
+            }
+            case BridgeProtocol.TX_RESERVE_PHYSICAL_LAUNCH: {
+                long reservation = helperBridge.reservePhysicalLaunch(data.readStrongBinder(), data.readInt());
+                if (reply != null) reply.writeLong(reservation);
+                return true;
+            }
+            case BridgeProtocol.TX_CANCEL_PHYSICAL_LAUNCH: {
+                DesktopOwnership.INSTANCE.cancelPhysicalLaunch(data.readLong());
+                if (reply != null) reply.writeInt(1);
+                return true;
+            }
+            case BridgeProtocol.TX_ACQUIRE_DESKTOP_OWNERSHIP: {
+                IBinder process = data.readStrongBinder();
+                IBinder owner = data.readStrongBinder();
+                int remoteDisplayId = data.readInt();
+                long reservation = data.readLong();
+                int physicalDisplay = data.readInt();
+                long token = helperBridge.acquireDesktopOwnership(process, owner, remoteDisplayId, reservation, physicalDisplay);
+                if (reply != null) reply.writeLong(token);
+                return true;
+            }
+            case BridgeProtocol.TX_RELEASE_DESKTOP_OWNERSHIP: {
+                IBinder owner = data.readStrongBinder();
+                long token = data.readLong();
+                boolean ok = DesktopOwnership.INSTANCE.releaseConfirmed(owner, token, compositor::detachAllClientSurfaces);
+                if (reply != null) reply.writeInt(ok ? 1 : 0);
+                return true;
+            }
+            case BridgeProtocol.TX_DESKTOP_RENDERER_READY: {
+                IBinder owner = data.readStrongBinder();
+                long token = data.readLong();
+                boolean ok = DesktopOwnership.INSTANCE.rendererReady(owner, token);
+                if (reply != null) reply.writeInt(ok ? 1 : 0);
+                return true;
+            }
             case BridgeProtocol.TX_GET_DAEMON_STATUS: {
                 if (reply != null) {
                     reply.writeInt(BridgeProtocol.PROTOCOL_VERSION);
@@ -363,6 +471,13 @@ public final class BridgeBinderService extends Binder {
                 return true;
             }
             case BridgeProtocol.TX_ATTACH_WINDOW_SURFACE: {
+                IBinder owner = data.readStrongBinder();
+                long token = data.readLong();
+                if (!DesktopOwnership.INSTANCE.beginSurface(owner, token, true)) {
+                    if (reply != null) reply.writeInt(-1);
+                    return true;
+                }
+                try {
                 int winId = data.readInt();
                 int cw = data.readInt();
                 int ch = data.readInt();
@@ -373,8 +488,18 @@ public final class BridgeBinderService extends Binder {
                 int displayId = compositor.attachWindowSurface(winId, surf, cw, ch, dpi, fps);
                 if (reply != null) reply.writeInt(displayId);
                 return true;
+                } finally {
+                    DesktopOwnership.INSTANCE.endSurface();
+                }
             }
             case BridgeProtocol.TX_DETACH_WINDOW_SURFACE: {
+                IBinder owner = data.readStrongBinder();
+                long token = data.readLong();
+                if (!DesktopOwnership.INSTANCE.beginSurface(owner, token, false)) {
+                    if (reply != null) reply.writeInt(0);
+                    return true;
+                }
+                try {
                 int winId = data.readInt();
                 boolean releaseDisplay = data.readInt() != 0;
                 if (releaseDisplay) {
@@ -387,6 +512,9 @@ public final class BridgeBinderService extends Binder {
                 boolean ok = compositor.detachWindowSurface(winId, releaseDisplay);
                 if (reply != null) reply.writeInt(ok ? 1 : 0);
                 return true;
+                } finally {
+                    DesktopOwnership.INSTANCE.endSurface();
+                }
             }
             case BridgeProtocol.TX_UPDATE_WINDOW_FRAME: {
                 int winId = data.readInt();
@@ -455,7 +583,7 @@ public final class BridgeBinderService extends Binder {
                 int viewWidth = data.readInt(), viewHeight = data.readInt(), cropTop = data.readInt();
                 WindowSession ws = compositor.getWindowSnapshot(winId);
                 boolean ok = false;
-                // Binder calls are already UID/interface checked above.
+                // Binder calls are already UID/interface/desktop-grant checked above.
                 // Reject oversized parcels and stale/replaced window targets before decoding.
                 if (ws != null && ws.isLive() && displayId > 0 && ws.displayId == displayId
                         && ws.taskId == taskId && java.util.Objects.equals(ws.vdUniqueId, uniqueId)
@@ -1021,7 +1149,10 @@ public final class BridgeBinderService extends Binder {
             case BridgeProtocol.TX_LAUNCH_EXTERNAL_DESKTOP: {
                 int displayId = data.readInt();
                 boolean isWireless = data.readInt() != 0;
-                boolean ok = services != null && services.launchExternalDesktopOnDisplay(displayId, isWireless);
+                long reservation = data.readLong();
+                long launchToken = data.readLong();
+                boolean ok = DesktopOwnership.INSTANCE.canLaunchPhysical(reservation, displayId) && services != null
+                        && services.launchExternalDesktopOnDisplay(displayId, isWireless, reservation, launchToken);
                 if (reply != null) reply.writeInt(ok ? 1 : 0);
                 return true;
             }
@@ -1250,6 +1381,28 @@ public final class BridgeBinderService extends Binder {
             }
             default:
                 return super.onTransact(code, data, reply, flags);
+        }
+        } finally {
+            if (windowCommand) DesktopOwnership.INSTANCE.endSurface();
+        }
+    }
+
+    private static boolean requiresWindowGrant(int code) {
+        switch (code) {
+            case BridgeProtocol.TX_OPEN_WINDOW:
+            case BridgeProtocol.TX_OPEN_INDEPENDENT_WINDOW:
+            case BridgeProtocol.TX_UPDATE_WINDOW_FRAME:
+            case BridgeProtocol.TX_RESIZE_WINDOW_DISPLAY:
+            case BridgeProtocol.TX_WINDOW_ACTION:
+            case BridgeProtocol.TX_CLOSE_ALL_WINDOWS:
+            case BridgeProtocol.TX_AUTOMATION_TAP:
+            case BridgeProtocol.TX_INJECT_WINDOW_KEY:
+            case BridgeProtocol.TX_INJECT_WINDOW_MOTION:
+            case BridgeProtocol.TX_INJECT_NATIVE_WINDOW_MOTION:
+            case BridgeProtocol.TX_PREPARE_WIDGET_ACTION:
+                return true;
+            default:
+                return false;
         }
     }
 

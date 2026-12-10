@@ -132,6 +132,38 @@ class BridgeService : Service() {
             }
         }
 
+        internal fun failPhysicalLaunch(displayId: Int, token: Long, reservation: PhysicalLaunchGrant? = null) {
+            reservation?.let(DesktopSessionCoordinator::cancelPhysicalLaunch)
+            if (ExternalAutoLaunchState.tracker.failLaunch(displayId, token)) {
+                DesktopSessionCoordinator.abortPhysicalLaunch(token)
+                OpalLogStore.w("OpalExtDesktop", "Physical launch failed displayId=$displayId token=$token")
+                BridgeClient.mainHandler.postDelayed({ requestExternalAutoScan() }, 750L)
+            }
+        }
+
+        internal fun withPhysicalLaunchReservation(displayId: Int, token: Long, launch: (PhysicalLaunchGrant) -> Unit) {
+            DesktopSessionCoordinator.reservePhysicalLaunchAsync(displayId) { reservation ->
+                if (reservation == null) {
+                    failPhysicalLaunch(displayId, token)
+                    return@reservePhysicalLaunchAsync
+                }
+                if (!ExternalAutoLaunchState.tracker.isPending(displayId, token)) {
+                    DesktopSessionCoordinator.cancelPhysicalLaunch(reservation)
+                    return@reservePhysicalLaunchAsync
+                }
+                BridgeClient.mainHandler.postDelayed({
+                    if (ExternalAutoLaunchState.tracker.isPending(displayId, token)) failPhysicalLaunch(displayId, token, reservation)
+                    else DesktopSessionCoordinator.cancelPhysicalLaunch(reservation)
+                }, 13_000L)
+                launch(reservation)
+            }
+        }
+
+        internal fun requestExternalAutoScan() {
+            val svc = activeInstance ?: return
+            svc.handler.post { svc.scheduleDebouncedExternalDisplayAutoScan() }
+        }
+
         @Volatile
         var sUserStopping: Boolean = false
 
@@ -178,6 +210,11 @@ class BridgeService : Service() {
             isPresentationCapable: Boolean = true,
             userInitiated: Boolean = true,
         ) {
+            if (!DesktopSessionCoordinator.canProjectPhysical(transport == ExternalDisplayTransport.WIRELESS_TV, displayId)) {
+                OpalLogStore.i("OpalExtDesktop", "Projection blocked by active desktop session")
+                if (userInitiated) android.widget.Toast.makeText(ctx, R.string.toast_desktop_session_busy, android.widget.Toast.LENGTH_SHORT).show()
+                return
+            }
             val dm = activeInstance?.displayManager ?: ctx.getSystemService(DisplayManager::class.java)
             if (displayId <= Display.DEFAULT_DISPLAY ||
                 runCatching { dm?.getDisplay(displayId)?.isValid != true }.getOrDefault(true)
@@ -186,7 +223,7 @@ class BridgeService : Service() {
                 return
             }
             val activeSession = ExternalTrackpadBridge.sessionFlow.value
-            if (!userInitiated && activeSession.isPhysicalActive && activeSession.displayId == displayId) {
+            if (activeSession.isPhysicalActive && activeSession.displayId == displayId) {
                 OpalLogStore.i(
                     "OpalExtDesktop",
                     "Skipped auto-projection for displayId=$displayId (already active in ${activeSession.mode})",
@@ -225,24 +262,27 @@ class BridgeService : Service() {
                 putExtra(ExternalDesktopActivity.EXTRA_PREFER_PRESENTATION, preferPresentation)
                 putExtra(ExternalDesktopActivity.EXTRA_IS_WIRELESS_DISPLAY, isWireless)
             }
-            if (preferPresentation) {
-                DisplayLaunchHelper.launchOnDisplay0(ctx, intent)
-                return
-            }
-            // Prefer shell-daemon launch (uid=2000) for Direct Extended displays so Android 14–17
-            // BAL & unprivileged cross-display restrictions never silently bounce the Activity to Display 0.
-            if (BridgeClient.statusFlow.value.connected) {
+            withPhysicalLaunchReservation(displayId, launchToken) { reservation ->
+                intent.putExtra(ExternalDesktopActivity.EXTRA_PHYSICAL_RESERVATION, reservation.generation.toString())
+                intent.putExtra(ExternalDesktopActivity.EXTRA_PHYSICAL_LAUNCH_TOKEN, launchToken.toString())
+                if (preferPresentation) {
+                    if (!DisplayLaunchHelper.launchOnDisplay0(ctx, intent)) failPhysicalLaunch(displayId, launchToken, reservation)
+                    return@withPhysicalLaunchReservation
+                }
+                // Prefer the shell Direct Extended launch; the same reservation covers Presentation fallback.
                 val appCtx = ctx.applicationContext
-                BridgeClient.launchExternalDesktopOnDisplayAsync(displayId, isWireless) { ok ->
+                BridgeClient.launchExternalDesktopOnDisplayAsync(displayId, isWireless, reservation, launchToken) { ok ->
                     if (!ok) {
-                        if (!ExternalAutoLaunchState.tracker.isLaunchTokenActive(displayId, launchToken)) {
+                        if (!ExternalAutoLaunchState.tracker.isPending(displayId, launchToken)) {
                             OpalLogStore.i(
                                 "OpalExtDesktop",
                                 "Cancelled fallback launch for user-dismissed displayId=$displayId",
                             )
+                            DesktopSessionCoordinator.cancelPhysicalLaunch(reservation)
                             return@launchExternalDesktopOnDisplayAsync
                         }
                         if (runCatching { dm?.getDisplay(displayId)?.isValid != true }.getOrDefault(true)) {
+                            failPhysicalLaunch(displayId, launchToken, reservation)
                             return@launchExternalDesktopOnDisplayAsync
                         }
                         intent.putExtra(ExternalDesktopActivity.EXTRA_SHELL_LAUNCHED, true)
@@ -254,16 +294,15 @@ class BridgeService : Service() {
                                 "(presCapable=$isPresentationCapable) -> falling back to " +
                                 if (fallbackToDisplay0) "Display 0 Presentation host" else "client display launch",
                         )
-                        if (fallbackToDisplay0) {
+                        val started = if (fallbackToDisplay0) {
                             intent.putExtra(ExternalDesktopActivity.EXTRA_PREFER_PRESENTATION, true)
                             DisplayLaunchHelper.launchOnDisplay0(appCtx, intent)
                         } else {
                             DisplayLaunchHelper.launchOnDisplay(appCtx, intent, displayId)
                         }
+                        if (!started) failPhysicalLaunch(displayId, launchToken, reservation)
                     }
                 }
-            } else {
-                DisplayLaunchHelper.launchOnDisplay(ctx, intent, displayId)
             }
         }
 
@@ -571,9 +610,14 @@ class BridgeService : Service() {
         }
         senderWifiLowLatencyLock = WifiLowLatencyLock(this, "OpalDesk:WifiCastTx")
         AppPrefs.hydrateFlows(this)
+        io.github.lengsukq.opaldesk.cast.UsbAdbSenderController.start(this)
         io.github.lengsukq.opaldesk.ddns.DdnsManager.start(this, serviceScope)
         serviceScope.launch {
+            var castWasActive = false
             BridgeClient.remoteStatusFlow.collect { remote ->
+                val castActive = remote.connected || remote.moonlightActive
+                if (castWasActive && !castActive) scheduleDebouncedExternalDisplayAutoScan()
+                castWasActive = castActive
                 val needLowLatency = remote.connected && BridgeProtocol.RemoteSink.isWireless(remote.sinkType)
                 if (needLowLatency) {
                     senderWifiLowLatencyLock?.acquire()
@@ -632,6 +676,7 @@ class BridgeService : Service() {
     }
 
     override fun onDestroy() {
+        io.github.lengsukq.opaldesk.cast.UsbAdbSenderController.stop()
         OpalLogStore.i("Service", "onDestroy ext=${ExternalTrackpadBridge.sessionFlow.value.isPhysicalActive} cast=${BridgeClient.remoteStatusFlow.value.connected} hostOff=${BridgeClient.statusFlow.value.hostScreenOff} foreground=$foregroundPromoted")
         io.github.lengsukq.opaldesk.automation.LocalMcpRuntime.stop()
         foregroundPromoted = false
@@ -764,6 +809,7 @@ class BridgeService : Service() {
         val autoExternalEnabled = AppPrefs.isAutoExternalDisplayEnabled(this)
         val shouldInspectNewPrimary = autoLaunchNew &&
             !alreadyHostingPrimary &&
+            DesktopSessionCoordinator.canProjectPhysical(primary.isWirelessDisplay, primary.displayId) &&
             primary.displayId != ExternalAutoLaunchState.tracker.snapshotDismissedDisplayId() &&
             primary.displayId != ExternalAutoLaunchState.tracker.snapshotLastProjectedDisplayId()
         if (shouldInspectNewPrimary && BridgeClient.statusFlow.value.connected) {

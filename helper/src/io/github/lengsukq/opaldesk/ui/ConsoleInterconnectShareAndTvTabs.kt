@@ -33,6 +33,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -52,6 +53,7 @@ import io.github.lengsukq.opaldesk.BridgeClient
 import io.github.lengsukq.opaldesk.BridgeService
 import io.github.lengsukq.opaldesk.R
 import io.github.lengsukq.opaldesk.cast.OpalPeerCastMutex
+import io.github.lengsukq.opaldesk.cast.UsbAdbSenderController
 import io.github.lengsukq.opaldesk.cast.OpalPeerDiscovery
 import io.github.lengsukq.opaldesk.cast.UsbTetherGatewayPolicy
 import io.github.lengsukq.opaldesk.external.ExternalDisplayPolicy
@@ -116,6 +118,37 @@ internal fun InterconnectShareTab(
         )
         Spacer(Modifier.height(8.dp))
         ReversePairingScanButton(ctx)
+    }
+
+    Spacer(Modifier.height(9.dp))
+    val usbAdb by UsbAdbSenderController.state.collectAsState()
+    val usbAdbSubtitle = when (usbAdb.phase) {
+        UsbAdbSenderController.Phase.OFF -> R.string.usb_adb_idle
+        UsbAdbSenderController.Phase.WAITING -> R.string.usb_adb_wait
+        UsbAdbSenderController.Phase.MULTIPLE -> R.string.usb_adb_multiple
+        UsbAdbSenderController.Phase.PERMISSION -> R.string.usb_adb_permission
+        UsbAdbSenderController.Phase.AUTHORIZING -> R.string.usb_adb_authorizing
+        UsbAdbSenderController.Phase.OPENING -> R.string.usb_adb_opening
+        UsbAdbSenderController.Phase.RECEIVING -> R.string.usb_adb_receiving
+        UsbAdbSenderController.Phase.CONNECTED -> R.string.usb_adb_connected
+        UsbAdbSenderController.Phase.NO_RECEIVER -> R.string.usb_adb_no_receiver
+        UsbAdbSenderController.Phase.LAUNCH_FAILED -> R.string.usb_adb_launch_failed
+        UsbAdbSenderController.Phase.ERROR -> R.string.usb_adb_error
+    }
+    OpalSwitchRow(
+        title = stringResource(R.string.usb_adb_title),
+        subtitle = stringResource(usbAdbSubtitle),
+        checked = usbAdb.enabled,
+        enabled = usbAdb.enabled || (status.connected && !peerRole.isReceiving),
+        onCheckedChange = { UsbAdbSenderController.setEnabled(ctx, it) },
+    )
+    if (usbAdb.enabled) {
+        OpalSwitchRow(
+            title = stringResource(R.string.usb_adb_mirror_title),
+            subtitle = stringResource(R.string.usb_adb_mirror_subtitle),
+            checked = usbAdb.mirror,
+            onCheckedChange = { UsbAdbSenderController.setMirror(ctx, it) },
+        )
     }
 
     if (usbTetherEnabled && status.connected && !peerRole.isReceiving) {

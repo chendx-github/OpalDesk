@@ -8,7 +8,7 @@ package io.github.lengsukq.opaldesk.daemon.ipc;
  * standard Android {@code WINDOWING_MODE_FULLSCREEN (1)} inside an isolated {@code VirtualDisplay}.
  */
 public final class BridgeProtocol {
-    public static final int PROTOCOL_VERSION = 2;
+    public static final int PROTOCOL_VERSION = 3;
     public static final int TRACKPAD_TOUCH_SWIPE = 0x40000000;
 
     // ---- Binder, LocalSocket & Helper IPC identifiers ----
@@ -120,7 +120,15 @@ public final class BridgeProtocol {
     public static final int TX_OFFICIAL_PLUGIN_SETTINGS = 91;
     public static final int TX_OFFICIAL_PLUGIN_SETTING_CHANGE = 92;
     public static final int TX_OFFICIAL_PLUGIN_EXPORT_IPV6 = 95;
+    public static final int TX_ACQUIRE_DESKTOP_OWNERSHIP = 96;
+    public static final int TX_RELEASE_DESKTOP_OWNERSHIP = 97;
+    public static final int TX_DESKTOP_RENDERER_READY = 98;
+    public static final int TX_RESERVE_PHYSICAL_LAUNCH = 100;
+    public static final int TX_CANCEL_PHYSICAL_LAUNCH = 101;
     public static final int TX_INJECT_NATIVE_WINDOW_MOTION = 102;
+    public static final int TX_OPEN_USB_REVERSE = 103;
+    public static final int TX_CLOSE_USB_REVERSE = 104;
+    public static final int TX_USB_REVERSE_STATE = 105;
     public static final int TX_LAUNCH_EXTERNAL_DESKTOP = 45;
     public static final int TX_SET_DEX_IME_CONFIG = 46;
     public static final int TX_SET_DEX_IME_SESSION_ACTIVE = 47;

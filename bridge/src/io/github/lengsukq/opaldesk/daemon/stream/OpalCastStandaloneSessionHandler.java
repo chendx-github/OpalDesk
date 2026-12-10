@@ -150,6 +150,7 @@ final class OpalCastStandaloneSessionHandler {
             s.displayId = -1;
             s.vdUniqueId = "";
         }
+        io.github.lengsukq.opaldesk.daemon.compositor.DesktopOwnership.INSTANCE.invalidateRemoteDisplay(s.sessionId, oldId);
         releaseVirtualDisplayResources(oldVd, oldId, s.standalone, s.appPackage, removeTasks);
     }
 
@@ -204,10 +205,31 @@ final class OpalCastStandaloneSessionHandler {
         readPrimaryMirrorSource(d0State).apply(s);
     }
 
-    boolean launchRemoteDesktopHost(int displayId) {
-        boolean ok = services.launchExternalDesktopHost(displayId, false, false);
+    boolean launchRemoteDesktopHost(int displayId, int sessionId) {
+        final var ownership = io.github.lengsukq.opaldesk.daemon.compositor.DesktopOwnership.INSTANCE;
+        if (!ownership.expectRemoteDisplay(sessionId, displayId)) {
+            System.err.println("OPALDESK_REMOTE_HOST_ADMISSION_DENIED displayId=" + displayId);
+            return false;
+        }
+        boolean ok = launchAndAwaitRenderer(displayId, sessionId, 0);
         System.out.println("OPALDESK_REMOTE_HOST_LAUNCH displayId=" + displayId + " ok=" + ok);
         return ok;
+    }
+
+    boolean launchMoonlightDesktopHost(int displayId, long token) {
+        if (!io.github.lengsukq.opaldesk.daemon.compositor.DesktopOwnership.INSTANCE.expectMoonlightDisplay(token, displayId)) return false;
+        return launchAndAwaitRenderer(displayId, -1, token);
+    }
+
+    private boolean launchAndAwaitRenderer(int displayId, int sessionId, long moonlightToken) {
+        final var ownership = io.github.lengsukq.opaldesk.daemon.compositor.DesktopOwnership.INSTANCE;
+        for (int attempt = 0; attempt < 2; attempt++) {
+            if (!ownership.isExpected(sessionId, moonlightToken, displayId)) return false;
+            if (services.launchExternalDesktopHost(displayId, false, false)
+                    && ownership.awaitRendererReady(sessionId, moonlightToken, displayId, 5000)) return true;
+            System.err.println("OPALDESK_RENDERER_READY_TIMEOUT displayId=" + displayId + " attempt=" + attempt);
+        }
+        return false;
     }
 
     int[] resolveStandaloneStreamSpec(String appPkg, int reqW, int reqH, int requestedDpi) {
@@ -315,7 +337,7 @@ final class OpalCastStandaloneSessionHandler {
                 if (mouseRouter != null) mouseRouter.releaseToLocal();
                 callbacks.onRegisterMirrorListener();
             } else {
-                if (!launchRemoteDesktopHost(s.displayId)) {
+                if (!launchRemoteDesktopHost(s.displayId, sessionId)) {
                     // The session has been committed; disconnect owns its resource cleanup.
                     server.disconnectSession(sessionId, "desktop_launch_failed");
                     return;
@@ -643,6 +665,7 @@ final class OpalCastStandaloneSessionHandler {
             try { fr.onSessionEnded(); } catch (RuntimeException ignored) {}
         }
         try {
+            io.github.lengsukq.opaldesk.daemon.compositor.DesktopOwnership.INSTANCE.invalidateRemoteDisplay(s.sessionId, oldDisplayId);
             releaseVirtualDisplayResources(oldVd, oldDisplayId, s.standalone, s.appPackage, !wasMirror);
         } catch (RuntimeException e) {
             System.err.println("OPALDESK_REMOTE_VD_RELEASE_WARN: " + e);
