@@ -56,55 +56,91 @@ final class CompositorTaskReconciler {
             }
         }
         int migrated = 0;
-        int cfgFps = config.getTargetFps();
-        float effFps = DisplayGeometryUtil.clampFps(cfgFps > 0 ? cfgFps : 60f, 60f);
-
         for (int[] item : candidates) {
             int winId = item[0];
-            VirtualDisplayPool.RebindResult rebind;
-            String pkg, cls;
-            int userId, prevTaskId, newDisplayId;
-            boolean independent;
+            String pkg;
+            int userId;
             synchronized (lock) {
                 WindowSession ws = sessionsById.get(winId);
-                Object surf = attachedSurfaces.get(winId);
-                if (ws == null || !ws.isLive() || surf == null) continue;
-                rebind = vdPool.recreateLease(ws, surf, ws.contentWidth, ws.contentHeight, ws.contentDpi, effFps);
-                if (rebind == null || rebind.newLease == null) continue;
-                ws.taskConfirmedDisplayId = -1;
-                ws.displayId = rebind.newLease.displayId;
-                ws.vdUniqueId = rebind.newLease.uniqueId;
-                ws.lastLaunchAtMs = System.currentTimeMillis();
-                ws.emptyDisplayTicks = 0;
-                ws.emptySinceMs = 0L;
-                pkg = ws.pkg;
-                cls = ws.activityClass;
-                userId = ws.userId;
-                prevTaskId = ws.taskId;
-                independent = ws.independentTask;
-                newDisplayId = rebind.newLease.displayId;
-                dispatcher.markDirtyAndNotifyLocked();
+                pkg = (ws != null) ? ws.pkg : "";
+                userId = (ws != null) ? ws.userId : 0;
             }
-            try {
-                int movedTid = independent ? runtimeBridge.launchIndependentFullscreenApp(pkg, cls, userId, newDisplayId, prevTaskId)
-                        : runtimeBridge.launchOrMoveFullscreenApp(pkg, cls, userId, newDisplayId, prevTaskId);
-                if (movedTid > 0) {
-                    synchronized (lock) {
-                        WindowSession ws = sessionsById.get(winId);
-                        if (ws != null && ws.displayId == newDisplayId && !claimedBySiblingLocked(winId, movedTid)) {
-                            ws.taskId = movedTid;
-                            dispatcher.markDirtyAndNotifyLocked();
-                        }
-                    }
-                }
-            } finally {
-                vdPool.finishReleaseOldLease(rebind.oldLease);
-            }
+            int[] rebind = rebindWindowToFreshDisplay(winId);
+            if (rebind == null) continue;
             migrated++;
             System.out.println("OPALDESK_VD_MIGRATED wid=" + winId + " pkg=" + pkg + " user=" + userId
-                    + " oldDisplay=" + rebind.oldLease.displayId + " newDisplay=" + newDisplayId);
+                    + " oldDisplay=" + rebind[0] + " newDisplay=" + rebind[1]);
         }
         return migrated;
+    }
+
+    /**
+     * Last-resort rescue for a ROM that ignored the app's orientation request on a display the daemon
+     * created rotation-capable: the app has already been force-stopped by the caller, so this only has
+     * to hand it a fresh display and start it there.
+     *
+     * <p>Moving onto the new display goes through {@link CompositorEngine.AppRuntimeBridge} exactly like
+     * a driver migration: a cold launch when the stop released the task, {@code moveRootTaskToDisplay}
+     * (the binder equivalent of {@code cmd activity display move-stack}, same root-task argument) when it
+     * survived.
+     */
+    boolean rescueWindowOrientation(int windowId, String reason) {
+        int[] rebind = rebindWindowToFreshDisplay(windowId);
+        if (rebind == null) return false;
+        System.out.println("OPALDESK_ORIENT rescue=" + reason + " wid=" + windowId
+                + " oldDisplay=" + rebind[0] + " newDisplay=" + rebind[1]);
+        return true;
+    }
+
+    /**
+     * Recreates {@code winId}'s {@code VirtualDisplay} and moves its task onto the new one.
+     *
+     * @return {@code {oldDisplayId, newDisplayId}} or {@code null} when the window has no live lease
+     *     or the re-creation was rolled back
+     */
+    private int[] rebindWindowToFreshDisplay(int winId) {
+        int cfgFps = config.getTargetFps();
+        float effFps = DisplayGeometryUtil.clampFps(cfgFps > 0 ? cfgFps : 60f, 60f);
+        VirtualDisplayPool.RebindResult rebind;
+        String pkg, cls;
+        int userId, prevTaskId, newDisplayId;
+        boolean independent;
+        synchronized (lock) {
+            WindowSession ws = sessionsById.get(winId);
+            Object surf = attachedSurfaces.get(winId);
+            if (ws == null || !ws.isLive() || surf == null) return null;
+            rebind = vdPool.recreateLease(ws, surf, ws.contentWidth, ws.contentHeight, ws.contentDpi, effFps);
+            if (rebind == null || rebind.newLease == null) return null;
+            ws.taskConfirmedDisplayId = -1;
+            ws.displayId = rebind.newLease.displayId;
+            ws.vdUniqueId = rebind.newLease.uniqueId;
+            ws.lastLaunchAtMs = System.currentTimeMillis();
+            ws.emptyDisplayTicks = 0;
+            ws.emptySinceMs = 0L;
+            pkg = ws.pkg;
+            cls = ws.activityClass;
+            userId = ws.userId;
+            prevTaskId = ws.taskId;
+            independent = ws.independentTask;
+            newDisplayId = rebind.newLease.displayId;
+            dispatcher.markDirtyAndNotifyLocked();
+        }
+        try {
+            int movedTid = independent ? runtimeBridge.launchIndependentFullscreenApp(pkg, cls, userId, newDisplayId, prevTaskId)
+                    : runtimeBridge.launchOrMoveFullscreenApp(pkg, cls, userId, newDisplayId, prevTaskId);
+            if (movedTid > 0) {
+                synchronized (lock) {
+                    WindowSession ws = sessionsById.get(winId);
+                    if (ws != null && ws.displayId == newDisplayId && !claimedBySiblingLocked(winId, movedTid)) {
+                        ws.taskId = movedTid;
+                        dispatcher.markDirtyAndNotifyLocked();
+                    }
+                }
+            }
+        } finally {
+            vdPool.finishReleaseOldLease(rebind.oldLease);
+        }
+        return new int[]{rebind.oldLease.displayId, newDisplayId};
     }
 
     private boolean claimedBySiblingLocked(int windowId, int taskId) {

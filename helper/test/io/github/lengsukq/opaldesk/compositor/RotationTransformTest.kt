@@ -102,6 +102,27 @@ class RotationTransformTest {
     }
 
     @Test
+    fun switchingTheModeOnALiveWindowPresentsTheRotationWithoutRecreatingAnything() {
+        // Same window, same committed buffer, same display/task: only the scene's
+        // (orientationMode, displayRotation) pair changed, which is what a daemon-side mode switch
+        // pushes. The presentation has to follow from the scene alone — no surface re-creation.
+        val before = sampleWindow(BridgeProtocol.Orientation.IGNORE, 0)
+        assertNull(RotationTransform.forWindow(before, 0))
+
+        val switched = before.copy(
+            orientationMode = BridgeProtocol.Orientation.FOLLOW_APP,
+            displayRotation = 1,
+        )
+        val t = RotationTransform.forWindow(switched, 0)
+        assertNotNull(t)
+        assertEquals(1, t!!.displayRotation)
+        assertEquals(before.contentWidth, switched.contentWidth)
+        assertEquals(before.contentHeight, switched.contentHeight)
+        assertEquals(1920, t.uprightWidth)
+        assertEquals(1080, t.uprightHeight)
+    }
+
+    @Test
     fun rotationZeroReproducesTheLegacyTopCropMatrix() {
         // The generalised transform must collapse onto the historic crop-only matrix, otherwise the
         // "no rotation" modes would change behaviour.

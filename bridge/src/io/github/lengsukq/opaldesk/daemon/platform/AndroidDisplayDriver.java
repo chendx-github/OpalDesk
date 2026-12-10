@@ -36,6 +36,15 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class AndroidDisplayDriver
         implements VirtualDisplayPool.DisplayDriver, CompositorEngine.AppRuntimeBridge {
 
+    /**
+     * Opt-in switch for the "this ROM ignored the app's request" rescue path.
+     *
+     * <p>Off by default on purpose: the rescue force-stops and relaunches the app, which costs its
+     * state, so it must be a deliberate choice on a ROM where the rotation-capable display still does
+     * not rotate. {@code adb shell setprop persist.opaldesk.orientation_rescue 1}.
+     */
+    private static final String PROP_ORIENTATION_RESCUE = "persist.opaldesk.orientation_rescue";
+
     /** Optional provider (e.g. AOSP VirtualDeviceManager VirtualCamera host) for VirtualDisplay creation. */
     public interface VirtualDisplayProvider {
         VirtualDisplay createVirtualDisplay(
@@ -49,6 +58,10 @@ public final class AndroidDisplayDriver
     private final Map<Integer, Integer> ownedDisplayWidths = new ConcurrentHashMap<>();
     /** Live VirtualDisplay handles by displayId, used to poll {@code Display.getRotation()}. */
     private final Map<Integer, VirtualDisplay> virtualDisplaysById = new ConcurrentHashMap<>();
+    /** Creation flags by displayId: reported by the orientation log, which has no flag getter. */
+    private final Map<Integer, Integer> displayFlagsById = new ConcurrentHashMap<>();
+    /** Per-package orientation mode last pushed by the engine; selects the compat set a launch uses. */
+    private final Map<String, Integer> orientationModeByPackage = new ConcurrentHashMap<>();
     private final AppOrientationCompatHelper orientationCompat;
     private final Map<Integer, Boolean> trustedByDisplayId = new ConcurrentHashMap<>();
     private volatile int desiredWindowImePolicy = BridgeProtocol.DISPLAY_IME_POLICY_FALLBACK_DISPLAY;
@@ -59,6 +72,8 @@ public final class AndroidDisplayDriver
     private volatile PerDisplayInputRouter inputRouter;
     private volatile Runnable allSurfacesDetachedListener;
     private volatile VirtualDisplayProvider customVirtualDisplayProvider;
+    /** Lazily resolved {@code persist.opaldesk.orientation_rescue} switch (default off). */
+    private volatile Boolean orientationRescueEnabled;
 
     public AndroidDisplayDriver(AndroidServices services, TaskApiAdapter taskApi) {
         this(services, taskApi, null);
@@ -140,26 +155,139 @@ public final class AndroidDisplayDriver
     }
 
     /**
-     * Applies {@code cmd window fixed-to-user-rotation} + {@code cmd window user-rotation} for the
-     * forced-direction modes. "Follow the app" and the legacy ignore mode issue no command at all, so
-     * the platform keeps whatever behavior it already had.
+     * Runtime half of the per-app orientation semantics: flips {@code ignoreOrientationRequest} and
+     * issues (or releases, or resets) the {@code cmd window} rotation pins.
+     *
+     * <p>The creation-time half — {@code ROTATES_WITH_CONTENT} — is unconditional, so this method is
+     * what makes a mode switch take effect on an already running window without recreating its
+     * VirtualDisplay (which would migrate the task back onto Display 0).
      */
     public void applyOrientationCommands(int displayId, int orientationMode) {
+        if (displayId <= 0) return;
+        boolean ignore = DisplayOrientationPolicy.shouldIgnoreOrientationRequest(orientationMode);
+        boolean ignoreApplied = services.setIgnoreOrientationRequest(displayId, ignore);
+        int appliedCommands = runOrientationCommands(displayId, orientationMode);
+        logOrientationMode("switch", displayId, orientationMode, ignore, ignoreApplied, appliedCommands);
+    }
+
+    /**
+     * Runs the {@code cmd window ...} pins for {@code orientationMode} and returns how many succeeded.
+     *
+     * <p>The forced directions carry their own {@code user-rotation lock}. The legacy ignore mode issues
+     * no command unless the display is still turned by a previous "follow the app" session, in which
+     * case it is pinned back to rotation 0 — releasing {@code ignoreOrientationRequest} alone does not
+     * un-rotate a display the platform already turned.
+     */
+    private int runOrientationCommands(int displayId, int orientationMode) {
         String[][] commands = DisplayOrientationPolicy.rotationCommands(displayId, orientationMode);
-        if (commands == null) return;
+        if (commands == null) {
+            commands = DisplayOrientationPolicy.rotationResetCommands(
+                    displayId, orientationMode, pollDisplayRotation(displayId));
+        }
+        if (commands == null) return 0;
+        int applied = 0;
         for (String[] argv : commands) {
             ShellCommand.Result result = ShellCommand.runWithTimeout(argv, 2000L);
+            boolean ok = result != null && result.isSuccess();
+            if (ok) applied++;
             System.out.println("OPALDESK_DISPLAY_ORIENTATION displayId=" + displayId
                     + " mode=" + orientationModeName(orientationMode)
                     + " cmd=" + String.join(" ", argv)
-                    + " ok=" + (result != null && result.isSuccess()));
+                    + " ok=" + ok);
         }
+        return applied;
+    }
+
+    /** One line per creation and per mode switch so a device log explains the whole orientation chain. */
+    private void logOrientationMode(
+            String phase, int displayId, int orientationMode, boolean ignore, boolean ignoreApplied,
+            int appliedCommands) {
+        Integer flags = displayFlagsById.get(displayId);
+        System.out.println("OPALDESK_ORIENT mode=" + orientationModeName(orientationMode)
+                + " display=" + displayId
+                + " ignore=" + (ignore ? 1 : 0)
+                + " ignoreOk=" + (ignoreApplied ? 1 : 0)
+                + " flags=0x" + ((flags != null) ? Integer.toHexString(flags) : "?")
+                + " cmds=" + appliedCommands
+                + " phase=" + phase);
+    }
+
+    /**
+     * Records the package's orientation mode and installs the matching {@code platform_compat} set:
+     * "follow the app" needs the app's own request to survive, so the two changes that override it are
+     * released instead of enabled. Called for every open/mode-switched window, hence idempotent.
+     */
+    @Override
+    public void applyAppOrientationCompat(String pkg, int orientationMode) {
+        if (pkg == null || pkg.isEmpty()) return;
+        int mode = BridgeProtocol.normalizeOrientationMode(orientationMode);
+        orientationModeByPackage.put(pkg, mode);
+        orientationCompat.ensureApplied(Build.VERSION.SDK_INT, pkg, mode);
+    }
+
+    /** The mode last pushed for {@code pkg}; a launch before the first push keeps the legacy default. */
+    private int orientationModeForPackage(String pkg) {
+        Integer mode = (pkg != null) ? orientationModeByPackage.get(pkg) : null;
+        return (mode != null) ? mode : BridgeProtocol.ORIENTATION_IGNORE;
+    }
+
+    /**
+     * The app's own declared orientation request for its current activity, as a {@code Surface.ROTATION_*}
+     * quarter turn ({@code -1} when the app accepts any direction or cannot be inspected).
+     *
+     * <p>Only read by the rescue probe, never to rotate anything: the platform owns that decision.
+     */
+    @Override
+    public int probeAppRequestedRotation(String pkg, String cls, int userId) {
+        if (services.context == null || !PackagePolicy.isValidPackageName(pkg)) return -1;
+        try {
+            PackageManager pm = services.context.getPackageManager();
+            ComponentName component = PackagePolicy.isValidClassName(cls)
+                    ? new ComponentName(pkg, cls)
+                    : services.resolveLaunchComponentForUser(pkg, Math.max(0, userId));
+            if (component == null) return -1;
+            android.content.pm.ActivityInfo info = pm.getActivityInfo(component, 0);
+            return OrientationRescuePolicy.requestedRotationForScreenOrientation(info.screenOrientation);
+        } catch (RuntimeException | PackageManager.NameNotFoundException unavailable) {
+            return -1;
+        }
+    }
+
+    /** {@code persist.opaldesk.orientation_rescue=1} arms the restart-the-app rescue path. */
+    @Override
+    public boolean isOrientationRescueEnabled() {
+        Boolean cached = orientationRescueEnabled;
+        if (cached == null) {
+            cached = readBooleanProperty(PROP_ORIENTATION_RESCUE);
+            orientationRescueEnabled = cached;
+        }
+        return cached;
+    }
+
+    /**
+     * Same opt-in mechanism as the {@code daemon/input} toggles: a system property so a build can be
+     * exercised on a device without a new protocol transaction. Defaults to off.
+     */
+    private static boolean readBooleanProperty(String name) {
+        try {
+            Class<?> props = Class.forName("android.os.SystemProperties");
+            Object value = props.getMethod("get", String.class, String.class).invoke(null, name, "0");
+            if (value instanceof String) {
+                String text = ((String) value).trim();
+                return "1".equals(text) || "true".equalsIgnoreCase(text);
+            }
+        } catch (ReflectiveOperationException | RuntimeException ignored) {
+            // Plain JVM unit tests and ROMs without the hidden class: keep the documented default.
+        }
+        return false;
     }
 
     public void shutdown() {
         taskLocalStatusInset.detachAll();
         ownedDisplayWidths.clear();
         virtualDisplaysById.clear();
+        displayFlagsById.clear();
+        orientationModeByPackage.clear();
         trustedByDisplayId.clear();
         statusBarInset.detachAll();
         orientationCompat.resetAllApplied(Build.VERSION.SDK_INT);
@@ -209,11 +337,12 @@ public final class AndroidDisplayDriver
                         BridgeProtocol.VD_FLAGS_BASE_PUBLIC
                 };
 
-        // Only "follow the app" adds VIRTUAL_DISPLAY_FLAG_ROTATES_WITH_CONTENT so the hosted app's
-        // setRequestedOrientation() can rotate its own display; the legacy default keeps today's
-        // frozen-direction desktop behavior bit-for-bit.
+        // Every managed display is created rotation-capable: VIRTUAL_DISPLAY_FLAG_ROTATES_WITH_CONTENT
+        // is baked in at creation and the platform reads it only then, so adding it later (or on mode
+        // switch) is inert. The orientation mode is therefore a pure runtime property; see
+        // DisplayOrientationPolicy.vdFlags for why the flag cannot leak rotation into the pinned modes.
         for (int i = 0; i < candidates.length; i++) {
-            candidates[i] = DisplayOrientationPolicy.vdFlagsForMode(candidates[i], orientationMode);
+            candidates[i] = DisplayOrientationPolicy.vdFlags(candidates[i]);
         }
 
         float vdRefreshRate = (fps > 60.5f) ? fps : 0f;
@@ -252,6 +381,7 @@ public final class AndroidDisplayDriver
         trustedByDisplayId.put(displayId, isTrusted);
         ownedDisplayWidths.put(displayId, width);
         virtualDisplaysById.put(displayId, vd);
+        displayFlagsById.put(displayId, chosenFlags[0]);
         System.out.println("OPALDESK_VD_CREATED name=" + name
                 + " displayId=" + displayId
                 + " size=" + width + "x" + height + "@" + dpi + "dpi"
@@ -262,11 +392,13 @@ public final class AndroidDisplayDriver
         // Use DISPLAY_IME_POLICY_LOCAL on physical external monitors, physical keyboards, ALWAYS_LOCAL,
         // or cast bridge IME so the system IME renders natively inside the trusted OpalWin-* display;
         // use DISPLAY_IME_POLICY_FALLBACK_DISPLAY for Display 0 touch-only local DeX or explicit FALLBACK_HOST.
-        services.configureVirtualDisplayWindowing(
-                displayId, effectiveImePolicy,
-                DisplayOrientationPolicy.shouldIgnoreOrientationRequest(orientationMode));
+        boolean createdIgnore = DisplayOrientationPolicy.shouldIgnoreOrientationRequest(orientationMode);
+        boolean createdIgnoreApplied = services.configureVirtualDisplayWindowing(
+                displayId, effectiveImePolicy, createdIgnore);
         statusBarInset.attach(disp, 1);
-        applyOrientationCommands(displayId, orientationMode);
+        int createdCommands = runOrientationCommands(displayId, orientationMode);
+        logOrientationMode("create", displayId, orientationMode,
+                createdIgnore, createdIgnoreApplied, createdCommands);
         return new CreatedDisplay(vd, displayId, uniqueId);
     }
 
@@ -406,6 +538,7 @@ public final class AndroidDisplayDriver
     public void releaseVirtualDisplay(Object handle, int displayId) {
         ownedDisplayWidths.remove(displayId);
         virtualDisplaysById.remove(displayId);
+        displayFlagsById.remove(displayId);
         taskLocalStatusInset.detach(displayId);
         trustedByDisplayId.remove(displayId);
         statusBarInset.detach(displayId);
@@ -499,7 +632,7 @@ public final class AndroidDisplayDriver
     public int launchOrMoveFullscreenApp(String pkg, String cls, int userId, int displayId, int existingTaskId) {
         if (displayId <= 0 || PackagePolicy.isBlockedWindowPkg(pkg)) return -1;
         int safeUserId = Math.max(0, userId);
-        orientationCompat.ensureApplied(Build.VERSION.SDK_INT, pkg);
+        orientationCompat.ensureApplied(Build.VERSION.SDK_INT, pkg, orientationModeForPackage(pkg));
         Bundle launchOpts = TaskApiAdapter.makeFullscreenLaunchOptions(displayId).toBundle();
 
         // Fast path: task is already alive on this VirtualDisplay (e.g. waking from minimize).
@@ -614,7 +747,7 @@ public final class AndroidDisplayDriver
     public int relaunchFreshFullscreenApp(String pkg, String cls, int userId, int displayId) {
         if (displayId <= 0 || PackagePolicy.isBlockedWindowPkg(pkg)) return -1;
         int safeUserId = Math.max(0, userId);
-        orientationCompat.ensureApplied(Build.VERSION.SDK_INT, pkg);
+        orientationCompat.ensureApplied(Build.VERSION.SDK_INT, pkg, orientationModeForPackage(pkg));
         Bundle launchOpts = TaskApiAdapter.makeFullscreenLaunchOptions(displayId).toBundle();
         Intent launchIntent = resolveSafeLaunchIntent(pkg, cls, safeUserId);
         if (launchIntent == null) {
@@ -650,7 +783,7 @@ public final class AndroidDisplayDriver
     public int launchExplicitActivityOnDisplay(String pkg, String cls, int userId, int displayId) {
         if (displayId <= 0 || PackagePolicy.isBlockedWindowPkg(pkg)) return -1;
         int safeUserId = Math.max(0, userId);
-        orientationCompat.ensureApplied(Build.VERSION.SDK_INT, pkg);
+        orientationCompat.ensureApplied(Build.VERSION.SDK_INT, pkg, orientationModeForPackage(pkg));
         Bundle launchOpts = TaskApiAdapter.makeFullscreenLaunchOptions(displayId).toBundle();
         Intent launchIntent = resolveSafeLaunchIntent(pkg, cls, safeUserId);
         if (launchIntent == null) {

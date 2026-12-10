@@ -15,19 +15,23 @@ import static org.junit.Assert.assertTrue;
 public class DisplayOrientationPolicyTest {
 
     @Test
-    public void legacyIgnoreModeKeepsEveryExistingFlag() {
-        int base = BridgeProtocol.VD_FLAGS_TRUSTED_FOCUS;
-        assertEquals(base, DisplayOrientationPolicy.vdFlagsForMode(base, BridgeProtocol.ORIENTATION_IGNORE));
-        assertEquals(base, DisplayOrientationPolicy.vdFlagsForMode(base, BridgeProtocol.ORIENTATION_LANDSCAPE));
-        assertEquals(base, DisplayOrientationPolicy.vdFlagsForMode(base, BridgeProtocol.ORIENTATION_PORTRAIT));
-    }
-
-    @Test
-    public void followAppModeAddsRotatesWithContent() {
-        int flags = DisplayOrientationPolicy.vdFlagsForMode(
-                BridgeProtocol.VD_FLAGS_TRUSTED_FOCUS, BridgeProtocol.ORIENTATION_FOLLOW_APP);
-        assertTrue((flags & BridgeProtocol.VD_FLAG_ROTATES_WITH_CONTENT) != 0);
-        assertEquals(BridgeProtocol.VD_FLAGS_TRUSTED_FOCUS | (1 << 7), flags);
+    public void everyVirtualDisplayIsCreatedRotationCapable() {
+        // The flag is read by the platform only while the display is created, so it cannot depend on
+        // a mode the user may still switch at runtime. Every candidate flag set of every mode carries it.
+        int[] bases = {
+                BridgeProtocol.VD_FLAGS_TRUSTED_FOCUS,
+                BridgeProtocol.VD_FLAGS_TRUSTED_IME,
+                BridgeProtocol.VD_FLAGS_TRUSTED_ISOLATED,
+                BridgeProtocol.VD_FLAGS_BASE_PUBLIC,
+                BridgeProtocol.VD_FLAGS_TRUSTED_FOCUS | BridgeProtocol.VD_FLAG_SECURE,
+        };
+        for (int base : bases) {
+            int flags = DisplayOrientationPolicy.vdFlags(base);
+            assertEquals(base | (1 << 7), flags);
+            assertTrue((flags & BridgeProtocol.VD_FLAG_ROTATES_WITH_CONTENT) != 0);
+            // Nothing else may change: the pinned modes rely on the rest of the bits staying identical.
+            assertEquals(base, flags & ~BridgeProtocol.VD_FLAG_ROTATES_WITH_CONTENT);
+        }
     }
 
     @Test
@@ -71,6 +75,30 @@ public class DisplayOrientationPolicyTest {
                 "cmd", "window", "fixed-to-user-rotation", "-d", "3", "default"}, commands[0]);
         assertArrayEquals(new String[]{
                 "cmd", "window", "user-rotation", "-d", "3", "free"}, commands[1]);
+    }
+
+    @Test
+    public void leavingFollowAppUnRotatesAnAlreadyTurnedDisplay() {
+        // "ignore" issues no rotation pin of its own, so a display the platform turned for a followed
+        // app has to be pinned back to rotation 0: releasing ignoreOrientationRequest does not undo it.
+        String[][] reset = DisplayOrientationPolicy.rotationResetCommands(
+                9, BridgeProtocol.ORIENTATION_IGNORE, 1);
+        assertNotNull(reset);
+        assertEquals(2, reset.length);
+        assertArrayEquals(new String[]{
+                "cmd", "window", "fixed-to-user-rotation", "-d", "9", "enabled"}, reset[0]);
+        assertArrayEquals(new String[]{
+                "cmd", "window", "user-rotation", "-d", "9", "lock 0"}, reset[1]);
+    }
+
+    @Test
+    public void noResetCommandWhenNothingToUndoOrTheModePinsItself() {
+        assertNull(DisplayOrientationPolicy.rotationResetCommands(9, BridgeProtocol.ORIENTATION_IGNORE, 0));
+        assertNull(DisplayOrientationPolicy.rotationResetCommands(9, BridgeProtocol.ORIENTATION_IGNORE, -1));
+        // Forced directions already emit their own lock via rotationCommands().
+        assertNull(DisplayOrientationPolicy.rotationResetCommands(9, BridgeProtocol.ORIENTATION_LANDSCAPE, 1));
+        assertNull(DisplayOrientationPolicy.rotationResetCommands(9, BridgeProtocol.ORIENTATION_FOLLOW_APP, 1));
+        assertNull(DisplayOrientationPolicy.rotationResetCommands(0, BridgeProtocol.ORIENTATION_IGNORE, 1));
     }
 
     @Test

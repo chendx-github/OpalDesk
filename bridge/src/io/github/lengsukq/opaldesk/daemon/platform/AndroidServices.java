@@ -225,8 +225,14 @@ public final class AndroidServices {
         imePolicyHelper.configureVirtualDisplayWindowing(displayId, imePolicy, true);
     }
 
-    public void configureVirtualDisplayWindowing(int displayId, int imePolicy, boolean ignoreOrientationRequest) {
-        imePolicyHelper.configureVirtualDisplayWindowing(displayId, imePolicy, ignoreOrientationRequest);
+    /** @return whether {@code ignoreOrientationRequest} could be applied to the display */
+    public boolean configureVirtualDisplayWindowing(
+            int displayId, int imePolicy, boolean ignoreOrientationRequest) {
+        return imePolicyHelper.configureVirtualDisplayWindowing(displayId, imePolicy, ignoreOrientationRequest);
+    }
+    /** Runtime orientation-mode switch: changes only whether the app may rotate this display. */
+    public boolean setIgnoreOrientationRequest(int displayId, boolean ignoreOrientationRequest) {
+        return imePolicyHelper.setIgnoreOrientationRequest(displayId, ignoreOrientationRequest);
     }
     public void verifyVirtualDisplayDecorPolicy(int displayId) { imePolicyHelper.verifyVirtualDisplayDecorPolicy(displayId); }
     static int resolveRemoveContentModeDestroy() { return AndroidImePolicyHelper.resolveRemoveContentModeDestroy(); }

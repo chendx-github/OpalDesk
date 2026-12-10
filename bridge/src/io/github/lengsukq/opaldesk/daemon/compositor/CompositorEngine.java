@@ -7,6 +7,7 @@ import io.github.lengsukq.opaldesk.daemon.DisplayGeometryUtil.IntRect;
 import io.github.lengsukq.opaldesk.daemon.WindowSnapGeometry;
 import io.github.lengsukq.opaldesk.daemon.ipc.BridgeProtocol;
 import io.github.lengsukq.opaldesk.daemon.platform.DisplayOrientationPolicy;
+import io.github.lengsukq.opaldesk.daemon.platform.OrientationRescuePolicy;
 import io.github.lengsukq.opaldesk.daemon.platform.UserProfileAppPolicy;
 
 import java.util.ArrayList;
@@ -113,10 +114,28 @@ public final class CompositorEngine {
         default void applyDisplayOrientation(int displayId, int orientationMode) {}
         /** Live {@code Display.getRotation()} of {@code displayId}, or {@code -1} when unknown. */
         default int pollDisplayRotation(int displayId) { return -1; }
+        /**
+         * Installs the {@code platform_compat} orientation set matching {@code orientationMode} for
+         * {@code pkg}; no-op by default.
+         */
+        default void applyAppOrientationCompat(String pkg, int orientationMode) {}
+        /**
+         * The app's own orientation request as a {@code Surface.ROTATION_*} quarter turn, or {@code -1}
+         * when unknown. Read only by the rescue probe, never to drive the display.
+         */
+        default int probeAppRequestedRotation(String pkg, String cls, int userId) { return -1; }
+        /** {@code true} only when the opt-in restart-the-app rescue path is armed. */
+        default boolean isOrientationRescueEnabled() { return false; }
     }
 
     public static final long EMPTY_DISPLAY_SETTLE_MS = 900L;
     public static final long RESIZE_RECONCILE_GRACE_MS = 2_500L;
+    /**
+     * Grace between switching a window to "follow the app" and probing whether the platform actually
+     * honoured the app's request: the app only calls {@code setRequestedOrientation} when its page
+     * changes, so the rotation can show up a moment after the user flipped the mode.
+     */
+    public static final long ORIENTATION_RESCUE_GRACE_MS = 1_500L;
 
     private final Object lock = new Object();
     private final DaemonConfig config;
@@ -128,6 +147,10 @@ public final class CompositorEngine {
 
     private final Map<Integer, WindowSession> sessionsById = new LinkedHashMap<>();
     private final Map<Integer, Object> attachedSurfaces = new LinkedHashMap<>();
+    /** Window id → {@code System.currentTimeMillis()} when the rescue probe was armed. */
+    private final Map<Integer, Long> orientationRescueArmedAtMs = new LinkedHashMap<>();
+    /** Windows already rescued once: a second restart would cost state for nothing. */
+    private final Set<Integer> orientationRescueDone = new LinkedHashSet<>();
     private final AtomicInteger nextWindowId = new AtomicInteger(1);
     private final AtomicLong stateSeq = new AtomicLong(1L);
     private volatile IntConsumer backReconcileScheduler;
@@ -239,38 +262,59 @@ public final class CompositorEngine {
     /**
      * Re-applies a per-app orientation mode to every open window of {@code pkg}.
      *
-     * <p>Forced direction only needs the two {@code cmd window} calls, which take effect immediately.
-     * The {@code ROTATES_WITH_CONTENT} flag is baked into the VirtualDisplay at creation time, so
-     * switching "ignore" ⇄ "follow the app" only fully applies from the next app launch — recreating a
-     * live display for it would migrate the task back to Display 0.
+     * <p>A mode switch is a pure runtime change: the display was created rotation-capable, so the only
+     * things to flip are {@code ignoreOrientationRequest}, the {@code cmd window} pins and the
+     * {@code platform_compat} set of the package. No VirtualDisplay is recreated — that would migrate
+     * the task back onto Display 0.
+     *
+     * <p>Every link of the chain is driven from here so the switch takes effect immediately instead of
+     * on some later tick: platform policy → session state → the rotation poll for these windows → the
+     * scene push the client needs to re-derive its draw and pointer matrices.
      */
     public void reapplyAppOrientationMode(String pkg) {
         if (pkg == null || pkg.isEmpty()) return;
         int mode = config.resolveEffectiveOrientationMode(pkg);
         boolean changed = false;
+        long nowMs = System.currentTimeMillis();
         List<int[]> displays = new ArrayList<>();
         synchronized (lock) {
             for (WindowSession ws : sessionsById.values()) {
                 if (!pkg.equals(ws.pkg)) continue;
                 if (ws.orientationMode != mode) {
                     ws.orientationMode = mode;
+                    // The client only corrects for a rotation while following the app, so a stale turn
+                    // would leave the next mode drawing the old landscape buffer sideways.
                     ws.displayRotation = 0;
                     changed = true;
                 }
-                if (ws.displayId > 0) displays.add(new int[]{ws.windowId, ws.displayId});
+                if (ws.displayId > 0) {
+                    displays.add(new int[]{ws.windowId, ws.displayId});
+                    // Only a live display can be probed; a hibernated window gets a fresh, already
+                    // rotation-capable display when it wakes and needs no rescue for this switch.
+                    if (mode == BridgeProtocol.ORIENTATION_FOLLOW_APP) {
+                        orientationRescueArmedAtMs.put(ws.windowId, nowMs);
+                    }
+                }
+                if (mode != BridgeProtocol.ORIENTATION_FOLLOW_APP) {
+                    orientationRescueArmedAtMs.remove(ws.windowId);
+                }
             }
         }
         for (int[] entry : displays) {
             runtimeBridge.applyDisplayOrientation(entry[1], mode);
         }
-        System.out.println("OPALDESK_APP_ORIENTATION_REAPPLIED pkg=" + pkg
-                + " mode=" + mode + " windows=" + displays.size());
+        runtimeBridge.applyAppOrientationCompat(pkg, mode);
         if (changed) {
             synchronized (lock) {
                 stateSeq.incrementAndGet();
             }
             notifySceneDirty();
         }
+        // Poll right now rather than waiting for the next 250 ms tick: the mode switch is the moment
+        // the platform's answer becomes meaningful, and the log must show it in the same burst.
+        pollDisplayRotations();
+        System.out.println("OPALDESK_APP_ORIENTATION_REAPPLIED pkg=" + pkg
+                + " mode=" + mode + " windows=" + displays.size());
     }
 
     /**
@@ -287,19 +331,30 @@ public final class CompositorEngine {
             }
         }
         java.util.Set<Integer> rotatedWindows = new java.util.LinkedHashSet<>();
+        List<int[]> rescueCandidates = new ArrayList<>();
+        long nowMs = System.currentTimeMillis();
         for (int[] target : targets) {
             int rotation = runtimeBridge.pollDisplayRotation(target[1]);
             if (rotation < 0) continue;
+            boolean rescueDue;
+            boolean rotationChanged;
+            String rotationLog = null;
             synchronized (lock) {
                 WindowSession ws = sessionsById.get(target[0]);
-                if (ws == null || ws.displayRotation == rotation) continue;
-                ws.displayRotation = rotation;
-                rotatedWindows.add(ws.windowId);
-                System.out.println("OPALDESK_VD_ROTATION wid=" + ws.windowId + " pkg=" + ws.pkg
-                        + " displayId=" + ws.displayId + " rotation=" + rotation
-                        + " freeze=" + (DisplayOrientationPolicy.shouldFreezeGeometry(
-                                ws.orientationMode, rotation) ? 1 : 0));
+                if (ws == null || ws.displayId != target[1]) continue;
+                rescueDue = orientationRescueDueLocked(ws, rotation, nowMs);
+                rotationChanged = ws.displayRotation != rotation;
+                if (rotationChanged) {
+                    ws.displayRotation = rotation;
+                    rotatedWindows.add(ws.windowId);
+                    rotationLog = "OPALDESK_VD_ROTATION wid=" + ws.windowId + " pkg=" + ws.pkg
+                            + " displayId=" + ws.displayId + " rotation=" + rotation
+                            + " freeze=" + (DisplayOrientationPolicy.shouldFreezeGeometry(
+                                    ws.orientationMode, rotation) ? 1 : 0);
+                }
             }
+            if (rotationChanged) System.out.println(rotationLog);
+            if (rescueDue) rescueCandidates.add(new int[]{target[0], rotation});
         }
         boolean changed = false;
         if (!rotatedWindows.isEmpty()) {
@@ -310,8 +365,87 @@ public final class CompositorEngine {
                 stateSeq.incrementAndGet();
             }
             flushPendingResizes(pending);
+            logAppliedRotation(rotatedWindows);
         }
         if (changed || !rotatedWindows.isEmpty()) notifySceneDirty();
+        for (int[] candidate : rescueCandidates) {
+            rescueOrientationIfIgnored(candidate[0], candidate[1]);
+        }
+    }
+
+    /**
+     * The {@code OPALDESK_ORIENT} correlation line: what the app asked for, what the platform reports,
+     * and the value the scene now carries (which is what the client turns its matrices by).
+     */
+    private void logAppliedRotation(Set<Integer> windowIds) {
+        for (int windowId : windowIds) {
+            String pkg;
+            String cls;
+            int userId;
+            int applied;
+            synchronized (lock) {
+                WindowSession ws = sessionsById.get(windowId);
+                if (ws == null) continue;
+                pkg = ws.pkg;
+                cls = ws.activityClass;
+                userId = ws.userId;
+                applied = ws.displayRotation;
+            }
+            int requested = runtimeBridge.probeAppRequestedRotation(pkg, cls, userId);
+            System.out.println("OPALDESK_ORIENT req=" + requested + " polled=" + applied
+                    + " applied=" + applied + " wid=" + windowId + " pkg=" + pkg);
+        }
+    }
+
+    /**
+     * True once per armed window, after the grace window, while the platform still reports rotation 0
+     * for a followed display — the only state in which the rescue probe is worth a package-manager call.
+     */
+    private boolean orientationRescueDueLocked(WindowSession ws, int rotation, long nowMs) {
+        if (rotation != 0) return false;
+        if (orientationRescueDone.contains(ws.windowId)) return false;
+        Long armedAt = orientationRescueArmedAtMs.get(ws.windowId);
+        if (armedAt == null) return false;
+        return (nowMs - armedAt) >= ORIENTATION_RESCUE_GRACE_MS;
+    }
+
+    /**
+     * Last-resort rescue for a ROM that ignores the app's orientation request even though the display
+     * was created rotation-capable: force-stop the app, hand it a freshly created VirtualDisplay and
+     * relaunch it there. Opt-in ({@link AppRuntimeBridge#isOrientationRescueEnabled}) because it costs
+     * the app's state, and at most once per window.
+     */
+    private void rescueOrientationIfIgnored(int windowId, int observedRotation) {
+        String pkg;
+        String cls;
+        int userId;
+        synchronized (lock) {
+            WindowSession ws = sessionsById.get(windowId);
+            if (ws == null || ws.displayId <= 0 || orientationRescueDone.contains(windowId)) return;
+            pkg = ws.pkg;
+            cls = ws.activityClass;
+            userId = ws.userId;
+        }
+        if (!runtimeBridge.isOrientationRescueEnabled()) return;
+        int requested = runtimeBridge.probeAppRequestedRotation(pkg, cls, userId);
+        String reason = OrientationRescuePolicy.rescueReason(
+                BridgeProtocol.ORIENTATION_FOLLOW_APP, requested, observedRotation);
+        if (reason == null) return;
+        synchronized (lock) {
+            orientationRescueDone.add(windowId);
+            orientationRescueArmedAtMs.remove(windowId);
+        }
+        System.out.println("OPALDESK_ORIENT rescue=" + reason + " wid=" + windowId
+                + " pkg=" + pkg + " req=" + requested + " polled=" + observedRotation);
+        runtimeBridge.forceStopPackage(pkg, userId);
+        if (!taskReconciler.rescueWindowOrientation(windowId, reason)) {
+            System.err.println("OPALDESK_ORIENT rescue=rebind-failed wid=" + windowId + " pkg=" + pkg);
+            return;
+        }
+        synchronized (lock) {
+            stateSeq.incrementAndGet();
+        }
+        notifySceneDirty();
     }
 
     /** Re-applies orientation for every open window after a helper full-sync replaced the map. */
@@ -565,7 +699,7 @@ public final class CompositorEngine {
             int windowId, Object surface, int reqContentW, int reqContentH, int reqDpi, float fps) {
         if (surface == null) return -1;
         String pkgToLaunch, clsToLaunch;
-        int userIdToLaunch, prevTaskId, assignedDisplayId;
+        int userIdToLaunch, prevTaskId, assignedDisplayId, modeToLaunch;
         boolean reusedExistingLease, forceExplicitLaunch, independentTask, waitForWidgetAction;
 
         synchronized (lock) {
@@ -623,6 +757,7 @@ public final class CompositorEngine {
             pkgToLaunch = ws.pkg;
             clsToLaunch = ws.activityClass;
             userIdToLaunch = ws.userId;
+            modeToLaunch = ws.orientationMode;
             prevTaskId = ws.taskId;
             assignedDisplayId = lease.displayId;
             independentTask = ws.independentTask;
@@ -635,6 +770,11 @@ public final class CompositorEngine {
         // Never pre-launch an app homepage or force-stop a package for a widget click:
         // either operation could invalidate the original PendingIntent.
         if (waitForWidgetAction) return assignedDisplayId;
+
+        // The compat set has to match the window's mode *before* the app is started: the two
+        // request-suppressing platform_compat changes are exactly what would stop a followed app from
+        // ever rotating its display, whatever flags the display was created with.
+        runtimeBridge.applyAppOrientationCompat(pkgToLaunch, modeToLaunch);
 
         int existingTopTid = (reusedExistingLease && !forceExplicitLaunch)
                 ? runtimeBridge.findTopVisibleTaskIdOnDisplay(assignedDisplayId, pkgToLaunch, userIdToLaunch) : -1;
@@ -842,6 +982,8 @@ public final class CompositorEngine {
                 case BridgeProtocol.WIN_ACTION_CLOSE:
                     layoutManager.rememberWindowBoundsLocked(ws);
                     sessionsById.remove(windowId);
+                    orientationRescueArmedAtMs.remove(windowId);
+                    orientationRescueDone.remove(windowId);
                     Object closeSurf = attachedSurfaces.remove(windowId);
                     if (closeSurf != null) runtimeBridge.releaseSurfaceHandle(closeSurf);
                     if (ws.displayId > 0) {
@@ -1102,6 +1244,10 @@ public final class CompositorEngine {
         victim.displayId = -1;
         victim.taskConfirmedDisplayId = -1;
         victim.vdUniqueId = "";
+        // A hibernated window wakes on a freshly created display, so the rescue probe has to re-arm.
+        orientationRescueArmedAtMs.remove(victim.windowId);
+        orientationRescueDone.remove(victim.windowId);
+        victim.displayRotation = 0;
         if (!victim.isMinimized()) victim.state = BridgeProtocol.STATE_HIBERNATED;
         victim.focused = false;
         if (snapshotBytes != null && snapshotBytes.length > 0) {
