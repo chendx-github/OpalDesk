@@ -27,19 +27,22 @@ public class CastPreferencesTest {
         assertFalse(config.isPseudoBlackoutPreferred());
         config.saveMainConf();
         String[] fields = new String(Files.readAllBytes(main.toPath()), StandardCharsets.UTF_8).trim().split(",");
-        assertEquals(20, fields.length);
+        assertEquals(21, fields.length);
         Files.write(main.toPath(), String.join(",", java.util.Arrays.copyOf(fields, 16)).getBytes(StandardCharsets.UTF_8));
         DaemonConfig legacy = new DaemonConfig(main);
         legacy.loadAll();
         assertEquals(WindowSnapGeometry.PRESET_PORTRAIT, legacy.getDefaultWindowPreset());
         assertTrue(legacy.isFollowAppOrientation());
+        assertFalse(legacy.isMouseTouchCompatibility());
         assertEquals(256_000, legacy.getCastAudioBitrate());
         assertFalse(legacy.isPseudoBlackoutPreferred());
         legacy.setCastAudioBitrate(320_000);
         legacy.setPseudoBlackoutPreferred(true);
+        legacy.updateDisplayPrefs(-1, -1, -1, -1, -1, 1);
         DaemonConfig restored = new DaemonConfig(main);
         restored.loadAll();
         assertEquals(320_000, restored.getCastAudioBitrate());
         assertTrue(restored.isPseudoBlackoutPreferred());
+        assertTrue(restored.isMouseTouchCompatibility());
     }
 }

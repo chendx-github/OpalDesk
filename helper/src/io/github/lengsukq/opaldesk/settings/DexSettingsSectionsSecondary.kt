@@ -537,6 +537,16 @@ internal fun DexWindowsSettingsSection(
             fontSize = 11.sp, color = OpalPalette.TextSecondary)
         OpalText(text = if (isZh) "仅对长时间最小化的窗口进行额外回收；性能优先关闭软预算。" else "Extra reclamation applies only to long-minimized windows. Performance disables the soft budget.",
             fontSize = 11.sp, color = OpalPalette.TextSecondary)
+        OpalText(text = if (isZh) "鼠标输入模式" else "Mouse Input Mode", fontSize = 12.5.sp, color = OpalPalette.TextSecondary)
+        OpalSegmentedRow(
+            options = if (isZh) listOf("原生鼠标", "触摸兼容") else listOf("Native Mouse", "Touch Compatibility"),
+            selectedIndex = if (status.mouseTouchCompatibility) 1 else 0,
+            disabledIndices = if (status.connected && !status.restartRequired) emptySet() else setOf(0, 1),
+            onSelect = { bridge.updateMouseTouchCompatibilityAsync(it == 1) },
+        )
+        OpalText(text = if (isZh) "默认保留真实鼠标按键事件；特殊应用可切换为左键模拟触摸。UHID 保留原有兼容行为。"
+            else "Native mouse button events by default; switch to touch emulation for specific apps. UHID keeps its compatibility behavior.",
+            fontSize = 11.sp, color = OpalPalette.TextSecondary)
         OpalText(text = if (isZh) "窗口输入注入后端" else "Window Input Backend", fontSize = 12.5.sp, color = OpalPalette.TextSecondary)
         val backendIdx = when (if (status.connected) status.inputBackendMode else working.inputBackendMode) {
             BridgeProtocol.InputBackend.SYSTEM -> 1

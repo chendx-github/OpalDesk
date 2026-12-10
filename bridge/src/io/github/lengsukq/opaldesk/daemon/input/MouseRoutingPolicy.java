@@ -107,6 +107,23 @@ public final class MouseRoutingPolicy {
         return activePrimaryClick && (actionMasked == ACTION_UP || actionMasked == ACTION_CANCEL);
     }
 
+    /** Choose the gesture's source on DOWN only; a settings change must not split a contact. */
+    public static boolean useTouchCompatibility(int action, boolean isMouse, int buttons,
+            boolean activeTouch, boolean compatibilityEnabled, boolean uhid) {
+        if (!isMouse) return false;
+        if (action == ACTION_DOWN) {
+            return (compatibilityEnabled || uhid)
+                    && shouldMapPrimaryMouseClickToTouch(action, true, buttons, false);
+        }
+        return activeTouch && (action == ACTION_MOVE || action == ACTION_UP || action == ACTION_CANCEL);
+    }
+
+    /** A single native contact owns exactly one primary/secondary/middle edge pair. */
+    public static int nativeContactButton(int buttons) {
+        int valid = buttons & (BUTTON_PRIMARY | BUTTON_SECONDARY | BUTTON_TERTIARY);
+        return Integer.bitCount(valid) == 1 ? valid : 0;
+    }
+
     /**
      * Resolves a realistic Android {@code MotionEvent.PointerCoords.size} (normalized {@code 0..1})
      * so synthetic touch/click injection never reports {@code size = 1.0f} (full-palm contact area),

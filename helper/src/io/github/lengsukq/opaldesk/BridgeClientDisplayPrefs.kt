@@ -59,6 +59,17 @@ internal fun BridgeClient.setExternalDisplayModeAsyncImpl(
     }
 }
 
+internal fun BridgeClient.updateMouseTouchCompatibilityAsyncImpl(enabled: Boolean) {
+    ioExec.execute {
+        val svc = getService() ?: return@execute
+        transact(svc, BridgeProtocol.Tx.UPDATE_DISPLAY_PREFS, oneway = false, writeArgs = { d ->
+            repeat(5) { d.writeInt(-1) }
+            d.writeInt(if (enabled) 1 else 0)
+        }) { it.readInt() }
+        refreshStatus()
+    }
+}
+
 internal fun BridgeClient.updateFollowAppOrientationAsyncImpl(enabled: Boolean) {
     ioExec.execute {
         val svc = getService() ?: return@execute

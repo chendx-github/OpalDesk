@@ -41,6 +41,7 @@ data class DaemonStatus(
     val versionState: DaemonVersionState = DaemonVersionState.UNKNOWN,
     val defaultWindowPreset: Int = BridgeProtocol.WindowPreset.PORTRAIT,
     val followAppOrientation: Boolean = true,
+    val mouseTouchCompatibility: Boolean = false,
 ) {
     val restartRequired: Boolean get() = connected && versionState == DaemonVersionState.RESTART_REQUIRED
     val injectBackendLabel: String

@@ -141,6 +141,7 @@ public final class BridgeBinderService extends Binder {
                     reply.writeString(io.github.lengsukq.opaldesk.daemon.util.DaemonBuildIdentity.sha256());
                     reply.writeInt(config.getDefaultWindowPreset());
                     reply.writeInt(config.isFollowAppOrientation() ? 1 : 0);
+                    reply.writeInt(config.isMouseTouchCompatibility() ? 1 : 0);
                 }
                 return true;
             }
@@ -709,10 +710,11 @@ public final class BridgeBinderService extends Binder {
                 int reqSupersample = (data.dataAvail() >= 4) ? data.readInt() : -1;
                 int reqWindowPreset = (data.dataAvail() >= 4) ? data.readInt() : -1;
                 int reqFollowOrientation = (data.dataAvail() >= 4) ? data.readInt() : -1;
+                int reqMouseTouchCompatibility = (data.dataAvail() >= 4) ? data.readInt() : -1;
                 int prevFps = config.getTargetFps();
                 int prevDpi = config.getWindowDpiScalePct();
                 int prevSupersample = config.getWindowSupersampleMode();
-                config.updateDisplayPrefs(targetFps, dpiScalePct, reqSupersample, reqWindowPreset, reqFollowOrientation);
+                config.updateDisplayPrefs(targetFps, dpiScalePct, reqSupersample, reqWindowPreset, reqFollowOrientation, reqMouseTouchCompatibility);
                 if (reqFollowOrientation == 0) compositor.restoreAutomaticOrientationWindows();
                 int nextFps = config.getTargetFps();
                 int nextDpi = config.getWindowDpiScalePct();

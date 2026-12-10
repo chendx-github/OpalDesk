@@ -211,6 +211,7 @@ public final class DaemonConfig {
     private int windowSupersampleMode = DisplayGeometryUtil.WINDOW_SUPERSAMPLE_COMPAT;
     private int defaultWindowPreset = WindowSnapGeometry.PRESET_PORTRAIT;
     private boolean followAppOrientation = true;
+    private boolean mouseTouchCompatibility = false;
     private int globalCustomDpi = 0; // 0 = auto (use profile + scalePct), 120..560 = fixed global DPI
     private int mouseTargetMode = BridgeProtocol.MOUSE_TARGET_EXTERNAL;
     private boolean rootEnhanced = false;
@@ -479,6 +480,10 @@ public final class DaemonConfig {
         synchronized (lock) { return followAppOrientation; }
     }
 
+    public boolean isMouseTouchCompatibility() {
+        synchronized (lock) { return mouseTouchCompatibility; }
+    }
+
     public int getGlobalCustomDpi() {
         synchronized (lock) { return globalCustomDpi; }
     }
@@ -643,6 +648,10 @@ public final class DaemonConfig {
     }
 
     public void updateDisplayPrefs(int reqTargetFps, int reqDpiScalePct, int reqSupersampleMode, int reqWindowPreset, int reqFollowOrientation) {
+        updateDisplayPrefs(reqTargetFps, reqDpiScalePct, reqSupersampleMode, reqWindowPreset, reqFollowOrientation, -1);
+    }
+
+    public void updateDisplayPrefs(int reqTargetFps, int reqDpiScalePct, int reqSupersampleMode, int reqWindowPreset, int reqFollowOrientation, int reqMouseTouchCompatibility) {
         synchronized (lock) {
             if (reqTargetFps == 0 || (reqTargetFps >= 30 && reqTargetFps <= 165)) {
                 this.targetFps = reqTargetFps;
@@ -659,6 +668,9 @@ public final class DaemonConfig {
             }
             if (reqFollowOrientation == 0 || reqFollowOrientation == 1) {
                 followAppOrientation = reqFollowOrientation == 1;
+            }
+            if (reqMouseTouchCompatibility == 0 || reqMouseTouchCompatibility == 1) {
+                mouseTouchCompatibility = reqMouseTouchCompatibility == 1;
             }
         }
         saveMainConf();
@@ -891,6 +903,9 @@ public final class DaemonConfig {
                 if (parts.length >= 20) {
                     followAppOrientation = "1".equals(parts[19].trim());
                 }
+                if (parts.length >= 21) {
+                    mouseTouchCompatibility = "1".equals(parts[20].trim());
+                }
             }
         } catch (IOException | NumberFormatException e) {
             System.err.println("OPALDESK_CONF_LOAD_WARN: " + e.getMessage());
@@ -911,7 +926,8 @@ public final class DaemonConfig {
                         + windowSupersampleMode + ","
                         + (forcePhoneSpeaker ? 1 : 0) + "," + (preferLocalAudio ? 1 : 0) + ","
                         + resourceMode + "," + castAudioBitrate + "," + (pseudoBlackoutPreferred ? 1 : 0)
-                        + "," + defaultWindowPreset + "," + (followAppOrientation ? 1 : 0) + "\n";
+                        + "," + defaultWindowPreset + "," + (followAppOrientation ? 1 : 0)
+                        + "," + (mouseTouchCompatibility ? 1 : 0) + "\n";
             }
             try {
                 AtomicFiles.writeAtomicUtf8(confFile, content, AtomicFiles.MODE_OWNER_RW);

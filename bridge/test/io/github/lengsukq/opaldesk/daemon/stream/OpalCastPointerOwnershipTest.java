@@ -13,6 +13,23 @@ public class OpalCastPointerOwnershipTest {
         return OpalCastInputAdapter.ButtonEdge.of(held, reported, changed, down);
     }
 
+    @Test public void remoteMouseContactCannotCrossDisplayIdentityOrResize() {
+        var s = session();
+        s.mouseOwner = 1;
+        s.mouseTargetDisplayId = 10;
+        s.mouseTargetUniqueId = "original";
+        s.mouseTargetWidth = 1280;
+        s.mouseTargetHeight = 720;
+        assertTrue(OpalCastInputAdapter.PointerState.matchesMouseTarget(s,
+                new DisplayGeometrySnapshot(1, 10, "original", 1280, 720, 1280, 720, 320, 0, 60)));
+        assertFalse(OpalCastInputAdapter.PointerState.matchesMouseTarget(s,
+                new DisplayGeometrySnapshot(2, 10, "replacement", 1280, 720, 1280, 720, 320, 0, 60)));
+        assertFalse(OpalCastInputAdapter.PointerState.matchesMouseTarget(s,
+                new DisplayGeometrySnapshot(3, 10, "original", 1920, 1080, 1920, 1080, 320, 0, 60)));
+        assertFalse(OpalCastInputAdapter.PointerState.matchesMouseTarget(s,
+                new DisplayGeometrySnapshot(4, 11, "original", 1280, 720, 1280, 720, 320, 0, 60)));
+    }
+
     @Test public void primaryMiddleChordHasExactlyOneDownAndUpAndCarriesChangedButton() {
         int p = BUTTON_PRIMARY, m = BUTTON_TERTIARY;
         var down = edge(0, p, p, true);
@@ -27,6 +44,10 @@ public class OpalCastPointerOwnershipTest {
         assertEquals(p | m, OpalCastInputAdapter.PointerState.routedMouseButtons(add.motionAction, add.next, false));
         assertEquals(p, OpalCastInputAdapter.PointerState.routedMouseButtons(remove.motionAction, remove.next, false));
         assertEquals(0, up.next);
+        assertArrayEquals(new int[]{p}, down.nativeButtons());
+        assertArrayEquals(new int[]{m}, add.nativeButtons());
+        assertArrayEquals(new int[]{m}, remove.nativeButtons());
+        assertArrayEquals(new int[]{p}, up.nativeButtons());
     }
 
     @Test public void uhidKeepsPrimaryTouchAliveWhileMiddleIsHeldAndDoesNotInventBack() {
@@ -51,6 +72,7 @@ public class OpalCastPointerOwnershipTest {
         assertEquals(m, edge(p, p | m, 0, true).changed);
         assertEquals(m, edge(p | m, p, 0, false).changed);
         assertEquals(MotionEvent.ACTION_UP, edge(p | m, 0, 0, false).motionAction);
+        assertArrayEquals(new int[]{p, m}, edge(p | m, 0, 0, false).nativeButtons());
         // A separate binding consumed the secondary button; do not claim it via an aggregate report.
         assertEquals(p, edge(0, p | BUTTON_SECONDARY, p, true).next);
         assertEquals(0, edge(p, BUTTON_SECONDARY, p, false).next);

@@ -171,6 +171,26 @@ public class ExternalMouseRouterTest {
         assertFalse(MouseRoutingPolicy.shouldMapPrimaryMouseClickToTouch(
                 MouseRoutingPolicy.ACTION_SCROLL, true, 0, false));
 
+        // Default is native mouse, not an emulated touchscreen.
+        assertFalse(MouseRoutingPolicy.useTouchCompatibility(
+                MouseRoutingPolicy.ACTION_DOWN, true, MouseRoutingPolicy.BUTTON_PRIMARY, false, false, false));
+        assertTrue(MouseRoutingPolicy.useTouchCompatibility(
+                MouseRoutingPolicy.ACTION_DOWN, true, MouseRoutingPolicy.BUTTON_PRIMARY, false, true, false));
+        assertTrue(MouseRoutingPolicy.useTouchCompatibility(
+                MouseRoutingPolicy.ACTION_DOWN, true, MouseRoutingPolicy.BUTTON_PRIMARY, false, false, true));
+        // Changing compatibility during a contact cannot change its source.
+        assertTrue(MouseRoutingPolicy.useTouchCompatibility(
+                MouseRoutingPolicy.ACTION_UP, true, 0, true, false, false));
+        assertFalse(MouseRoutingPolicy.useTouchCompatibility(
+                MouseRoutingPolicy.ACTION_MOVE, true, MouseRoutingPolicy.BUTTON_PRIMARY, false, true, false));
+        assertFalse(MouseRoutingPolicy.useTouchCompatibility(
+                MouseRoutingPolicy.ACTION_DOWN, true, MouseRoutingPolicy.BUTTON_SECONDARY, false, true, false));
+        assertEquals(MouseRoutingPolicy.BUTTON_PRIMARY, MouseRoutingPolicy.nativeContactButton(MouseRoutingPolicy.BUTTON_PRIMARY));
+        assertEquals(MouseRoutingPolicy.BUTTON_SECONDARY, MouseRoutingPolicy.nativeContactButton(MouseRoutingPolicy.BUTTON_SECONDARY));
+        assertEquals(MouseRoutingPolicy.BUTTON_TERTIARY, MouseRoutingPolicy.nativeContactButton(MouseRoutingPolicy.BUTTON_TERTIARY));
+        assertEquals(0, MouseRoutingPolicy.nativeContactButton(MouseRoutingPolicy.BUTTON_PRIMARY | MouseRoutingPolicy.BUTTON_SECONDARY));
+        assertEquals(0, MouseRoutingPolicy.nativeContactButton(MouseRoutingPolicy.BUTTON_BACK));
+
         // UHID pre-press positioning report prevents single-click-from-old-coord drag swallow
         assertTrue(MouseRoutingPolicy.needsPrePressPositionReport(0, 1, 100, 100, 420, 360));
         assertFalse(MouseRoutingPolicy.needsPrePressPositionReport(0, 1, 420, 360, 420, 360));

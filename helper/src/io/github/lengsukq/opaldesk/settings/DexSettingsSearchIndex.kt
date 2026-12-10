@@ -81,6 +81,7 @@ internal object DexSettingsSearchIndex {
         DexSettingResult(DexSettingsCategory.WINDOWS, "退出时记住窗口布局", "Keep Layout on Exit"),
         DexSettingResult(DexSettingsCategory.WINDOWS, "并发活跃窗口配额 (VirtualDisplay)", "Active Window Pool Quota"),
         DexSettingResult(DexSettingsCategory.WINDOWS, "窗口输入注入后端", "Window Input Backend"),
+        DexSettingResult(DexSettingsCategory.WINDOWS, "鼠标兼容模式", "Mouse Compatibility"),
         DexSettingResult(DexSettingsCategory.WINDOWS, "桌面与维护", "Desktop & Maintenance"),
         DexSettingResult(DexSettingsCategory.WINDOWS, "按常用频率排序应用", "Sort Apps by Usage"),
         DexSettingResult(DexSettingsCategory.WINDOWS, "显示桌面使用指南图标", "Show Guide Icon"),

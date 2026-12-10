@@ -437,6 +437,7 @@ object BridgeClient {
                 daemonJarSha256 = if (reply.dataAvail() >= 4) reply.readString().orEmpty() else null,
                 defaultWindowPreset = if (reply.dataAvail() >= 4) reply.readInt().coerceIn(0, 2) else BridgeProtocol.WindowPreset.PORTRAIT,
                 followAppOrientation = if (reply.dataAvail() >= 4) reply.readInt() != 0 else true,
+                mouseTouchCompatibility = if (reply.dataAvail() >= 4) reply.readInt() != 0 else false,
             )
         }?.let { st ->
             st.copy(versionState = io.github.lengsukq.opaldesk.protocol.DaemonVersionPolicy.evaluate(
@@ -559,6 +560,7 @@ object BridgeClient {
 
     fun updateDefaultWindowPresetAsync(preset: Int) = updateDefaultWindowPresetAsyncImpl(preset)
     fun updateFollowAppOrientationAsync(enabled: Boolean) = updateFollowAppOrientationAsyncImpl(enabled)
+    fun updateMouseTouchCompatibilityAsync(enabled: Boolean) = updateMouseTouchCompatibilityAsyncImpl(enabled)
 
     fun launchExternalDesktopOnDisplayAsync(
         displayId: Int,

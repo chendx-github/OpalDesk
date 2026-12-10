@@ -34,34 +34,99 @@ public final class PerDisplayInputRouter {
     public interface TapUpListener {
         void onWindowTapUp(int windowId, int displayId, long tapDownUptimeMs, boolean isTouch);
     }
+
+    /** Optional mouse metadata edges must never trigger a backend switch or retry a click. */
+    private boolean dispatchNativeMouseSupplement(MotionEvent base, WindowSession ws, int action, int button, int buttons) {
+        return injectNativeMouseSupplement(base, ws.displayId, ws.vdUniqueId, ws.contentWidth, ws.contentHeight, action, button, buttons);
+    }
+
+    /** Shared native edge/hover builder for both remote desktop and app-window injection. */
+    public boolean injectNativeMouseSupplement(MotionEvent base, int displayId, String uniqueId, int width, int height,
+            int action, int button, int buttons) {
+        if (base == null || displayId < 0 || dispatcher.isUsingUhid() || base.getPointerCount() != 1) return false;
+        if (action != MotionEvent.ACTION_HOVER_MOVE && action != MotionEvent.ACTION_BUTTON_PRESS
+                && action != MotionEvent.ACTION_BUTTON_RELEASE) return false;
+        if (action != MotionEvent.ACTION_HOVER_MOVE && Integer.bitCount(button) != 1) return false;
+        MotionEvent.PointerProperties prop = new MotionEvent.PointerProperties();
+        base.getPointerProperties(0, prop);
+        prop.toolType = MotionEvent.TOOL_TYPE_MOUSE;
+        MotionEvent.PointerCoords coord = new MotionEvent.PointerCoords();
+        base.getPointerCoords(0, coord);
+        coord.pressure = buttons == 0 ? 0f : 1f;
+        coord.size = 0f;
+        MotionEvent extra = MotionEvent.obtain(
+                action == MotionEvent.ACTION_HOVER_MOVE ? base.getEventTime() : base.getDownTime(),
+                base.getEventTime(), action, 1, new MotionEvent.PointerProperties[]{prop},
+                new MotionEvent.PointerCoords[]{coord}, base.getMetaState(), buttons, 1f, 1f,
+                base.getDeviceId(), 0, InputDevice.SOURCE_MOUSE, 0);
+        try {
+            if (button != 0) {
+                AndroidServices.setActionButton(extra, button);
+                if (extra.getActionButton() != button) return false;
+            }
+            return dispatchToDisplay(extra, displayId, uniqueId, width, height, false);
+        } finally {
+            extra.recycle();
+        }
+    }
     private final Object motionLock = new Object();
     private final Map<Integer, MotionTarget> activeMotions = new HashMap<>();
     private long lastMotionDropLogMs = 0L;
     private final java.util.concurrent.atomic.AtomicLong lastMouseRouteLogMs = new java.util.concurrent.atomic.AtomicLong(-5000L);
     private final java.util.concurrent.atomic.AtomicLong lastKeyRouteLogMs = new java.util.concurrent.atomic.AtomicLong(-5000L);
+    private final java.util.concurrent.atomic.AtomicLong lastRemoteMouseLogMs = new java.util.concurrent.atomic.AtomicLong(-5000L);
+    private volatile long sampledRemoteMouseDownTime = -1L;
+    private volatile int sampledRemoteMouseDisplay = -1;
+    private long sampledWindowMouseDownTime = -1L;
+    private int sampledWindowMouseDisplay = -1;
+
+    /** Sample a complete remote sequence; no pointer coordinates or input text are logged. */
+    public void logRemoteMouseEdge(int displayId, int action, long downTime, boolean accepted, boolean nativeEdgeAccepted) {
+        if (action == MotionEvent.ACTION_DOWN) {
+            long now = SystemClock.uptimeMillis();
+            long previous = lastRemoteMouseLogMs.get();
+            if (now - previous >= 5000L && lastRemoteMouseLogMs.compareAndSet(previous, now)) {
+                sampledRemoteMouseDownTime = downTime;
+                sampledRemoteMouseDisplay = displayId;
+            }
+        }
+        boolean sampled = sampledRemoteMouseDownTime == downTime && sampledRemoteMouseDisplay == displayId;
+        if (sampled) {
+            System.out.println("OPALDESK_REMOTE_MOUSE_EDGE displayId=" + displayId + " action=" + action
+                    + " downTime=" + downTime + " accepted=" + accepted + " nativeEdge=" + nativeEdgeAccepted
+                    + " backend=" + dispatcher.getLastInjectStatus());
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) sampledRemoteMouseDownTime = -1L;
+        }
+    }
 
     // Record only sampled initial edges: never log key codes, typed text or coordinates.
-    private void logInitialInputRoute(WindowSession ws, String kind, String route, boolean accepted,
+    private boolean logInitialInputRoute(WindowSession ws, String kind, String route, boolean accepted,
             java.util.concurrent.atomic.AtomicLong lastLog) {
         long now = SystemClock.uptimeMillis();
         long previous = lastLog.get();
-        if (now - previous < 5000L || !lastLog.compareAndSet(previous, now)) return;
+        if (now - previous < 5000L || !lastLog.compareAndSet(previous, now)) return false;
         System.out.println("OPALDESK_INPUT_ROUTE kind=" + kind + " wid=" + ws.windowId
                 + " displayId=" + ws.displayId + " focused=" + ws.focused
                 + " taskConfirmed=" + (ws.taskConfirmedDisplayId == ws.displayId)
                 + " localIme=" + localImeActive + " route=" + route
                 + " backend=" + dispatcher.getLastInjectStatus() + " accepted=" + accepted);
+        return true;
     }
 
     private static final class MotionTarget {
         final KeyTarget target;
         final MotionEvent event;
         final int width, height;
+        final int nativeButton;
         MotionTarget(WindowSession ws, MotionEvent event) {
+            this(ws, event, 0);
+        }
+        MotionTarget(WindowSession ws, MotionEvent event, int nativeButton) {
             this.target = new KeyTarget(ws);
             this.event = MotionEvent.obtain(event);
             this.width = ws.contentWidth;
             this.height = ws.contentHeight;
+            this.nativeButton = nativeButton;
         }
     }
 
@@ -101,7 +166,6 @@ public final class PerDisplayInputRouter {
             }
             if (activeMotions.isEmpty()) {
                 lastDownWinId = -1;
-                activeMouseTouchEmulation = false;
                 activeSideNavMouseSuppression = false;
             }
         }
@@ -204,7 +268,6 @@ public final class PerDisplayInputRouter {
     private long lastDownUptimeMs = 0L;
     private boolean lastDownIsTouch = false;
     private boolean tapMovedTooFar = false;
-    private volatile boolean activeMouseTouchEmulation = false;
     private volatile boolean activeSideNavMouseSuppression = false;
     private int lastHoverPrimeDisplayId = -1;
     private float lastHoverPrimeX = Float.NaN;
@@ -427,7 +490,6 @@ public final class PerDisplayInputRouter {
                 masked, isMouse, buttonState, activeSideNavMouseSuppression)) {
             if (masked == MotionEvent.ACTION_DOWN) {
                 activeSideNavMouseSuppression = true;
-                activeMouseTouchEmulation = false;
                 lastDownWinId = -1;
             } else if (masked == MotionEvent.ACTION_UP || masked == MotionEvent.ACTION_CANCEL) {
                 activeSideNavMouseSuppression = false;
@@ -497,7 +559,8 @@ public final class PerDisplayInputRouter {
                 // WindowManagerService.hasInputMethodClientFocus() is 100% true when EditText
                 // invokes IMM.showSoftInput() on ACTION_UP, and unassociated physical keyboards
                 // deliver keystrokes directly into the focused OpalWin-* display.
-                services.focusDisplay(ws.displayId);
+                if (isMouse) services.focusDisplayIfNeeded(ws.displayId);
+                else services.focusDisplay(ws.displayId);
             }
         } else if (masked == MotionEvent.ACTION_MOVE && ws.windowId == lastDownWinId && !tapMovedTooFar) {
             float dx = xs[0] - lastDownX;
@@ -518,14 +581,19 @@ public final class PerDisplayInputRouter {
             lastDownWinId = -1;
         }
         boolean isScroll = (masked == MotionEvent.ACTION_SCROLL);
-        boolean mapMouseClickToTouch = !isScroll && MouseRoutingPolicy.shouldMapPrimaryMouseClickToTouch(
-                masked, isMouse, buttonState, activeMouseTouchEmulation);
-        if (mapMouseClickToTouch) {
-            if (masked == MotionEvent.ACTION_DOWN) {
-                activeMouseTouchEmulation = true;
-            } else if (masked == MotionEvent.ACTION_UP || masked == MotionEvent.ACTION_CANCEL) {
-                activeMouseTouchEmulation = false;
+        boolean contactUsesTouch = false;
+        if (isMouse && masked != MotionEvent.ACTION_DOWN && !isScroll && !isPassiveHover) {
+            synchronized (motionLock) {
+                MotionTarget previous = activeMotions.get(ws.displayId);
+                contactUsesTouch = previous != null && previous.target.matches(ws)
+                        && previous.event.getDownTime() == downTime
+                        && previous.event.isFromSource(InputDevice.SOURCE_TOUCHSCREEN);
             }
+        }
+        boolean mapMouseClickToTouch = !isScroll && MouseRoutingPolicy.useTouchCompatibility(
+                masked, isMouse, buttonState, contactUsesTouch,
+                config != null && config.isMouseTouchCompatibility(), dispatcher.isUsingUhid());
+        if (mapMouseClickToTouch) {
             props[0].toolType = MotionEvent.TOOL_TYPE_FINGER;
             coords[0].pressure = (masked == MotionEvent.ACTION_UP || masked == MotionEvent.ACTION_CANCEL) ? 0.0f : 1.0f;
             coords[0].size = MouseRoutingPolicy.resolveInjectedPointerSize(masked, MotionEvent.TOOL_TYPE_FINGER);
@@ -534,15 +602,20 @@ public final class PerDisplayInputRouter {
             coords[0].touchMinor = fingerAxis;
             coords[0].toolMajor = fingerAxis;
             coords[0].toolMinor = fingerAxis;
-        } else if (masked == MotionEvent.ACTION_UP || masked == MotionEvent.ACTION_CANCEL) {
-            activeMouseTouchEmulation = false;
+        }
+        if (isMouse && !mapMouseClickToTouch && count == 1) {
+            props[0].toolType = MotionEvent.TOOL_TYPE_MOUSE;
+            coords[0].pressure = (masked == MotionEvent.ACTION_DOWN || masked == MotionEvent.ACTION_MOVE) ? 1.0f : 0.0f;
+            coords[0].size = 0.0f;
+            coords[0].touchMajor = coords[0].touchMinor = 0.0f;
+            coords[0].toolMajor = coords[0].toolMinor = 0.0f;
         }
         int effSource = isScroll
                 ? InputDevice.SOURCE_MOUSE
                 : (mapMouseClickToTouch
                         ? InputDevice.SOURCE_TOUCHSCREEN
                         : (isMouse ? InputDevice.SOURCE_MOUSE : ((source != 0) ? source : InputDevice.SOURCE_TOUCHSCREEN)));
-        int normButtonState = (isScroll || mapMouseClickToTouch)
+        int normButtonState = (isScroll || mapMouseClickToTouch || (isMouse && masked == MotionEvent.ACTION_UP))
                 ? 0
                 : MouseRoutingPolicy.normalizeMouseButtonState(masked, isMouse, buttonState);
         long effEventTime = (eventTime > 0L) ? eventTime : SystemClock.uptimeMillis();
@@ -650,17 +723,46 @@ public final class PerDisplayInputRouter {
                     logMotionDrop(ws, masked, "display-geometry-changed");
                     return false;
                 }
+                // Native mouse ordering, as on an actual Android pointer:
+                // hover -> DOWN -> button press -> MOVE* -> button release -> UP -> hover.
+                // Physical generic edge callbacks are consumed upstream, so synthesize once here.
+                int nativeButton = masked == MotionEvent.ACTION_DOWN && isMouse && !mapMouseClickToTouch
+                        ? MouseRoutingPolicy.nativeContactButton(normButtonState)
+                        : previous != null ? previous.nativeButton : 0;
+                boolean nativeSequence = nativeButton != 0 && !dispatcher.isUsingUhid();
+                boolean nativeEdgeAccepted = false;
+                if (nativeSequence && masked == MotionEvent.ACTION_UP) {
+                    nativeEdgeAccepted = dispatchNativeMouseSupplement(ev, ws, MotionEvent.ACTION_BUTTON_RELEASE, nativeButton, 0);
+                }
                 ok = dispatchToDisplay(ev, ws.displayId, ws.vdUniqueId, ws.contentWidth, ws.contentHeight, !isPassiveHover);
+                if (ok && nativeSequence && !dispatcher.isUsingUhid()) {
+                    if (masked == MotionEvent.ACTION_DOWN) {
+                        nativeEdgeAccepted = dispatchNativeMouseSupplement(ev, ws, MotionEvent.ACTION_BUTTON_PRESS, nativeButton, normButtonState);
+                    } else if (masked == MotionEvent.ACTION_UP) {
+                        dispatchNativeMouseSupplement(ev, ws, MotionEvent.ACTION_HOVER_MOVE, 0, 0);
+                    }
+                }
                 if (isMouse && masked == MotionEvent.ACTION_DOWN) {
-                    logInitialInputRoute(ws, "mouse", mapMouseClickToTouch ? "touch-emulation" : "mouse",
-                            ok, lastMouseRouteLogMs);
+                    if (logInitialInputRoute(ws, "mouse", mapMouseClickToTouch ? "touch-emulation" : "mouse",
+                            ok, lastMouseRouteLogMs)) {
+                        sampledWindowMouseDownTime = ev.getDownTime();
+                        sampledWindowMouseDisplay = ws.displayId;
+                    }
+                }
+                if (isMouse && sampledWindowMouseDownTime == ev.getDownTime() && sampledWindowMouseDisplay == ws.displayId
+                        && (masked == MotionEvent.ACTION_DOWN || masked == MotionEvent.ACTION_UP || masked == MotionEvent.ACTION_CANCEL)) {
+                    System.out.println("OPALDESK_WINDOW_MOUSE_EDGE wid=" + ws.windowId + " displayId=" + ws.displayId
+                            + " action=" + masked + " downTime=" + ev.getDownTime() + " accepted=" + ok
+                            + " nativeEdge=" + nativeEdgeAccepted + " backend=" + dispatcher.getLastInjectStatus());
+                    if (masked != MotionEvent.ACTION_DOWN) sampledWindowMouseDownTime = -1L;
                 }
                 if (!ok && !isPassiveHover) logMotionDrop(ws, masked, "injection-failed");
                 if (masked == MotionEvent.ACTION_UP || masked == MotionEvent.ACTION_CANCEL) {
                     MotionTarget removed = activeMotions.remove(ws.displayId);
                     if (removed != null) removed.event.recycle();
                 } else if (ok && (masked == MotionEvent.ACTION_DOWN || continuation)) {
-                    MotionTarget removed = activeMotions.put(ws.displayId, new MotionTarget(ws, ev));
+                    MotionTarget removed = activeMotions.put(ws.displayId, new MotionTarget(ws, ev,
+                            dispatcher.isUsingUhid() ? 0 : nativeButton));
                     if (removed != null) removed.event.recycle();
                 }
             }
