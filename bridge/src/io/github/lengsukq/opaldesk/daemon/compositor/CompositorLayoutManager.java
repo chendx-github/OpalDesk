@@ -39,6 +39,8 @@ final class CompositorLayoutManager {
     private String lastPixelBudgetSignature = "";
     /** Last applied pinned-spec signature logged per package by {@link #noteAppOverrideClampLocked}. */
     private final java.util.Map<String, String> lastAppOverrideClampSignature = new java.util.HashMap<>();
+    /** Window ids whose baseline window snapshot has already been written by this desktop session. */
+    private final java.util.Set<Integer> baselineSnapshottedWindowIds = new java.util.HashSet<>();
     /** Logical short edge the responsive tier targets for the workspace, in dp (see the geometry class). */
     private static final int RESPONSIVE_TARGET_SHORT_DP = 800;
 
@@ -598,13 +600,32 @@ final class CompositorLayoutManager {
     void rememberWindowBoundsLocked(WindowSession ws) {
         if (ws == null) return;
         if (ws.preStageFrame != null) return;
-        IntRect rectToSave = BridgeProtocol.PRES_FLOATING.equals(ws.presentation)
+        // The live presentation is passed through: the saved bounds file keeps folding FULLSCREEN to
+        // FLOATING inside DaemonConfig, while the unified window snapshot records that the window was
+        // fullscreen. Folding happens in exactly one place so the two files cannot disagree.
+        config.rememberWindowBounds(
+                ws.pkg, ws.userId, savedFrameLocked(ws),
+                config.getCanvasWidth(), config.getCanvasHeight(), ws.presentation);
+    }
+
+    /**
+     * Writes the baseline window snapshot the first time a window of this desktop takes focus, i.e. the
+     * moment a window appears. Without it an App the user opened once and never dragged had no record at
+     * all, so reopening it fell back to the position cascade instead of the position it was last seen at.
+     */
+    private void recordBaselineWindowSnapshotLocked(WindowSession ws) {
+        if (ws == null || ws.preStageFrame != null) return;
+        if (!baselineSnapshottedWindowIds.add(ws.windowId)) return;
+        config.rememberWindowBaseline(
+                ws.pkg, ws.userId, savedFrameLocked(ws),
+                config.getCanvasWidth(), config.getCanvasHeight(), ws.presentation);
+    }
+
+    /** The rect the bounds file remembers: the floating frame, or the pre-snap/pre-fullscreen restore frame. */
+    private static IntRect savedFrameLocked(WindowSession ws) {
+        return BridgeProtocol.PRES_FLOATING.equals(ws.presentation)
                 ? ws.frame
                 : (ws.restoreFrame != null && !ws.restoreFrame.isEmpty() ? ws.restoreFrame : ws.frame);
-        String presToSave = BridgeProtocol.PRES_FULLSCREEN.equals(ws.presentation)
-                ? BridgeProtocol.PRES_FLOATING : ws.presentation;
-        config.rememberWindowBounds(
-                ws.pkg, rectToSave, config.getCanvasWidth(), config.getCanvasHeight(), presToSave);
     }
 
     private IntRect computeRotatedWindowFrameLocked(
@@ -645,6 +666,7 @@ final class CompositorLayoutManager {
     }
 
     void focusWindowLocked(Collection<WindowSession> sessions, WindowSession target, long nowMs) {
+        recordBaselineWindowSnapshotLocked(target);
         int maxZ = Integer.MIN_VALUE;
         for (WindowSession ws : sessions) {
             if (ws.zOrder > maxZ) maxZ = ws.zOrder;

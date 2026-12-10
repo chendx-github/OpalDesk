@@ -37,6 +37,12 @@ public final class DaemonConfig {
     public static final String DEFAULT_APP_RES_LOCK_PATH = DaemonStorage.CONFIG + "/opaldesk_app_res_lock.conf";
     public static final String DEFAULT_APP_ORIENTATION_PATH = DaemonStorage.CONFIG + "/opaldesk_app_orientation.conf";
     public static final String DEFAULT_APP_DISPLAY_PATH = DaemonStorage.CONFIG + "/opaldesk_app_display.conf";
+    /**
+     * The unified per-App window snapshot: one durable record per App instance with every window
+     * parameter. Written automatically (baseline when a window first appears, then on every settled
+     * change), so no manual "save layout" step is needed. See {@link WindowSnapshot}.
+     */
+    public static final String DEFAULT_WINDOW_SNAPSHOT_PATH = DaemonStorage.CONFIG + "/opaldesk_window_snapshots.conf";
     public static final String DEFAULT_IME_CONF_PATH = DaemonStorage.CONFIG + "/opaldesk_ime.conf";
     public static final String DEFAULT_IME_BACKUP_PATH = DaemonStorage.BACKUP + "/opaldesk_ime_backup.conf";
     public static final String DEFAULT_COMPAT_BACKUP_PATH = DaemonStorage.BACKUP + "/opaldesk_compat_backup.conf";
@@ -370,6 +376,18 @@ public final class DaemonConfig {
     private final Map<String, DisplayOverride> appDisplayOverrides = new LinkedHashMap<>();
     /** Per-app orientation semantics: {@link BridgeProtocol#ORIENTATION_IGNORE} keeps legacy behavior. */
     private final Map<String, Integer> appOrientationModes = new LinkedHashMap<>();
+    /**
+     * The unified per-App window snapshots, keyed by {@code pkg} (or {@code pkg@userId} for a clone).
+     * The per-field maps above stay the single authority; this map is their durable union projection and
+     * is what {@code opaldesk_window_snapshots.conf} and the advanced-state dump report.
+     */
+    private final Map<String, WindowSnapshot> windowSnapshots = new LinkedHashMap<>();
+    /** Written-file counter and last reason, so a test and the daemon log can prove the write happened. */
+    private int windowSnapshotWriteCount;
+    private String lastWindowStateWriteReason = "";
+    /** Reason of the change that armed the pending coalesced write (goes into the write log line). */
+    private String pendingWindowStateReason = "change";
+    private long lastWindowSnapshotWriteMs;
 
     public volatile boolean shuttingDown = false;
     private int canvasWidth = 1920;
@@ -428,6 +446,8 @@ public final class DaemonConfig {
                 this.confFile, "opaldesk_app_orientation.conf", DEFAULT_APP_ORIENTATION_PATH);
         File appDisplayFile = deriveSiblingFile(
                 this.confFile, "opaldesk_app_display.conf", DEFAULT_APP_DISPLAY_PATH);
+        File windowSnapshotFile = deriveSiblingFile(
+                this.confFile, "opaldesk_window_snapshots.conf", DEFAULT_WINDOW_SNAPSHOT_PATH);
         File imeConfFile = deriveSiblingFile(this.confFile, "opaldesk_ime.conf", DEFAULT_IME_CONF_PATH);
         File inputBindingsFile = deriveSiblingFile(
                 this.confFile, "opaldesk_input_bindings.json", DEFAULT_INPUT_BINDINGS_PATH);
@@ -445,7 +465,7 @@ public final class DaemonConfig {
         this.profileStore = new WindowProfileStore(
                 lock, ioLock, resolvedProfileFile, resolvedCountsFile,
                 appDpisFile, appBoundsFile, imeConfFile, inputBindingsFile, appResLockFile, appOrientationFile,
-                appDisplayFile);
+                appDisplayFile, windowSnapshotFile);
     }
 
     private static File deriveSiblingFile(File confFile, String fileName, String defaultPath) {
@@ -466,6 +486,7 @@ public final class DaemonConfig {
         profileStore.loadAppOrientationModes(appOrientationModes);
         profileStore.loadAppDisplayOverrides(appDisplayOverrides);
         migrateLegacyAppCustomDpisIntoOverrides();
+        loadWindowSnapshots();
         WindowProfileStore.ImeConfSnapshot imeSnap = profileStore.loadImeConf();
         if (imeSnap != null) {
             synchronized (lock) {
@@ -770,6 +791,7 @@ public final class DaemonConfig {
                 if (appCustomDpis.size() < 512 || appCustomDpis.containsKey(pkg)) appCustomDpis.put(pkg, normalized);
             }
             profileStore.saveAppCustomDpis(appCustomDpis);
+            refreshWindowSnapshot(pkg, "scale");
             return;
         }
         DisplayOverride current = getAppDisplayOverride(pkg);
@@ -781,7 +803,10 @@ public final class DaemonConfig {
         synchronized (lock) {
             legacyCleared = appCustomDpis.remove(pkg) != null;
         }
-        if (legacyCleared) profileStore.saveAppCustomDpis(appCustomDpis);
+        if (legacyCleared) {
+            profileStore.saveAppCustomDpis(appCustomDpis);
+            refreshWindowSnapshot(pkg, "scale");
+        }
     }
 
     /**
@@ -820,6 +845,7 @@ public final class DaemonConfig {
             }
         }
         if (overrideChanged) profileStore.saveAppDisplayOverrides(appDisplayOverrides);
+        refreshAllWindowSnapshots("sync");
     }
 
     public Map<String, Integer> getAllAppCustomDpisSnapshot() {
@@ -881,7 +907,10 @@ public final class DaemonConfig {
                 if (changed) appDisplayOverrides.put(pkg, next);
             }
         }
-        if (changed) profileStore.saveAppDisplayOverrides(appDisplayOverrides);
+        if (changed) {
+            profileStore.saveAppDisplayOverrides(appDisplayOverrides);
+            refreshWindowSnapshot(pkg, "display-override");
+        }
         return changed;
     }
 
@@ -899,6 +928,7 @@ public final class DaemonConfig {
             }
         }
         profileStore.saveAppDisplayOverrides(appDisplayOverrides);
+        refreshAllWindowSnapshots("sync");
     }
 
     public Map<String, DisplayOverride> getAllAppDisplayOverridesSnapshot() {
@@ -949,7 +979,10 @@ public final class DaemonConfig {
                             && appResolutionLocks.add(pkg)
                     : appResolutionLocks.remove(pkg);
         }
-        if (changed) profileStore.saveAppResolutionLocks(appResolutionLocks);
+        if (changed) {
+            profileStore.saveAppResolutionLocks(appResolutionLocks);
+            refreshWindowSnapshot(pkg, "resolution-lock");
+        }
         return changed;
     }
 
@@ -971,6 +1004,7 @@ public final class DaemonConfig {
             }
         }
         profileStore.saveAppResolutionLocks(appResolutionLocks);
+        refreshAllWindowSnapshots("sync");
     }
 
     /** Effective per-app orientation semantics; {@code ORIENTATION_IGNORE} is the legacy default. */
@@ -998,7 +1032,10 @@ public final class DaemonConfig {
                 if (changed) appOrientationModes.put(pkg, normalized);
             }
         }
-        if (changed) profileStore.saveAppOrientationModes(appOrientationModes);
+        if (changed) {
+            profileStore.saveAppOrientationModes(appOrientationModes);
+            refreshWindowSnapshot(pkg, "orientation");
+        }
         return changed;
     }
 
@@ -1022,6 +1059,157 @@ public final class DaemonConfig {
             }
         }
         profileStore.saveAppOrientationModes(appOrientationModes);
+        refreshAllWindowSnapshots("sync");
+    }
+
+    /* ------------------------------------------------------------------------------------------------
+     * Unified per-App window snapshot ("window parameters are always saved").
+     *
+     * One durable record per App instance covering the geometry, the presentation (maximize/fullscreen/
+     * snap), the render scale, the direction tier, the orientation mode, the mouse grade, the display
+     * override plus the resolution lock, and the package/user identity. It is captured the first time a
+     * window appears (baseline) and on every settled change. Geometry-driven updates ride the same
+     * coalescing gate as the bounds file, so a drag never writes per frame; a settings-level change is
+     * discrete and is written at once.
+     *
+     * The per-field maps above stay the single authority for their own field; the snapshot is their
+     * durable union projection and the one place a future window parameter must be registered
+     * (WindowSnapshot.FIELDS), which is what keeps this file complete instead of best-effort.
+     * ---------------------------------------------------------------------------------------------- */
+
+    /**
+     * Loads the durable records and seeds them once from the legacy per-field confs of an older build, so
+     * upgrading never loses the geometry of an App that has already opened a window.
+     */
+    private void loadWindowSnapshots() {
+        profileStore.loadWindowSnapshots(windowSnapshots);
+        boolean seeded = false;
+        if (!profileStore.hasWindowSnapshotFile()) {
+            long nowMs = System.currentTimeMillis();
+            Map<String, SavedWindowBounds> boundsSnapshot = null;
+            Map<String, WindowSnapshot> windowState = null;
+            synchronized (lock) {
+                for (String pkg : new java.util.ArrayList<>(appWindowBounds.keySet())) {
+                    String key = WindowSnapshot.key(pkg, 0);
+                    if (windowSnapshots.containsKey(key)) continue;
+                    windowSnapshots.put(key, captureWindowSnapshotLocked(pkg, 0, null, nowMs));
+                }
+                seeded = !windowSnapshots.isEmpty();
+                if (seeded) {
+                    boundsSnapshot = new LinkedHashMap<>(appWindowBounds);
+                    windowState = new LinkedHashMap<>(windowSnapshots);
+                }
+            }
+            if (seeded) persistWindowState(boundsSnapshot, windowState, "migrate");
+        }
+        int apps;
+        synchronized (lock) {
+            apps = windowSnapshots.size();
+        }
+        System.out.println("OPALDESK_WINDOW_SNAPSHOT_LOAD apps=" + apps + " migrated=" + (seeded ? 1 : 0));
+    }
+
+    /**
+     * The single capture entry: reads the current in-memory state of every window parameter of one App
+     * instance into one durable record. {@code presentation} is the live presentation when the caller has
+     * a window session (a fullscreen window is recorded as fullscreen, even though the bounds file keeps
+     * its pre-fullscreen restore rect), and {@code null} on a settings change, where the last known
+     * presentation is kept.
+     */
+    private WindowSnapshot captureWindowSnapshotLocked(String pkg, int userId, String presentation, long nowMs) {
+        WindowSnapshot previous = windowSnapshots.get(WindowSnapshot.key(pkg, userId));
+        SavedWindowBounds bounds = appWindowBounds.get(pkg);
+        DisplayOverride override = appDisplayOverrides.get(pkg);
+        WindowProfile tier = appProfiles.get(pkg);
+        Integer customDensity = appCustomDpis.get(pkg);
+        io.github.lengsukq.opaldesk.daemon.input.MouseScheme mouseScheme =
+                io.github.lengsukq.opaldesk.daemon.input.MouseSchemeStore.snapshot().get(pkg);
+        WindowSnapshot.Builder builder = WindowSnapshot.builder();
+        builder.pkg = pkg;
+        builder.userId = userId;
+        if (bounds != null) {
+            builder.leftRatio = bounds.leftRatio;
+            builder.topRatio = bounds.topRatio;
+            builder.rightRatio = bounds.rightRatio;
+            builder.bottomRatio = bounds.bottomRatio;
+        } else if (previous != null) {
+            builder.leftRatio = previous.leftRatio;
+            builder.topRatio = previous.topRatio;
+            builder.rightRatio = previous.rightRatio;
+            builder.bottomRatio = previous.bottomRatio;
+        }
+        builder.presentation = (presentation != null && !presentation.isEmpty())
+                ? presentation
+                : (previous != null ? previous.presentation
+                        : (bounds != null ? bounds.presentation : BridgeProtocol.PRES_FLOATING));
+        builder.scalePct = (customDensity != null
+                && io.github.lengsukq.opaldesk.input.DisplayTuningBounds.isAppScalePercent(customDensity))
+                ? io.github.lengsukq.opaldesk.input.DisplayTuningBounds.decodeAppScalePercent(customDensity)
+                : WindowSnapshot.SCALE_FOLLOW_GLOBAL;
+        builder.profileTier = (tier != null)
+                ? tier.name()
+                : (previous != null ? previous.profileTier : WindowProfile.RESPONSIVE.name());
+        builder.orientationMode = BridgeProtocol.normalizeOrientationMode(
+                appOrientationModes.getOrDefault(pkg, BridgeProtocol.ORIENTATION_IGNORE));
+        builder.mouseScheme = (mouseScheme != null)
+                ? mouseScheme.wire()
+                : (previous != null ? previous.mouseScheme : WindowSnapshot.FOLLOW_GLOBAL);
+        if (override != null) {
+            builder.displayWidth = override.width;
+            builder.displayHeight = override.height;
+            builder.displayDpi = override.dpi;
+        }
+        builder.resolutionLocked = appResolutionLocks.contains(pkg);
+        builder.updatedAtMs = nowMs;
+        return builder.build();
+    }
+
+    /**
+     * Re-captures the snapshot record(s) of {@code pkg} after one of its per-field settings changed; a
+     * settings change is discrete, so it is persisted at once. Only an existing record is refreshed: a
+     * package gets its record when one of its windows first appears, so the file never holds an App that
+     * was only ever configured in the settings page and never opened.
+     */
+    public void refreshWindowSnapshot(String pkg, String reason) {
+        if (!PackagePolicy.isValidPackageName(pkg)) return;
+        refreshWindowSnapshots(java.util.Collections.singleton(pkg), reason);
+    }
+
+    /** Re-captures every existing record; used after a helper replace-all sync replaces the whole map. */
+    public void refreshAllWindowSnapshots(String reason) {
+        refreshWindowSnapshots(null, reason);
+    }
+
+    private void refreshWindowSnapshots(java.util.Collection<String> pkgs, String reason) {
+        Map<String, SavedWindowBounds> boundsSnapshot;
+        Map<String, WindowSnapshot> windowState;
+        int apps;
+        synchronized (lock) {
+            long nowMs = System.currentTimeMillis();
+            boolean changed = false;
+            for (WindowSnapshot record : new java.util.ArrayList<>(windowSnapshots.values())) {
+                if (record == null) continue;
+                if (pkgs != null && !pkgs.contains(record.pkg)) continue;
+                windowSnapshots.put(
+                        record.key(), captureWindowSnapshotLocked(record.pkg, record.userId, null, nowMs));
+                changed = true;
+            }
+            if (!changed) return;
+            boundsSnapshot = new LinkedHashMap<>(appWindowBounds);
+            windowState = new LinkedHashMap<>(windowSnapshots);
+            apps = windowState.size();
+        }
+        // A settings-level change (tier, orientation, display override, mouse grade) is discrete, not a
+        // per-frame burst, so it is written at once - and it deliberately leaves the geometry coalescing
+        // gate alone, otherwise changing a setting would delay the next drag settle by up to 3s.
+        profileStore.saveAppWindowBounds(boundsSnapshot);
+        profileStore.saveWindowSnapshots(windowState);
+        synchronized (lock) {
+            windowSnapshotWriteCount++;
+            lastWindowStateWriteReason = reason;
+            lastWindowSnapshotWriteMs = System.currentTimeMillis();
+        }
+        System.out.println("OPALDESK_WINDOW_SNAPSHOT_WRITE apps=" + apps + " reason=" + reason);
     }
 
     /**
@@ -1030,7 +1218,8 @@ public final class DaemonConfig {
      * <p>This is also the restore anchor: the caller turns the ratios into a canvas rect, which is
      * clamped to the live workspace, so a window remembered on a larger display lands inside the
      * current one instead of off-screen. One log line per distinct outcome records whether the
-     * remembered rect was restored as-is or clamped (a silently moved window is unexplainable).
+     * remembered rect was restored as-is or clamped (a silently moved window is unexplainable), and a
+     * clamped rect is written back as the new baseline so the next open restores what the user saw.
      */
     public SavedWindowBounds getSavedWindowBounds(String pkg) {
         if (!PackagePolicy.isValidPackageName(pkg)) return null;
@@ -1042,23 +1231,33 @@ public final class DaemonConfig {
         int canvasW = getCanvasWidth();
         int canvasH = getCanvasHeight();
         IntRect applied = bounds.toCanvasRect(canvasW, canvasH, getCanvasDpi(), getTopBarReservedDp());
-        noteGeometryRestore(pkg, bounds, applied, canvasW, canvasH);
+        boolean moved = noteGeometryRestore(pkg, bounds, applied, canvasW, canvasH);
+        if (moved) {
+            // The remembered position does not fit this workspace: the clamped rect becomes the new
+            // baseline, so the next open restores exactly what the user just saw.
+            rememberWindowBounds(pkg, 0, applied, canvasW, canvasH, bounds.presentation);
+        }
         return bounds;
     }
 
     /**
      * One log anchor per distinct restore outcome: {@code moved=1} means the remembered position did
      * not fit this workspace and was clamped into it (the size is kept, only the position moves).
+     *
+     * @return whether the remembered rect was clamped for this workspace
      */
-    private void noteGeometryRestore(String pkg, SavedWindowBounds bounds, IntRect applied, int canvasW, int canvasH) {
+    private boolean noteGeometryRestore(
+            String pkg, SavedWindowBounds bounds, IntRect applied, int canvasW, int canvasH) {
         int rawLeft = Math.round(bounds.leftRatio * Math.max(360, canvasW));
         int rawTop = Math.round(bounds.topRatio * Math.max(360, canvasH));
         boolean moved = rawLeft != applied.left || rawTop != applied.top;
         String signature = applied.left + "," + applied.top + "," + applied.width() + "x" + applied.height()
                 + "," + bounds.presentation + "," + canvasW + "x" + canvasH;
         synchronized (lock) {
-            if (signature.equals(lastGeometryRestoreSignature.get(pkg))) return;
-            if (lastGeometryRestoreSignature.size() >= 512 && !lastGeometryRestoreSignature.containsKey(pkg)) return;
+            if (signature.equals(lastGeometryRestoreSignature.get(pkg))) return moved;
+            if (lastGeometryRestoreSignature.size() >= 512 && !lastGeometryRestoreSignature.containsKey(pkg)) {
+                return moved;
+            }
             lastGeometryRestoreSignature.put(pkg, signature);
         }
         System.out.println("OPALDESK_APP_GEOMETRY_RESTORE pkg=" + pkg
@@ -1068,36 +1267,99 @@ public final class DaemonConfig {
                 + " applied=" + applied.left + "," + applied.top
                 + " size=" + applied.width() + "x" + applied.height()
                 + (moved ? " moved=1" : " moved=0"));
+        return moved;
     }
 
     public void rememberWindowBounds(String pkg, IntRect frame, int curCanvasW, int curCanvasH, String presentation) {
+        rememberWindowBounds(pkg, 0, frame, curCanvasW, curCanvasH, presentation);
+    }
+
+    /**
+     * Writes the baseline record of one window the moment it appears (the unified snapshot has to exist
+     * for every App, not only for the ones the user moved or saved).
+     *
+     * <p>It deliberately does not touch the coalescing gate: the baseline is a one-shot at window
+     * creation, and consuming the leading edge here would delay the first real drag/snap write by up to
+     * {@link #GEOMETRY_WRITE_MIN_INTERVAL_MS} while a close-and-reopen sequence is still in progress.
+     */
+    public void rememberWindowBaseline(
+            String pkg, int userId, IntRect frame, int curCanvasW, int curCanvasH, String presentation) {
         if (!PackagePolicy.isValidPackageName(pkg) || frame == null || frame.isEmpty()) return;
-        SavedWindowBounds bounds = SavedWindowBounds.fromCanvasRect(frame, curCanvasW, curCanvasH, presentation);
+        String savedPresentation = BridgeProtocol.PRES_FULLSCREEN.equals(presentation)
+                ? BridgeProtocol.PRES_FLOATING : presentation;
+        SavedWindowBounds bounds = SavedWindowBounds.fromCanvasRect(frame, curCanvasW, curCanvasH, savedPresentation);
         if (bounds == null) return;
-        Map<String, SavedWindowBounds> snapshot = null;
+        Map<String, SavedWindowBounds> boundsSnapshot;
+        Map<String, WindowSnapshot> windowState;
+        synchronized (lock) {
+            String key = WindowSnapshot.key(pkg, userId);
+            boolean hasRoom = windowSnapshots.containsKey(key)
+                    || windowSnapshots.size() < WindowProfileStore.MAX_WINDOW_SNAPSHOTS;
+            if (!hasRoom || (appWindowBounds.size() >= 512 && !appWindowBounds.containsKey(pkg))) return;
+            appWindowBounds.put(pkg, bounds);
+            windowSnapshots.put(key, captureWindowSnapshotLocked(pkg, userId, presentation, System.currentTimeMillis()));
+            boundsSnapshot = new LinkedHashMap<>(appWindowBounds);
+            windowState = new LinkedHashMap<>(windowSnapshots);
+        }
+        // No gate interaction on purpose (see the javadoc): write now, leave the coalescing state alone.
+        profileStore.saveAppWindowBounds(boundsSnapshot);
+        profileStore.saveWindowSnapshots(windowState);
+        int apps;
+        synchronized (lock) {
+            windowSnapshotWriteCount++;
+            lastWindowStateWriteReason = "baseline";
+            lastWindowSnapshotWriteMs = System.currentTimeMillis();
+            apps = windowSnapshots.size();
+        }
+        System.out.println("OPALDESK_WINDOW_SNAPSHOT_WRITE apps=" + apps
+                + " reason=baseline pkg=" + WindowSnapshot.key(pkg, userId));
+    }
+
+    /**
+     * Records one window's settled frame *and* refreshes its unified snapshot in the same step, so the two
+     * files can never disagree about an App. {@code presentation} is the live presentation: the bounds
+     * file keeps the pre-fullscreen restore rect for a fullscreen window (the existing convention) while
+     * the snapshot records that the window was fullscreen.
+     */
+    public void rememberWindowBounds(
+            String pkg, int userId, IntRect frame, int curCanvasW, int curCanvasH, String presentation) {
+        if (!PackagePolicy.isValidPackageName(pkg) || frame == null || frame.isEmpty()) return;
+        String savedPresentation = BridgeProtocol.PRES_FULLSCREEN.equals(presentation)
+                ? BridgeProtocol.PRES_FLOATING : presentation;
+        SavedWindowBounds bounds = SavedWindowBounds.fromCanvasRect(frame, curCanvasW, curCanvasH, savedPresentation);
+        if (bounds == null) return;
+        Map<String, SavedWindowBounds> boundsSnapshot = null;
+        Map<String, WindowSnapshot> windowState = null;
         synchronized (lock) {
             SavedWindowBounds previous = appWindowBounds.get(pkg);
             // An unchanged frame (focus change, re-apply, no-op drag tick) must not dirty the file at all.
             if (bounds.equals(previous)) return;
             if (appWindowBounds.size() >= 512 && !appWindowBounds.containsKey(pkg)) return;
             appWindowBounds.put(pkg, bounds);
-            long delayMs = windowBoundsGate.markChanged(System.currentTimeMillis());
-            if (delayMs <= 0L) {
+            long nowMs = System.currentTimeMillis();
+            pendingWindowStateReason = "geometry";
+            String key = WindowSnapshot.key(pkg, userId);
+            if (windowSnapshots.size() < WindowProfileStore.MAX_WINDOW_SNAPSHOTS
+                    || windowSnapshots.containsKey(key)) {
+                windowSnapshots.put(key, captureWindowSnapshotLocked(pkg, userId, presentation, nowMs));
+            }
+            if (windowBoundsGate.markChanged(nowMs) <= 0L) {
                 // Leading edge: the geometry settled and the last write is old enough, so persist now. A
                 // window close or an isolated drag ends here, and nothing may be lost if the daemon dies.
-                snapshot = new LinkedHashMap<>(appWindowBounds);
+                boundsSnapshot = new LinkedHashMap<>(appWindowBounds);
+                windowState = new LinkedHashMap<>(windowSnapshots);
                 if (pendingWindowBoundsWrite != null) {
                     pendingWindowBoundsWrite.cancel(false);
                     pendingWindowBoundsWrite = null;
                 }
             } else {
-                armWindowBoundsWriteLocked(delayMs);
+                armWindowBoundsWriteLocked(windowBoundsGate.delayUntilWriteMs(nowMs));
             }
         }
-        if (snapshot != null) persistWindowBounds(snapshot);
+        if (windowState != null) persistWindowState(boundsSnapshot, windowState, "geometry");
     }
 
-    /** Arms the coalescing (trailing) write; the in-memory map is authoritative in the meantime. */
+    /** Arms the coalescing (trailing) write; the in-memory maps are authoritative in the meantime. */
     private void armWindowBoundsWriteLocked(long delayMs) {
         if (windowBoundsFlusher == null) {
             windowBoundsFlusher = java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> {
@@ -1108,11 +1370,13 @@ public final class DaemonConfig {
         }
         if (pendingWindowBoundsWrite != null) pendingWindowBoundsWrite.cancel(false);
         pendingWindowBoundsWrite = windowBoundsFlusher.schedule(
-                this::runWindowBoundsWrite, delayMs, java.util.concurrent.TimeUnit.MILLISECONDS);
+                this::runWindowBoundsWrite, Math.max(0L, delayMs), java.util.concurrent.TimeUnit.MILLISECONDS);
     }
 
     private void runWindowBoundsWrite() {
-        Map<String, SavedWindowBounds> snapshot;
+        Map<String, SavedWindowBounds> boundsSnapshot;
+        Map<String, WindowSnapshot> windowState;
+        String reason;
         synchronized (lock) {
             long delayMs = windowBoundsGate.delayUntilWriteMs(System.currentTimeMillis());
             if (delayMs < 0L) {
@@ -1125,37 +1389,70 @@ public final class DaemonConfig {
                         this::runWindowBoundsWrite, delayMs, java.util.concurrent.TimeUnit.MILLISECONDS);
                 return;
             }
-            snapshot = new LinkedHashMap<>(appWindowBounds);
+            boundsSnapshot = new LinkedHashMap<>(appWindowBounds);
+            windowState = new LinkedHashMap<>(windowSnapshots);
+            reason = pendingWindowStateReason;
             pendingWindowBoundsWrite = null;
         }
-        persistWindowBounds(snapshot);
+        persistWindowState(boundsSnapshot, windowState, reason);
     }
 
-    /** Writes a pending (coalesced) geometry change now instead of dropping it. */
-    void flushPendingWindowBounds() {
-        Map<String, SavedWindowBounds> snapshot;
+    /**
+     * Writes any pending (coalesced) window state - geometry *and* the unified snapshot - now instead of
+     * dropping it. Called on a window close and on daemon shutdown.
+     */
+    public void flushPendingWindowBounds() {
+        Map<String, SavedWindowBounds> boundsSnapshot;
+        Map<String, WindowSnapshot> windowState;
         synchronized (lock) {
             if (!windowBoundsGate.isDirty()) return;
             if (pendingWindowBoundsWrite != null) {
                 pendingWindowBoundsWrite.cancel(false);
                 pendingWindowBoundsWrite = null;
             }
-            snapshot = new LinkedHashMap<>(appWindowBounds);
+            boundsSnapshot = new LinkedHashMap<>(appWindowBounds);
+            windowState = new LinkedHashMap<>(windowSnapshots);
         }
-        persistWindowBounds(snapshot);
+        persistWindowState(boundsSnapshot, windowState, "flush");
     }
 
-    private void persistWindowBounds(Map<String, SavedWindowBounds> snapshot) {
-        profileStore.saveAppWindowBounds(snapshot);
+    /** The single write of the two per-App window-state files. */
+    private void persistWindowState(
+            Map<String, SavedWindowBounds> boundsSnapshot,
+            Map<String, WindowSnapshot> windowState,
+            String reason) {
+        profileStore.saveAppWindowBounds(boundsSnapshot);
+        profileStore.saveWindowSnapshots(windowState);
+        int apps;
         synchronized (lock) {
             windowBoundsGate.markWritten(System.currentTimeMillis());
+            windowSnapshotWriteCount++;
+            lastWindowStateWriteReason = reason;
+            lastWindowSnapshotWriteMs = System.currentTimeMillis();
+            apps = windowSnapshots.size();
+        }
+        System.out.println("OPALDESK_WINDOW_SNAPSHOT_WRITE apps=" + apps + " reason=" + reason);
+    }
+
+    /** Test/observability hook: how many times the window-state files were written. */
+    int windowSnapshotWriteCount() {
+        synchronized (lock) {
+            return windowSnapshotWriteCount;
+        }
+    }
+
+    /** Test/observability hook: the reason of the last written window state. */
+    String lastWindowStateWriteReason() {
+        synchronized (lock) {
+            return lastWindowStateWriteReason;
         }
     }
 
     public void replaceAllWindowBounds(Map<String, SavedWindowBounds> nextMap) {
         // A coalesced write still in flight belongs to the map this sync is about to replace.
         flushPendingWindowBounds();
-        Map<String, SavedWindowBounds> snapshot;
+        Map<String, SavedWindowBounds> boundsSnapshot;
+        Map<String, WindowSnapshot> windowState;
         synchronized (lock) {
             appWindowBounds.clear();
             if (nextMap != null) {
@@ -1166,9 +1463,18 @@ public final class DaemonConfig {
                     }
                 }
             }
-            snapshot = new LinkedHashMap<>(appWindowBounds);
+            // The replace-all sync carries geometry the helper owned until now: refresh every record it
+            // touches, so the snapshot keeps describing the same window the bounds file does.
+            long nowMs = System.currentTimeMillis();
+            for (WindowSnapshot record : new java.util.ArrayList<>(windowSnapshots.values())) {
+                if (record == null || !appWindowBounds.containsKey(record.pkg)) continue;
+                windowSnapshots.put(
+                        record.key(), captureWindowSnapshotLocked(record.pkg, record.userId, null, nowMs));
+            }
+            boundsSnapshot = new LinkedHashMap<>(appWindowBounds);
+            windowState = new LinkedHashMap<>(windowSnapshots);
         }
-        persistWindowBounds(snapshot);
+        persistWindowState(boundsSnapshot, windowState, "sync");
     }
 
     public Map<String, SavedWindowBounds> getAllSavedWindowBoundsSnapshot() {
@@ -1177,10 +1483,35 @@ public final class DaemonConfig {
         }
     }
 
+    /** The unified per-App window snapshots (the durable "window parameters are always saved" record). */
+    public Map<String, WindowSnapshot> getAllWindowSnapshots() {
+        synchronized (lock) {
+            return new LinkedHashMap<>(windowSnapshots);
+        }
+    }
+
+    /** One-line-per-App dump of the unified snapshot, for the daemon log and the debug channel. */
+    public String describeWindowSnapshots() {
+        StringBuilder sb = new StringBuilder();
+        Map<String, WindowSnapshot> snapshot;
+        synchronized (lock) {
+            snapshot = new LinkedHashMap<>(windowSnapshots);
+            sb.append("windowSnapshots=").append(snapshot.size())
+                    .append(" writes=").append(windowSnapshotWriteCount)
+                    .append(" lastReason=").append(lastWindowStateWriteReason)
+                    .append(" lastWriteAt=").append(lastWindowSnapshotWriteMs).append('\n');
+        }
+        for (WindowSnapshot record : snapshot.values()) {
+            sb.append("  ").append(record.describe()).append('\n');
+        }
+        return sb.toString();
+    }
+
     public String toAdvancedStateJson() {
         synchronized (lock) {
             return WindowProfileStore.toAdvancedStateJson(
-                    globalCustomDpi, appCustomDpis, appWindowBounds, defaultWindowWidth, defaultWindowHeight);
+                    globalCustomDpi, appCustomDpis, appWindowBounds, windowSnapshots,
+                    defaultWindowWidth, defaultWindowHeight);
         }
     }
 
@@ -1349,12 +1680,19 @@ public final class DaemonConfig {
 
     public void rememberProfile(String pkg, WindowProfile profile) {
         if (!PackagePolicy.isValidPackageName(pkg) || profile == null) return;
+        boolean changed;
         synchronized (lock) {
-            if (appProfiles.size() < 512 || appProfiles.containsKey(pkg)) {
+            changed = appProfiles.get(pkg) != profile;
+            if (changed && (appProfiles.size() < 512 || appProfiles.containsKey(pkg))) {
                 appProfiles.put(pkg, profile);
+            } else {
+                changed = false;
             }
         }
+        if (!changed) return;
         profileStore.saveAppProfiles(appProfiles);
+        // The direction tier is part of the unified snapshot (see WindowSnapshot#profileTier).
+        refreshWindowSnapshot(pkg, "tier");
     }
 
     public int getAppLaunchCount(String pkg) {
