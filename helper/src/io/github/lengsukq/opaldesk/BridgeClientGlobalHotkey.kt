@@ -50,6 +50,19 @@ internal const val HOTKEY_NAME_META_SEARCH = "meta_search"
  */
 internal fun BridgeClient.onPushedGlobalHotkeyImpl(name: String?) {
     if (BridgeService.sUserStopping) return
+    // "按键完全映射到应用": a push that was already in flight when the switch flipped must not open
+    // anything, so the same verdict the host gate uses is applied here as well.
+    if (AppPrefs.isKeyMappingToAppEnabled(null)) {
+        OpalLogStore.i(
+            KEYMAP_LOG_TAG,
+            keyMappingAnchor(
+                enabled = true,
+                source = "daemon-hotkey-dropped",
+                extra = "name=${name?.trim() ?: "null"}",
+            ),
+        )
+        return
+    }
     when (name?.trim()) {
         BridgeProtocol.Hotkey.SCREENSHOT -> mainHandler.post {
             RegionScreenshotController.request(context = null, source = EVDEV_HOTKEY_SOURCE)
@@ -58,6 +71,7 @@ internal fun BridgeClient.onPushedGlobalHotkeyImpl(name: String?) {
             val winKeySearchEnabled = WorkstationShortcutCatalog.resolveWinKeyTapAction(
                 globalEnabled = AppPrefs.isGlobalShortcutsEnabled(null),
                 disabledIds = AppPrefs.getDisabledShortcutIds(null),
+                keyMappingToApp = AppPrefs.isKeyMappingToAppEnabled(null),
             ) != null
             if (!winKeySearchEnabled) {
                 OpalLogStore.i(
@@ -80,6 +94,9 @@ internal fun BridgeClient.resolveEvdevHotkeyWatch(ctx: Context?): Boolean =
         globalShortcutsEnabled = AppPrefs.isGlobalShortcutsEnabled(ctx),
         evdevHotkeyEnabled = AppPrefs.isEvdevGlobalHotkeyEnabled(ctx),
         disabledShortcutIds = AppPrefs.getDisabledShortcutIds(ctx),
+        // The daemon fires Win / Ctrl+Alt+Q straight from `/dev/input`, i.e. below the host key gate,
+        // so mapping the keyboard into an app disarms the side-channel whatever its switches say.
+        keyMappingToAppEnabled = AppPrefs.isKeyMappingToAppEnabled(ctx),
     )
 
 /** Pushes the resolved switch state on binder connect so the daemon survives helper restarts. */

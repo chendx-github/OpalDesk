@@ -33,10 +33,18 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import io.github.lengsukq.opaldesk.BridgeClient
+import io.github.lengsukq.opaldesk.KEYMAP_LOG_TAG
+import io.github.lengsukq.opaldesk.R
 import io.github.lengsukq.opaldesk.compositor.applyWindowTilingLayout
 import io.github.lengsukq.opaldesk.diagnostics.OpalLogStore
 import io.github.lengsukq.opaldesk.input.InputBindingRule
 import io.github.lengsukq.opaldesk.input.InputBindingAction
+import io.github.lengsukq.opaldesk.input.KeyMappingDecision
+import io.github.lengsukq.opaldesk.input.KeyMappingEscapeHatch
+import io.github.lengsukq.opaldesk.input.KeyMappingMode
+import io.github.lengsukq.opaldesk.input.KeyMappingPolicy
+import io.github.lengsukq.opaldesk.input.KeyMappingProbe
+import io.github.lengsukq.opaldesk.input.KeyMappingRequest
 import io.github.lengsukq.opaldesk.input.LocalInputBindingExecutor
 import io.github.lengsukq.opaldesk.input.findMatchingKeyBinding
 import io.github.lengsukq.opaldesk.input.normalizeAndroidMetaState
@@ -239,12 +247,17 @@ object WorkstationKeyDispatcher {
         _spotlightTogglePulseFlow.value = _spotlightTogglePulseFlow.value + 1L
     }
 
-    /** True when the master switch and the per-shortcut toggle both allow the bare Win tap. */
-    private fun isWinKeySearchEnabled(): Boolean =
-        WorkstationShortcutCatalog.resolveWinKeyTapAction(
-            globalEnabled = AppPrefs.globalShortcutsEnabledFlow.value,
-            disabledIds = AppPrefs.disabledShortcutIdsFlow.value,
-        ) != null
+    /**
+     * True when the master switch, the per-shortcut toggle and the key map all allow the bare Win
+     * tap. In app mode the tap belongs to the app, so no tap may toggle the search. The `Esc`×2
+     * desktop override is temporary desktop mode and therefore allows the search again.
+     */
+    private fun isWinKeySearchEnabled(): Boolean = WorkstationShortcutCatalog.resolveWinKeyTapAction(
+        globalEnabled = AppPrefs.globalShortcutsEnabledFlow.value,
+        disabledIds = AppPrefs.disabledShortcutIdsFlow.value,
+        keyMappingToApp = AppPrefs.keyMappingToAppEnabledFlow.value &&
+            !KeyMappingEscapeHatch.isDesktopOverrideActive(android.os.SystemClock.uptimeMillis()),
+    ) != null
 
     /**
      * Single entry point for "a Win tap happened", shared by both clocks that can see the hardware:
@@ -270,6 +283,135 @@ object WorkstationKeyDispatcher {
         triggerSpotlightToggle()
     }
 
+    /**
+     * "按键完全映射到应用" gate: the first thing every host dispatcher asks, so the whole keystream —
+     * chords, bare keys and IME keys alike — belongs to the focused app before
+     * [WorkstationShortcutCatalog], a custom [InputBindingRule] or the Win-tap machine can claim it.
+     *
+     * Three answers, because "app owns the key" and "the desktop's own text entry owns the key" are
+     * different from "today's pipeline":
+     * - `true`: consumed here — injected through [forwardToFocusedWindow] (the same channel every
+     *   unconsumed key already uses) or swallowed as the second `Esc` of the escape hatch;
+     * - `false`: a local desktop surface (App Drawer search box, Spotlight, Control Center) owns the
+     *   key, so the desktop pipeline must not resolve a chord for it either;
+     * - `null`: today's desktop pipeline, unchanged.
+     *
+     * It never changes window state or focus, and it runs before any desktop shortcut resolution.
+     */
+    private fun handleAppMappedKey(event: KeyEvent): Boolean? {
+        if (!AppPrefs.keyMappingToAppEnabledFlow.value) return null
+        val nowMs = android.os.SystemClock.uptimeMillis()
+        // The temporary desktop override expires on its own, so the switch re-arms without a click.
+        if (KeyMappingEscapeHatch.consumeExpired(nowMs)) {
+            OpalLogStore.i(KEYMAP_LOG_TAG, "OPALDESK_KEYMAP mode=app source=escape-expired")
+        }
+        // The release that belongs to the Esc consumed by the hatch is always swallowed, even though
+        // the override now routes everything else to the desktop.
+        if (event.keyCode == KeyEvent.KEYCODE_ESCAPE && event.action == KeyEvent.ACTION_UP &&
+            KeyMappingEscapeHatch.swallowEscapeUp(nowMs)
+        ) return true
+        // A press that was injected while app mode was on keeps its release and repeats even if a
+        // search box or an overlay took the keyboard in the meantime: dropping the release would
+        // leave the app with a stuck modifier. Ownership only exists for keys this gate forwarded.
+        if (event.action == KeyEvent.ACTION_UP || event.repeatCount > 0) {
+            if (forwardToFocusedWindow(event, forwardImeSwitch = true)) return true
+        }
+        val focusedLive = BridgeClient.sceneFlow.value.focusedWindow
+            ?.takeIf { it.isLive && !it.isMinimized }
+        val decision = KeyMappingPolicy.decide(
+            KeyMappingRequest(
+                mode = KeyMappingMode.APP,
+                action = event.action,
+                keyCode = event.keyCode,
+                repeatCount = event.repeatCount,
+                forwardable = isForwardableKey(event.keyCode),
+                cancelled = (event.flags and KeyEvent.FLAG_CANCELED) != 0,
+                desktopOverrideActive = KeyMappingEscapeHatch.isDesktopOverrideActive(nowMs),
+                regionMarqueeSelecting =
+                    io.github.lengsukq.opaldesk.compositor.RegionScreenshotController.isSelecting(),
+                localComposeTextFieldFocused = OpalImeFocusTracker.localComposeTextFieldFocused,
+                localOverlayActive = hasActiveLocalOverlay(),
+                hasFocusedLiveWindow = focusedLive != null,
+            ),
+        )
+        if (decision != KeyMappingDecision.FORWARD_TO_APP) {
+            recordKeyMappingDecision(event, decision, forwardOk = null, nowMs = nowMs)
+            return if (decision == KeyMappingDecision.DESKTOP_UI_ONLY) false else null
+        }
+        // `Esc`×2 is the keyboard-only way back to the desktop (macdesk's `guestKeyGrab` escape).
+        // Only an app-owned Esc may arm it, so a search box or an open overlay keeps both presses.
+        if (event.keyCode == KeyEvent.KEYCODE_ESCAPE && event.action == KeyEvent.ACTION_DOWN &&
+            event.repeatCount == 0 &&
+            KeyMappingEscapeHatch.onEscapeDown(
+                nowMs = nowMs,
+                doubleTapMs = AppPrefs.keyMappingDoubleTapMsFlow.value,
+            ) == KeyMappingEscapeHatch.EscapeOutcome.SWAPPED_TO_DESKTOP
+        ) {
+            OpalLogStore.i(
+                KEYMAP_LOG_TAG,
+                "OPALDESK_KEYMAP mode=desktop source=escape-esc2 " +
+                    "override=${KeyMappingEscapeHatch.DEFAULT_DESKTOP_OVERRIDE_MS}ms",
+            )
+            notifyKeyMappingEscape()
+            return true
+        }
+        val forwardOk = forwardToFocusedWindow(event, forwardImeSwitch = true)
+        recordKeyMappingDecision(event, decision, forwardOk = forwardOk, nowMs = nowMs)
+        // If the focused window disappeared between the check and the injection there is no target
+        // left; fall back to today's desktop pipeline instead of executing a chord behind the user.
+        return if (forwardOk) true else null
+    }
+
+    /** Probe bookkeeping + the one-per-mode-change forward anchor. */
+    private fun recordKeyMappingDecision(
+        event: KeyEvent,
+        decision: KeyMappingDecision,
+        forwardOk: Boolean?,
+        nowMs: Long,
+    ) {
+        if (event.action != KeyEvent.ACTION_DOWN || event.repeatCount != 0) return
+        val firstForward = KeyMappingProbe.record(
+            keyCode = event.keyCode,
+            decision = decision,
+            forwardOk = forwardOk,
+            nowMs = nowMs,
+        )
+        // One line per mode change, not per keystroke: typing into an app must not bury the log.
+        if (firstForward) {
+            OpalLogStore.i(
+                KEYMAP_LOG_TAG,
+                "OPALDESK_KEYMAP mode=app source=forward key=" + event.keyCode +
+                    " meta=" + event.metaState + " win=" +
+                    (BridgeClient.sceneFlow.value.focusedWindow?.windowId ?: 0),
+            )
+        }
+    }
+
+    /** The `Esc`×2 escape hint; the only user-visible proof that the keys went back to the desktop. */
+    private fun notifyKeyMappingEscape() {
+        val appCtx = BridgeClient.appContext ?: return
+        mainHandler.post {
+            runCatching {
+                android.widget.Toast.makeText(
+                    appCtx,
+                    appCtx.getString(R.string.keymap_escape_toast),
+                    android.widget.Toast.LENGTH_LONG,
+                ).show()
+            }
+        }
+    }
+
+    /**
+     * Called by the switch writer on every explicit mode change: a press that began in the other mode
+     * must not finish (or be swallowed) in this one, and the self-test probe starts from a clean slate.
+     */
+    internal fun onKeyMappingModeChanged() {
+        shortcutOwners.clear()
+        windowKeyOwners.clear()
+        winKeySearchPolicy.cancelPending()
+        KeyMappingEscapeHatch.reset()
+        KeyMappingProbe.reset()
+    }
     private fun handleAltTabKey(event: KeyEvent): Boolean =
         io.github.lengsukq.opaldesk.compositor.AltTabSwitcherController.handleHostKey(
             event = event,
@@ -289,6 +431,13 @@ object WorkstationKeyDispatcher {
         // A live region-screenshot marquee owns the whole keyboard: Esc / Back cancel it and every
         // other key is swallowed here, so a half-finished selection never types into the guest.
         if (io.github.lengsukq.opaldesk.compositor.RegionScreenshotController.handleHostKey(event)) return true
+        // "按键完全映射到应用": decided here, before the Win tap, any custom binding and the
+        // catalogue, so in app mode no desktop chord can claim a key that belongs to the app.
+        when (handleAppMappedKey(event)) {
+            true -> return true
+            false -> return false
+            null -> Unit
+        }
         // Windows-style Alt+Tab. While the row is visible it owns every key, so nothing leaks
         // through to the guest or to the bare-Win tap: the check runs before both.
         val altTabActive = io.github.lengsukq.opaldesk.compositor.AltTabSwitcherController.isActive
@@ -352,6 +501,8 @@ object WorkstationKeyDispatcher {
         if (event.keyCode == KeyEvent.KEYCODE_ESCAPE &&
             (OpalImeFocusTracker.localComposeTextFieldFocused || hasActiveLocalOverlay())
         ) return false
+        // This call runs only after handleAppMappedKey decided "today's desktop pipeline" (switch
+        // off, Esc×2 override, no target, system key), so it deliberately keeps the catalogue live.
         // Opening is decided after explicit inputBindings, so a user rule bound to Alt+Tab keeps
         // winning exactly as it did before the switcher existed.
         if (!altTabActive && handleAltTabKey(event)) return true

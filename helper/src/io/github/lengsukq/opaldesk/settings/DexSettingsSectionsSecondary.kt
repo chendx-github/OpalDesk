@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.lengsukq.opaldesk.BridgeClient
 import io.github.lengsukq.opaldesk.R
+import io.github.lengsukq.opaldesk.applyKeyMappingToApp
 import io.github.lengsukq.opaldesk.notifications.OpalNotificationStore
 import io.github.lengsukq.opaldesk.prefs.AppPrefs
 import io.github.lengsukq.opaldesk.prefs.ProfileConfigStore
@@ -193,6 +194,7 @@ internal fun DexInputImeSettingsSection(
     val trackpadSensitivity by AppPrefs.trackpadSensitivityFlow.collectAsState()
     val mouseTarget by AppPrefs.mouseTargetFlow.collectAsState()
     val globalShortcuts by AppPrefs.globalShortcutsEnabledFlow.collectAsState()
+    val keyMappingToApp by AppPrefs.keyMappingToAppEnabledFlow.collectAsState()
 
     var localImes by remember { mutableStateOf<List<DexImeOption>>(emptyList()) }
     LaunchedEffect(Unit) {
@@ -457,6 +459,16 @@ internal fun DexInputImeSettingsSection(
             subtitle = "",
             checked = globalShortcuts,
             onCheckedChange = { AppPrefs.setGlobalShortcutsEnabled(ctx, it) },
+        )
+        // Supersedes the switches above and below: while on, the whole keystream belongs to the app.
+        // Mouse entries (Dock / Control Center / title bars) and the adb KEYMAP broadcast stay usable.
+        OpalSwitchRow(
+            title = stringResource(R.string.keymap_switch_title),
+            subtitle = stringResource(R.string.keymap_switch_subtitle),
+            checked = keyMappingToApp,
+            onCheckedChange = { enabled ->
+                BridgeClient.applyKeyMappingToApp(ctx = ctx, enabled = enabled, source = "dex-settings")
+            },
         )
         // The daemon reads the keyboard device itself, which is the only way Ctrl+Alt+Q survives a
         // guest window owning keyboard focus. It stays armed only while the master switch and the

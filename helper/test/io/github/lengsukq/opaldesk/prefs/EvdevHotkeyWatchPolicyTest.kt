@@ -49,6 +49,17 @@ class EvdevHotkeyWatchPolicyTest {
     }
 
     @Test
+    fun `mapping the keyboard to the app disarms the side channel`() {
+        // Otherwise the daemon would still fire Ctrl+Alt+Q or a bare Win tap from /dev/input while
+        // the user asked for those keys to belong to the app.
+        assertFalse("mapping on must beat every other switch", EvdevHotkeyWatchPolicy.shouldWatch(true, true, emptySet(), true))
+        assertFalse(EvdevHotkeyWatchPolicy.shouldWatch(true, true, setOf("open_spotlight"), true))
+        assertFalse(EvdevHotkeyWatchPolicy.shouldWatch(false, false, emptySet(), true))
+        // The mapping argument is opt-in so existing callers/tests keep their exact meaning.
+        assertTrue(EvdevHotkeyWatchPolicy.shouldWatch(true, true, emptySet(), false))
+    }
+
+    @Test
     fun `uses the same pref keys as the workstation shortcut catalogue`() {
         // A rename on either side would silently disarm the side-channel.
         val catalogue = io.github.lengsukq.opaldesk.ui.WorkstationShortcutId.ALL_PREF_KEYS

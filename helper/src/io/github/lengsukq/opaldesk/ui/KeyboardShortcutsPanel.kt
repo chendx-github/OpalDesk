@@ -1,5 +1,6 @@
 package io.github.lengsukq.opaldesk.ui
 
+import android.content.Context
 import android.view.KeyEvent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -36,7 +37,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.lengsukq.opaldesk.BridgeClient
 import io.github.lengsukq.opaldesk.R
+import io.github.lengsukq.opaldesk.applyKeyMappingToApp
 import io.github.lengsukq.opaldesk.prefs.AppPrefs
 import io.github.lengsukq.opaldesk.protocol.WindowTilingLayout
 
@@ -165,6 +168,12 @@ object WorkstationShortcutCatalog {
             title = "复制 / 粘贴 / 全选",
             subtitle = "始终直接透传给当前应用，不受快捷键开关影响",
         ),
+        ShortcutCheatItem(
+            keys = listOf("Esc", "Esc"),
+            title = "抢回桌面（逃生）",
+            subtitle = "「按键完全映射到应用」开启时，半秒内连按两下 Esc 立即把快捷键交回桌面；" +
+                "鼠标入口与 adb 广播在任何模式下都可用",
+        ),
     )
 
     val allShortcuts: List<ShortcutCheatItem> = windowShortcuts + tilingShortcuts + passthroughShortcuts
@@ -231,8 +240,12 @@ object WorkstationShortcutCatalog {
      * The resolved action is [GlobalShortcutAction.OpenSpotlight] because the dispatcher already
      * toggles: a second tap closes the search again.
      */
-    fun resolveWinKeyTapAction(globalEnabled: Boolean, disabledIds: Set<String>): GlobalShortcutAction? =
-        if (globalEnabled && WorkstationShortcutId.WIN_KEY_SEARCH.prefKey !in disabledIds) {
+    fun resolveWinKeyTapAction(
+        globalEnabled: Boolean,
+        disabledIds: Set<String>,
+        keyMappingToApp: Boolean = false,
+    ): GlobalShortcutAction? =
+        if (globalEnabled && !keyMappingToApp && WorkstationShortcutId.WIN_KEY_SEARCH.prefKey !in disabledIds) {
             GlobalShortcutAction.OpenSpotlight
         } else {
             null
@@ -249,6 +262,10 @@ object WorkstationShortcutCatalog {
      * Deliberately chord-only: a bare Meta `ACTION_DOWN` resolves to null here, because the Win tap
      * depends on the release (`WinKeySearchPolicy`). Keeping the two apart is what stops `Win+L`
      * from being hijacked.
+     *
+     * [keyMappingToApp] is a hard pre-check for non-host callers: app-mapped keys belong to the app,
+     * so no catalogue chord may resolve. The host dispatcher already gates earlier and therefore
+     * leaves this false whenever it legitimately continues with the desktop pipeline.
      */
     fun resolveGlobalShortcutAction(
         keyCode: Int,
@@ -257,8 +274,10 @@ object WorkstationShortcutCatalog {
         focusedIsFullscreen: Boolean,
         globalEnabled: Boolean,
         disabledIds: Set<String>,
+        keyMappingToApp: Boolean = false,
     ): GlobalShortcutAction? {
-        if (!globalEnabled) return null
+        // App-mapped keys are the app's: no catalogue chord may resolve, whichever caller asks.
+        if (!globalEnabled || keyMappingToApp) return null
         val altPressed = (metaState and (KeyEvent.META_ALT_ON or KeyEvent.META_ALT_LEFT_ON or KeyEvent.META_ALT_RIGHT_ON)) != 0
         val ctrlPressed = (metaState and (KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON or KeyEvent.META_CTRL_RIGHT_ON)) != 0
 
@@ -414,6 +433,9 @@ fun DexKeyboardShortcutsPopover(
                 .weight(1f, fill = false)
                 .desktopVerticalScroll(rememberScrollState()),
         ) {
+            // Outranks the whole catalogue below, so it is listed first in the popover as well.
+            KeyMappingSwitchRow(ctx)
+            Spacer(Modifier.height(8.dp))
             KeyboardShortcutsBody(
                 globalEnabled = globalEnabled,
                 disabledIds = disabledIds,
@@ -437,6 +459,8 @@ fun ConsoleKeyboardShortcutsSectionContent() {
 
     val customized = WorkstationShortcutCatalog.hasCustomizations(globalEnabled, disabledIds)
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        // Rendered above the catalogue on purpose: while it is on, every row below gives way.
+        KeyMappingSwitchRow(ctx)
         if (customized) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -470,6 +494,41 @@ fun ConsoleKeyboardShortcutsSectionContent() {
             showMasterSwitch = true,
             onToggleGlobal = { AppPrefs.setGlobalShortcutsEnabled(ctx, it) },
             onToggleItem = { id, enabled -> AppPrefs.setShortcutEnabled(ctx, id, enabled) },
+        )
+    }
+}
+
+/**
+ * "按键完全映射到应用" master switch, rendered above the shortcut catalogue because it outranks it:
+ * while it is on, `Alt+Tab`, a bare `Win` tap, `Ctrl+Alt+Q`, `Alt+2/3/4/G`, `Ctrl+W`, `Alt+Enter`
+ * and IME switch keys all go to the focused app instead of OpalDesk.
+ *
+ * It is a superset of "全局快捷键" rather than a peer: turning the global switches off only stops the
+ * chords OpalDesk knows about, while this switch also stops the ones it does not (an app's own
+ * `Alt+Tab` menu lives in the app). Both stay independent so a user can go back to the desktop
+ * shortcuts without losing the per-shortcut choices they made.
+ */
+@Composable
+private fun KeyMappingSwitchRow(ctx: Context) {
+    val keyMappingToApp by AppPrefs.keyMappingToAppEnabledFlow.collectAsState()
+    val cardShape = RoundedCornerShape(13.dp)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(cardShape)
+            .background(OpalPalette.ChipFill)
+            .border(0.75.dp, OpalPalette.BorderHairline, cardShape)
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+    ) {
+        OpalSwitchRow(
+            title = stringResource(R.string.keymap_switch_title),
+            subtitle = stringResource(R.string.keymap_switch_subtitle),
+            checked = keyMappingToApp,
+            onCheckedChange = { enabled ->
+                // One path for the settings page and the adb rescue broadcast: persist the switch, drop
+                // the Esc×2 override, write the OPALDESK_KEYMAP anchor, re-arm the daemon side-channel.
+                BridgeClient.applyKeyMappingToApp(ctx = ctx, enabled = enabled, source = "settings")
+            },
         )
     }
 }
@@ -514,6 +573,9 @@ fun ConsoleKeyboardShortcutsCard(
         }
 
         Spacer(Modifier.height(8.dp))
+        // Listed before the master switch on purpose: when it is on, the catalogue below gives way.
+        KeyMappingSwitchRow(ctx)
+        Spacer(Modifier.height(6.dp))
         OpalSwitchRow(
             title = "启用桌面全局快捷键",
             subtitle = "关闭后，单键 Win / Alt+Tab / Ctrl+W / Alt+Enter / 分屏等快捷键全部原样透传给当前应用",

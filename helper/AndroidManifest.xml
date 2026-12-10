@@ -268,6 +268,12 @@
             android:name=".PairingActionReceiver"
             android:exported="false" />
 
+        <!-- "按键完全映射到应用" rescue entry: mode 0|1 from adb. DUMP keeps it shell/root-only. -->
+        <receiver
+            android:name=".KeyMappingBroadcastReceiver"
+            android:exported="true"
+            android:permission="android.permission.DUMP" />
+
         <provider
             android:name=".BridgeProvider"
             android:authorities="io.github.lengsukq.opaldesk.provider"
