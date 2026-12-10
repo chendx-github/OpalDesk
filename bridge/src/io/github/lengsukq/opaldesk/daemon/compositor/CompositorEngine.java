@@ -5,6 +5,7 @@ import io.github.lengsukq.opaldesk.daemon.DaemonConfig.PackagePolicy;
 import io.github.lengsukq.opaldesk.daemon.DisplayGeometryUtil;
 import io.github.lengsukq.opaldesk.daemon.DisplayGeometryUtil.IntRect;
 import io.github.lengsukq.opaldesk.daemon.WindowSnapGeometry;
+import io.github.lengsukq.opaldesk.daemon.WindowSnapshot;
 import io.github.lengsukq.opaldesk.daemon.ipc.BridgeProtocol;
 import io.github.lengsukq.opaldesk.daemon.platform.DisplayOrientationPolicy;
 import io.github.lengsukq.opaldesk.daemon.platform.OrientationRescuePolicy;
@@ -641,6 +642,7 @@ public final class CompositorEngine {
             boolean hasSiblingSamePkg = hasAnyWindowForPackageLocked(pkg);
             IntRect initialFrame;
             String initialPres = BridgeProtocol.PRES_FLOATING;
+            DaemonConfig.SavedWindowBounds remembered = null;
             int dockInsetDp = config.getDockReservedBottomDp();
             int topBarInsetDp = config.getTopBarReservedDp();
             if (reqRight - reqLeft >= DisplayGeometryUtil.MIN_WINDOW_EDGE_PX
@@ -648,7 +650,7 @@ public final class CompositorEngine {
                 initialFrame = WindowSnapGeometry.clampWindowFrame(
                         new IntRect(reqLeft, reqTop, reqRight, reqBottom), canvasW, canvasH, canvasDpi, topBarInsetDp);
             } else if (!hasSiblingSamePkg) {
-                DaemonConfig.SavedWindowBounds remembered = config.getSavedWindowBounds(pkg);
+                remembered = rememberedBoundsLocked(pkg, safeUserId);
                 if (remembered != null) {
                     initialPres = remembered.presentation;
                     if (!BridgeProtocol.PRES_FLOATING.equals(initialPres)
@@ -695,7 +697,6 @@ public final class CompositorEngine {
                 }
             }
             if (!BridgeProtocol.PRES_FLOATING.equals(initialPres)) {
-                DaemonConfig.SavedWindowBounds remembered = config.getSavedWindowBounds(pkg);
                 if (remembered != null) created.restoreFrame = remembered.toCanvasRect(canvasW, canvasH, canvasDpi, topBarInsetDp);
             }
             sessionsById.put(winId, created);
@@ -1473,6 +1474,47 @@ public final class CompositorEngine {
             if (ws.matchesApp(pkg, safeUserId)) return ws;
         }
         return null;
+    }
+
+    /**
+     * The remembered geometry of exactly one App instance, so an app clone ({@code pkg@userId}) reopens
+     * where it was left instead of borrowing the primary user's window position.
+     *
+     * <p>The unified snapshot is the only per-{@code (pkg, userId)} record, so it is consulted first and
+     * only the primary user falls back to the legacy per-package bounds file. A clone without a record of
+     * its own takes the initial cascade: no geometry at all beats the wrong window's geometry.
+     *
+     * <p>Like the bounds lookup it replaces, a rect that does not fit the current workspace is clamped
+     * into it and written back as the new baseline - for this App instance only.
+     */
+    private DaemonConfig.SavedWindowBounds rememberedBoundsLocked(String pkg, int userId) {
+        WindowSnapshot record = config.getAllWindowSnapshots().get(WindowSnapshot.key(pkg, userId));
+        if (record == null) {
+            return (userId == UserProfileAppPolicy.PRIMARY_USER_ID) ? config.getSavedWindowBounds(pkg) : null;
+        }
+        int canvasW = config.getCanvasWidth();
+        int canvasH = config.getCanvasHeight();
+        int canvasDpi = config.getCanvasDpi();
+        int topBarInsetDp = config.getTopBarReservedDp();
+        DaemonConfig.SavedWindowBounds restored = record.toBounds();
+        IntRect applied = restored.toCanvasRect(canvasW, canvasH, canvasDpi, topBarInsetDp);
+        IntRect remembered = new IntRect(
+                Math.round(restored.leftRatio * Math.max(360, canvasW)),
+                Math.round(restored.topRatio * Math.max(360, canvasH)),
+                Math.round(restored.rightRatio * Math.max(360, canvasW)),
+                Math.round(restored.bottomRatio * Math.max(360, canvasH)));
+        boolean moved = !applied.equals(remembered);
+        System.out.println("OPALDESK_APP_GEOMETRY_RESTORE pkg=" + WindowSnapshot.key(pkg, userId)
+                + " pres=" + restored.presentation
+                + " canvas=" + canvasW + "x" + canvasH
+                + " remembered=" + remembered.left + "," + remembered.top
+                + " applied=" + applied.left + "," + applied.top
+                + " size=" + applied.width() + "x" + applied.height()
+                + (moved ? " moved=1" : " moved=0"));
+        if (moved) {
+            config.rememberWindowBounds(pkg, userId, applied, canvasW, canvasH, restored.presentation);
+        }
+        return restored;
     }
 
     private boolean hasAnyWindowForPackageLocked(String pkg) {
