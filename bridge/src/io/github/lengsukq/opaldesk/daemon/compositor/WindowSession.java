@@ -27,6 +27,12 @@ public final class WindowSession {
     public String presentation;   // FLOATING | MAXIMIZED | SNAP_*
     public IntRect frame;         // Outer window frame on compositor canvas (includes header chrome)
     public IntRect restoreFrame;  // Saved floating frame prior to maximize/snap
+    /**
+     * Exact frame / presentation captured when the window entered fullscreen. They only describe a
+     * window that is <em>currently</em> fullscreen: {@link #setPresentation(String)} drops them on every
+     * other presentation, so "exit fullscreen" can never resurrect a bookmark that belongs to a state
+     * the window no longer has.
+     */
     public IntRect preFullscreenFrame; // Exact frame immediately before entering fullscreen
     public String preFullscreenPresentation; // Exact presentation immediately before entering fullscreen
     public IntRect preStageFrame;
@@ -114,6 +120,22 @@ public final class WindowSession {
         this.lastResizeAtMs = nowMs;
         this.emptyDisplayTicks = 0;
         this.emptySinceMs = 0L;
+    }
+
+    /**
+     * Sets the presentation and keeps the fullscreen restore bookmark in step: the bookmark is only
+     * meaningful while the window is fullscreen, so any other presentation drops it. Fullscreen is a
+     * render-layer state, so this is the single place that decides whether it exists.
+     */
+    public void setPresentation(String next) {
+        this.presentation = next;
+        if (!BridgeProtocol.PRES_FULLSCREEN.equals(next)) clearPreFullscreenBookmark();
+    }
+
+    /** Drops the frame / presentation remembered when the window entered fullscreen. */
+    public void clearPreFullscreenBookmark() {
+        this.preFullscreenFrame = null;
+        this.preFullscreenPresentation = null;
     }
 
     public boolean matchesApp(String targetPkg, int targetUserId) {

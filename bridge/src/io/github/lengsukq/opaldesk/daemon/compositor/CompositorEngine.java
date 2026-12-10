@@ -719,8 +719,10 @@ public final class CompositorEngine {
                     : (customDpi > 0 ? customDpi : io.github.lengsukq.opaldesk.input.DisplayTuningBounds.resolveResponsiveDpi(
                             layoutManager.responsiveWorkspaceDpiLocked(), config.resolveEffectiveWindowScalePct(ws.pkg))));
             if (config.isAppResolutionLocked(ws.pkg)) {
-                // Locked resolution owns the VirtualDisplay spec; any host-reported size is ignored.
-                int[] lockedSpec = layoutManager.computeWindowSpecLocked(ws.frame, false, ws.profile, ws.pkg);
+                // Locked resolution owns the VirtualDisplay spec; any host-reported size is ignored. The
+                // real presentation is passed so the one resolver is never fed a synthetic "floating".
+                int[] lockedSpec = layoutManager.computeWindowSpecLocked(
+                        ws.frame, BridgeProtocol.PRES_FULLSCREEN.equals(ws.presentation), ws.profile, ws.pkg);
                 cw = lockedSpec[0];
                 ch = lockedSpec[1];
                 dpi = lockedSpec[2];
@@ -899,7 +901,10 @@ public final class CompositorEngine {
                     : (customDpi > 0 ? customDpi : io.github.lengsukq.opaldesk.input.DisplayTuningBounds.resolveResponsiveDpi(
                             layoutManager.responsiveWorkspaceDpiLocked(), config.resolveEffectiveWindowScalePct(ws.pkg)));
             if (config.isAppResolutionLocked(ws.pkg)) {
-                int[] lockedSpec = layoutManager.computeWindowSpecLocked(ws.frame, false, ws.profile, ws.pkg);
+                // Same rule as an attach: the locked spec wins over anything the host reports, and it is
+                // resolved with the window's real presentation.
+                int[] lockedSpec = layoutManager.computeWindowSpecLocked(
+                        ws.frame, BridgeProtocol.PRES_FULLSCREEN.equals(ws.presentation), ws.profile, ws.pkg);
                 cw = lockedSpec[0];
                 ch = lockedSpec[1];
                 dpi = lockedSpec[2];
@@ -1292,6 +1297,11 @@ public final class CompositorEngine {
                 WindowSession ws = sessionsById.get(req.windowId);
                 if (ws == null || ws.contentWidth != req.width
                         || ws.contentHeight != req.height || ws.contentDpi != req.dpi) continue;
+                // A presentation change that re-resolved the exact same spec (a resolution-locked or
+                // pixel-pinned window entering / leaving fullscreen) must not reach the platform at all:
+                // `resize()` to the current size still costs a Display change the hosted app re-lays out
+                // for. A resize the driver never confirmed is the one case that has to be retried.
+                if (!req.specChanged && !vdPool.hasUnconfirmedResize(req.windowId)) continue;
                 request = vdPool.reserveResize(req.windowId, req.width, req.height, req.dpi);
             }
             vdPool.applyResize(request);

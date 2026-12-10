@@ -23,12 +23,20 @@ final class CompositorLayoutManager {
         final int width;
         final int height;
         final int dpi;
+        /**
+         * {@code false} when the resolved spec is byte-identical to what the session already carries,
+         * which is the case for a resolution-locked (or pixel-pinned) window whose frame just changed
+         * presentation. {@code CompositorEngine} uses it to drop the platform {@code resize()} entirely
+         * instead of making the app re-layout for a size it already has.
+         */
+        final boolean specChanged;
 
-        PendingDisplayResize(int windowId, int width, int height, int dpi) {
+        PendingDisplayResize(int windowId, int width, int height, int dpi, boolean specChanged) {
             this.windowId = windowId;
             this.width = width;
             this.height = height;
             this.dpi = dpi;
+            this.specChanged = specChanged;
         }
     }
 
@@ -237,12 +245,14 @@ final class CompositorLayoutManager {
             ws.markResized(now);
             return;
         }
+        boolean specChanged = spec[0] != ws.contentWidth
+                || spec[1] != ws.contentHeight || spec[2] != ws.contentDpi;
         ws.contentWidth = spec[0];
         ws.contentHeight = spec[1];
         ws.contentDpi = spec[2];
         ws.markResized(now);
         if (outResizes != null) {
-            outResizes.add(new PendingDisplayResize(ws.windowId, spec[0], spec[1], spec[2]));
+            outResizes.add(new PendingDisplayResize(ws.windowId, spec[0], spec[1], spec[2], specChanged));
         }
     }
 
@@ -408,11 +418,22 @@ final class CompositorLayoutManager {
 
         boolean wasFullscreen = BridgeProtocol.PRES_FULLSCREEN.equals(ws.presentation);
         boolean nextFullscreen = BridgeProtocol.PRES_FULLSCREEN.equals(nextPres);
+        // Both fullscreen entry routes must bookmark. The title bar uses WIN_ACTION_TOGGLE_FULLSCREEN,
+        // while a client push (context menu, quick layout, automation) arrives as a frame update whose
+        // presentation is FULLSCREEN; without the bookmark the second route would exit fullscreen into
+        // `restoreFrame` - the same box in most cases, but not after a maximize/snap detour.
+        if (!wasFullscreen && nextFullscreen && ws.preFullscreenFrame == null) {
+            ws.preFullscreenFrame = ws.frame;
+            ws.preFullscreenPresentation = ws.presentation;
+        }
         boolean sizeChanged = nextFrame.width() != ws.frame.width()
                 || nextFrame.height() != ws.frame.height()
                 || wasFullscreen != nextFullscreen;
         ws.frame = nextFrame;
-        ws.presentation = nextPres;
+        // setPresentation() drops the fullscreen restore bookmark as soon as the window is no longer
+        // fullscreen: a frame update is a legitimate way out of fullscreen (stage enter, client push),
+        // and a bookmark kept past that point would describe a presentation the window no longer has.
+        ws.setPresentation(nextPres);
         long now = System.currentTimeMillis();
         focusWindowLocked(sessions, ws, now);
 
@@ -429,7 +450,7 @@ final class CompositorLayoutManager {
         boolean changed = frame.width() != ws.frame.width() || frame.height() != ws.frame.height()
                 || fullscreen != BridgeProtocol.PRES_FULLSCREEN.equals(ws.presentation);
         ws.frame = frame;
-        ws.presentation = presentation;
+        ws.setPresentation(presentation);
         if (changed) {
             int[] spec = computeResizeWindowSpecLocked(ws, frame, fullscreen, ws.profile);
             recordDisplaySpecLocked(ws, spec, System.currentTimeMillis(), outResizes);
@@ -445,7 +466,10 @@ final class CompositorLayoutManager {
         int topBarInsetDp = config.getTopBarReservedDp();
         if (BridgeProtocol.PRES_MAXIMIZED.equals(ws.presentation)
                 || BridgeProtocol.PRES_FULLSCREEN.equals(ws.presentation)) {
-            ws.presentation = BridgeProtocol.PRES_FLOATING;
+            // "Maximize" pressed while fullscreen restores down to the floating frame. The fullscreen
+            // bookmark is dropped with the presentation, and `restoreFrame` is exactly the frame the
+            // bookmark would have pointed at for a window that was floating before it went fullscreen.
+            ws.setPresentation(BridgeProtocol.PRES_FLOATING);
             ws.frame = (ws.restoreFrame != null && !ws.restoreFrame.isEmpty())
                     ? WindowSnapGeometry.clampWindowFrame(ws.restoreFrame, canvasW, canvasH, canvasDpi, topBarInsetDp)
                     : WindowSnapGeometry.computeInitialWindowFrame(
@@ -455,7 +479,7 @@ final class CompositorLayoutManager {
             if (BridgeProtocol.PRES_FLOATING.equals(ws.presentation)) {
                 ws.restoreFrame = ws.frame;
             }
-            ws.presentation = BridgeProtocol.PRES_MAXIMIZED;
+            ws.setPresentation(BridgeProtocol.PRES_MAXIMIZED);
             ws.frame = WindowSnapGeometry.computeSnapFrame(
                     BridgeProtocol.PRES_MAXIMIZED, canvasW, canvasH, canvasDpi, dockInsetDp, topBarInsetDp,
                     config.getDockReservedLeftDp(), config.getDockReservedRightDp());
@@ -466,19 +490,41 @@ final class CompositorLayoutManager {
         focusWindowLocked(sessions, ws, now);
     }
 
+    /**
+     * The fullscreen / restore-window round trip.
+     *
+     * <p>Fullscreen is a <b>render-layer</b> state, never a rewrite of the parameter layer: entering it
+     * does not touch the user's render scale percentage, the "lock resolution" flag, the per-app pinned
+     * pixels or the custom DPI. It only swaps the window frame to the canvas and lets the one spec
+     * resolver ({@link #computeWindowSpecLocked}) re-run with {@code fullscreen=true}, so:
+     * <ul>
+     *   <li>unlocked window → the buffer becomes 1:1 with the presentation surface (chrome header
+     *       stripped), while the density keeps walking {@code per-app scale % > global};</li>
+     *   <li>locked / pixel-pinned window → the buffer does not move at all and the host only letterboxes
+     *       it, which is the issue #7 semantics the user set the switch for;</li>
+     *   <li>a custom DPI is identical in both states, because density is decoupled from pixels.</li>
+     * </ul>
+     *
+     * <p>Leaving fullscreen returns the pre-fullscreen frame, presentation and spec through the same
+     * single resolver: one atomic {@code VirtualDisplay.resize()}, no display rebuild and no app
+     * restart (recreating the display would migrate the task back onto Display 0).
+     */
     void applyToggleFullscreenLocked(
             Collection<WindowSession> sessions, WindowSession ws, long now, List<PendingDisplayResize> outResizes) {
         int canvasW = config.getCanvasWidth();
         int canvasH = config.getCanvasHeight();
         int canvasDpi = config.getCanvasDpi();
         boolean enterFs = !BridgeProtocol.PRES_FULLSCREEN.equals(ws.presentation);
+        IntRect preFrame = ws.frame;
+        String prePresentation = ws.presentation;
+        int preZoomPct = config.resolveEffectiveWindowScalePct(ws.pkg);
         if (enterFs) {
             ws.preFullscreenFrame = ws.frame;
             ws.preFullscreenPresentation = ws.presentation;
             if (BridgeProtocol.PRES_FLOATING.equals(ws.presentation)) {
                 ws.restoreFrame = ws.frame;
             }
-            ws.presentation = BridgeProtocol.PRES_FULLSCREEN;
+            ws.setPresentation(BridgeProtocol.PRES_FULLSCREEN);
             ws.frame = DisplayGeometryUtil.computeSnapFrame(
                     BridgeProtocol.PRES_FULLSCREEN, canvasW, canvasH, canvasDpi);
         } else {
@@ -486,7 +532,34 @@ final class CompositorLayoutManager {
         }
         int[] spec = computeResizeWindowSpecLocked(ws, ws.frame, enterFs, ws.profile);
         recordDisplaySpecLocked(ws, spec, now, outResizes);
+        // Same persistence rule as maximize/snap: the snapshot records the restore frame, so a window
+        // that is fullscreen when it closes comes back at the size it would restore to (#4).
+        rememberWindowBoundsLocked(ws);
+        noteFullscreenToggleLocked(ws, enterFs, preFrame, prePresentation, preZoomPct, spec);
         focusWindowLocked(sessions, ws, now);
+    }
+
+    /**
+     * One anchor per fullscreen transition. Without it "fullscreen rewrote my zoom / lock" and "restore
+     * came back at the wrong size" cannot be told apart from a scene dump: the line carries the frame
+     * and presentation on both sides, the render scale percentage (which must never move), the resolved
+     * VirtualDisplay spec and the tier that produced it.
+     */
+    private void noteFullscreenToggleLocked(
+            WindowSession ws, boolean enter, IntRect preFrame, String prePresentation,
+            int preZoomPct, int[] spec) {
+        System.out.println("OPALDESK_FS " + (enter ? "enter" : "exit")
+                + " win=" + ws.windowId
+                + " pre=" + describeRect(preFrame) + "@" + prePresentation
+                + " post=" + describeRect(ws.frame) + "@" + ws.presentation
+                + " zoom=" + preZoomPct + "->" + config.resolveEffectiveWindowScalePct(ws.pkg)
+                + " vd=" + spec[0] + "x" + spec[1] + "@" + spec[2] + "dpi"
+                + " lock=" + (config.isAppResolutionLocked(ws.pkg) ? 1 : 0)
+                + " src=" + config.describeWindowSpecSource(ws.pkg));
+    }
+
+    private static String describeRect(IntRect rect) {
+        return (rect == null) ? "none" : rect.left + "," + rect.top + "," + rect.right + "," + rect.bottom;
     }
 
     void applyToggleOrientationLocked(
@@ -500,7 +573,7 @@ final class CompositorLayoutManager {
         int canvasW = config.getCanvasWidth();
         int canvasH = config.getCanvasHeight();
         int canvasDpi = config.getCanvasDpi();
-        ws.presentation = BridgeProtocol.PRES_FLOATING;
+        ws.setPresentation(BridgeProtocol.PRES_FLOATING);
         ws.frame = computeRotatedWindowFrameLocked(ws.frame, toPortrait, canvasW, canvasH, canvasDpi);
         ws.restoreFrame = ws.frame;
         int[] spec = computeResizeWindowSpecLocked(ws, ws.frame, false, nextProfile);
@@ -523,7 +596,7 @@ final class CompositorLayoutManager {
         int canvasW = config.getCanvasWidth();
         int canvasH = config.getCanvasHeight();
         int canvasDpi = config.getCanvasDpi();
-        ws.presentation = BridgeProtocol.PRES_FLOATING;
+        ws.setPresentation(BridgeProtocol.PRES_FLOATING);
         ws.frame = WindowSnapGeometry.computeInitialWindowFrame(
                 nextProfile, 0, canvasW, canvasH, canvasDpi,
                 config.getDockReservedBottomDp(), config.getTopBarReservedDp(),
@@ -552,6 +625,13 @@ final class CompositorLayoutManager {
         return restoredAny;
     }
 
+    /**
+     * The exit side of the fullscreen round trip: the window returns to the frame and presentation it
+     * had before entering fullscreen (a snap/maximize presentation is re-derived from the live canvas,
+     * so a workspace change made while fullscreen cannot restore an off-screen frame). The VirtualDisplay
+     * spec is then re-resolved by the caller through the same resolver that produced it in every other
+     * state, so nothing has to be remembered about the spec itself.
+     */
     void restoreFromFullscreenLocked(WindowSession ws, int canvasW, int canvasH, int canvasDpi) {
         String prevPres = (ws.preFullscreenPresentation != null
                 && !ws.preFullscreenPresentation.isEmpty()
@@ -559,22 +639,24 @@ final class CompositorLayoutManager {
                 ? ws.preFullscreenPresentation : BridgeProtocol.PRES_FLOATING;
         int dockInsetDp = config.getDockReservedBottomDp();
         int topBarInsetDp = config.getTopBarReservedDp();
-        ws.presentation = prevPres;
+        // The frame has to be resolved while the bookmark is still readable: setPresentation() drops it
+        // the moment the window stops being fullscreen.
+        IntRect restored;
         if (!BridgeProtocol.PRES_FLOATING.equals(prevPres)) {
-            ws.frame = WindowSnapGeometry.computeSnapFrame(
+            restored = WindowSnapGeometry.computeSnapFrame(
                     prevPres, canvasW, canvasH, canvasDpi, dockInsetDp, topBarInsetDp,
                     config.getDockReservedLeftDp(), config.getDockReservedRightDp());
         } else {
             IntRect target = (ws.preFullscreenFrame != null && !ws.preFullscreenFrame.isEmpty())
                     ? ws.preFullscreenFrame : ws.restoreFrame;
-            ws.frame = (target != null && !target.isEmpty())
+            restored = (target != null && !target.isEmpty())
                     ? WindowSnapGeometry.clampWindowFrame(target, canvasW, canvasH, canvasDpi, topBarInsetDp)
                     : WindowSnapGeometry.computeInitialWindowFrame(
                             ws.profile, 0, canvasW, canvasH, canvasDpi, dockInsetDp, topBarInsetDp,
                             config.getDockReservedLeftDp(), config.getDockReservedRightDp());
         }
-        ws.preFullscreenFrame = null;
-        ws.preFullscreenPresentation = null;
+        ws.setPresentation(prevPres);
+        ws.frame = restored;
     }
 
     void restoreFullscreenBeforeMinimizeLocked(WindowSession ws) {
@@ -583,7 +665,9 @@ final class CompositorLayoutManager {
         int canvasH = config.getCanvasHeight();
         int canvasDpi = config.getCanvasDpi();
         int topBarInsetDp = config.getTopBarReservedDp();
-        ws.presentation = BridgeProtocol.PRES_FLOATING;
+        // Minimizing a fullscreen window hides the restore frame the user will see when they click it
+        // again, so the window is brought back to it before the surface goes away.
+        ws.setPresentation(BridgeProtocol.PRES_FLOATING);
         ws.frame = (ws.restoreFrame != null && !ws.restoreFrame.isEmpty())
                 ? WindowSnapGeometry.clampWindowFrame(ws.restoreFrame, canvasW, canvasH, canvasDpi, topBarInsetDp)
                 : WindowSnapGeometry.computeInitialWindowFrame(
@@ -595,16 +679,59 @@ final class CompositorLayoutManager {
         ws.contentDpi = spec[2];
     }
 
+    /**
+     * Persists the geometry a window will come back to, which is <em>not</em> always its current frame.
+     *
+     * <p>The rule, identical for every non-floating presentation:
+     * <ul>
+     *   <li><b>FLOATING</b> - the live frame is the restore frame.</li>
+     *   <li><b>MAXIMIZED / SNAP_*</b> - the remembered rect is the floating {@code restoreFrame} (the
+     *       snap box is re-derived from the canvas on restore anyway) together with the snap
+     *       presentation, so the window reopens maximized/snapped <em>and</em> still restores down to
+     *       the size the user had it at.</li>
+     *   <li><b>FULLSCREEN</b> - fullscreen is a render-layer state, so the snapshot stores exactly what a
+     *       live "exit fullscreen" would restore: the pre-fullscreen presentation plus its restore
+     *       frame. Writing the fullscreen box with a FLOATING presentation instead - which is what this
+     *       method used to do for a window that was maximized or snapped before it went fullscreen -
+     *       silently demoted the window one tier down at the next start.</li>
+     * </ul>
+     *
+     * <p><b>Is the fullscreen state itself remembered? No.</b> A package that was closed while fullscreen
+     * reopens in its restore state, exactly like pressing "exit fullscreen". This is deliberate: the
+     * persisted rect is a ratio of the workspace, and restoring it as a fullscreen box would make an
+     * immersive window unavoidable after every restart.
+     */
     void rememberWindowBoundsLocked(WindowSession ws) {
         if (ws == null) return;
         if (ws.preStageFrame != null) return;
-        IntRect rectToSave = BridgeProtocol.PRES_FLOATING.equals(ws.presentation)
-                ? ws.frame
-                : (ws.restoreFrame != null && !ws.restoreFrame.isEmpty() ? ws.restoreFrame : ws.frame);
-        String presToSave = BridgeProtocol.PRES_FULLSCREEN.equals(ws.presentation)
-                ? BridgeProtocol.PRES_FLOATING : ws.presentation;
+        boolean fullscreen = BridgeProtocol.PRES_FULLSCREEN.equals(ws.presentation);
+        String presToSave = fullscreen ? preFullscreenPresentationLocked(ws) : ws.presentation;
+        IntRect rectToSave;
+        if (BridgeProtocol.PRES_FULLSCREEN.equals(presToSave)) {
+            // Defensive: a fullscreen presentation with no bookmark (a restore taken while the frame
+            // still was fullscreen) must never persist the fullscreen box.
+            rectToSave = firstUsableFrame(ws.restoreFrame, ws.frame);
+        } else if (BridgeProtocol.PRES_FLOATING.equals(presToSave)) {
+            rectToSave = fullscreen ? firstUsableFrame(ws.preFullscreenFrame, ws.restoreFrame, ws.frame) : ws.frame;
+        } else {
+            rectToSave = firstUsableFrame(ws.restoreFrame, ws.frame);
+        }
         config.rememberWindowBounds(
                 ws.pkg, rectToSave, config.getCanvasWidth(), config.getCanvasHeight(), presToSave);
+    }
+
+    /** The presentation a live "exit fullscreen" would restore, {@code FLOATING} when unknown. */
+    private static String preFullscreenPresentationLocked(WindowSession ws) {
+        String prev = ws.preFullscreenPresentation;
+        return (prev != null && !prev.isEmpty() && !BridgeProtocol.PRES_FULLSCREEN.equals(prev))
+                ? prev : BridgeProtocol.PRES_FLOATING;
+    }
+
+    private static IntRect firstUsableFrame(IntRect... candidates) {
+        for (IntRect candidate : candidates) {
+            if (candidate != null && !candidate.isEmpty()) return candidate;
+        }
+        return null;
     }
 
     private IntRect computeRotatedWindowFrameLocked(
@@ -738,7 +865,7 @@ final class CompositorLayoutManager {
         if (BridgeProtocol.PRES_FLOATING.equals(ws.presentation)) {
             ws.restoreFrame = ws.frame;
         }
-        ws.presentation = snapPresentation;
+        ws.setPresentation(snapPresentation);
         ws.frame = WindowSnapGeometry.computeSnapFrame(
                 snapPresentation, canvasW, canvasH, canvasDpi,
                 config.getDockReservedBottomDp(), config.getTopBarReservedDp(),
