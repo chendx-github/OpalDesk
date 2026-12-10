@@ -122,8 +122,19 @@ public final class DaemonConfig {
         }
     }
 
-    /** Which input produced a window's applied VirtualDisplay pixels ({@code vdSrc} in the scene JSON). */
-    public static final String VD_SPEC_SRC_CUSTOM = "custom";
+    /**
+     * Which of the three inputs of the {@code per-App override > 全局默认 > profile 档位推导} chain
+     * produced a window's applied VirtualDisplay pixels (see {@link #describeWindowSpecSource}).
+     *
+     * <ul>
+     *   <li>{@code app} - the user pinned pixels for this package (only while locked).</li>
+     *   <li>{@code default} - the global default resolution for new windows.</li>
+     *   <li>{@code lock} - locked, but to the profile preset rather than to user pixels.</li>
+     *   <li>{@code profile} - follows the live window.</li>
+     * </ul>
+     */
+    public static final String VD_SPEC_SRC_APP = "app";
+    public static final String VD_SPEC_SRC_DEFAULT = "default";
     public static final String VD_SPEC_SRC_LOCK = "lock";
     public static final String VD_SPEC_SRC_PROFILE = "profile";
 
@@ -177,6 +188,72 @@ public final class DaemonConfig {
                     frame.right / (float) canvasW,
                     frame.bottom / (float) canvasH,
                     presentation);
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            if (this == o) return true;
+            if (!(o instanceof SavedWindowBounds)) return false;
+            SavedWindowBounds other = (SavedWindowBounds) o;
+            return Float.compare(leftRatio, other.leftRatio) == 0
+                    && Float.compare(topRatio, other.topRatio) == 0
+                    && Float.compare(rightRatio, other.rightRatio) == 0
+                    && Float.compare(bottomRatio, other.bottomRatio) == 0
+                    && presentation.equals(other.presentation);
+        }
+
+        @Override
+        public int hashCode() {
+            return presentation.hashCode() + 31 * (Float.floatToIntBits(leftRatio) * 31
+                    + Float.floatToIntBits(topRatio) * 31 + Float.floatToIntBits(rightRatio) * 31
+                    + Float.floatToIntBits(bottomRatio));
+        }
+    }
+
+    /**
+     * Leading-edge + trailing throttle for the per-app geometry file, kept free of clocks and IO so the
+     * JVM tests can drive it with plain timestamps instead of sleeping.
+     *
+     * <p>A drag or a snap burst can change the frame many times per second, and rewriting the whole
+     * {@code opaldesk_app_bounds.conf} on every change was wasted work. A change that arrives after a
+     * quiet period is written at once (a window close or an isolated drag end must survive a crash),
+     * while changes that arrive within {@link #GEOMETRY_WRITE_MIN_INTERVAL_MS} of the last write are
+     * coalesced into one trailing write {@link #GEOMETRY_WRITE_DEBOUNCE_MS} after the last of them.
+     */
+    static final class GeometryPersistGate {
+        private boolean dirty;
+        private boolean writtenOnce;
+        private long lastChangeMs;
+        private long lastWriteMs;
+
+        /**
+         * Records a change. Returns {@code 0} when it should be written right away - the leading edge,
+         * where the geometry settled and the previous write is old enough - otherwise the delay to wait
+         * for, because the change is part of a burst that is being coalesced.
+         */
+        long markChanged(long nowMs) {
+            dirty = true;
+            lastChangeMs = nowMs;
+            if (!writtenOnce || nowMs - lastWriteMs >= GEOMETRY_WRITE_MIN_INTERVAL_MS) return 0L;
+            return delayUntilWriteMs(nowMs);
+        }
+
+        /** Milliseconds until a write is due; a negative value means "nothing pending". */
+        long delayUntilWriteMs(long nowMs) {
+            if (!dirty) return -1L;
+            long due = lastChangeMs + GEOMETRY_WRITE_DEBOUNCE_MS;
+            if (writtenOnce) due = Math.max(due, lastWriteMs + GEOMETRY_WRITE_MIN_INTERVAL_MS);
+            return Math.max(0L, due - nowMs);
+        }
+
+        boolean isDirty() {
+            return dirty;
+        }
+
+        void markWritten(long nowMs) {
+            dirty = false;
+            writtenOnce = true;
+            lastWriteMs = nowMs;
         }
     }
 
@@ -259,6 +336,13 @@ public final class DaemonConfig {
         }
     }
 
+    /**
+     * Quiet period after the last geometry change before {@code opaldesk_app_bounds.conf} is rewritten.
+     */
+    static final long GEOMETRY_WRITE_DEBOUNCE_MS = 800L;
+    /** Minimum spacing between two writes of the same file (a drag never costs more than one write). */
+    static final long GEOMETRY_WRITE_MIN_INTERVAL_MS = 3000L;
+
     private final Object lock = new Object();
     private final Object ioLock = new Object();
     private final File confFile;
@@ -274,6 +358,12 @@ public final class DaemonConfig {
     private final Map<String, Integer> appLaunchCounts = new HashMap<>();
     private final Map<String, Integer> appCustomDpis = new LinkedHashMap<>();
     private final Map<String, SavedWindowBounds> appWindowBounds = new LinkedHashMap<>();
+    /** Debounce state of the {@code appWindowBounds} map; the map itself is always up to date. */
+    private final GeometryPersistGate windowBoundsGate = new GeometryPersistGate();
+    /** Last geometry-restore outcome logged per package, so a reopen loop cannot spam the log. */
+    private final Map<String, String> lastGeometryRestoreSignature = new LinkedHashMap<>();
+    private java.util.concurrent.ScheduledExecutorService windowBoundsFlusher;
+    private java.util.concurrent.ScheduledFuture<?> pendingWindowBoundsWrite;
     /** Packages whose VirtualDisplay pixels/dpi stay pinned to their profile preset while the window resizes. */
     private final java.util.Set<String> appResolutionLocks = new java.util.LinkedHashSet<>();
     /** Per-app user-pinned pixels ({@code w}/{@code h}) and/or density ({@code dpi}); see {@link DisplayOverride}. */
@@ -299,6 +389,9 @@ public final class DaemonConfig {
     private int windowDpiScalePct = 100; // 85=compact, 100=standard/auto, 115=large
     private int windowSupersampleMode = DisplayGeometryUtil.WINDOW_SUPERSAMPLE_COMPAT;
     private int globalCustomDpi = 0; // 0 = auto (use profile + scalePct), 120..560 = fixed global DPI
+    // Default VirtualDisplay pixels of a new window; 0 = follow the profile tier (the legacy behavior).
+    private int defaultWindowWidth = 0;
+    private int defaultWindowHeight = 0;
     private int mouseTargetMode = BridgeProtocol.MOUSE_TARGET_EXTERNAL;
     private boolean rootEnhanced = false;
     private boolean secureCaptureEnabled = false;
@@ -578,6 +671,50 @@ public final class DaemonConfig {
         synchronized (lock) { return globalCustomDpi; }
     }
 
+    /**
+     * Default VirtualDisplay pixels of a newly opened window, or {@code 0}/{@code 0} when new windows
+     * follow the profile tier. This is the second tier of
+     * {@code per-App 覆盖 > 全局默认 > profile 档位推导} (see {@link #resolveEffectiveCustomDpi} for the
+     * density half of the same chain).
+     */
+    public int getDefaultWindowWidth() {
+        synchronized (lock) { return defaultWindowWidth; }
+    }
+
+    public int getDefaultWindowHeight() {
+        synchronized (lock) { return defaultWindowHeight; }
+    }
+
+    /** {@code true} when a user-set default resolution should drive new windows' buffers. */
+    public boolean hasDefaultWindowPixels() {
+        synchronized (lock) { return defaultWindowWidth > 0 && defaultWindowHeight > 0; }
+    }
+
+    /**
+     * Sets the default resolution of new windows; {@code (0, 0)} (or an invalid pair) means "follow the
+     * profile tier", which is the zero-change default. Windows that are already open are not re-spec'd:
+     * a default only decides what a window opens with, so a settings change never rescales a live window
+     * under the user's hands.
+     */
+    public boolean setDefaultWindowSpec(int width, int height) {
+        int nextW = 0;
+        int nextH = 0;
+        if (width > 0 && height > 0) {
+            nextW = DisplayGeometryUtil.alignEven(
+                    width, DisplayGeometryUtil.MIN_WINDOW_EDGE_PX, DisplayGeometryUtil.MAX_WINDOW_EDGE_PX);
+            nextH = DisplayGeometryUtil.alignEven(
+                    height, DisplayGeometryUtil.MIN_WINDOW_EDGE_PX, DisplayGeometryUtil.MAX_WINDOW_EDGE_PX);
+        }
+        boolean changed;
+        synchronized (lock) {
+            changed = nextW != defaultWindowWidth || nextH != defaultWindowHeight;
+            defaultWindowWidth = nextW;
+            defaultWindowHeight = nextH;
+        }
+        if (changed) saveMainConf();
+        return changed;
+    }
+
     public void setGlobalCustomDpi(int dpi) {
         synchronized (lock) {
             if (dpi <= 0) {
@@ -597,7 +734,10 @@ public final class DaemonConfig {
 
     /**
      * Resolves the effective custom DPI override for {@code pkg}: the per-app display override's
-     * {@code dpi} takes precedence over the global custom DPI; returns {@code 0} for Auto mode.
+     * {@code dpi} takes precedence over the global default DPI; returns {@code 0} for Auto mode.
+     *
+     * <p>This is the density half of the single {@code per-App 覆盖 > 全局默认 > profile 档位推导} chain
+     * (the pixels half lives in {@code CompositorLayoutManager#computeWindowSpecLocked}).
      *
      * <p>An explicit per-app density is deliberately independent of the window's pixels: it is
      * returned unchanged no matter how the window is dragged, maximized or made fullscreen (#7).
@@ -769,15 +909,22 @@ public final class DaemonConfig {
 
     /**
      * Which of the three inputs produced this window's applied VirtualDisplay pixels, for the scene
-     * JSON's {@code vdSrc}: pinned to the user's own pixels, pinned to the profile preset, or driven
-     * by the live window. The density is reported separately by {@link #resolveEffectiveCustomDpi}.
+     * JSON's {@code vdSrc}: pinned to the user's own pixels ({@code app}), pinned to the global default
+     * resolution ({@code default}), pinned to the profile preset ({@code lock}), or driven by the live
+     * window ({@code profile}). The density is reported separately by {@link #resolveEffectiveCustomDpi}.
      */
     public String describeWindowSpecSource(String pkg) {
+        boolean valid = PackagePolicy.isValidPackageName(pkg);
         synchronized (lock) {
-            boolean locked = PackagePolicy.isValidPackageName(pkg) && appResolutionLocks.contains(pkg);
-            if (!locked) return VD_SPEC_SRC_PROFILE;
-            DisplayOverride override = PackagePolicy.isValidPackageName(pkg) ? appDisplayOverrides.get(pkg) : null;
-            return (override != null && override.hasPixels()) ? VD_SPEC_SRC_CUSTOM : VD_SPEC_SRC_LOCK;
+            DisplayOverride override = valid ? appDisplayOverrides.get(pkg) : null;
+            if (valid && appResolutionLocks.contains(pkg) && override != null && override.hasPixels()) {
+                return VD_SPEC_SRC_APP;
+            }
+            // The default pixels are applied whether or not the app is locked, so they outrank the
+            // profile-preset branch below exactly like they do in the spec resolver.
+            if (defaultWindowWidth > 0 && defaultWindowHeight > 0) return VD_SPEC_SRC_DEFAULT;
+            if (valid && appResolutionLocks.contains(pkg)) return VD_SPEC_SRC_LOCK;
+            return VD_SPEC_SRC_PROFILE;
         }
     }
 
@@ -877,26 +1024,138 @@ public final class DaemonConfig {
         profileStore.saveAppOrientationModes(appOrientationModes);
     }
 
+    /**
+     * Loads the normalized last geometry of {@code pkg}, or {@code null} when it has none.
+     *
+     * <p>This is also the restore anchor: the caller turns the ratios into a canvas rect, which is
+     * clamped to the live workspace, so a window remembered on a larger display lands inside the
+     * current one instead of off-screen. One log line per distinct outcome records whether the
+     * remembered rect was restored as-is or clamped (a silently moved window is unexplainable).
+     */
     public SavedWindowBounds getSavedWindowBounds(String pkg) {
         if (!PackagePolicy.isValidPackageName(pkg)) return null;
+        SavedWindowBounds bounds;
         synchronized (lock) {
-            return appWindowBounds.get(pkg);
+            bounds = appWindowBounds.get(pkg);
         }
+        if (bounds == null) return null;
+        int canvasW = getCanvasWidth();
+        int canvasH = getCanvasHeight();
+        IntRect applied = bounds.toCanvasRect(canvasW, canvasH, getCanvasDpi(), getTopBarReservedDp());
+        noteGeometryRestore(pkg, bounds, applied, canvasW, canvasH);
+        return bounds;
+    }
+
+    /**
+     * One log anchor per distinct restore outcome: {@code moved=1} means the remembered position did
+     * not fit this workspace and was clamped into it (the size is kept, only the position moves).
+     */
+    private void noteGeometryRestore(String pkg, SavedWindowBounds bounds, IntRect applied, int canvasW, int canvasH) {
+        int rawLeft = Math.round(bounds.leftRatio * Math.max(360, canvasW));
+        int rawTop = Math.round(bounds.topRatio * Math.max(360, canvasH));
+        boolean moved = rawLeft != applied.left || rawTop != applied.top;
+        String signature = applied.left + "," + applied.top + "," + applied.width() + "x" + applied.height()
+                + "," + bounds.presentation + "," + canvasW + "x" + canvasH;
+        synchronized (lock) {
+            if (signature.equals(lastGeometryRestoreSignature.get(pkg))) return;
+            if (lastGeometryRestoreSignature.size() >= 512 && !lastGeometryRestoreSignature.containsKey(pkg)) return;
+            lastGeometryRestoreSignature.put(pkg, signature);
+        }
+        System.out.println("OPALDESK_APP_GEOMETRY_RESTORE pkg=" + pkg
+                + " pres=" + bounds.presentation
+                + " canvas=" + canvasW + "x" + canvasH
+                + " remembered=" + rawLeft + "," + rawTop
+                + " applied=" + applied.left + "," + applied.top
+                + " size=" + applied.width() + "x" + applied.height()
+                + (moved ? " moved=1" : " moved=0"));
     }
 
     public void rememberWindowBounds(String pkg, IntRect frame, int curCanvasW, int curCanvasH, String presentation) {
         if (!PackagePolicy.isValidPackageName(pkg) || frame == null || frame.isEmpty()) return;
         SavedWindowBounds bounds = SavedWindowBounds.fromCanvasRect(frame, curCanvasW, curCanvasH, presentation);
         if (bounds == null) return;
+        Map<String, SavedWindowBounds> snapshot = null;
         synchronized (lock) {
-            if (appWindowBounds.size() < 512 || appWindowBounds.containsKey(pkg)) {
-                appWindowBounds.put(pkg, bounds);
+            SavedWindowBounds previous = appWindowBounds.get(pkg);
+            // An unchanged frame (focus change, re-apply, no-op drag tick) must not dirty the file at all.
+            if (bounds.equals(previous)) return;
+            if (appWindowBounds.size() >= 512 && !appWindowBounds.containsKey(pkg)) return;
+            appWindowBounds.put(pkg, bounds);
+            long delayMs = windowBoundsGate.markChanged(System.currentTimeMillis());
+            if (delayMs <= 0L) {
+                // Leading edge: the geometry settled and the last write is old enough, so persist now. A
+                // window close or an isolated drag ends here, and nothing may be lost if the daemon dies.
+                snapshot = new LinkedHashMap<>(appWindowBounds);
+                if (pendingWindowBoundsWrite != null) {
+                    pendingWindowBoundsWrite.cancel(false);
+                    pendingWindowBoundsWrite = null;
+                }
+            } else {
+                armWindowBoundsWriteLocked(delayMs);
             }
         }
-        profileStore.saveAppWindowBounds(appWindowBounds);
+        if (snapshot != null) persistWindowBounds(snapshot);
+    }
+
+    /** Arms the coalescing (trailing) write; the in-memory map is authoritative in the meantime. */
+    private void armWindowBoundsWriteLocked(long delayMs) {
+        if (windowBoundsFlusher == null) {
+            windowBoundsFlusher = java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> {
+                Thread t = new Thread(r, "opaldesk-app-bounds");
+                t.setDaemon(true);
+                return t;
+            });
+        }
+        if (pendingWindowBoundsWrite != null) pendingWindowBoundsWrite.cancel(false);
+        pendingWindowBoundsWrite = windowBoundsFlusher.schedule(
+                this::runWindowBoundsWrite, delayMs, java.util.concurrent.TimeUnit.MILLISECONDS);
+    }
+
+    private void runWindowBoundsWrite() {
+        Map<String, SavedWindowBounds> snapshot;
+        synchronized (lock) {
+            long delayMs = windowBoundsGate.delayUntilWriteMs(System.currentTimeMillis());
+            if (delayMs < 0L) {
+                pendingWindowBoundsWrite = null;
+                return;
+            }
+            if (delayMs > 0L) {
+                // A newer change arrived while this task was waiting: coalesce once more.
+                pendingWindowBoundsWrite = windowBoundsFlusher.schedule(
+                        this::runWindowBoundsWrite, delayMs, java.util.concurrent.TimeUnit.MILLISECONDS);
+                return;
+            }
+            snapshot = new LinkedHashMap<>(appWindowBounds);
+            pendingWindowBoundsWrite = null;
+        }
+        persistWindowBounds(snapshot);
+    }
+
+    /** Writes a pending (coalesced) geometry change now instead of dropping it. */
+    void flushPendingWindowBounds() {
+        Map<String, SavedWindowBounds> snapshot;
+        synchronized (lock) {
+            if (!windowBoundsGate.isDirty()) return;
+            if (pendingWindowBoundsWrite != null) {
+                pendingWindowBoundsWrite.cancel(false);
+                pendingWindowBoundsWrite = null;
+            }
+            snapshot = new LinkedHashMap<>(appWindowBounds);
+        }
+        persistWindowBounds(snapshot);
+    }
+
+    private void persistWindowBounds(Map<String, SavedWindowBounds> snapshot) {
+        profileStore.saveAppWindowBounds(snapshot);
+        synchronized (lock) {
+            windowBoundsGate.markWritten(System.currentTimeMillis());
+        }
     }
 
     public void replaceAllWindowBounds(Map<String, SavedWindowBounds> nextMap) {
+        // A coalesced write still in flight belongs to the map this sync is about to replace.
+        flushPendingWindowBounds();
+        Map<String, SavedWindowBounds> snapshot;
         synchronized (lock) {
             appWindowBounds.clear();
             if (nextMap != null) {
@@ -907,8 +1166,9 @@ public final class DaemonConfig {
                     }
                 }
             }
+            snapshot = new LinkedHashMap<>(appWindowBounds);
         }
-        profileStore.saveAppWindowBounds(appWindowBounds);
+        persistWindowBounds(snapshot);
     }
 
     public Map<String, SavedWindowBounds> getAllSavedWindowBoundsSnapshot() {
@@ -919,7 +1179,8 @@ public final class DaemonConfig {
 
     public String toAdvancedStateJson() {
         synchronized (lock) {
-            return WindowProfileStore.toAdvancedStateJson(globalCustomDpi, appCustomDpis, appWindowBounds);
+            return WindowProfileStore.toAdvancedStateJson(
+                    globalCustomDpi, appCustomDpis, appWindowBounds, defaultWindowWidth, defaultWindowHeight);
         }
     }
 
@@ -1193,6 +1454,17 @@ public final class DaemonConfig {
                 if (parts.length >= 18) {
                     pseudoBlackoutPreferred = "1".equals(parts[17].trim());
                 }
+                if (parts.length >= 20) {
+                    // Older confs stop before these fields: absent keys keep the "follow the profile" default.
+                    int defW = Integer.parseInt(parts[18].trim());
+                    int defH = Integer.parseInt(parts[19].trim());
+                    defaultWindowWidth = (defW > 0 && defH > 0)
+                            ? DisplayGeometryUtil.alignEven(defW, DisplayGeometryUtil.MIN_WINDOW_EDGE_PX,
+                                    DisplayGeometryUtil.MAX_WINDOW_EDGE_PX) : 0;
+                    defaultWindowHeight = defaultWindowWidth > 0
+                            ? DisplayGeometryUtil.alignEven(defH, DisplayGeometryUtil.MIN_WINDOW_EDGE_PX,
+                                    DisplayGeometryUtil.MAX_WINDOW_EDGE_PX) : 0;
+                }
             }
         } catch (IOException | NumberFormatException e) {
             System.err.println("OPALDESK_CONF_LOAD_WARN: " + e.getMessage());
@@ -1212,7 +1484,8 @@ public final class DaemonConfig {
                         + audioRouteMode + ","
                         + windowSupersampleMode + ","
                         + (forcePhoneSpeaker ? 1 : 0) + "," + (preferLocalAudio ? 1 : 0) + ","
-                        + resourceMode + "," + castAudioBitrate + "," + (pseudoBlackoutPreferred ? 1 : 0) + "\n";
+                        + resourceMode + "," + castAudioBitrate + "," + (pseudoBlackoutPreferred ? 1 : 0) + ","
+                        + defaultWindowWidth + "," + defaultWindowHeight + "\n";
             }
             try {
                 AtomicFiles.writeAtomicUtf8(confFile, content, AtomicFiles.MODE_OWNER_RW);

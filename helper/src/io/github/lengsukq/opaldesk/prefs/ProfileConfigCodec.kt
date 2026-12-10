@@ -110,6 +110,9 @@ internal object ProfileConfigCodec {
             append("{\"id\":").append(p.id)
             append(",\"name\":").append(MiniJson.quote(p.name))
             append(",\"globalCustomDpi\":").append(p.globalCustomDpi)
+            // Default resolution of new windows; 0x0 = follow the profile tier (absent in older files).
+            append(",\"defWindowW\":").append(p.defaultWindowWidth)
+            append(",\"defWindowH\":").append(p.defaultWindowHeight)
             append(",\"windowDpiScalePct\":").append(p.windowDpiScalePct)
             append(",\"targetFps\":").append(p.targetFps)
             append(",\"externalUiScale\":").append(String.format(Locale.US, "%.4f", p.externalUiScale.toDouble()))
@@ -337,10 +340,16 @@ internal object ProfileConfigCodec {
                     val autoCustomRes = id > 0 && po.bool("autoCustomResolutionEnabled", false)
                     val native1To1 = id > 0 && po.bool("externalNative1To1", false)
 
+                    val defaultSpec = ProfileConfigStore.clampDefaultWindowSpec(
+                        po.int("defWindowW", 0),
+                        po.int("defWindowH", 0),
+                    )
                     byId[id] = WorkspaceProfileConfig(
                         id = id,
                         name = po.str("name", base.name).trim().ifEmpty { base.name },
                         globalCustomDpi = ProfileConfigStore.clampDpiOrAuto(po.int("globalCustomDpi", 0)),
+                        defaultWindowWidth = defaultSpec.first,
+                        defaultWindowHeight = defaultSpec.second,
                         windowDpiScalePct = io.github.lengsukq.opaldesk.input.DisplayTuningBounds.clampDpiScalePercent(po.int("windowDpiScalePct", 100)),
                         targetFps = po.int("targetFps", 0).let { if (it == 0 || it in 30..165) it else 0 },
                         externalUiScale = DesktopScalePolicy.sanitize(po.double("externalUiScale", 1.25).toFloat(), external = true),

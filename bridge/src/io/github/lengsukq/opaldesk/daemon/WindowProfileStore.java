@@ -20,8 +20,9 @@ import java.util.Map;
 
 /**
  * Persistence serializer for per-app {@link WindowProfile}, launch counts, custom DPI overrides,
- * normalized {@link SavedWindowBounds}, per-app display overrides ({@code opaldesk_app_display.conf}),
- * DeX IME config, and input binding rules for {@link DaemonConfig}.
+ * normalized {@link SavedWindowBounds} ({@code opaldesk_app_bounds.conf}: the automatic per-app
+ * geometry memory, distinct from a manually saved slot layout), per-app display overrides
+ * ({@code opaldesk_app_display.conf}), DeX IME config, and input binding rules for {@link DaemonConfig}.
  */
 public final class WindowProfileStore {
     /** Version header of {@code opaldesk_app_display.conf}; its presence marks the file as migrated. */
@@ -535,7 +536,9 @@ public final class WindowProfileStore {
     static String toAdvancedStateJson(
             int globalCustomDpi,
             Map<String, Integer> appCustomDpis,
-            Map<String, SavedWindowBounds> appWindowBounds) {
+            Map<String, SavedWindowBounds> appWindowBounds,
+            int defaultWindowWidth,
+            int defaultWindowHeight) {
         SimpleJson.ObjectBuilder dpisObj = new SimpleJson.ObjectBuilder();
         for (Map.Entry<String, Integer> e : appCustomDpis.entrySet()) {
             dpisObj.put(e.getKey(), e.getValue());
@@ -554,6 +557,8 @@ public final class WindowProfileStore {
         }
         return new SimpleJson.ObjectBuilder()
                 .put("globalCustomDpi", globalCustomDpi)
+                .put("defaultWindowWidth", defaultWindowWidth)
+                .put("defaultWindowHeight", defaultWindowHeight)
                 .putRaw("appCustomDpis", dpisObj.build())
                 .putRaw("appWindowBounds", boundsObj.build())
                 .build();

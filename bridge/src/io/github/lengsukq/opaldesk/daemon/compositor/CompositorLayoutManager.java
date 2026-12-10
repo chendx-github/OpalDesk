@@ -49,13 +49,30 @@ final class CompositorLayoutManager {
         this.runtimeBridge = runtimeBridge;
     }
 
+    /**
+     * The single resolver of a window's VirtualDisplay spec, i.e. the only implementation of
+     * {@code per-App 覆盖 > 全局默认 > profile 档位推导}:
+     *
+     * <ol>
+     *   <li><b>per-App</b> ({@link DaemonConfig#getAppDisplayOverride} plus the "lock resolution"
+     *       flag): the user's own pixels for that package, clamped to the presentation budget.</li>
+     *   <li><b>global default</b> ({@link DaemonConfig#hasDefaultWindowPixels}): the default resolution
+     *       of new windows. It outranks the profile tier for every app without a per-app pixel override,
+     *       so a user who wants every app to open at one logical size does not have to pin each app.</li>
+     *   <li><b>profile</b>: the derivation from the live window frame and the profile tier.</li>
+     * </ol>
+     *
+     * Density walks the same chain through {@link DaemonConfig#resolveEffectiveCustomDpi} (per-app dpi
+     * then the global default dpi then the derivation), so pixels and density never disagree about the
+     * source they came from ({@code vdSrc} reports the pixel half).
+     */
     int[] computeWindowSpecLocked(IntRect frame, boolean fullscreen, WindowProfile profile, String pkg) {
         // Per-app display semantics (each row is locked by a unit test in AppDisplayOverrideSemanticsTest):
         //   override pixels | lock | VirtualDisplay pixels        | density
-        //   none            | on   | profile preset (letterbox)    | profile derive
-        //   none            | off  | follows the window            | profile derive
-        //   w,h             | on   | clamp(w,h)                    | override.dpi ?: profile derive
-        //   w,h             | off  | follows the window            | override.dpi ?: profile derive
+        //   none            | on   | default ?: preset (letterbox)| profile derive
+        //   none            | off  | default ?: window            | profile derive
+        //   w,h             | on   | clamp(w,h)                    | override.dpi ?: derivation
+        //   w,h             | off  | default ?: window            | override.dpi ?: derivation
         //   only dpi        | any  | as the two rows above         | override.dpi (never moves)
         // "Lock resolution" pins pixels only; a custom DPI is an independent dimension, so it applies
         // whether the window is locked or not and is never re-derived from the window geometry.
@@ -69,6 +86,16 @@ final class CompositorLayoutManager {
                     override.width, override.height, dpi, presentationPixelBudgetPxLocked());
             noteAppOverrideClampLocked(pkg, override, pinned);
             return pinned;
+        }
+        if (config.hasDefaultWindowPixels()) {
+            // Tier 2 pins the buffer exactly like a per-app pinned spec does, so the app keeps its
+            // logical layout while the host window is dragged (it is never re-derived per frame).
+            int width = config.getDefaultWindowWidth();
+            int height = config.getDefaultWindowHeight();
+            int customDpi = config.resolveEffectiveCustomDpi(pkg);
+            int dpi = customDpi > 0 ? customDpi : profileDpiForPixelsLocked(profile, pkg, width, height);
+            return DisplayGeometryUtil.clampAppOverrideSpec(
+                    width, height, dpi, presentationPixelBudgetPxLocked());
         }
         // Locked resolution: the VirtualDisplay is pinned to the profile preset, so the live frame and
         // the fullscreen toggle only change host-side render scale (possible letterbox). Without this

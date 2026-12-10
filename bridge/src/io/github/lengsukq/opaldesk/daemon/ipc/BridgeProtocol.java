@@ -168,7 +168,7 @@ public final class BridgeProtocol {
      * carries one {@code wire} int. The helper owns the durable copy and re-pushes on every
      * reconnect, so the daemon keeps the runtime map only.
      */
-    public static final int TX_SET_MOUSE_SCHEME = 72;
+    public static final int TX_SET_MOUSE_SCHEME = 73;
     public static final int MOUSE_SCHEME_OP_SET_ONE = 0;
     public static final int MOUSE_SCHEME_OP_REPLACE_ALL = 1;
     public static final int MOUSE_SCHEME_OP_SET_DEFAULT = 2;
@@ -177,6 +177,14 @@ public final class BridgeProtocol {
     public static final int MOUSE_SCHEME_REAL_MOUSE = 0;
     public static final int MOUSE_SCHEME_SCRCPY_TOUCH = 1;
     public static final int MOUSE_SCHEME_TOUCH_ONLY = 2;
+     * Helper → daemon: the global default resolution of <em>new</em> windows ({@code width, height}).
+     * {@code (0, 0)} means "follow the profile tier", which is the legacy behavior, so old helpers that
+     * never send this code keep working unchanged. Only windows opened afterwards use the new default:
+     * already open windows are deliberately not re-spec'd (see
+     * {@code DaemonConfig#setDefaultWindowSpec}).
+     */
+    public static final int TX_SET_DEFAULT_WINDOW_SPEC = 72;
+
     public static final int TX_SHUTDOWN = 99;
 
     /** {@code TX_SET_APP_RESOLUTION_LOCK} / {@code TX_SET_APP_ORIENTATION_MODE} / {@code TX_SET_APP_DISPLAY_OVERRIDE} ops. */

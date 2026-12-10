@@ -149,7 +149,7 @@ public class AppDisplayOverrideSemanticsTest {
         // No custom DPI: the responsive tier maps the pinned short edge to its 800dp workspace target,
         // derived from the pinned pixels only (never from the live window frame).
         assertEquals(160, opened.contentDpi);
-        assertEquals(DaemonConfig.VD_SPEC_SRC_CUSTOM, cfg.describeWindowSpecSource(PKG));
+        assertEquals(DaemonConfig.VD_SPEC_SRC_APP, cfg.describeWindowSpecSource(PKG));
 
         engine.updateWindowFrame(wid, 40, 60, 520, 420, BridgeProtocol.PRES_FLOATING);
         WindowSession dragged = engine.getWindowSnapshot(wid);
@@ -261,7 +261,7 @@ public class AppDisplayOverrideSemanticsTest {
         CompositorEngine engine = newEngine(cfg);
         engine.openOrFocusWindow(PKG, "", BridgeProtocol.PROFILE_DESKTOP, 0, 0, 0, 0);
         String scene = engine.toSceneJson();
-        assertTrue(scene, scene.contains("\"vdSrc\":\"" + DaemonConfig.VD_SPEC_SRC_CUSTOM + "\""));
+        assertTrue(scene, scene.contains("\"vdSrc\":\"" + DaemonConfig.VD_SPEC_SRC_APP + "\""));
         assertTrue(scene, scene.contains("\"vdReqW\":1280"));
         assertTrue(scene, scene.contains("\"vdReqH\":800"));
         assertTrue(scene, scene.contains("\"contentW\":1280"));

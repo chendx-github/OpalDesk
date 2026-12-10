@@ -94,7 +94,10 @@ data class DisplayTargetIdentity(
 data class WorkspaceProfileConfig(
     val id: Int,
     val name: String,
-    val globalCustomDpi: Int = 0, // 0 = auto, 120..560 = fixed global custom DPI
+    val globalCustomDpi: Int = 0, // 0 = auto, 120..560 = fixed global custom DPI (default DPI of new windows)
+    // Default VirtualDisplay pixels of a new window; 0x0 = follow the profile tier (the legacy behavior).
+    val defaultWindowWidth: Int = 0,
+    val defaultWindowHeight: Int = 0,
     val windowDpiScalePct: Int = 100, // 50..200 when globalCustomDpi == 0
     val targetFps: Int = 0, // 0 = auto, 60/90/100/120
     // Retained for v1 JSON compatibility; live UI scale is persisted globally in AppPrefs.
@@ -207,6 +210,18 @@ object ProfileConfigStore {
 
     fun clampDpiOrAuto(dpi: Int): Int =
         if (dpi <= 0) 0 else dpi.coerceIn(MIN_DPI, MAX_DPI)
+
+    const val MIN_DEFAULT_WINDOW_EDGE = 260
+    const val MAX_DEFAULT_WINDOW_EDGE = 4096
+
+    /** Even-aligned `(width, height)`, or `(0, 0)` when either edge is missing (= follow the profile). */
+    fun clampDefaultWindowSpec(width: Int, height: Int): Pair<Int, Int> {
+        if (width <= 0 || height <= 0) return 0 to 0
+        fun edge(v: Int) = v.coerceIn(MIN_DEFAULT_WINDOW_EDGE, MAX_DEFAULT_WINDOW_EDGE) and 0x7FFFFFFE
+        val w = edge(width)
+        val h = edge(height)
+        return if (w > 0 && h > 0) w to h else 0 to 0
+    }
 
     fun normalizeAppDisplayPreference(value: Int): Int =
         io.github.lengsukq.opaldesk.input.DisplayTuningBounds.normalizeAppDisplayPreference(value)
@@ -562,6 +577,15 @@ object ProfileConfigStore {
 
     fun setWorkingGlobalCustomDpi(dpi: Int): WorkspaceProfileConfig =
         updateWorkingConfig { it.copy(globalCustomDpi = clampDpiOrAuto(dpi)) }
+
+    /**
+     * Default resolution of new windows (`0, 0` = follow the profile tier). Mirrors the daemon's
+     * `DaemonConfig.setDefaultWindowSpec` clamping so the UI badge and the daemon agree.
+     */
+    fun setWorkingDefaultWindowSpec(width: Int, height: Int): WorkspaceProfileConfig {
+        val spec = clampDefaultWindowSpec(width, height)
+        return updateWorkingConfig { it.copy(defaultWindowWidth = spec.first, defaultWindowHeight = spec.second) }
+    }
 
     fun setWorkingWindowDpiScalePct(pct: Int): WorkspaceProfileConfig =
         updateWorkingConfig { it.copy(windowDpiScalePct = io.github.lengsukq.opaldesk.input.DisplayTuningBounds.clampDpiScalePercent(pct)) }

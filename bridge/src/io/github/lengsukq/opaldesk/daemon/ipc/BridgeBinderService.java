@@ -864,6 +864,15 @@ public final class BridgeBinderService extends Binder {
                 if (reply != null) reply.writeInt(1);
                 return true;
             }
+            case BridgeProtocol.TX_SET_DEFAULT_WINDOW_SPEC: {
+                // Default resolution of new windows only: no reapply, so a live window never rescales
+                // under the user's hands when this setting changes.
+                int width = data.readInt();
+                int height = data.readInt();
+                config.setDefaultWindowSpec(width, height);
+                if (reply != null) reply.writeInt(1);
+                return true;
+            }
             case BridgeProtocol.TX_GET_ADVANCED_CONFIG_STATE: {
                 if (reply != null) reply.writeString(config.toAdvancedStateJson());
                 return true;

@@ -137,7 +137,10 @@ object BridgeProtocol {
         /** Per-app pinned pixels and/or density ([APP_DISPLAY_OP_SET_ONE] / [APP_DISPLAY_OP_REPLACE_ALL]). */
         const val SET_APP_DISPLAY_OVERRIDE = 71
         /** Per-app mouse semantics and the global default ([MouseScheme] ops, see [MouseSemanticsOp]). */
-        const val SET_MOUSE_SCHEME = 72
+        const val SET_MOUSE_SCHEME = 73
+        /** Global default resolution of new windows; `(0, 0)` = follow the profile tier. */
+        const val SET_DEFAULT_WINDOW_SPEC = 72
+
         const val SHUTDOWN = 99
     }
 
