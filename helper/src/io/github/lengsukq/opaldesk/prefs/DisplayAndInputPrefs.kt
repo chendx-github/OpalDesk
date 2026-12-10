@@ -43,6 +43,8 @@ internal object DisplayAndInputPrefs {
     private const val KEY_SWAP_WINDOW_HEADER_BUTTONS = "swap_window_header_buttons_v1"
     private const val KEY_CTRL_WHEEL_PINCH_ENABLED = "ctrl_wheel_pinch_enabled_v1"
     private const val KEY_EVDEV_GLOBAL_HOTKEY = "evdev_global_hotkey_enabled_v1"
+    /** "Keep windows in the background" (default on): see [io.github.lengsukq.opaldesk.service.DesktopKeepAlivePolicy]. */
+    private const val KEY_DESKTOP_KEEP_ALIVE = "desktop_keep_alive_enabled_v1"
     private const val KEY_CUSTOM_RES_PRESETS = "custom_resolution_presets_v1"
     private const val KEY_AUTO_CUSTOM_RES_ENABLED = "auto_custom_resolution_enabled_v1"
     private const val KEY_EXTERNAL_NATIVE_1TO1_NO_SCALING = "external_native_1to1_no_scaling_v1"
@@ -144,6 +146,14 @@ internal object DisplayAndInputPrefs {
     // On by default: the daemon already reads evdev as uid=2000 for the Display 0 wake monitor, and
     // without this side-channel Ctrl+Alt+Q is blind whenever a guest window owns keyboard focus.
     // The settings switch turns it off; "off" then behaves exactly like the builds without it.
+    private val _desktopKeepAliveEnabledFlow = MutableStateFlow(true)
+    val desktopKeepAliveEnabledFlow: StateFlow<Boolean> = _desktopKeepAliveEnabledFlow.asStateFlow()
+
+    fun setDesktopKeepAliveEnabled(ctx: Context?, enabled: Boolean) {
+        AppPrefs.sharedPrefs(ctx)?.edit()?.putBoolean(KEY_DESKTOP_KEEP_ALIVE, enabled)?.apply()
+        _desktopKeepAliveEnabledFlow.value = enabled
+    }
+
     private val _evdevGlobalHotkeyEnabledFlow = MutableStateFlow(true)
     val evdevGlobalHotkeyEnabledFlow: StateFlow<Boolean> = _evdevGlobalHotkeyEnabledFlow.asStateFlow()
 
@@ -215,6 +225,7 @@ internal object DisplayAndInputPrefs {
         _swapWindowHeaderButtonsFlow.value = p.getBoolean(KEY_SWAP_WINDOW_HEADER_BUTTONS, false)
         _ctrlWheelPinchEnabledFlow.value = p.getBoolean(KEY_CTRL_WHEEL_PINCH_ENABLED, false)
         _evdevGlobalHotkeyEnabledFlow.value = p.getBoolean(KEY_EVDEV_GLOBAL_HOTKEY, true)
+        _desktopKeepAliveEnabledFlow.value = p.getBoolean(KEY_DESKTOP_KEEP_ALIVE, true)
         _customResolutionPresetsFlow.value = CustomResolutionPolicy.parsePresets(
             p.getString(KEY_CUSTOM_RES_PRESETS, null),
         )

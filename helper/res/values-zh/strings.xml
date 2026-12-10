@@ -285,6 +285,8 @@
     <string name="display_proj_mode_hint">自动模式下有线屏优先直投、无线电视优先标准 AOSP Presentation（规避黑屏并自动启用手机触控板）</string>
     <string name="display_proj_mode_auto">自动 (推荐)</string>
     <string name="display_proj_mode_pres">强制 Presentation</string>
+    <string name="desktop_keep_alive_title">后台保持窗口（推荐）</string>
+    <string name="desktop_keep_alive_hint">最小化或从最近任务划掉桌面后，窗口会话与应用继续保持加载，重开桌面不再重载；关闭则交回系统回收（即原有行为）</string>
     <string name="display_overscan_title">电视防裁边安全边距（Overscan）</string>
     <string name="display_overscan_hint">若电视过扫描裁切了画面边缘或程序坞，可实时增加纯黑安全留白</string>
     <string name="display_overscan_off">0% 关闭</string>

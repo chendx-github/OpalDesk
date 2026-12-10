@@ -83,6 +83,14 @@ object AppPrefs {
     val swapWindowHeaderButtonsFlow: StateFlow<Boolean> = DisplayAndInputPrefs.swapWindowHeaderButtonsFlow
     val ctrlWheelPinchEnabledFlow: StateFlow<Boolean> = DisplayAndInputPrefs.ctrlWheelPinchEnabledFlow
     val evdevGlobalHotkeyEnabledFlow: StateFlow<Boolean> = DisplayAndInputPrefs.evdevGlobalHotkeyEnabledFlow
+    /** "后台保持窗口": keeps the desktop session alive after the task is minimized (default on). */
+    val desktopKeepAliveEnabledFlow: StateFlow<Boolean> = DisplayAndInputPrefs.desktopKeepAliveEnabledFlow
+    fun setDesktopKeepAliveEnabled(ctx: Context?, enabled: Boolean) =
+        DisplayAndInputPrefs.setDesktopKeepAliveEnabled(ctx, enabled)
+    fun isDesktopKeepAliveEnabled(ctx: Context?): Boolean {
+        hydrateFlows(ctx)
+        return desktopKeepAliveEnabledFlow.value
+    }
     val customResolutionPresetsFlow: StateFlow<List<CustomResolutionSpec>> = DisplayAndInputPrefs.customResolutionPresetsFlow
     val usbTetherCastEnabledFlow: StateFlow<Boolean> = CastAndCompanionPrefs.usbTetherCastEnabledFlow
     val dexImeDisplayModeFlow: StateFlow<Int> = DisplayAndInputPrefs.dexImeDisplayModeFlow

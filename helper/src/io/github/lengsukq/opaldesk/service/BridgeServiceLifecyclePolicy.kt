@@ -75,5 +75,6 @@ object BridgeServiceLifecyclePolicy {
     fun shouldStopSelfOnTaskRemoved(
         hasPhysicalExternal: Boolean,
         hasRemoteCast: Boolean,
-    ): Boolean = !hasPhysicalExternal && !hasRemoteCast
+        desktopKeepAlive: Boolean = false,
+    ): Boolean = !hasPhysicalExternal && !hasRemoteCast && !desktopKeepAlive
 }

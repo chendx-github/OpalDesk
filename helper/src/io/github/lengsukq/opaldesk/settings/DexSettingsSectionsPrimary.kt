@@ -545,6 +545,7 @@ internal fun DexDisplayCastSettingsSection(bridge: BridgeClient, isZh: Boolean) 
             onSelect = { AppPrefs.setExternalProjectionMode(ctx, it) },
         )
         io.github.lengsukq.opaldesk.ui.WiredStabilityCompatibilitySetting()
+        io.github.lengsukq.opaldesk.ui.DesktopKeepAliveSetting()
         io.github.lengsukq.opaldesk.ui.WiredDisplayRotationOptions()
         OpalSwitchRow(
             title = if (isZh) "外接屏原生 1:1 输出" else "External Native 1:1",

@@ -41,6 +41,7 @@ import io.github.lengsukq.opaldesk.prefs.ProfileConfigStore
 import io.github.lengsukq.opaldesk.protocol.BridgeProtocol
 import io.github.lengsukq.opaldesk.protocol.PendingPairingRequest
 import io.github.lengsukq.opaldesk.service.BridgeServiceLifecyclePolicy
+import io.github.lengsukq.opaldesk.service.DesktopKeepAlivePolicy
 import io.github.lengsukq.opaldesk.service.DisplayLaunchHelper
 import io.github.lengsukq.opaldesk.web.WebActivationService
 import kotlinx.coroutines.CoroutineScope
@@ -67,6 +68,9 @@ class BridgeService : Service() {
         private const val NOTIF_ID = 3910
         private const val PAIRING_CHANNEL_ID = "opaldesk_pairing_requests"
         private const val PAIRING_NOTIF_ID = 3915
+
+        /** How long a background-held desktop keeps waiting for the daemon to come back. */
+        private const val DESKTOP_KEEP_ALIVE_DAEMON_GRACE_MS = 10_000L
 
         fun updatePairingNotification(ctx: Context?, pending: PendingPairingRequest?) {
             val appCtx = ctx?.applicationContext ?: return
@@ -463,6 +467,27 @@ class BridgeService : Service() {
     @Volatile
     private var foregroundPromoted = false
     private var sessionInitialized = false
+    /** The task was swiped away while [desktopKeepAliveArmed] held the session. */
+    private var taskRemovedWhileHeld = false
+    private var daemonGoneSinceUptimeMs = 0L
+
+    /**
+     * Releases the keep-alive hold once the daemon that owns the windows has been gone longer than the
+     * reconnect grace: without it, a helper holding a foreground service for a dead session would keep
+     * running forever with a notification for windows that no longer exist.
+     */
+    private val daemonGoneRelease = Runnable {
+        if (!taskRemovedWhileHeld || !foregroundPromoted) return@Runnable
+        if (BridgeClient.statusFlow.value.connected) return@Runnable
+        if (ExternalTrackpadBridge.sessionFlow.value.isPhysicalActive ||
+            BridgeClient.remoteStatusFlow.value.connected
+        ) {
+            return@Runnable
+        }
+        taskRemovedWhileHeld = false
+        OpalLogStore.i("KeepAlive", "OPALDESK_KEEPALIVE stop reason=daemon-gone")
+        stopSelf()
+    }
 
     internal fun refreshActiveSessionFromHost() {
         handler.post {
@@ -573,6 +598,22 @@ class BridgeService : Service() {
         AppPrefs.hydrateFlows(this)
         io.github.lengsukq.opaldesk.ddns.DdnsManager.start(this, serviceScope)
         serviceScope.launch {
+            BridgeClient.statusFlow.collect { status ->
+                if (!taskRemovedWhileHeld) return@collect
+                handler.removeCallbacks(daemonGoneRelease)
+                if (status.connected) {
+                    daemonGoneSinceUptimeMs = 0L
+                    return@collect
+                }
+                if (daemonGoneSinceUptimeMs == 0L) {
+                    daemonGoneSinceUptimeMs = android.os.SystemClock.uptimeMillis()
+                }
+                val remainingMs = DESKTOP_KEEP_ALIVE_DAEMON_GRACE_MS -
+                    (android.os.SystemClock.uptimeMillis() - daemonGoneSinceUptimeMs)
+                handler.postDelayed(daemonGoneRelease, maxOf(0L, remainingMs))
+            }
+        }
+        serviceScope.launch {
             BridgeClient.remoteStatusFlow.collect { remote ->
                 val needLowLatency = remote.connected && BridgeProtocol.RemoteSink.isWireless(remote.sinkType)
                 if (needLowLatency) {
@@ -619,16 +660,74 @@ class BridgeService : Service() {
     override fun onTaskRemoved(rootIntent: Intent?) {
         val hasPhysicalExternal = ExternalTrackpadBridge.sessionFlow.value.isPhysicalActive
         val hasRemoteCast = BridgeClient.remoteStatusFlow.value.connected
+        val keepAlive = desktopKeepAliveArmed(hasPhysicalExternal, hasRemoteCast)
+        // Remember that the UI is gone while the session is held, so the hold is released again when the
+        // daemon it depends on disappears (a helper without a daemon owns nothing worth keeping).
+        taskRemovedWhileHeld = keepAlive
         OpalLogStore.i(
             "Service",
             "App task swiped from Recents -> reconcile mouse focus (ext=$hasPhysicalExternal, cast=$hasRemoteCast)",
         )
         BridgeClient.onHostTaskRemoved(hasPhysicalExternal = hasPhysicalExternal)
-        if (BridgeServiceLifecyclePolicy.shouldStopSelfOnTaskRemoved(hasPhysicalExternal, hasRemoteCast)) {
-            OpalLogStore.i("Service", "No active external/cast session on task removal -> stopping BridgeService cleanly")
+        if (BridgeServiceLifecyclePolicy.shouldStopSelfOnTaskRemoved(
+                hasPhysicalExternal = hasPhysicalExternal,
+                hasRemoteCast = hasRemoteCast,
+                desktopKeepAlive = keepAlive,
+            )
+        ) {
+            OpalLogStore.i("Service", "No active desktop/external/cast session on task removal -> stopping BridgeService cleanly")
             stopSelf()
         }
         super.onTaskRemoved(rootIntent)
+    }
+
+    /**
+     * Whether the foreground service has to survive the loss of the UI: the desktop still holds windows
+     * and the daemon is still there to serve them, and the user did not turn
+     * "后台保持窗口" (or an explicit exit) off. The decision itself is the pure
+     * [DesktopKeepAlivePolicy] table; this only reads the live inputs.
+     */
+    private fun desktopKeepAliveArmed(hasPhysicalExternal: Boolean, hasRemoteCast: Boolean): Boolean {
+        val keepEnabled = runCatching { AppPrefs.isDesktopKeepAliveEnabled(this) }.getOrDefault(false)
+        // A minimized or hibernated window still owns a task and a slot: it is exactly what must not reload.
+        val windows = runCatching { BridgeClient.sceneFlow.value.windows.size }.getOrDefault(0)
+        val daemonConnected = runCatching { BridgeClient.statusFlow.value.connected }.getOrDefault(false)
+        val armed = DesktopKeepAlivePolicy.shouldHoldDesktopSession(
+            userEnabled = keepEnabled,
+            userStopping = sUserStopping,
+            liveWindowCount = windows,
+            daemonConnected = daemonConnected,
+        )
+        OpalLogStore.i(
+            "KeepAlive",
+            "OPALDESK_KEEPALIVE " + (if (armed) "start" else "stop") +
+                " reason=" + DesktopKeepAlivePolicy.describeReason(
+                userEnabled = keepEnabled,
+                userStopping = sUserStopping,
+                liveWindowCount = windows,
+                daemonConnected = daemonConnected,
+                hasPhysicalExternalDisplay = hasPhysicalExternal,
+                hasRemoteCast = hasRemoteCast,
+            ) + " windows=$windows daemon=$daemonConnected enabled=$keepEnabled",
+        )
+        if (armed) updateSessionNotificationForKeepAlive()
+        return armed
+    }
+
+    /**
+     * Swaps the ongoing-notification copy while the session is held in the background. Every step is
+     * optional: a missing NotificationManager, a revoked POST_NOTIFICATIONS grant or a channel that
+     * cannot be created must never take the service down, because the notification is not the reason the
+     * session lives - the foreground promotion is.
+     */
+    private fun updateSessionNotificationForKeepAlive() {
+        if (!foregroundPromoted) return
+        runCatching {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return@runCatching
+            nm.notify(NOTIF_ID, buildSessionNotification(keepAliveCopy = true))
+        }.onFailure { t ->
+            OpalLogStore.w("KeepAlive", "OPALDESK_KEEPALIVE notify-degraded reason=${t.javaClass.simpleName}")
+        }
     }
 
     override fun onDestroy() {
@@ -639,6 +738,8 @@ class BridgeService : Service() {
         if (activeInstance === this) activeInstance = null
         pendingWiredAddScanRunnable?.let { handler.removeCallbacks(it) }
         pendingWiredAddScanRunnable = null
+        handler.removeCallbacks(daemonGoneRelease)
+        taskRemovedWhileHeld = false
         io.github.lengsukq.opaldesk.ddns.DdnsManager.stop()
         serviceScope.cancel()
         runCatching { io.github.lengsukq.opaldesk.cast.BleNearbyService.stop() }
@@ -664,7 +765,15 @@ class BridgeService : Service() {
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
+        // The level is the only warning a backgrounded desktop gets before it is killed; without the
+        // anchor a lost window session has no trace.
+        OpalLogStore.i("KeepAlive", "OPALDESK_KEEPALIVE trim level=$level foreground=$foregroundPromoted")
         BridgeClient.onTrimMemory(level)
+    }
+
+    override fun onLowMemory() {
+        super.onLowMemory()
+        OpalLogStore.w("KeepAlive", "OPALDESK_KEEPALIVE lowMemory foreground=$foregroundPromoted")
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -839,6 +948,30 @@ class BridgeService : Service() {
         )
     }
 
+    /** The ongoing session notification; [keepAliveCopy] explains why the app is still running. */
+    private fun buildSessionNotification(
+        keepAliveCopy: Boolean,
+        contentIntent: PendingIntent? = null,
+    ): Notification {
+        val intent = contentIntent ?: PendingIntent.getActivity(
+            this,
+            3911,
+            Intent(this, MainActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        return Notification.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_opaldesk)
+            .setContentTitle("OpalDesk 通用多窗合成引擎")
+            .setContentText(
+                if (keepAliveCopy) "桌面窗口正在后台保持连接，点击返回桌面" else "点击打开主控台或进入桌面工作站",
+            )
+            .setContentIntent(intent)
+            .setOngoing(true)
+            .build()
+    }
+
     private fun startSessionForeground(): Boolean = try {
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
             ?: throw IllegalStateException("NotificationManager unavailable")
@@ -859,13 +992,7 @@ class BridgeService : Service() {
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        val notif = Notification.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_stat_opaldesk)
-            .setContentTitle("OpalDesk 通用多窗合成引擎")
-            .setContentText("点击打开主控台或进入桌面工作站")
-            .setContentIntent(openPi)
-            .setOngoing(true)
-            .build()
+        val notif = buildSessionNotification(keepAliveCopy = false, contentIntent = openPi)
 
             if (Build.VERSION.SDK_INT >= 34) {
                 startForeground(NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)

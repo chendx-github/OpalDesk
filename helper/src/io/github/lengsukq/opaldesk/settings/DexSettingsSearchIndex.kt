@@ -45,6 +45,7 @@ internal object DexSettingsSearchIndex {
         DexSettingResult(DexSettingsCategory.DISPLAY_CAST, "新窗口默认 DPI", "Default DPI for New Windows"),
         DexSettingResult(DexSettingsCategory.DISPLAY_CAST, "新窗口默认分辨率", "Default Resolution for New Windows"),
         DexSettingResult(DexSettingsCategory.DISPLAY_CAST, "窗口渲染清晰度", "Window Clarity"),
+        DexSettingResult(DexSettingsCategory.DISPLAY_CAST, "后台保持窗口", "Keep Windows In Background"),
         DexSettingResult(DexSettingsCategory.DISPLAY_CAST, "外接桌面界面缩放", "External UI Scale"),
         DexSettingResult(DexSettingsCategory.DISPLAY_CAST, "桌面界面缩放", "Desktop UI scale"),
         DexSettingResult(DexSettingsCategory.DISPLAY_CAST, "本机桌面界面缩放", "Local UI Scale"),
