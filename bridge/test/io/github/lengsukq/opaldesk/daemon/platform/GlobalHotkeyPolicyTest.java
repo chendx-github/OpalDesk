@@ -252,4 +252,157 @@ public class GlobalHotkeyPolicyTest {
         assertFalse(chord.onKey(GlobalHotkeyPolicy.KEY_RIGHTALT, 1, t + 10));
         assertTrue(chord.onKey(GlobalHotkeyPolicy.KEY_Q, 1, t + 20));
     }
+
+    // ---------------------------------------------------------------- meta (Win) tap machine
+
+    /** The chord bits plus LEFT META (bit 125), which lives in the high bitmap word. */
+    private static final String FULL_KEYBOARD_BITMAP = "2000000000000000 100000020010000";
+
+    @Test
+    public void honoursMetaCapabilityWithoutDroppingChordOnlyKeyboards() {
+        String dump = "N: Name=\"Chord Keyboard\"\n"
+                + "H: Handlers=kbd event4\n"
+                + "B: KEY=0 0 0 0 0 " + CHORD_ONLY_BITMAP + "\n"
+                + "\n"
+                + "N: Name=\"Full Keyboard\"\n"
+                + "H: Handlers=kbd event5\n"
+                + "B: KEY=" + FULL_KEYBOARD_BITMAP + "\n";
+        List<GlobalHotkeyPolicy.DeviceNode> nodes = GlobalHotkeyPolicy.parseProcBusInputDevices(dump);
+        assertEquals(2, nodes.size());
+        GlobalHotkeyPolicy.DeviceNode chordOnly = nodes.get(0);
+        assertTrue(chordOnly.supportsScreenshotChord());
+        assertFalse(chordOnly.supportsMetaTap());
+        assertTrue("a keyboard without META still serves the screenshot chord", chordOnly.isEligible());
+        GlobalHotkeyPolicy.DeviceNode full = nodes.get(1);
+        assertTrue(full.supportsScreenshotChord());
+        assertTrue(full.supportsMetaTap());
+        assertTrue(full.isEligible());
+    }
+
+    @Test
+    public void readsMetaFromTheGeteventProbeInBothForms() {
+        String labelled = "add device 1: /dev/input/event4\n"
+                + "  name:     \"USB Keyboard\"\n"
+                + "  events:\n"
+                + "    KEY (0001): KEY_LEFTMETA KEY_LEFTSHIFT\n";
+        List<GlobalHotkeyPolicy.DeviceNode> labelledNodes = GlobalHotkeyPolicy.parseGeteventProbe(labelled);
+        assertEquals(1, labelledNodes.size());
+        assertTrue(labelledNodes.get(0).supportsMetaTap());
+        assertFalse(labelledNodes.get(0).supportsScreenshotChord());
+
+        String numeric = "add device 1: /dev/input/event4\n"
+                + "  name:     \"USB Keyboard\"\n"
+                + "  events:\n"
+                + "    KEY (0001): 007e 002a\n";
+        List<GlobalHotkeyPolicy.DeviceNode> numericNodes = GlobalHotkeyPolicy.parseGeteventProbe(numeric);
+        assertEquals(1, numericNodes.size());
+        assertTrue("RIGHTMETA is 0x7e on the numeric trace", numericNodes.get(0).supportsMetaTap());
+    }
+
+    @Test
+    public void firesOnABareMetaTapWithinTheWindow() {
+        GlobalHotkeyPolicy.MetaTap tap = new GlobalHotkeyPolicy.MetaTap();
+        long t = 1_000L;
+        assertFalse(tap.onKey(GlobalHotkeyPolicy.KEY_LEFTMETA, 1, t));
+        assertTrue(tap.onKey(GlobalHotkeyPolicy.KEY_LEFTMETA, 0, t + 120));
+        // Right Meta is the same gesture.
+        assertFalse(tap.onKey(GlobalHotkeyPolicy.KEY_RIGHTMETA, 1, t + 400));
+        assertTrue(tap.onKey(GlobalHotkeyPolicy.KEY_RIGHTMETA, 0, t + 460));
+        // Consecutive taps keep firing: open/close toggling belongs to the helper.
+        assertFalse(tap.onKey(GlobalHotkeyPolicy.KEY_LEFTMETA, 1, t + 700));
+        assertTrue(tap.onKey(GlobalHotkeyPolicy.KEY_LEFTMETA, 0, t + 780));
+    }
+
+    @Test
+    public void ignoresMetaChordsSoWinLAndWinEKeepTheirMeaning() {
+        GlobalHotkeyPolicy.MetaTap tap = new GlobalHotkeyPolicy.MetaTap();
+        long t = 5_000L;
+        // Win+L with L released before Win.
+        assertFalse(tap.onKey(GlobalHotkeyPolicy.KEY_LEFTMETA, 1, t));
+        assertFalse(tap.onKey(0x26 /* KEY_L */, 1, t + 30));
+        assertFalse(tap.onKey(0x26, 0, t + 90));
+        assertFalse(tap.onKey(GlobalHotkeyPolicy.KEY_LEFTMETA, 0, t + 120));
+        // Win+E with E still held when Win is released.
+        assertFalse(tap.onKey(GlobalHotkeyPolicy.KEY_LEFTMETA, 1, t + 300));
+        assertFalse(tap.onKey(0x12 /* KEY_E */, 1, t + 320));
+        assertFalse(tap.onKey(GlobalHotkeyPolicy.KEY_LEFTMETA, 0, t + 360));
+        assertFalse(tap.onKey(0x12, 0, t + 400));
+        // A key released inside the press also means the user was not tapping Win alone.
+        assertFalse(tap.onKey(GlobalHotkeyPolicy.KEY_LEFTMETA, 1, t + 500));
+        assertFalse(tap.onKey(0x26, 0, t + 520));
+        assertFalse(tap.onKey(GlobalHotkeyPolicy.KEY_LEFTMETA, 0, t + 540));
+        // A key pressed before the tap started does not leak into the next press.
+        assertFalse(tap.onKey(0x26, 1, t + 600));
+        assertFalse(tap.onKey(0x26, 0, t + 620));
+        assertFalse(tap.onKey(GlobalHotkeyPolicy.KEY_LEFTMETA, 1, t + 700));
+        assertTrue(tap.onKey(GlobalHotkeyPolicy.KEY_LEFTMETA, 0, t + 780));
+    }
+
+    @Test
+    public void ignoresHoldsRepeatsDuplicatePressesAndUnmatchedReleases() {
+        GlobalHotkeyPolicy.MetaTap tap = new GlobalHotkeyPolicy.MetaTap();
+        long t = 9_000L;
+        // Long press: a hold is not a tap.
+        assertFalse(tap.onKey(GlobalHotkeyPolicy.KEY_LEFTMETA, 1, t));
+        assertFalse(tap.onKey(GlobalHotkeyPolicy.KEY_LEFTMETA, 0,
+                t + GlobalHotkeyPolicy.META_TAP_WINDOW_MS + 1L));
+        // Kernel autorepeat while held (kernels that do not repeat modifiers rely on the window).
+        assertFalse(tap.onKey(GlobalHotkeyPolicy.KEY_LEFTMETA, 1, t + 1_000));
+        assertFalse(tap.onKey(GlobalHotkeyPolicy.KEY_LEFTMETA, 2, t + 1_400));
+        assertFalse(tap.onKey(GlobalHotkeyPolicy.KEY_LEFTMETA, 0, t + 1_450));
+        // A second Meta pressed inside the same press is a chord, not a second tap.
+        assertFalse(tap.onKey(GlobalHotkeyPolicy.KEY_LEFTMETA, 1, t + 2_000));
+        assertFalse(tap.onKey(GlobalHotkeyPolicy.KEY_RIGHTMETA, 1, t + 2_050));
+        assertFalse(tap.onKey(GlobalHotkeyPolicy.KEY_RIGHTMETA, 0, t + 2_060));
+        assertFalse(tap.onKey(GlobalHotkeyPolicy.KEY_LEFTMETA, 0, t + 2_070));
+        // An up with no matching down (reader started mid-gesture) stays silent.
+        assertFalse(tap.onKey(GlobalHotkeyPolicy.KEY_LEFTMETA, 0, t + 3_000));
+        // ... and the machine is not stuck afterwards.
+        assertFalse(tap.onKey(GlobalHotkeyPolicy.KEY_LEFTMETA, 1, t + 4_000));
+        assertTrue(tap.onKey(GlobalHotkeyPolicy.KEY_LEFTMETA, 0, t + 4_080));
+    }
+
+    /** Feeds one event to both machines and reports which named hotkeys fired, in order. */
+    private static String feedBoth(
+            GlobalHotkeyPolicy.Chord chord, GlobalHotkeyPolicy.MetaTap tap, int code, int value, long nowMs) {
+        StringBuilder fired = new StringBuilder();
+        if (chord.onKey(code, value, nowMs)) fired.append("screenshot;");
+        if (tap.onKey(code, value, nowMs)) fired.append("meta_search;");
+        return fired.toString();
+    }
+
+    @Test
+    public void bothNamedHotkeysShareOneStreamWithoutInterfering() {
+        GlobalHotkeyPolicy.Chord chord = new GlobalHotkeyPolicy.Chord();
+        GlobalHotkeyPolicy.MetaTap tap = new GlobalHotkeyPolicy.MetaTap();
+        long t = 60_000L;
+
+        // Ctrl+Alt+Q fires only the screenshot hotkey...
+        assertEquals("", feedBoth(chord, tap, GlobalHotkeyPolicy.KEY_LEFTCTRL, 1, t));
+        assertEquals("", feedBoth(chord, tap, GlobalHotkeyPolicy.KEY_LEFTALT, 1, t + 10));
+        assertEquals("screenshot;", feedBoth(chord, tap, GlobalHotkeyPolicy.KEY_Q, 1, t + 20));
+        assertEquals("", feedBoth(chord, tap, GlobalHotkeyPolicy.KEY_Q, 0, t + 30));
+        assertEquals("", feedBoth(chord, tap, GlobalHotkeyPolicy.KEY_LEFTALT, 0, t + 40));
+        assertEquals("", feedBoth(chord, tap, GlobalHotkeyPolicy.KEY_LEFTCTRL, 0, t + 50));
+
+        // ... a bare Meta tap fires only the search hotkey ...
+        assertEquals("", feedBoth(chord, tap, GlobalHotkeyPolicy.KEY_LEFTMETA, 1, t + 400));
+        assertEquals("meta_search;", feedBoth(chord, tap, GlobalHotkeyPolicy.KEY_LEFTMETA, 0, t + 480));
+
+        // ... and Win+Q is neither.
+        assertEquals("", feedBoth(chord, tap, GlobalHotkeyPolicy.KEY_LEFTMETA, 1, t + 900));
+        assertEquals("", feedBoth(chord, tap, GlobalHotkeyPolicy.KEY_Q, 1, t + 930));
+        assertEquals("", feedBoth(chord, tap, GlobalHotkeyPolicy.KEY_Q, 0, t + 960));
+        assertEquals("", feedBoth(chord, tap, GlobalHotkeyPolicy.KEY_LEFTMETA, 0, t + 990));
+
+        // Both are still armed afterwards.
+        assertEquals("", feedBoth(chord, tap, GlobalHotkeyPolicy.KEY_LEFTCTRL, 1, t + 1_400));
+        assertEquals("", feedBoth(chord, tap, GlobalHotkeyPolicy.KEY_LEFTALT, 1, t + 1_410));
+        assertEquals("screenshot;", feedBoth(chord, tap, GlobalHotkeyPolicy.KEY_Q, 1, t + 1_420));
+        assertEquals("", feedBoth(chord, tap, GlobalHotkeyPolicy.KEY_Q, 0, t + 1_430));
+        assertEquals("", feedBoth(chord, tap, GlobalHotkeyPolicy.KEY_LEFTALT, 0, t + 1_440));
+        assertEquals("", feedBoth(chord, tap, GlobalHotkeyPolicy.KEY_LEFTCTRL, 0, t + 1_450));
+        assertEquals("", feedBoth(chord, tap, GlobalHotkeyPolicy.KEY_RIGHTMETA, 1, t + 1_800));
+        assertEquals("meta_search;", feedBoth(chord, tap, GlobalHotkeyPolicy.KEY_RIGHTMETA, 0, t + 1_860));
+    }
 }

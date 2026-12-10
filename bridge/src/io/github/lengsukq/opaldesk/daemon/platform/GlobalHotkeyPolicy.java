@@ -8,8 +8,9 @@ import java.util.Locale;
 
 /**
  * Pure JVM-testable rules behind {@link GlobalHotkeyWatcher}: evdev node discovery parsing,
- * keyboard-capability filtering, {@code input_event} decoding and the single-device chord state
- * machine for the focus-independent {@code Ctrl+Alt+Q} region-screenshot hotkey (issue #14).
+ * keyboard-capability filtering, {@code input_event} decoding and the two single-device state
+ * machines for the focus-independent named hotkeys ({@code screenshot} = {@code Ctrl+Alt+Q},
+ * {@code meta_search} = a bare {@code Win}/{@code Meta} tap, issue #14).
  *
  * <p>Nothing here touches {@code /dev}, {@code /proc} or a thread: the watcher owns all I/O so
  * these rules can be unit tested on the JVM exactly like {@code HostScreenWakeMonitor}'s dump
@@ -25,6 +26,21 @@ public final class GlobalHotkeyPolicy {
     public static final int KEY_RIGHTCTRL = 97;
     public static final int KEY_LEFTALT = 56;
     public static final int KEY_RIGHTALT = 100;
+    public static final int KEY_LEFTMETA = 125;
+    public static final int KEY_RIGHTMETA = 126;
+
+    /**
+     * Name of the focus-independent named hotkeys delivered to the helper. {@code screenshot}
+     * mirrors {@code BridgeProtocol.HOTKEY_SCREENSHOT}; {@code meta_search} must stay in sync with
+     * the helper's {@code BridgeClientGlobalHotkey.HOTKEY_NAME_META_SEARCH}.
+     */
+    public static final String HOTKEY_META_SEARCH = "meta_search";
+
+    /**
+     * A bare {@code Meta} press only toggles the software search when it is a tap: holding the key
+     * (system-wide Super behaviour, IME switching) must stay silent.
+     */
+    public static final long META_TAP_WINDOW_MS = 500L;
 
     /** Linux {@code struct input_event} size: {@code timeval}(16/8) + type(2) + code(2) + value(4). */
     public static final int RECORD_BYTES_64 = 24;
@@ -53,18 +69,34 @@ public final class GlobalHotkeyPolicy {
         public final boolean hasQ;
         public final boolean hasCtrl;
         public final boolean hasAlt;
+        public final boolean hasMeta;
 
-        public DeviceNode(String path, String name, boolean hasQ, boolean hasCtrl, boolean hasAlt) {
+        public DeviceNode(
+                String path, String name, boolean hasQ, boolean hasCtrl, boolean hasAlt, boolean hasMeta) {
             this.path = (path != null) ? path.trim() : "";
             this.name = (name != null) ? name.trim() : "";
             this.hasQ = hasQ;
             this.hasCtrl = hasCtrl;
             this.hasAlt = hasAlt;
+            this.hasMeta = hasMeta;
         }
 
-        /** True when this node can produce the whole chord and is not one of our own UHID devices. */
+        /** True when this node can produce the whole {@code Ctrl+Alt+Q} chord. */
+        public boolean supportsScreenshotChord() {
+            return hasQ && hasCtrl && hasAlt;
+        }
+
+        /** True when this node can produce a bare {@code Win} tap. */
+        public boolean supportsMetaTap() {
+            return hasMeta;
+        }
+
+        /**
+         * True when this node can produce at least one named hotkey and is not one of our own UHID
+         * devices: a node that only lacks {@code META} still serves the screenshot chord.
+         */
         public boolean isEligible() {
-            return hasQ && hasCtrl && hasAlt && !isOwnDeviceName(name);
+            return (supportsScreenshotChord() || supportsMetaTap()) && !isOwnDeviceName(name);
         }
 
         public boolean isOwnDevice() {
@@ -151,7 +183,8 @@ public final class GlobalHotkeyPolicy {
                 name,
                 hasKeyBitmapBit(keyBits, KEY_Q),
                 hasKeyBitmapBit(keyBits, KEY_LEFTCTRL) || hasKeyBitmapBit(keyBits, KEY_RIGHTCTRL),
-                hasKeyBitmapBit(keyBits, KEY_LEFTALT) || hasKeyBitmapBit(keyBits, KEY_RIGHTALT)));
+                hasKeyBitmapBit(keyBits, KEY_LEFTALT) || hasKeyBitmapBit(keyBits, KEY_RIGHTALT),
+                hasKeyBitmapBit(keyBits, KEY_LEFTMETA) || hasKeyBitmapBit(keyBits, KEY_RIGHTMETA)));
     }
 
     /**
@@ -184,17 +217,19 @@ public final class GlobalHotkeyPolicy {
         boolean hasQ = false;
         boolean hasCtrl = false;
         boolean hasAlt = false;
+        boolean hasMeta = false;
         boolean inKeySection = false;
         for (String raw : text.split("\n")) {
             String line = raw.trim();
             if (line.startsWith("add device")) {
-                addGeteventBlock(out, device, name, hasQ, hasCtrl, hasAlt);
+                addGeteventBlock(out, device, name, hasQ, hasCtrl, hasAlt, hasMeta);
                 int slash = line.indexOf("/dev/input/");
                 device = (slash >= 0) ? line.substring(slash).trim() : null;
                 name = "";
                 hasQ = false;
                 hasCtrl = false;
                 hasAlt = false;
+                hasMeta = false;
                 inKeySection = false;
                 continue;
             }
@@ -207,23 +242,31 @@ public final class GlobalHotkeyPolicy {
                 hasQ |= hasToken(line, "KEY_Q", "0010");
                 hasCtrl |= hasToken(line, "KEY_LEFTCTRL", "001d") || hasToken(line, "KEY_RIGHTCTRL", "0061");
                 hasAlt |= hasToken(line, "KEY_LEFTALT", "0038") || hasToken(line, "KEY_RIGHTALT", "0064");
+                hasMeta |= hasToken(line, "KEY_LEFTMETA", "007d") || hasToken(line, "KEY_RIGHTMETA", "007e");
             } else if (inKeySection && !line.isEmpty() && !line.contains(":")) {
                 // Long capability tables wrap onto continuation lines that only carry key names.
                 hasQ |= hasToken(line, "KEY_Q", "0010");
                 hasCtrl |= hasToken(line, "KEY_LEFTCTRL", "001d") || hasToken(line, "KEY_RIGHTCTRL", "0061");
                 hasAlt |= hasToken(line, "KEY_LEFTALT", "0038") || hasToken(line, "KEY_RIGHTALT", "0064");
+                hasMeta |= hasToken(line, "KEY_LEFTMETA", "007d") || hasToken(line, "KEY_RIGHTMETA", "007e");
             } else if (!line.isEmpty()) {
                 inKeySection = false;
             }
         }
-        addGeteventBlock(out, device, name, hasQ, hasCtrl, hasAlt);
+        addGeteventBlock(out, device, name, hasQ, hasCtrl, hasAlt, hasMeta);
         return out;
     }
 
     private static void addGeteventBlock(
-            List<DeviceNode> out, String device, String name, boolean hasQ, boolean hasCtrl, boolean hasAlt) {
+            List<DeviceNode> out,
+            String device,
+            String name,
+            boolean hasQ,
+            boolean hasCtrl,
+            boolean hasAlt,
+            boolean hasMeta) {
         if (device == null || !device.startsWith("/dev/input/event")) return;
-        out.add(new DeviceNode(device, name, hasQ, hasCtrl, hasAlt));
+        out.add(new DeviceNode(device, name, hasQ, hasCtrl, hasAlt, hasMeta));
     }
 
     private static boolean hasToken(String line, String... candidates) {
@@ -310,6 +353,58 @@ public final class GlobalHotkeyPolicy {
 
         private boolean alt() {
             return altLeft || altRight;
+        }
+    }
+
+    /**
+     * Per-device bare-{@code Win} ({@code Meta}) tap machine for the {@code meta_search} hotkey.
+     *
+     * <p>The tap is the whole gesture: {@code down} then {@code up} on the same key with no other key
+     * in between. Negative samples that must stay silent: {@code Win+L} / {@code Win+E} (any other
+     * key touched while {@code Meta} is held, whether it was pressed before or released after our
+     * own edges), a hold longer than {@link #META_TAP_WINDOW_MS}, the kernel autorepeat
+     * ({@code value=2}), a duplicated {@code down}, and an {@code up} with no matching {@code down}.
+     * Like {@link Chord} it owns no threads and no clock: {@code nowMs} is supplied by the reader.
+     */
+    public static final class MetaTap {
+        private boolean armed;
+        private long armedAtMs;
+        private boolean otherKeySeen;
+        private boolean repeatSeen;
+
+        /** Feeds one {@code EV_KEY} event; returns true only when a bare tap completes. */
+        public boolean onKey(int code, int value, long nowMs) {
+            boolean isMeta = code == KEY_LEFTMETA || code == KEY_RIGHTMETA;
+            if (value == 2) { // kernel autorepeat: a held key is never a tap
+                if (armed && isMeta) repeatSeen = true;
+                return false;
+            }
+            if (value != 0 && value != 1) return false;
+            boolean down = value == 1;
+            // Any other key touched inside the press is a chord — pressed or released, it means the
+            // user was not tapping Win alone.
+            if (!isMeta) {
+                if (armed) otherKeySeen = true;
+                return false;
+            }
+            if (!down) {
+                if (!armed) return false;
+                armed = false;
+                boolean tap = !otherKeySeen && !repeatSeen && (nowMs - armedAtMs) <= META_TAP_WINDOW_MS;
+                otherKeySeen = false;
+                repeatSeen = false;
+                return tap;
+            }
+            if (armed) {
+                // A second Meta key (or a duplicated down) means a chord was in progress.
+                otherKeySeen = true;
+                return false;
+            }
+            armed = true;
+            armedAtMs = nowMs;
+            otherKeySeen = false;
+            repeatSeen = false;
+            return false;
         }
     }
 }
