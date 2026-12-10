@@ -36,6 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
@@ -178,6 +179,9 @@ fun CompositorWindowFrameNode(
 
     val activeFrame = if (isInteracting || pendingCommitFrame != null) liveFrame else window.frame
     val isFullscreen = window.isFullscreen
+    // A minimized window stays in the composition so its TextureView, SurfaceTexture and the last live
+    // frame survive the round trip (see WindowSurfaceHost). It is drawn invisible and made inert here.
+    val minimized = window.isMinimized
     val winShape = RoundedCornerShape(
         when {
             isFullscreen -> 0.dp
@@ -206,13 +210,34 @@ fun CompositorWindowFrameNode(
         modifier = modifier
             .offset { IntOffset(activeFrame.left, activeFrame.top) }
             .size(width = frameWidthDp, height = frameHeightDp)
-            .windowGeometryMotion(activeFrame, isFullscreen, isInteracting || suppressWindowMotion,
-                animateEntrance && !suppressWindowMotion, window.appKey, restoringWindow, window.windowId, closeToken)
+            // A minimized window keeps its node — and therefore its TextureView, SurfaceTexture and last
+            // live frame — alive without the motion layer: dropping the layer is what re-arms the
+            // dock-anchored restore animation when the window comes back, and the retained frame is what
+            // that animation now scales in (instead of a snapshot card over a blank surface).
+            .then(
+                if (minimized) {
+                    Modifier.alpha(0f)
+                } else {
+                    Modifier.windowGeometryMotion(
+                        activeFrame,
+                        isFullscreen,
+                        isInteracting || suppressWindowMotion,
+                        animateEntrance && !suppressWindowMotion,
+                        window.appKey,
+                        restoringWindow,
+                        window.windowId,
+                        closeToken,
+                    )
+                },
+            )
             .onGloballyPositioned { frameCoords = it; visualGeometry?.update(window.windowId, it) }
             // Focus immediately on initial press (zero double-tap delay, zero 120Hz hover churn) and absorb
             // any leftover unconsumed pointer event on the bottom-up Main pass (NEVER Final, which is
             // top-down and would cancel AndroidView TextureView ACTION_MOVE drags/scrolls!).
-            .pointerInput(window.windowId, "focus_and_shield") {
+            .pointerInput(window.windowId, "focus_and_shield", minimized) {
+                // Invisible window, invisible input: a minimized window must not swallow desktop taps
+                // or steal focus while it waits to be woken.
+                if (minimized) return@pointerInput
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                     if (currentCloseToken != null) {
@@ -276,7 +301,7 @@ fun CompositorWindowFrameNode(
         Column(
             modifier = columnModifier,
         ) {
-            if (!isFullscreen) {
+            if (!isFullscreen && !minimized) {
             // macOS 36dp Title Bar Chrome — unified root-space drag + tap/double-tap gesture
             var titleCoords by remember(window.windowId) { mutableStateOf<LayoutCoordinates?>(null) }
             val probeRefreshRate by rememberUpdatedState(androidx.compose.ui.platform.LocalView.current.display?.refreshRate ?: 60f)
@@ -612,7 +637,7 @@ fun CompositorWindowFrameNode(
         }
 
         // 8-Way Live GPU Resize Handles (pure GPU frame preview during drag; single atomic VirtualDisplay resize on commit)
-        if (!window.isMaximized && !isFullscreen) {
+        if (!window.isMaximized && !isFullscreen && !minimized) {
             val onStart = {
                 isInteracting = true
                 pendingCommitFrame = null

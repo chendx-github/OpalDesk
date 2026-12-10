@@ -198,11 +198,25 @@ internal class RotationTransform(
                 displayRotation != 0
 
         /** `null` unless the window is in the follow-the-app mode and the platform did rotate it. */
-        fun forWindow(window: CompositorWindow, cropTopContentPx: Int): RotationTransform? {
-            if (!activeFor(window.orientationMode, window.displayRotation)) return null
+        fun forWindow(window: CompositorWindow, cropTopContentPx: Int): RotationTransform? =
+            forWindow(window, cropTopContentPx, window.displayRotation)
+
+        /**
+         * [forWindow] with the rotation the presenter decided to honour this frame.
+         *
+         * The scene's own {@code displayRotation} is not always the value to draw with: see
+         * [RotationContinuity]. Passing it in explicitly keeps one matrix, one pointer map and one log
+         * line per window, because all three read the same [RotationTransform] instance.
+         */
+        fun forWindow(
+            window: CompositorWindow,
+            cropTopContentPx: Int,
+            displayRotation: Int,
+        ): RotationTransform? {
+            if (!activeFor(window.orientationMode, displayRotation)) return null
             if (window.contentWidth <= 2 || window.contentHeight <= 2) return null
             return RotationTransform(
-                displayRotation = window.displayRotation,
+                displayRotation = displayRotation,
                 contentWidth = window.contentWidth,
                 contentHeight = window.contentHeight,
                 cropTopContentPx = cropTopContentPx,
@@ -210,4 +224,60 @@ internal class RotationTransform(
             )
         }
     }
+}
+
+/**
+ * Which `displayRotation` a window may be drawn with this frame.
+ *
+ * <p>The daemon's scene push always carries a {@code Surface.ROTATION_*} integer, but three states a
+ * window passes through are not described by it: a minimized or hibernated window has no
+ * {@code VirtualDisplay} left to rotate, and a display that was just re-bound (woken, re-surfaced) or
+ * re-sized reports rotation 0 until the hosted app re-applies its own orientation request. Drawing
+ * from that reading shows the half-updated state "landscape window box + rotation 0 buffer", which is
+ * the momentary portrait picture the user reports when minimizing and reopening a window.
+ *
+ * <p>So an untrusted reading reuses the last rotation observed while the window had a live, drawn
+ * display. {@code 0} is only used when nothing was ever observed, which is the only case where 0 is
+ * the truth (a window that never rotated). This mirrors the daemon side, which never resets a known
+ * rotation on purpose: a value that merely has not been re-read yet is *unknown*, not portrait.
+ */
+internal class RotationContinuity {
+    /** Last rotation read from a live display, or `null` when this window never had one. */
+    private var lastKnown: Int? = null
+
+    private var lastReported: Int = -1
+    private var lastTrusted: Boolean? = null
+
+    /** Readings that were held back instead of drawn; only a wake interval asks for it. */
+    private var heldReadings: Int = 0
+
+    /**
+     * @param reported the scene's `displayRotation`
+     * @param trusted whether that value describes a live VirtualDisplay the window is drawing to
+     * @return the rotation the presenter must use; [reported] once it is trustworthy
+     */
+    fun observe(reported: Int, trusted: Boolean): Int {
+        // `observe` runs during composition, which can run more than once per frame. A repeated reading
+        // is the same observation, so it must not inflate `heldReadings`.
+        val repeat = reported == lastReported && trusted == lastTrusted
+        lastReported = reported
+        lastTrusted = trusted
+        if (!trusted) {
+            if (!repeat && lastKnown != null && lastKnown != reported) heldReadings++
+            return lastKnown ?: reported
+        }
+        lastKnown = reported
+        return reported
+    }
+
+    /** Starts counting for the next `OPALDESK_VIS restore` anchor. */
+    fun beginWake() {
+        heldReadings = 0
+    }
+
+    /** Wrong-direction readings the presenter refused since [beginWake]. */
+    fun heldReadings(): Int = heldReadings
+
+    /** The rotation currently presented, or `null` while none was ever observed. */
+    fun held(): Int? = lastKnown
 }
