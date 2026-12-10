@@ -16,6 +16,7 @@ import io.github.lengsukq.opaldesk.protocol.AppProfileKey
 import io.github.lengsukq.opaldesk.protocol.BridgeProtocol
 import io.github.lengsukq.opaldesk.protocol.CompositorGeometry
 import io.github.lengsukq.opaldesk.protocol.CompositorScene
+import io.github.lengsukq.opaldesk.protocol.CompositorWindow
 import io.github.lengsukq.opaldesk.protocol.DaemonStatus
 import io.github.lengsukq.opaldesk.protocol.RemoteStreamStatus
 import io.github.lengsukq.opaldesk.protocol.WindowTilingLayout
@@ -99,6 +100,15 @@ internal fun openNotificationAppAction(
     scope.launch(Dispatchers.IO) {
         BridgeClient.openWindow(pkg, cls, BridgeProtocol.Profile.AUTO)
     }
+}
+
+/**
+ * Alt+Tab commit: brings exactly one window to the front and gives it focus. Stage mode reuses the
+ * existing group switch, and no other window is minimized, snapped or resized here.
+ */
+internal fun commitAltTabWindow(ui: WorkspaceUiState, window: CompositorWindow) {
+    AltTabSwitcherController.cancel()
+    WorkspaceWindowActions.focus(ui, window)
 }
 
 internal fun minimizeAllVisibleWindows(scene: CompositorScene) {

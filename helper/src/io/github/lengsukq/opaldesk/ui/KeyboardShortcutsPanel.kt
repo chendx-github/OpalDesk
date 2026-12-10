@@ -48,7 +48,11 @@ enum class WorkstationShortcutId(val prefKey: String) {
     /** Bare Win (Meta) tap: open/close the software search, Windows-style. */
     WIN_KEY_SEARCH("win_key_search"),
     OPEN_SPOTLIGHT("open_spotlight"),
-    SWITCH_WINDOW("alt_tab"),
+    /**
+     * Hold Alt, tap Tab: the Windows-style window switcher row. The pref key stays `alt_tab` so
+     * existing users' per-shortcut disable state survives the rename from `SWITCH_WINDOW`.
+     */
+    WINDOW_SWITCHER("alt_tab"),
     CLOSE_WINDOW("ctrl_w"),
     TOGGLE_FULLSCREEN("alt_enter"),
     EXIT_FULLSCREEN_ESC("esc_exit_fullscreen"),
@@ -108,9 +112,11 @@ object WorkstationShortcutCatalog {
         ),
         ShortcutCheatItem(
             keys = listOf("Alt", "Tab"),
-            title = "切换聚焦窗口",
-            subtitle = "在已打开窗口间循环切换",
-            toggleId = WorkstationShortcutId.SWITCH_WINDOW,
+            title = "窗口切换器",
+            subtitle = "按住 Alt 连按 Tab 在最近使用的窗口间循环 · 松开 Alt 切换 · Esc 取消",
+            toggleId = WorkstationShortcutId.WINDOW_SWITCHER,
+            titleRes = R.string.shortcut_window_switcher_title,
+            subtitleRes = R.string.shortcut_window_switcher_subtitle,
         ),
         ShortcutCheatItem(
             keys = listOf("Ctrl", "W"),
@@ -232,6 +238,10 @@ object WorkstationShortcutCatalog {
             null
         }
 
+    /** Master switch plus the per-shortcut toggle for the Alt+Tab window switcher. */
+    fun isWindowSwitcherEnabled(globalEnabled: Boolean, disabledIds: Set<String>): Boolean =
+        globalEnabled && WorkstationShortcutId.WINDOW_SWITCHER.prefKey !in disabledIds
+
     /**
      * Pure JVM-testable resolver mapping a physical/remote `ACTION_DOWN` key event onto a
      * [GlobalShortcutAction], respecting both the master switch and per-shortcut disables.
@@ -270,7 +280,9 @@ object WorkstationShortcutCatalog {
             }
         }
         if (altPressed && keyCode == KeyEvent.KEYCODE_TAB) {
-            return if (WorkstationShortcutId.SWITCH_WINDOW.prefKey !in disabledIds) {
+            // The dispatcher opens the window switcher first; this stays as the < 2-window no-op
+            // fallback and makes the chord resolve identically in the regression tests.
+            return if (isWindowSwitcherEnabled(globalEnabled, disabledIds)) {
                 GlobalShortcutAction.SwitchNextWindow
             } else {
                 null

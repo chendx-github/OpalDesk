@@ -408,6 +408,12 @@ data class CompositorWindow(
     val restorePresentation: String = "",
     /** Where the applied VD spec came from: `custom` | `default` | `lock` | `profile`. */
     val vdSrc: String = "",
+    /**
+     * Daemon wall-clock (`System.currentTimeMillis()`) of the last time this window took focus.
+     * Serialized read-only so the Alt+Tab row can order by real usage instead of z-order.
+     * `0` = an older daemon did not send it; [WindowSwitchOrder] then reproduces the legacy cycle.
+     */
+    val lastActiveAtMs: Long = 0L,
 ) {
     val isLive: Boolean get() = state == BridgeProtocol.WinState.LIVE && displayId > 0
     val isHibernated: Boolean get() = state == BridgeProtocol.WinState.HIBERNATED
@@ -509,6 +515,7 @@ object CompositorSceneParser {
                             restoreBottom = o.optInt("restoreB", 0),
                             restorePresentation = o.optString("restoreP", "").orEmpty(),
                             vdSrc = o.optString("vdSrc", "").orEmpty(),
+                            lastActiveAtMs = o.optLong("lastActiveAt", 0L),
                             orientationMode = BridgeProtocol.Orientation.normalize(o.optInt("orientationMode", 0)),
                             displayRotation = o.optInt("displayRotation", 0),
                             zOrder = o.optInt("zOrder", 0),
