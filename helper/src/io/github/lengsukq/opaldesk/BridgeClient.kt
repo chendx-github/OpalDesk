@@ -246,6 +246,9 @@ object BridgeClient {
                 syncDexImeConfigSync(next, ctx)
                 syncEvdevHotkeyWatchSync(next, ctx)
                 syncMouseSemanticsSync(next, ctx)
+                // A daemon restart starts with the default "no power save" but also with no idea whether a
+                // desktop UI is currently drawing, so the aggregate visibility is re-pushed every connect.
+                pushHostForegroundSyncImpl(ctx, "connect")
             }
             if (activeDexSessionTags.isNotEmpty()) {
                 transact(next, BridgeProtocol.Tx.SET_DEX_IME_SESSION_ACTIVE, oneway = false, writeArgs = { d ->
@@ -801,6 +804,20 @@ object BridgeClient {
         val svc = getService() ?: return
         runCatching { transact(svc, BridgeProtocol.Tx.HOLD_RESOURCE_RECLAIM, oneway = false,
             writeArgs = { it.writeInt(durationMs.coerceIn(0, 60_000)) }) { it.readInt() } }
+    }
+
+    /**
+     * Reports one desktop host's visibility. Hiding the desktop must never pause a hosted App, so this only
+     * tells the daemon to stop judging displays nobody is drawing; see [HostBackgroundSync] and
+     * [io.github.lengsukq.opaldesk.compositor.HostBackgroundPolicy].
+     */
+    fun setHostForegroundAsync(ctx: Context?, host: String, visible: Boolean) =
+        setHostForegroundAsyncImpl(ctx, host, visible)
+
+    /** Re-pushes the aggregate host visibility plus the power-save switch (setting change). */
+    fun pushHostForegroundAsync(ctx: Context?, reason: String) {
+        val appCtx = ctx?.applicationContext
+        ioExec.execute { pushHostForegroundSyncImpl(appCtx, reason) }
     }
 
     fun closeAllWindowsAsync(removeTasks: Boolean) = closeAllWindowsAsyncImpl(removeTasks)

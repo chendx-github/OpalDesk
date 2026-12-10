@@ -994,6 +994,27 @@ public final class AndroidDisplayDriver
         }
     }
 
+    /**
+     * Reads the live power state of one managed VirtualDisplay for the {@code OPALDESK_BG} dump. Read only:
+     * the compositor never writes a display's power ({@code AndroidDisplayPowerHelper} addresses the built-in
+     * panel exclusively), so a hosted App that stopped because the panel slept can be told apart from one the
+     * pool hibernated.
+     */
+    @Override
+    public String describeDisplayPower(int displayId) {
+        VirtualDisplay vd = virtualDisplaysById.get(displayId);
+        Display disp = (vd != null) ? vd.getDisplay() : null;
+        if (disp == null) return "gone";
+        try {
+            int state = disp.getState();
+            if (state == Display.STATE_ON) return "on";
+            if (state == Display.STATE_OFF) return "off";
+            return "state" + state;
+        } catch (RuntimeException unavailable) {
+            return "unknown";
+        }
+    }
+
     @Override
     public int[] getHostDisplaySize() {
         int[] metrics = services.getPrimaryDisplayMetrics();

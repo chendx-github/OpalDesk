@@ -760,6 +760,9 @@ class ExternalDesktopActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        // Same host-visibility contract as the phone desktop: this Activity draws guest windows (directly or
+        // through its external Presentation), so it is visible for as long as it is resumed.
+        BridgeClient.setHostForegroundAsync(this, "external_desktop", true)
         if (runningInPresentationMode) {
             val showTrackpad = presentationTrackpadState.syncForEntryOrResume(
                 AppPrefs.isAutoShowPhoneTrackpadEnabled(this),
@@ -807,6 +810,7 @@ class ExternalDesktopActivity : ComponentActivity() {
             WorkstationKeyDispatcher.clearKeyOwners()
             BridgeClient.releaseLocalInputAsync()
         }
+        BridgeClient.setHostForegroundAsync(this, "external_desktop", false)
         super.onStop()
     }
 

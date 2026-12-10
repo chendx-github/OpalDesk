@@ -116,6 +116,12 @@ public final class CompositorEngine {
         /** Live {@code Display.getRotation()} of {@code displayId}, or {@code -1} when unknown. */
         default int pollDisplayRotation(int displayId) { return -1; }
         /**
+         * Live power of {@code displayId} as a one-word name ({@code on} / {@code off} / {@code doze} /
+         * {@code unknown} / {@code gone}). Read only: the compositor never writes a display's power, and
+         * the {@code OPALDESK_BG} dump prints this so one log line proves a hosted App was not put to sleep.
+         */
+        default String describeDisplayPower(int displayId) { return "unknown"; }
+        /**
          * Installs the {@code platform_compat} orientation set matching {@code orientationMode} for
          * {@code pkg}; no-op by default.
          */
@@ -168,6 +174,16 @@ public final class CompositorEngine {
     /** Wall clock of the disconnect that started the current absence, {@code 0} when connected. */
     private long helperAbsentSinceMs;
     private volatile long helperAbsentReleaseMs = HELPER_ABSENT_RELEASE_MS_DEFAULT;
+    /**
+     * Whether a desktop UI is currently mounting client {@code Surface}s. This is the <em>host's</em>
+     * visibility, never a hosted App's state: it only decides what {@link CompositorTaskReconciler} is
+     * allowed to conclude from a display that renders to nobody. Guarded by {@link #lock}.
+     */
+    private boolean hostForeground = true;
+    /** Opt-in power saving; {@code false} (default) keeps every hosted App running while the host hides. */
+    private boolean hostSuspendWhenHidden;
+    /** Wall clock of the edge that hid the desktop UI, {@code 0} while it is visible. */
+    private long hostHiddenSinceMs;
 
     public CompositorEngine(
             DaemonConfig config,
@@ -786,6 +802,10 @@ public final class CompositorEngine {
             // one-shot so a later attach (a real relaunch, a geometry change) follows the normal path.
             ws.awaitingHelperReattach = false;
             waitForWidgetAction = ws.widgetActionOnly || ws.widgetActionUntilMs > nowMs;
+            // A Surface is mounted again, so the desktop UI is drawing windows: this is the visibility edge
+            // that releases the hidden-host reclaim hold. It runs after the capture above on purpose - this
+            // window still owes the re-mount fast path, and the policy must not disarm it first.
+            if (!hostForeground) applyHostVisibilityLocked(true, "surface_mounted", nowMs);
             markDirtyAndNotifyLocked();
         }
 
@@ -909,6 +929,11 @@ public final class CompositorEngine {
             }
             if (surf != null) runtimeBridge.releaseSurfaceHandle(surf);
             becameZeroAttachedSurfaces = hadSurfaces && attachedSurfaces.isEmpty();
+            // Nobody is drawing any window any more: the desktop hid itself (or closed its last preview),
+            // which is a host-visibility edge, not a reason to start tearing windows down.
+            if (becameZeroAttachedSurfaces && helperConnected) {
+                applyHostVisibilityLocked(false, "last_surface_detached", System.currentTimeMillis());
+            }
             markDirtyAndNotifyLocked();
         }
         if (releasedDisplayId > 0) {
@@ -921,10 +946,10 @@ public final class CompositorEngine {
     }
 
     /**
-     * Releases every client {@code Surface} without freezing the windows: the UI is going away while its
-     * process stays alive (leaving {@code DesktopActivity}), so the reconciler keeps deciding what an
-     * abandoned window is worth. A dead UI process must use {@link #markHelperDisconnected(String, long)},
-     * which additionally parks every display until the client returns.
+     * Releases every client {@code Surface} without ending the session. Losing the last Surface is a host
+     * visibility edge, so the windows are parked exactly as they are for a dead UI process: the reconciler
+     * stops judging displays that render to nobody and the pool stops hibernating them. A dead process
+     * still uses {@link #markHelperDisconnected(String, long)}, which additionally arms the absence clock.
      */
     public void detachAllClientSurfaces() {
         List<Object> surfacesToRelease = new ArrayList<>();
@@ -936,6 +961,7 @@ public final class CompositorEngine {
             }
             surfacesToRelease.addAll(attachedSurfaces.values());
             attachedSurfaces.clear();
+            if (helperConnected) applyHostVisibilityLocked(false, "all_surfaces_released", System.currentTimeMillis());
         }
         for (Object s : surfacesToRelease) runtimeBridge.releaseSurfaceHandle(s);
         if (hadAny) runtimeBridge.onAllClientSurfacesDetached();
@@ -1004,6 +1030,7 @@ public final class CompositorEngine {
                 detached.add(ws);
             }
             if (!detached.isEmpty()) markDirtyAndNotifyLocked();
+            applyHostVisibilityLocked(false, "helper_" + reason, nowMs);
         }
         for (Object s : surfacesToRelease) runtimeBridge.releaseSurfaceHandle(s);
         for (WindowSession ws : detached) {
@@ -1061,6 +1088,139 @@ public final class CompositorEngine {
             System.out.println(expiredLog.get(i));
             runtimeBridge.onDisplayReleased(expiredDisplays.get(i));
         }
+    }
+
+    /**
+     * Reports a desktop UI visibility edge, the one input the macdesk semantic hinges on: hiding the
+     * desktop must never pause, minimize or quit a hosted App. While the UI is not drawing, every display
+     * it left behind is parked so {@link CompositorTaskReconciler} stops reading "this display renders to
+     * nobody" as "the user abandoned this window", and soft reclaim is held. Nothing else happens: no
+     * window state, lease, task, geometry, {@code am start} or display power changes, so coming back is the
+     * plain Surface re-mount in {@link #attachWindowSurface} ({@code OPALDESK_REATTACH reused=1}).
+     *
+     * @param suspendWhenHidden the explicit power-save opt-in, off by default. On, the compositor keeps the
+     *     pre-fix behavior: the reconciler may minimize what it cannot see, a minimized display is released
+     *     after {@link CompositorTaskReconciler#MINIMIZED_VD_IDLE_RELEASE_MS}, and memory pressure may
+     *     hibernate it.
+     * @param reason who reported the edge, for the {@code OPALDESK_BG} anchor
+     */
+    public void setHostForeground(boolean foreground, boolean suspendWhenHidden, String reason, long nowMs) {
+        synchronized (lock) {
+            applyHostSuspendPolicyLocked(suspendWhenHidden);
+            applyHostVisibilityLocked(foreground, reason, nowMs);
+        }
+    }
+
+    /** Whether a desktop UI is drawing windows right now (see {@link #setHostForeground}). */
+    public boolean isHostForeground() {
+        synchronized (lock) {
+            return hostForeground;
+        }
+    }
+
+    /** The current "suspend windows while the desktop is hidden" opt-in. */
+    public boolean isHostSuspendWhenHidden() {
+        synchronized (lock) {
+            return hostSuspendWhenHidden;
+        }
+    }
+
+    /**
+     * One line per window: its state, its display and that display's power, so a single grep answers
+     * "is the window still LIVE and is its screen still awake after minimizing?".
+     */
+    public String describeGuestStates() {
+        synchronized (lock) {
+            StringBuilder sb = new StringBuilder();
+            for (WindowSession ws : sessionsById.values()) {
+                if (sb.length() > 0) sb.append('\n');
+                sb.append(HostBackgroundPolicy.windowLine(
+                        ws,
+                        attachedSurfaces.containsKey(ws.windowId),
+                        ws.displayId > 0 ? runtimeBridge.describeDisplayPower(ws.displayId) : "none"));
+            }
+            return sb.toString();
+        }
+    }
+
+    /**
+     * Routes the power-save opt-in to the two places that would otherwise tear a hosted App down: the
+     * minimized-display idle grace and the hidden-host hold on soft reclaim.
+     */
+    private void applyHostSuspendPolicyLocked(boolean suspendWhenHidden) {
+        if (hostSuspendWhenHidden == suspendWhenHidden) return;
+        hostSuspendWhenHidden = suspendWhenHidden;
+        taskReconciler.setMinimizedIdleReleaseMs(HostBackgroundPolicy.minimizedIdleReleaseMs(suspendWhenHidden));
+        vdPool.setHostHiddenHold(HostBackgroundPolicy.holdsReclaimWhileHidden(hostForeground, suspendWhenHidden));
+        System.out.println("OPALDESK_BG policy suspend=" + (suspendWhenHidden ? 1 : 0)
+                + " minimizedIdleGraceMs=" + taskReconciler.getMinimizedIdleReleaseMs()
+                + " reclaimHold=" + (vdPool.isHostHiddenHold() ? 1 : 0)
+                + " action=" + (suspendWhenHidden ? "power-save" : "none"));
+    }
+
+    /**
+     * Applies a visibility edge. Parking is per window and per display, exactly like a dead UI client
+     * (see {@link #markHelperDisconnected}): a window whose client {@code Surface} is still mounted is
+     * being drawn by somebody and keeps being reconciled normally, and a window the UI is deliberately not
+     * drawing is cleared again by its own re-{@code attachWindowSurface}.
+     */
+    private void applyHostVisibilityLocked(boolean foreground, String reason, long nowMs) {
+        boolean changed = hostForeground != foreground;
+        hostForeground = foreground;
+        long hiddenMs = 0L;
+        if (foreground) {
+            hiddenMs = (hostHiddenSinceMs > 0L) ? Math.max(0L, nowMs - hostHiddenSinceMs) : 0L;
+            hostHiddenSinceMs = 0L;
+        } else if (hostHiddenSinceMs <= 0L) {
+            hostHiddenSinceMs = nowMs;
+        }
+        vdPool.setHostHiddenHold(HostBackgroundPolicy.holdsReclaimWhileHidden(foreground, hostSuspendWhenHidden));
+
+        int parked = 0;
+        int resumed = 0;
+        for (WindowSession ws : sessionsById.values()) {
+            if (ws.displayId <= 0) continue;
+            boolean mounted = attachedSurfaces.containsKey(ws.windowId);
+            if (foreground) {
+                if (ws.awaitingHelperReattach && mounted) {
+                    ws.awaitingHelperReattach = false;
+                    resumed++;
+                }
+            } else if (ws.isLive() && HostBackgroundPolicy.parksWindowsWhileHidden(hostSuspendWhenHidden)
+                    && !mounted && !ws.awaitingHelperReattach) {
+                // Only windows that were being drawn are parked. A minimized window is already the state the
+                // user asked for, and its resume path must keep re-surfacing the task (a window whose app
+                // moved itself to the back has to be brought forward, not merely re-attached).
+                ws.awaitingHelperReattach = true;
+                parked++;
+            }
+        }
+        // Every detach of the last Surface is the same edge; only the first one is worth a log line.
+        if (!changed && parked == 0 && resumed == 0) return;
+
+        int sleeping = 0;
+        for (WindowSession ws : sessionsById.values()) {
+            if (ws.displayId > 0 && !isDisplayAwakeLocked(ws.displayId)) sleeping++;
+        }
+        System.out.println(HostBackgroundPolicy.anchor(
+                foreground,
+                vdPool.isHostHiddenHold(),
+                sleeping,
+                sessionsById.size(),
+                vdPool.getActiveCount(),
+                parked,
+                resumed,
+                hostSuspendWhenHidden,
+                reason,
+                foreground ? hiddenMs : 0L));
+        String states = describeGuestStates();
+        if (!states.isEmpty()) System.out.println(states);
+    }
+
+    /** True unless the platform reports this hosted display powered down; unknown counts as awake. */
+    private boolean isDisplayAwakeLocked(int displayId) {
+        String power = runtimeBridge.describeDisplayPower(displayId);
+        return power == null || !"off".equals(power);
     }
 
     public boolean updateWindowFrame(int windowId, int left, int top, int right, int bottom, String presentation) {

@@ -169,6 +169,19 @@ public final class BridgeProtocol {
      * reconnect, so the daemon keeps the runtime map only.
      */
     public static final int TX_SET_MOUSE_SCHEME = 73;
+    /**
+     * Helper → daemon: a desktop UI became visible ({@code 1}) or stopped drawing ({@code 0}), plus the
+     * "suspend windows while the desktop is hidden" opt-in ({@code 0} off = default, {@code 1} on). The
+     * reply is one int ({@code 1} applied).
+     *
+     * <p>Hiding the desktop is a host-visibility change, not a window state: the daemon parks the displays
+     * the UI left behind (so a display that renders to nobody is never read as an abandoned window) and
+     * holds soft reclaim, while every window keeps its state, lease, task, parameters and display power.
+     * With the opt-in on, the pre-fix teardown paths stay armed instead. The daemon also derives the same
+     * edge from its own client-Surface bookkeeping, so an older Helper that never sends this code is not
+     * left with the old behavior; {@code reason} names the reporter for the {@code OPALDESK_BG} anchor.
+     */
+    public static final int TX_SET_HOST_FOREGROUND = 74;
     public static final int MOUSE_SCHEME_OP_SET_ONE = 0;
     public static final int MOUSE_SCHEME_OP_REPLACE_ALL = 1;
     public static final int MOUSE_SCHEME_OP_SET_DEFAULT = 2;

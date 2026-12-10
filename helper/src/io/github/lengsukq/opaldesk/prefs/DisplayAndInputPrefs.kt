@@ -45,6 +45,8 @@ internal object DisplayAndInputPrefs {
     private const val KEY_EVDEV_GLOBAL_HOTKEY = "evdev_global_hotkey_enabled_v1"
     /** "Keep windows in the background" (default on): see [io.github.lengsukq.opaldesk.service.DesktopKeepAlivePolicy]. */
     private const val KEY_DESKTOP_KEEP_ALIVE = "desktop_keep_alive_enabled_v1"
+    /** "Suspend windows while the desktop is hidden" (default off): see [io.github.lengsukq.opaldesk.compositor.HostBackgroundPolicy]. */
+    private const val KEY_SUSPEND_WHEN_HIDDEN = "suspend_windows_when_hidden_v1"
     private const val KEY_CUSTOM_RES_PRESETS = "custom_resolution_presets_v1"
     private const val KEY_AUTO_CUSTOM_RES_ENABLED = "auto_custom_resolution_enabled_v1"
     private const val KEY_EXTERNAL_NATIVE_1TO1_NO_SCALING = "external_native_1to1_no_scaling_v1"
@@ -154,6 +156,18 @@ internal object DisplayAndInputPrefs {
         _desktopKeepAliveEnabledFlow.value = enabled
     }
 
+    // Off by default, i.e. macdesk semantics: hiding the desktop changes no window state, releases no
+    // VirtualDisplay and holds the pool's soft reclaim, so a hosted video or game keeps running. Turning it
+    // on restores the pre-fix behavior (minimize + 45s minimized-display release + pressure hibernation),
+    // which is a real cost saving and a real pause.
+    private val _suspendWhenHiddenFlow = MutableStateFlow(false)
+    val suspendWhenHiddenFlow: StateFlow<Boolean> = _suspendWhenHiddenFlow.asStateFlow()
+
+    fun setSuspendWhenHidden(ctx: Context?, enabled: Boolean) {
+        AppPrefs.sharedPrefs(ctx)?.edit()?.putBoolean(KEY_SUSPEND_WHEN_HIDDEN, enabled)?.apply()
+        _suspendWhenHiddenFlow.value = enabled
+    }
+
     private val _evdevGlobalHotkeyEnabledFlow = MutableStateFlow(true)
     val evdevGlobalHotkeyEnabledFlow: StateFlow<Boolean> = _evdevGlobalHotkeyEnabledFlow.asStateFlow()
 
@@ -226,6 +240,7 @@ internal object DisplayAndInputPrefs {
         _ctrlWheelPinchEnabledFlow.value = p.getBoolean(KEY_CTRL_WHEEL_PINCH_ENABLED, false)
         _evdevGlobalHotkeyEnabledFlow.value = p.getBoolean(KEY_EVDEV_GLOBAL_HOTKEY, true)
         _desktopKeepAliveEnabledFlow.value = p.getBoolean(KEY_DESKTOP_KEEP_ALIVE, true)
+        _suspendWhenHiddenFlow.value = p.getBoolean(KEY_SUSPEND_WHEN_HIDDEN, false)
         _customResolutionPresetsFlow.value = CustomResolutionPolicy.parsePresets(
             p.getString(KEY_CUSTOM_RES_PRESETS, null),
         )

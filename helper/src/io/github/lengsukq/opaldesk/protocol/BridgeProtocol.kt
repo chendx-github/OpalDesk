@@ -140,6 +140,12 @@ object BridgeProtocol {
         const val SET_MOUSE_SCHEME = 73
         /** Global default resolution of new windows; `(0, 0)` = follow the profile tier. */
         const val SET_DEFAULT_WINDOW_SPEC = 72
+        /**
+         * Desktop UI visibility `(foreground, suspendWhenHidden, reason)`; see
+         * [io.github.lengsukq.opaldesk.compositor.HostBackgroundPolicy]. Hiding the desktop parks the
+         * displays it left behind, nothing a hosted App runs on is suspended unless the opt-in is on.
+         */
+        const val SET_HOST_FOREGROUND = 74
 
         const val SHUTDOWN = 99
     }
