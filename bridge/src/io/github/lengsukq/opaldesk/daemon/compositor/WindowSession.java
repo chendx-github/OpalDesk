@@ -64,6 +64,14 @@ public final class WindowSession {
     public long snapshotVersion = 0L;
     public byte[] hibernatedSnapshotBytes;
 
+    /**
+     * The window's client {@code Surface} was released because the UI process went away, not because the
+     * user minimized or closed the window. While set, reconciliation must not minimize, close or idle-release
+     * the window and its {@code VirtualDisplay} stays leased, so the returning client re-attaches to the
+     * same display and task instead of rebuilding the window (which would reload the App).
+     */
+    public boolean awaitingHelperReattach = false;
+
     public WindowSession(
             int windowId,
             String pkg,

@@ -77,15 +77,28 @@ public final class VirtualDisplayPool {
         public final int displayId;
         public final String uniqueId;
         public volatile float requestedFps;
+        /**
+         * The pixel spec the platform display currently carries. Kept so re-mounting a {@code Surface} on a
+         * display that already has the right size never calls {@code resize()}: even a same-size resize is a
+         * Display change the hosted App re-lays out for, which is the reload a returning client must not see.
+         */
+        volatile int width;
+        volatile int height;
+        volatile int dpi;
         private volatile long resizeRevision;
         private volatile long appliedResizeRevision;
         boolean released = false;
 
-        Lease(int windowId, Object handle, int displayId, String uniqueId, float requestedFps) {
+        Lease(
+                int windowId, Object handle, int displayId, String uniqueId,
+                int width, int height, int dpi, float requestedFps) {
             this.windowId = windowId;
             this.handle = handle;
             this.displayId = displayId;
             this.uniqueId = uniqueId;
+            this.width = width;
+            this.height = height;
+            this.dpi = dpi;
             this.requestedFps = requestedFps;
         }
     }
@@ -214,10 +227,21 @@ public final class VirtualDisplayPool {
             EvictionListener evictionListener) {
         Lease existing = activeLeases.get(target.windowId);
         if (existing != null) {
+            boolean resizeUnconfirmed = existing.appliedResizeRevision != existing.resizeRevision;
             existing.resizeRevision++;
             synchronized (existing) {
                 if (!existing.released) {
-                    if (driver.resizeAndVerify(existing.handle, width, height, dpi)) {
+                    if (resizeUnconfirmed
+                            || existing.width != width || existing.height != height || existing.dpi != dpi) {
+                        if (driver.resizeAndVerify(existing.handle, width, height, dpi)) {
+                            existing.appliedResizeRevision = existing.resizeRevision;
+                            existing.width = width;
+                            existing.height = height;
+                            existing.dpi = dpi;
+                        }
+                    } else {
+                        // Re-mounting the Surface on an unchanged display: nothing to apply, so the reserved
+                        // revision counts as satisfied instead of lingering as an unconfirmed resize.
                         existing.appliedResizeRevision = existing.resizeRevision;
                     }
                     driver.setVirtualDisplaySurface(existing.handle, surface);
@@ -268,7 +292,9 @@ public final class VirtualDisplayPool {
             return null;
         }
 
-        Lease lease = new Lease(target.windowId, created.handle, created.displayId, created.uniqueId, fps);
+        Lease lease = new Lease(
+                target.windowId, created.handle, created.displayId, created.uniqueId,
+                width, height, dpi, fps);
         activeLeases.put(target.windowId, lease);
         return lease;
     }
@@ -303,7 +329,9 @@ public final class VirtualDisplayPool {
                 return null;
             }
             oldLease.resizeRevision++;
-            Lease newLease = new Lease(target.windowId, created.handle, created.displayId, created.uniqueId, fps);
+            Lease newLease = new Lease(
+                    target.windowId, created.handle, created.displayId, created.uniqueId,
+                    width, height, dpi, fps);
             activeLeases.put(target.windowId, newLease);
             return new RebindResult(oldLease, newLease);
         }
@@ -348,6 +376,9 @@ public final class VirtualDisplayPool {
                 }
                 if (lease.resizeRevision == request.revision && confirmed) {
                     lease.appliedResizeRevision = request.revision;
+                    lease.width = request.width;
+                    lease.height = request.height;
+                    lease.dpi = request.dpi;
                 }
                 if (!confirmed) System.err.println("OPALDESK_VD_RESIZE_UNCONFIRMED wid=" + lease.windowId);
             } finally {
