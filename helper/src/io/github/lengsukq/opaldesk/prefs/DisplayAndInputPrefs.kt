@@ -55,6 +55,8 @@ internal object DisplayAndInputPrefs {
     private const val KEY_HARD_KBD_SOFT_IME_MODE = "hard_kbd_soft_ime_mode_v1"
     private const val KEY_AUTO_BRIDGE_IME_ON_CAST = "auto_bridge_ime_on_cast_v1"
     private const val KEY_SPOTLIGHT_RECENTS = "spotlight_recent_ids_v1"
+    private const val KEY_MOUSE_SCHEME_DEFAULT = "mouse_scheme_default_v1"
+    private const val KEY_MOUSE_SCHEMES_BY_APP = "mouse_schemes_by_app_v1"
 
     private val DEFAULT_PINNED = listOf(
         "com.android.chrome",
@@ -166,6 +168,15 @@ internal object DisplayAndInputPrefs {
     private val _spotlightRecentsFlow = MutableStateFlow<List<String>>(emptyList())
     val spotlightRecentsFlow: StateFlow<List<String>> = _spotlightRecentsFlow.asStateFlow()
 
+    // Real mouse by default, matching the reference implementation: a physical mouse drag must reach
+    // the app as a mouse drag. Apps that need finger semantics override it per app (scrcpy touch) or
+    // globally from the input settings page.
+    private val _mouseSchemeDefaultFlow = MutableStateFlow(BridgeProtocol.MouseScheme.REAL_MOUSE)
+    val mouseSchemeDefaultFlow: StateFlow<Int> = _mouseSchemeDefaultFlow.asStateFlow()
+
+    private val _appMouseSchemesFlow = MutableStateFlow<Map<String, Int>>(emptyMap())
+    val appMouseSchemesFlow: StateFlow<Map<String, Int>> = _appMouseSchemesFlow.asStateFlow()
+
     fun hydrate(p: SharedPreferences) {
         _wiredStabilityCompatibilityFlow.value = p.getBoolean(KEY_WIRED_STABILITY_COMPAT, false)
         _themeModeFlow.value = p.getInt(KEY_THEME_MODE, AppPrefs.THEME_LIGHT)
@@ -207,6 +218,10 @@ internal object DisplayAndInputPrefs {
         _customResolutionPresetsFlow.value = CustomResolutionPolicy.parsePresets(
             p.getString(KEY_CUSTOM_RES_PRESETS, null),
         )
+        _mouseSchemeDefaultFlow.value = BridgeProtocol.MouseScheme.normalize(
+            p.getInt(KEY_MOUSE_SCHEME_DEFAULT, BridgeProtocol.MouseScheme.REAL_MOUSE),
+        )
+        _appMouseSchemesFlow.value = parseAppMouseSchemes(p.getString(KEY_MOUSE_SCHEMES_BY_APP, null))
         // Preserve user-selected IME display location (AUTO / ALWAYS_LOCAL / FALLBACK_HOST); drop stale bridge locks.
         _dexImeDisplayModeFlow.value = p.getInt(KEY_DEX_IME_DISPLAY_MODE, BridgeProtocol.DexImeDisplayMode.AUTO)
             .coerceIn(BridgeProtocol.DexImeDisplayMode.AUTO, BridgeProtocol.DexImeDisplayMode.FALLBACK_HOST)
@@ -664,6 +679,87 @@ internal object DisplayAndInputPrefs {
     fun setAutoBridgeImeOnCastEnabled(ctx: Context?, enabled: Boolean) {
         AppPrefs.sharedPrefs(ctx)?.edit()?.putBoolean(KEY_AUTO_BRIDGE_IME_ON_CAST, enabled)?.apply()
         _autoBridgeImeOnCastFlow.value = enabled
+    }
+
+    /**
+     * Global default mouse semantics. `REAL_MOUSE` unless the user changed it on the input page.
+     */
+    fun getMouseSchemeDefault(ctx: Context?): Int {
+        AppPrefs.hydrateFlows(ctx)
+        return _mouseSchemeDefaultFlow.value
+    }
+
+    fun setMouseSchemeDefault(ctx: Context?, scheme: Int) {
+        val normalized = BridgeProtocol.MouseScheme.normalize(scheme)
+        AppPrefs.sharedPrefs(ctx)?.edit()?.putInt(KEY_MOUSE_SCHEME_DEFAULT, normalized)?.apply()
+        _mouseSchemeDefaultFlow.value = normalized
+    }
+
+    /**
+     * Mouse semantics of one app: the per-app override, else the global default.
+     *
+     * <p>Only what the user explicitly set is stored, so changing the global default keeps dragging
+     * every app that never got an override along with it.
+     */
+    fun mouseSchemeForApp(ctx: Context?, pkg: String): Int {
+        AppPrefs.hydrateFlows(ctx)
+        return _appMouseSchemesFlow.value[pkg] ?: _mouseSchemeDefaultFlow.value
+    }
+
+    fun hasAppMouseScheme(ctx: Context?, pkg: String): Boolean {
+        AppPrefs.hydrateFlows(ctx)
+        return _appMouseSchemesFlow.value.containsKey(pkg)
+    }
+
+    fun setAppMouseScheme(ctx: Context?, pkg: String, scheme: Int) {
+        if (pkg.isBlank()) return
+        // Hydrate first: writing back an unhydrated (empty) map would drop every other override.
+        AppPrefs.hydrateFlows(ctx)
+        val normalized = BridgeProtocol.MouseScheme.normalize(scheme)
+        val updated = _appMouseSchemesFlow.value.toMutableMap().apply { put(pkg, normalized) }
+        AppPrefs.sharedPrefs(ctx)?.edit()
+            ?.putString(KEY_MOUSE_SCHEMES_BY_APP, formatAppMouseSchemes(updated))
+            ?.apply()
+        _appMouseSchemesFlow.value = updated
+    }
+
+    /** Drops one app's override so it follows the global default again. */
+    fun clearAppMouseScheme(ctx: Context?, pkg: String) {
+        if (pkg.isBlank()) return
+        AppPrefs.hydrateFlows(ctx)
+        val updated = _appMouseSchemesFlow.value.toMutableMap().apply { remove(pkg) }
+        AppPrefs.sharedPrefs(ctx)?.edit()
+            ?.putString(KEY_MOUSE_SCHEMES_BY_APP, formatAppMouseSchemes(updated))
+            ?.apply()
+        _appMouseSchemesFlow.value = updated
+    }
+
+    /** Wire payload for [BridgeProtocol.Tx.SET_MOUSE_SCHEME] `REPLACE_ALL` (`pkg=wire` lines). */
+    fun formatAppMouseSchemesForDaemon(ctx: Context?): String {
+        AppPrefs.hydrateFlows(ctx)
+        return formatAppMouseSchemes(_appMouseSchemesFlow.value)
+    }
+
+    fun formatAppMouseSchemes(schemes: Map<String, Int>): String =
+        schemes.entries
+            .filter { it.key.isNotBlank() }
+            .sortedBy { it.key }
+            .joinToString("\n") { "${it.key}=${BridgeProtocol.MouseScheme.normalize(it.value)}" }
+
+    fun parseAppMouseSchemes(raw: String?): Map<String, Int> {
+        if (raw.isNullOrBlank()) return emptyMap()
+        val parsed = LinkedHashMap<String, Int>()
+        for (line in raw.split('\n')) {
+            val trimmed = line.trim()
+            if (trimmed.isEmpty()) continue
+            val sep = trimmed.indexOf('=')
+            if (sep <= 0 || sep == trimmed.length - 1) continue
+            val pkg = trimmed.substring(0, sep).trim()
+            val wire = trimmed.substring(sep + 1).trim().toIntOrNull() ?: continue
+            if (pkg.isEmpty()) continue
+            parsed[pkg] = BridgeProtocol.MouseScheme.normalize(wire)
+        }
+        return parsed
     }
 
     fun getSpotlightRecents(ctx: Context?): List<String> {
