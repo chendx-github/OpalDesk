@@ -14,7 +14,20 @@ import java.util.Set;
  * Pure JVM task reconciliation and VirtualDisplay live-migration coordinator for {@link CompositorEngine}.
  */
 final class CompositorTaskReconciler {
+    /** Idle grace used only by the opt-in "suspend while the desktop is hidden" mode. */
     static final long MINIMIZED_VD_IDLE_RELEASE_MS = 45_000L;
+
+    /**
+     * Idle grace before a minimized window hands its {@code VirtualDisplay} back, {@code 0} = never. The
+     * default is never, because releasing the lease destroys the display, which reparents the task onto
+     * another screen and stops the App: minimizing has to stay a desktop-layer operation (macdesk keeps one
+     * stable display per window). Leases are still given up where they always were - under pool pressure,
+     * through {@code VirtualDisplayPool} LRU hibernation and the admission eviction in
+     * {@code acquireOrBind} - so the OEM display quota is never exceeded by an idle minimized window.
+     * {@link CompositorEngine} raises this to {@link #MINIMIZED_VD_IDLE_RELEASE_MS} only when the user
+     * asked for the power-saving behavior.
+     */
+    private long minimizedIdleReleaseMs;
 
     interface ActionDispatcher {
         void markDirtyAndNotifyLocked();
@@ -44,6 +57,14 @@ final class CompositorTaskReconciler {
         this.sessionsById = sessionsById;
         this.attachedSurfaces = attachedSurfaces;
         this.dispatcher = dispatcher;
+    }
+
+    void setMinimizedIdleReleaseMs(long releaseMs) {
+        this.minimizedIdleReleaseMs = Math.max(0L, releaseMs);
+    }
+
+    long getMinimizedIdleReleaseMs() {
+        return minimizedIdleReleaseMs;
     }
 
     int migrateLiveWindowsToCurrentDisplayDriver() {
@@ -282,13 +303,16 @@ final class CompositorTaskReconciler {
                 }
             }
             List<WindowSession> idleMinimizedToRelease = new ArrayList<>();
-            for (WindowSession ws : sessionsById.values()) {
-                if (ws.isMinimized()
-                        && !ws.awaitingHelperReattach
-                        && ws.displayId > 0
-                        && ws.minimizedAtMs > 0L
-                        && (now - ws.minimizedAtMs) >= MINIMIZED_VD_IDLE_RELEASE_MS) {
-                    idleMinimizedToRelease.add(ws);
+            long idleReleaseMs = minimizedIdleReleaseMs;
+            if (idleReleaseMs > 0L) {
+                for (WindowSession ws : sessionsById.values()) {
+                    if (ws.isMinimized()
+                            && !ws.awaitingHelperReattach
+                            && ws.displayId > 0
+                            && ws.minimizedAtMs > 0L
+                            && (now - ws.minimizedAtMs) >= idleReleaseMs) {
+                        idleMinimizedToRelease.add(ws);
+                    }
                 }
             }
             if (!idleMinimizedToRelease.isEmpty()) {
@@ -310,6 +334,7 @@ final class CompositorTaskReconciler {
                     System.out.println("OPALDESK_VD_MINIMIZED_IDLE_RELEASE wid=" + ws.windowId
                             + " pkg=" + ws.pkg
                             + " displayId=" + oldDisplayId
+                            + " graceMs=" + idleReleaseMs
                             + " idleMs=" + (now - ws.minimizedAtMs));
                     if (oldDisplayId > 0) {
                         runtimeBridge.onDisplayReleased(oldDisplayId);

@@ -471,6 +471,18 @@ public final class BridgeBinderService extends Binder {
                 if (reply != null) reply.writeInt(1);
                 return true;
             }
+            case BridgeProtocol.TX_SET_HOST_FOREGROUND: {
+                // The desktop UI's visibility plus the "suspend while hidden" opt-in. Not a window action:
+                // it may only park displays and arm/disarm the reclaim hold, never touch a window state.
+                boolean foreground = data.readInt() != 0;
+                boolean suspendWhenHidden = data.dataAvail() >= 4 && data.readInt() != 0;
+                String reason = (data.dataAvail() >= 4) ? data.readString() : "ipc";
+                compositor.setHostForeground(
+                        foreground, suspendWhenHidden,
+                        reason != null && !reason.isEmpty() ? reason : "ipc", System.currentTimeMillis());
+                if (reply != null) reply.writeInt(1);
+                return true;
+            }
             case BridgeProtocol.TX_CLOSE_ALL_WINDOWS: {
                 boolean removeTasks = data.readInt() != 0;
                 System.out.println("OPALDESK_CLOSE_ALL_WINDOWS removeTasks=" + removeTasks);

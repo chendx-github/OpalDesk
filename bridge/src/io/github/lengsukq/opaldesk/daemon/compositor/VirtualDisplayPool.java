@@ -131,6 +131,16 @@ public final class VirtualDisplayPool {
     private long quotaRecoveryCount;
     private boolean protectedActivity;
     private long activityHoldUntilNanos;
+    /**
+     * Set while the desktop UI draws nothing. Hibernating a window nobody can see is precisely what stops
+     * the App underneath it, so the hidden-host policy holds soft reclaim until a client Surface returns.
+     * Distinct from {@link #activityHoldUntilNanos}, which is the bounded 60s lease the Helper asks for
+     * around a file or widget hand-off.
+     */
+    private boolean hostHiddenHold;
+
+    public synchronized void setHostHiddenHold(boolean hold) { hostHiddenHold = hold; }
+    public synchronized boolean isHostHiddenHold() { return hostHiddenHold; }
 
     public synchronized void holdProtectedActivity(int durationMs) {
         long deadline = System.nanoTime() + Math.max(0, Math.min(60_000, durationMs)) * 1_000_000L;
@@ -140,7 +150,8 @@ public final class VirtualDisplayPool {
     public synchronized long getReclaimedCount() { return reclaimedCount; }
     public synchronized long getQuotaRecoveryCount() { return quotaRecoveryCount; }
     public synchronized boolean isProtectedActivity() {
-        return protectedActivity || (activityHoldUntilNanos != 0 && System.nanoTime() - activityHoldUntilNanos < 0);
+        return protectedActivity || hostHiddenHold
+                || (activityHoldUntilNanos != 0 && System.nanoTime() - activityHoldUntilNanos < 0);
     }
     public synchronized void setProtectedActivity(boolean active) { protectedActivity = active; }
 
