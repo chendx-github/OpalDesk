@@ -48,6 +48,18 @@ public final class WindowSession {
     public int orientationMode = BridgeProtocol.ORIENTATION_IGNORE;
     /** Live {@code Display.getRotation()} of this window's VirtualDisplay (0..3). */
     public int displayRotation = 0;
+    /**
+     * The upright (unrotated) box this window had before an app-driven quarter turn swapped it into
+     * its landscape shape. Only meaningful while {@link #rotationLandscape} is set.
+     */
+    public IntRect preRotationFrame;
+    /**
+     * {@code true} while {@link #frame} is the landscape shape <em>derived</em> from a rotated
+     * "follow the app" display: the user's box is {@link #preRotationFrame}, and every persistence
+     * path records that one so a window closed while its app is landscape reopens at the size the
+     * user chose instead of one rotation away from it.
+     */
+    public boolean rotationLandscape = false;
 
     public int displayId = -1;
     public String vdUniqueId = "";
@@ -172,10 +184,28 @@ public final class WindowSession {
      * make the restored window immersive. Fullscreen is a render-layer state, not a parameter.
      */
     public IntRect restoreFrameForScene() {
+        if (rotationLandscape && preRotationFrame != null && !preRotationFrame.isEmpty()) {
+            return preRotationFrame;
+        }
         IntRect f = BridgeProtocol.PRES_FULLSCREEN.equals(presentation)
                 ? firstNonEmpty(preFullscreenFrame, restoreFrame, frame)
                 : firstNonEmpty(restoreFrame, frame);
         return f != null ? f : frame;
+    }
+
+    /**
+     * The upright box: {@link #frame} itself, unless an app-driven rotation currently derives the
+     * landscape shape from it. Persistence uses this so the stored rect never carries a derived shape.
+     */
+    public IntRect uprightFrame() {
+        return (rotationLandscape && preRotationFrame != null && !preRotationFrame.isEmpty())
+                ? preRotationFrame : frame;
+    }
+
+    /** Forgets the derived landscape shape (the window is back on its upright box, or it went away). */
+    public void clearRotationShape() {
+        rotationLandscape = false;
+        preRotationFrame = null;
     }
 
     /** The presentation a live "exit fullscreen" would restore; the live one otherwise. */
