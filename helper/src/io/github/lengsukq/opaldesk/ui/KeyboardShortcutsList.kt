@@ -22,10 +22,21 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+
+/** Cheatsheet title: the localized resource when one is declared, the built-in literal otherwise. */
+@Composable
+private fun shortcutTitle(item: ShortcutCheatItem): String =
+    item.titleRes?.let { stringResource(it) } ?: item.title
+
+/** Cheatsheet subtitle, same rule as [shortcutTitle]. */
+@Composable
+private fun shortcutSubtitle(item: ShortcutCheatItem): String =
+    item.subtitleRes?.let { stringResource(it) } ?: item.subtitle
 
 @Composable
 internal fun KeyboardShortcutsBody(
@@ -107,7 +118,7 @@ internal fun KeyboardShortcutsBody(
                         ) {
                             ShortcutKeyCapRow(keys = item.keys, active = effectiveOn)
                             OpalText(
-                                text = item.title,
+                                text = shortcutTitle(item),
                                 fontSize = if (compact) 12.sp else 13.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = if (effectiveOn) OpalPalette.TextPrimary else OpalPalette.TextSecondary,
@@ -115,7 +126,7 @@ internal fun KeyboardShortcutsBody(
                             )
                         }
                         OpalText(
-                            text = item.subtitle,
+                            text = shortcutSubtitle(item),
                             fontSize = if (compact) 10.sp else 11.sp,
                             color = OpalPalette.TextMuted,
                         )
@@ -191,7 +202,7 @@ internal fun KeyboardShortcutsBody(
                                 ShortcutKeyCapRow(keys = item.keys, active = tilingEffectiveOn)
                                 Spacer(Modifier.width(4.dp))
                                 OpalText(
-                                    text = item.title,
+                                    text = shortcutTitle(item),
                                     fontSize = if (compact) 10.5.sp else 11.5.sp,
                                     fontWeight = FontWeight.Medium,
                                     color = OpalPalette.TextPrimary,
@@ -245,7 +256,7 @@ internal fun KeyboardShortcutsBody(
                     ) {
                         ShortcutKeyCapRow(keys = item.keys, active = true)
                         OpalText(
-                            text = item.title,
+                            text = shortcutTitle(item),
                             fontSize = if (compact) 11.5.sp else 12.5.sp,
                             fontWeight = FontWeight.Medium,
                             color = OpalPalette.TextPrimary,
@@ -253,7 +264,7 @@ internal fun KeyboardShortcutsBody(
                         )
                     }
                     OpalText(
-                        text = item.subtitle,
+                        text = shortcutSubtitle(item),
                         fontSize = if (compact) 10.sp else 11.sp,
                         color = OpalPalette.TextMuted,
                     )

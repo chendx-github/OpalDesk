@@ -762,6 +762,8 @@
 
     <!-- DeX IME Settings & Keyboard Shortcuts -->
     <string name="ime_popover_title">DeX IME &amp; Placement</string>
+    <string name="shortcut_winkey_search_title">Win key opens search</string>
+    <string name="shortcut_winkey_search_subtitle">Tap the Windows (Meta/Super) key alone to open or close the software search. Win+L, Win+E and every other chord keep their system meaning, and turning this row off passes the key straight through.</string>
     <string name="shortcuts_popover_title">Keyboard Shortcuts</string>
     <string name="shortcuts_card_title">External Keyboard Shortcuts</string>
 

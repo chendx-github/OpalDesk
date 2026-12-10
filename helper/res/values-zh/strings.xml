@@ -762,6 +762,8 @@
 
     <!-- DeX IME Settings & Keyboard Shortcuts -->
     <string name="ime_popover_title">DeX 输入法与显示位置</string>
+    <string name="shortcut_winkey_search_title">单键 Win 调出搜索</string>
+    <string name="shortcut_winkey_search_subtitle">轻按 Win（Meta/Super）键即开关软件搜索。Win+L、Win+E 等组合键保持系统原义；关闭此项后该键完全透传给应用。</string>
     <string name="shortcuts_popover_title">键盘快捷键</string>
     <string name="shortcuts_card_title">外接键盘快捷键</string>
 
