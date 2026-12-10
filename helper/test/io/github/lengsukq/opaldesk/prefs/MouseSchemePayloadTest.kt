@@ -66,6 +66,8 @@ class MouseSchemePayloadTest {
         assertEquals(0, BridgeProtocol.MouseScheme.REAL_MOUSE)
         assertEquals(1, BridgeProtocol.MouseScheme.SCRCPY_TOUCH)
         assertEquals(2, BridgeProtocol.MouseScheme.TOUCH_ONLY)
-        assertEquals(72, BridgeProtocol.Tx.SET_MOUSE_SCHEME)
+        // 73: 72 is TX_SET_DEFAULT_WINDOW_SPEC (display-settings family 68..72);
+        // mouse semantics got the next free slot when the two lanes merged.
+        assertEquals(73, BridgeProtocol.Tx.SET_MOUSE_SCHEME)
     }
 }
