@@ -144,6 +144,13 @@ public final class CompositorEngine {
      * changes, so the rotation can show up a moment after the user flipped the mode.
      */
     public static final long ORIENTATION_RESCUE_GRACE_MS = 1_500L;
+    /**
+     * How long a reported {@code ROTATION_0} counts as "the platform has not applied the app's direction
+     * yet" after the window was woken, re-attached or resized, instead of "this app is portrait". Bounded
+     * on purpose: a real switch back to portrait is delayed by at most this much, while the rotation poll
+     * runs every {@code 250ms} and clears the mark the moment it sees a quarter turn again.
+     */
+    public static final long ROTATION_SETTLE_HOLD_MS = 1_200L;
 
     private final Object lock = new Object();
     private final DaemonConfig config;
@@ -157,6 +164,12 @@ public final class CompositorEngine {
     private final Map<Integer, Object> attachedSurfaces = new LinkedHashMap<>();
     /** Window id → {@code System.currentTimeMillis()} when the rescue probe was armed. */
     private final Map<Integer, Long> orientationRescueArmedAtMs = new LinkedHashMap<>();
+    /**
+     * Window id → deadline until which a reported {@code ROTATION_0} is treated as unknown and the last
+     * observed rotation keeps being presented ({@link #shouldHoldUnrotatedRotation}). Guarded by
+     * {@link #lock}.
+     */
+    private final Map<Integer, Long> rotationSettleUntilMs = new LinkedHashMap<>();
     /** Windows already rescued once: a second restart would cost state for nothing. */
     private final Set<Integer> orientationRescueDone = new LinkedHashSet<>();
     private final AtomicInteger nextWindowId = new AtomicInteger(1);
@@ -351,26 +364,46 @@ public final class CompositorEngine {
         long nowMs = System.currentTimeMillis();
         for (int[] target : targets) {
             int rotation = runtimeBridge.pollDisplayRotation(target[1]);
+            // -1 means "no answer": keep presenting the last known rotation, exactly as this method's
+            // 0-answer rule below does. Never fall back to 0 for a window that was observed rotated.
             if (rotation < 0) continue;
-            boolean rescueDue;
-            boolean rotationChanged;
+            boolean rescueDue = false;
+            boolean rotationChanged = false;
+            boolean held = false;
             String rotationLog = null;
+            String holdLog = null;
             synchronized (lock) {
                 WindowSession ws = sessionsById.get(target[0]);
                 if (ws == null || ws.displayId != target[1]) continue;
-                rescueDue = orientationRescueDueLocked(ws, rotation, nowMs);
-                rotationChanged = ws.displayRotation != rotation;
-                if (rotationChanged) {
-                    ws.displayRotation = rotation;
-                    rotatedWindows.add(ws.windowId);
-                    rotationLog = "OPALDESK_VD_ROTATION wid=" + ws.windowId + " pkg=" + ws.pkg
-                            + " displayId=" + ws.displayId + " rotation=" + rotation
-                            + " freeze=" + (DisplayOrientationPolicy.shouldFreezeGeometry(
-                                    ws.orientationMode, rotation) ? 1 : 0);
+                Long settleUntilMs = rotationSettleUntilMs.get(target[0]);
+                if (settleUntilMs != null && nowMs >= settleUntilMs) {
+                    // The window has had time to re-apply its direction: from here 0 is a real answer.
+                    rotationSettleUntilMs.remove(target[0]);
+                    settleUntilMs = null;
+                }
+                held = shouldHoldUnrotatedRotation(
+                        ws.displayRotation, rotation, settleUntilMs, nowMs);
+                if (held) {
+                    holdLog = "OPALDESK_ROT_HOLD wid=" + ws.windowId + " pkg=" + ws.pkg
+                            + " held=" + ws.displayRotation + " reported=0"
+                            + " settleLeftMs=" + (settleUntilMs - nowMs);
+                } else {
+                    rescueDue = orientationRescueDueLocked(ws, rotation, nowMs);
+                    rotationChanged = ws.displayRotation != rotation;
+                    if (rotationChanged) {
+                        ws.displayRotation = rotation;
+                        rotatedWindows.add(ws.windowId);
+                        rotationLog = "OPALDESK_VD_ROTATION wid=" + ws.windowId + " pkg=" + ws.pkg
+                                + " displayId=" + ws.displayId + " rotation=" + rotation
+                                + " freeze=" + (DisplayOrientationPolicy.shouldFreezeGeometry(
+                                        ws.orientationMode, rotation) ? 1 : 0);
+                    }
                 }
             }
             if (rotationChanged) System.out.println(rotationLog);
-            if (rescueDue) rescueCandidates.add(new int[]{target[0], rotation});
+            if (holdLog != null) System.out.println(holdLog);
+            // A held reading is "not known yet", so it must not spend the one-shot rescue either.
+            if (!held && rescueDue) rescueCandidates.add(new int[]{target[0], rotation});
         }
         boolean changed = false;
         if (!rotatedWindows.isEmpty()) {
@@ -387,6 +420,50 @@ public final class CompositorEngine {
         for (int[] candidate : rescueCandidates) {
             rescueOrientationIfIgnored(candidate[0], candidate[1]);
         }
+    }
+
+    /**
+     * True while a window's direction is being re-established and the platform therefore answers
+     * {@code ROTATION_0} for a display the app is holding sideways: waking (fresh or re-bound
+     * {@code VirtualDisplay}) and {@code VirtualDisplay.resize()} both make the hosted app re-apply its
+     * own orientation request a moment later. Adopting that 0 would swap the window back into its
+     * portrait box and resize the display again, which is the "闪一下竖屏" the user reports; the last
+     * known rotation is held until the settle window ends or a non-zero turn is observed.
+     *
+     * <p>Kept free of Android and of the engine's state so the rule itself is unit-testable.
+     */
+    static boolean shouldHoldUnrotatedRotation(
+            int lastKnownRotation, int reportedRotation, Long settleUntilMs, long nowMs) {
+        return reportedRotation == 0 && lastKnownRotation != 0
+                && settleUntilMs != null && nowMs < settleUntilMs;
+    }
+
+    /** Lock held. Starts (or restarts) the "the direction is being re-established" window. */
+    private void armRotationSettleLocked(int windowId) {
+        rotationSettleUntilMs.put(windowId, System.currentTimeMillis() + ROTATION_SETTLE_HOLD_MS);
+    }
+
+    /**
+     * A window came back to the user. Push the (state, rotation, frame) triple the client is about to
+     * draw, then poll the platform direction immediately instead of letting the client wait up to
+     * {@code ROTATION_POLL_TICK_MS} for the scene that carries it — the first frame of a restore has to
+     * be the final shape, not a half-updated one.
+     */
+    private void probeRotationAfterRestore(int windowId, String reason) {
+        String anchor;
+        synchronized (lock) {
+            WindowSession ws = sessionsById.get(windowId);
+            if (ws == null) return;
+            anchor = "OPALDESK_VIS restore win=" + windowId + " reason=" + reason
+                    + " state=" + ws.state
+                    + " rot=" + ws.displayRotation
+                    + " frame=" + ws.frame.width() + "x" + ws.frame.height()
+                    + " display=" + ws.displayId
+                    + " spec=" + ws.contentWidth + "x" + ws.contentHeight + "@" + ws.contentDpi
+                    + " landscape=" + (ws.rotationLandscape ? 1 : 0);
+        }
+        System.out.println(anchor);
+        if (hasFollowOrientationWindows()) pollDisplayRotations();
     }
 
     /**
@@ -586,6 +663,8 @@ public final class CompositorEngine {
 
         int existingWinId = -1;
         int liveSwitchDisplayId = -1;
+        /** Set when this call brings a minimized / hibernated window back to the user. */
+        boolean restoredFromHide = false;
         List<CompositorLayoutManager.PendingDisplayResize> pendingResizes = new ArrayList<>(1);
         synchronized (lock) {
             WindowSession existing = independent ? null : findByPackageAndUserLocked(pkg, safeUserId);
@@ -611,6 +690,8 @@ public final class CompositorEngine {
                 if (wasHidden) {
                     existing.state = BridgeProtocol.STATE_LIVE;
                     existing.minimizedAtMs = 0L;
+                    armRotationSettleLocked(existing.windowId);
+                    restoredFromHide = true;
                 } else if (clsChanged && existing.isLive() && existing.displayId > 0) {
                     liveSwitchDisplayId = existing.displayId;
                     existing.pendingActivitySwitch = false;
@@ -631,6 +712,7 @@ public final class CompositorEngine {
                     if (cur != null && tid > 0) cur.taskId = tid;
                 }
             }
+            if (restoredFromHide) probeRotationAfterRestore(existingWinId, "open-or-focus");
             return existingWinId;
         }
 
@@ -717,6 +799,7 @@ public final class CompositorEngine {
         String pkgToLaunch, clsToLaunch;
         int userIdToLaunch, prevTaskId, assignedDisplayId, modeToLaunch;
         boolean reusedExistingLease, forceExplicitLaunch, independentTask, waitForWidgetAction, awaitingReattach;
+        boolean revivingAtAttach;
 
         synchronized (lock) {
             WindowSession ws = sessionsById.get(windowId);
@@ -764,6 +847,12 @@ public final class CompositorEngine {
             if (ws.displayId != lease.displayId) ws.taskConfirmedDisplayId = -1;
             ws.displayId = lease.displayId;
             ws.vdUniqueId = lease.uniqueId;
+            // Whether this attach is a restore for the user: the window was hidden (minimized,
+            // hibernated) or had lost its Surface with the UI process. Its direction is being
+            // re-established, so the platform's first answer cannot be trusted and the client must not
+            // wait a whole poll tick for the scene that carries it.
+            revivingAtAttach = ws.isMinimized() || ws.isHibernated() || ws.awaitingHelperReattach;
+            if (revivingAtAttach) armRotationSettleLocked(windowId);
             ws.state = BridgeProtocol.STATE_LIVE;
             long nowMs = System.currentTimeMillis();
             ws.lastActiveAtMs = nowMs;
@@ -824,6 +913,7 @@ public final class CompositorEngine {
                         + " pkg=" + pkgToLaunch
                         + " user=" + userIdToLaunch
                         + " vdCreate=0 launch=0 removeTask=0 forceStop=0");
+                probeRotationAfterRestore(windowId, "reattach");
                 return assignedDisplayId;
             }
             // The task left the display: either it was reparented elsewhere (a move re-surfaces it with
@@ -880,6 +970,10 @@ public final class CompositorEngine {
             }
         } else {
             System.out.println("OPALDESK_ATTACH_TASK_PENDING wid=" + windowId + " displayId=" + assignedDisplayId);
+        }
+        if (revivingAtAttach) {
+            probeRotationAfterRestore(
+                    windowId, reusedExistingLease ? "attach-reattach" : "attach-fresh-display");
         }
         return assignedDisplayId;
     }
@@ -1106,6 +1200,11 @@ public final class CompositorEngine {
                 ws.contentDpi = dpi;
                 ws.markResized(System.currentTimeMillis());
                 request = vdPool.reserveResize(windowId, cw, ch, dpi);
+                // This commit reaches the platform without the layout manager's rotation freeze, so the
+                // hosted app does re-lay out and re-applies its orientation request a moment later. Until
+                // it does, the platform answers ROTATION_0 for a display the app holds sideways; without
+                // this mark the commit would flip the window back to its portrait box ("拖完尺寸刷一下").
+                armRotationSettleLocked(windowId);
             }
         }
         if (request != null) {
@@ -1127,6 +1226,8 @@ public final class CompositorEngine {
             int windowId, int action, byte[] optionalPreMinimizeSnapshot, boolean forceStopOnClose, Object rejectedSurface) {
         int taskToRemove = -1, displayToRelease = -1, closeUserId = 0;
         String pkgToClose = null, pkgToReload = null, reloadCls = "";
+        /** The user just brought a hidden window back; its direction is probed outside the scene lock. */
+        boolean restoreRotationProbe = false;
         int reloadUserId = 0, reloadOldTaskId = -1, reloadDisplayId = -1;
         boolean shouldForceStopPkg = false, allSurfacesNowDetached = false, independentReload = false;
         boolean notifyDirtyAfterResize = false;
@@ -1140,14 +1241,20 @@ public final class CompositorEngine {
             long now = System.currentTimeMillis();
             switch (action) {
                 case BridgeProtocol.WIN_ACTION_FOCUS:
-                case BridgeProtocol.WIN_ACTION_WAKE:
-                    if (ws.isMinimized() || ws.isHibernated()) {
+                case BridgeProtocol.WIN_ACTION_WAKE: {
+                    boolean wasHidden = ws.isMinimized() || ws.isHibernated();
+                    if (wasHidden) {
                         ws.state = BridgeProtocol.STATE_LIVE;
                         ws.minimizedAtMs = 0L;
+                        // Waking is where "(landscape box + rotation 0)" would otherwise be published:
+                        // the client's first frame has to carry the real direction.
+                        armRotationSettleLocked(windowId);
                     }
                     layoutManager.focusWindowLocked(sessionsById.values(), ws, now);
                     markDirtyAndNotifyLocked();
-                    return true;
+                    if (wasHidden) restoreRotationProbe = true;
+                    break;
+                }
                 case BridgeProtocol.WIN_ACTION_MINIMIZE:
                     if (optionalPreMinimizeSnapshot != null && optionalPreMinimizeSnapshot.length > 0) {
                         ws.hibernatedSnapshotBytes = optionalPreMinimizeSnapshot;
@@ -1179,6 +1286,7 @@ public final class CompositorEngine {
                     sessionsById.remove(windowId);
                     orientationRescueArmedAtMs.remove(windowId);
                     orientationRescueDone.remove(windowId);
+                    rotationSettleUntilMs.remove(windowId);
                     Object closeSurf = attachedSurfaces.remove(windowId);
                     if (closeSurf != null) runtimeBridge.releaseSurfaceHandle(closeSurf);
                     if (ws.displayId > 0) {
@@ -1236,6 +1344,13 @@ public final class CompositorEngine {
                 default:
                     return false;
             }
+        }
+
+        if (restoreRotationProbe) {
+            // Outside the lock: the poll re-resolves geometry and pushes the scene the client needs for
+            // the very first frame of the restore, instead of one 250ms tick later.
+            probeRotationAfterRestore(windowId, "wake");
+            return true;
         }
 
         if (!pendingResizes.isEmpty()) {
@@ -1459,7 +1574,11 @@ public final class CompositorEngine {
         // A hibernated window wakes on a freshly created display, so the rescue probe has to re-arm.
         orientationRescueArmedAtMs.remove(victim.windowId);
         orientationRescueDone.remove(victim.windowId);
-        victim.displayRotation = 0;
+        // S1: the last observed rotation is deliberately kept. `rotationLandscape` and the landscape box
+        // survive hibernation too, so publishing rotation 0 here is exactly the half-updated state
+        // "(landscape frame + rot=0)" that shows the picture portrait for a moment; the wake polls the
+        // platform immediately, and the settle mark below covers the fresh display's not-yet-applied 0.
+        armRotationSettleLocked(victim.windowId);
         if (!victim.isMinimized()) victim.state = BridgeProtocol.STATE_HIBERNATED;
         victim.focused = false;
         if (snapshotBytes != null && snapshotBytes.length > 0) {
