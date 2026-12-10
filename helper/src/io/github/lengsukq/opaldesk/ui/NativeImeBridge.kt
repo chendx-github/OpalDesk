@@ -407,6 +407,11 @@ object WorkstationKeyDispatcher {
     /**
      * Called by the switch writer on every explicit mode change: a press that began in the other mode
      * must not finish (or be swallowed) in this one, and the self-test probe starts from a clean slate.
+     *
+     * Clearing the owners is not enough on its own: the matching `ACTION_UP` of a modifier that was
+     * injected in the previous mode then finds no owner here and none in the gate either, so the app
+     * keeps a stuck `Alt`/`Ctrl`. The daemon releases the held keys instead — the same anti-sticky-key
+     * call `DesktopActivity.onStop` and `onWindowFocusChanged` already make.
      */
     internal fun onKeyMappingModeChanged() {
         shortcutOwners.clear()
@@ -415,6 +420,7 @@ object WorkstationKeyDispatcher {
         io.github.lengsukq.opaldesk.compositor.AltTabSwitcherController.clearHostState()
         KeyMappingEscapeHatch.reset()
         KeyMappingProbe.reset()
+        BridgeClient.releaseLocalInputAsync(keysOnly = true)
     }
     private fun handleAltTabKey(event: KeyEvent): Boolean =
         io.github.lengsukq.opaldesk.compositor.AltTabSwitcherController.handleHostKey(
