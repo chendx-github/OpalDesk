@@ -67,6 +67,7 @@ public final class WindowSession {
     public int taskConfirmedDisplayId = -1;
     public int zOrder = 0;
     public boolean focused = false;
+    /** Wall-clock time this window last took focus; serialized as the helper's read-only MRU key. */
     public long lastActiveAtMs = 0L;
     public long lastLaunchAtMs = 0L;
     public long lastResizeAtMs = 0L;
@@ -269,6 +270,8 @@ public final class WindowSession {
                 .put("widgetActionPending", widgetActionUntilMs > System.currentTimeMillis())
                 .put("zOrder", zOrder)
                 .put("focused", focused)
+                // Read-only MRU stamp: the helper's Alt+Tab row orders by real usage, never z-order.
+                .put("lastActiveAt", lastActiveAtMs)
                 .put("snapshotVer", snapshotVersion)
                 .put("hasSnapshot", hibernatedSnapshotBytes != null && hibernatedSnapshotBytes.length > 0);
         if (!profileType.isEmpty()) {

@@ -119,6 +119,8 @@ object WorkstationKeyDispatcher {
         shortcutOwners.clear()
         windowKeyOwners.clear()
         winKeySearchPolicy.cancelPending()
+        // A host that loses key focus must never leave the Alt+Tab row on screen without its keys.
+        io.github.lengsukq.opaldesk.compositor.AltTabSwitcherController.clearHostState()
     }
     private fun keySequence(event: KeyEvent) =
         io.github.lengsukq.opaldesk.input.KeySequenceId(event.deviceId, event.keyCode, event.scanCode)
@@ -268,6 +270,17 @@ object WorkstationKeyDispatcher {
         triggerSpotlightToggle()
     }
 
+    private fun handleAltTabKey(event: KeyEvent): Boolean =
+        io.github.lengsukq.opaldesk.compositor.AltTabSwitcherController.handleHostKey(
+            event = event,
+            enabled = WorkstationShortcutCatalog.isWindowSwitcherEnabled(
+                globalEnabled = AppPrefs.globalShortcutsEnabledFlow.value,
+                disabledIds = AppPrefs.disabledShortcutIdsFlow.value,
+            ),
+            scene = BridgeClient.sceneFlow.value,
+            allowOpen = !hasActiveLocalOverlay(),
+        )
+
     fun handleGlobalShortcut(event: KeyEvent): Boolean {
         if (event.action == KeyEvent.ACTION_DOWN) {
             lastHostKeyCode = event.keyCode
@@ -276,6 +289,10 @@ object WorkstationKeyDispatcher {
         // A live region-screenshot marquee owns the whole keyboard: Esc / Back cancel it and every
         // other key is swallowed here, so a half-finished selection never types into the guest.
         if (io.github.lengsukq.opaldesk.compositor.RegionScreenshotController.handleHostKey(event)) return true
+        // Windows-style Alt+Tab. While the row is visible it owns every key, so nothing leaks
+        // through to the guest or to the bare-Win tap: the check runs before both.
+        val altTabActive = io.github.lengsukq.opaldesk.compositor.AltTabSwitcherController.isActive
+        if (altTabActive && handleAltTabKey(event)) return true
         // The Win tap is decided on release, so it is fed here — before the ACTION_UP/repeat early
         // returns — and never consumes the event: a bare Meta press does nothing in every AOSP app.
         winKeySearchPolicy.onKey(
@@ -293,6 +310,13 @@ object WorkstationKeyDispatcher {
                     "OPALDESK_WINKEY ignored reason=${outcome.reason.anchor} win=${outcome.winKey.anchor}",
                 )
             }
+        }
+        // Closed-state Alt release: keep the gesture's "Alt is down" latch honest, but let the
+        // normal owner path deliver the release to the guest (never swallow a lone modifier).
+        if (!altTabActive && event.action == KeyEvent.ACTION_UP &&
+            io.github.lengsukq.opaldesk.compositor.AltTabPolicy.isAltKey(event.keyCode)
+        ) {
+            handleAltTabKey(event)
         }
         val sequence = keySequence(event)
         if (event.action == KeyEvent.ACTION_UP) {
@@ -328,6 +352,9 @@ object WorkstationKeyDispatcher {
         if (event.keyCode == KeyEvent.KEYCODE_ESCAPE &&
             (OpalImeFocusTracker.localComposeTextFieldFocused || hasActiveLocalOverlay())
         ) return false
+        // Opening is decided after explicit inputBindings, so a user rule bound to Alt+Tab keeps
+        // winning exactly as it did before the switcher existed.
+        if (!altTabActive && handleAltTabKey(event)) return true
         val action = WorkstationShortcutCatalog.resolveGlobalShortcutAction(
             keyCode = event.keyCode,
             metaState = event.metaState,

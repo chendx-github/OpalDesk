@@ -502,6 +502,10 @@ internal fun BoxScope.WorkspaceOverlayHost(
         }
     }
 
+    // Windows-style Alt+Tab row. Mounted above Mission Control (10_030f) but below the region-shot
+    // marquee (10_090f), and invisible (zero touch targets) whenever the gesture is not active.
+    AltTabSwitcherHost(ui)
+
     // Offline guard if daemon disconnected
     if (!status.connected) {
         OfflineDaemonPromptCard(
