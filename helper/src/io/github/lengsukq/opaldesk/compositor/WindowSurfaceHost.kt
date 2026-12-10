@@ -41,6 +41,67 @@ import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.roundToInt
 
 /**
+ * Frames the new VirtualDisplay buffer must deliver before the resize freeze overlay is dropped.
+ * SurfaceFlinger composes one transitional frame as soon as the `Surface` is re-attached after
+ * `VirtualDisplay.resize()`; releasing the overlay onto that frame is what the user reads as
+ * "拖完尺寸重新刷一下".
+ */
+private const val RESIZE_STABLE_FRAMES = 2L
+
+/**
+ * One resize commit's visual bookkeeping, plain counters and stamps only so it runs on the JVM. It lets
+ * the `OPALDESK_VIS resize` anchor report measured numbers: when the commit was armed, how many live
+ * frames existed then, when the first frame of the new buffer arrived, and whether the surface was
+ * torn down while the commit was in flight.
+ */
+internal class ResizeCommitObservation {
+    private val commitAtMs = AtomicLong(0L)
+    private val frameBase = AtomicLong(-1L)
+    private val firstFrameAtMs = AtomicLong(0L)
+    private val teardowns = AtomicLong(0L)
+
+    /** True while a commit is being observed (armed and not yet released). */
+    fun armed(): Boolean = frameBase.get() >= 0L
+
+    /** Starts observing a commit; the first arm wins so frames between the commit and the scene push stay counted. */
+    fun arm(nowMs: Long, framesNow: Long) {
+        if (frameBase.get() >= 0L) return
+        commitAtMs.set(nowMs)
+        frameBase.set(framesNow)
+        firstFrameAtMs.set(0L)
+        teardowns.set(0L)
+    }
+
+    /** Records the arrival of frame number [framesNow]; only the first one after the commit matters. */
+    fun noteFrame(nowMs: Long, framesNow: Long) {
+        if (framesNow == frameBase.get() + 1L) firstFrameAtMs.compareAndSet(0L, nowMs)
+    }
+
+    /** A surface teardown during a commit is a frame the user could have seen blank. */
+    fun noteTeardown() {
+        teardowns.incrementAndGet()
+    }
+
+    /** Milliseconds from the commit to the new buffer's first frame, or -1 when none arrived. */
+    fun firstFrameElapsedMs(): Long {
+        val first = firstFrameAtMs.get()
+        return if (first <= 0L) -1L else first - commitAtMs.get()
+    }
+
+    fun teardownCount(): Int = teardowns.get().toInt()
+
+    /** Frames the user could have seen empty: a torn-down surface, or a commit that ran uncovered. */
+    fun blackFrameCount(bridgeShown: Boolean): Int =
+        teardownCount() + if (bridgeShown) 0 else 1
+
+    fun clear() {
+        frameBase.set(-1L)
+        firstFrameAtMs.set(0L)
+        teardowns.set(0L)
+    }
+}
+
+/**
  * Hardware-accelerated `TextureView` (`GL_TEXTURE_EXTERNAL_OES`) client surface host for a single
  * isolated VirtualDisplay window, paired with seamless LRU hibernation snapshot fallback.
  *
@@ -79,16 +140,36 @@ fun WindowSurfaceHost(
     val currentHeaderPx by rememberUpdatedState(headerHeightPx)
     val currentFocusCb by rememberUpdatedState(onTouchFocusRequested)
     val currentCropTopPx by rememberUpdatedState(cropTopDisplayPx)
+
+    // S1 visual continuity. `wakingForLiveFrame` spans the interval between handing the Surface back to
+    // the VirtualDisplay and the first frame of the resumed app: through it the window keeps showing the
+    // buffer the SurfaceTexture retained, so neither the rotation nor the letterbox may be re-derived
+    // from a reading the platform has not applied yet.
+    val rotationContinuity = remember(window.windowId) { RotationContinuity() }
+    var wakingForLiveFrame by remember(window.windowId) { mutableStateOf(false) }
+    var wakeStartedAtMs by remember(window.windowId) { mutableLongStateOf(0L) }
+    var lastMountedMinimized by remember(window.windowId) { mutableStateOf(window.isMinimized) }
+    val resizeCommitObs = remember(window.windowId) { ResizeCommitObservation() }
+    var resizeCommitLabel by remember(window.windowId) { mutableStateOf("") }
+
     // Presentation math for an app that rotated its own VirtualDisplay; `null` for every other
     // orientation mode, which keeps those windows on the historic draw + pointer paths.
+    //
+    // Only a rotation read from a live, drawn display may move the picture. A minimized, hibernated or
+    // just-woken window carries either the previous display's answer or a fresh display's not-yet-applied
+    // 0, and drawing from that shows the half-updated state "landscape box + rotation 0 buffer": the
+    // moment of portrait the user sees when minimizing and reopening a window (RotationContinuity).
+    val rotationTrusted = !window.isMinimized && !window.isHibernated &&
+        window.displayId > 0 && !wakingForLiveFrame
+    val effectiveRotation = rotationContinuity.observe(window.displayRotation, rotationTrusted)
     val rotationTransform = remember(
-        window.displayRotation,
+        effectiveRotation,
         window.orientationMode,
         window.contentWidth,
         window.contentHeight,
         window.resolutionLocked,
         cropTopDisplayPx,
-    ) { RotationTransform.forWindow(window, cropTopDisplayPx) }
+    ) { RotationTransform.forWindow(window, cropTopDisplayPx, effectiveRotation) }
     val currentRotation by rememberUpdatedState(rotationTransform)
 
     var hibernateBitmap by remember(window.windowId) { mutableStateOf<Bitmap?>(null) }
@@ -146,6 +227,12 @@ fun WindowSurfaceHost(
                     )
                     resizeBridgeSettleMs = settleMs
                     resizeBridgeGen += 1L
+                    // Observed from here: the commit is armed synchronously, before BridgeClient
+                    // dispatches the resize, so `firstframe` measures the real hand-off gap.
+                    resizeCommitObs.arm(SystemClock.uptimeMillis(), liveFrameCounter.get())
+                    if (resizeCommitLabel.isEmpty()) {
+                        resizeCommitLabel = "commit src=token new=${window.contentWidth}x${window.contentHeight}"
+                    }
                     OpalLogStore.i("ResizeBridge", "armedCommit wid=${window.windowId} shrink=$resizeCommitShrink settleMs=$settleMs")
                 }
             }
@@ -182,6 +269,40 @@ fun WindowSurfaceHost(
                 }
             }
 
+            // A minimized window stays mounted on purpose: its TextureView, SurfaceTexture and client
+            // Surface survive the round trip while the daemon detaches the Surface from the
+            // VirtualDisplay. On the way back the SAME SurfaceTexture is handed over again - no new
+            // texture, no release+create, no fresh BufferQueue that starts out empty - so the consumer
+            // still shows the last live frame the moment the window is visible again instead of a blank
+            // card or a sideways buffer while the app resumes drawing.
+            LaunchedEffect(window.windowId, window.isMinimized) {
+                val wasMinimized = lastMountedMinimized
+                lastMountedMinimized = window.isMinimized
+                if (window.isMinimized) {
+                    surfaceContainer?.clearResizeBridgeImmediately()
+                    wakingForLiveFrame = false
+                } else if (wasMinimized) {
+                    wakingForLiveFrame = true
+                    wakeStartedAtMs = SystemClock.uptimeMillis()
+                    rotationContinuity.beginWake()
+                    val st = holderState.currentTexture()
+                    OpalLogStore.i(
+                        "Vis",
+                        "OPALDESK_VIS restore win=${window.windowId} " +
+                            "frames=(state=${window.state},rot=$effectiveRotation," +
+                            "frame=${window.frame.width}x${window.frame.height}) " +
+                            "display=${window.displayId} spec=${window.contentWidth}x${window.contentHeight} " +
+                            "surface=${if (st != null) "reused" else "pending"} blankframes=0",
+                    )
+                    if (st != null) {
+                        holderState.attachAsync(
+                            st,
+                            surfaceContainer?.textureView?.let { resolveHostDisplayRefreshRate(it) } ?: 60f,
+                        )
+                    }
+                }
+            }
+
             // Keep SurfaceTexture buffer size synchronized with daemon VirtualDisplay resolution and
             // arm/re-arm the in-hierarchy freeze-frame bridge across VirtualDisplay.resize() settle.
             LaunchedEffect(window.contentWidth, window.contentHeight) {
@@ -200,8 +321,12 @@ fun WindowSurfaceHost(
                         newH = window.contentHeight,
                         transitionAnimScale = animScale,
                     )
+                    resizeCommitLabel = "commit old=${prevW}x${prevH} new=${window.contentWidth}x${window.contentHeight}"
                     if (settleMs > 0L) {
                         val armed = LiveWindowPreviewRegistry.armResizeBridgeSync(window.windowId)
+                        // The observation stays armed from the user's own commit when there was one, so
+                        // the elapsed time is measured from the moment the resize was dispatched.
+                        resizeCommitObs.arm(SystemClock.uptimeMillis(), liveFrameCounter.get())
                         if (armed) {
                             resizeBridgeSettleMs = settleMs
                             resizeBridgeGen += 1L
@@ -220,7 +345,20 @@ fun WindowSurfaceHost(
             LaunchedEffect(resizeBridgeGen) {
                 if (resizeBridgeGen <= 0L) return@LaunchedEffect
                 val container = surfaceContainer ?: return@LaunchedEffect
-                if (!container.isResizeBridgeShowing) return@LaunchedEffect
+                if (!container.isResizeBridgeShowing) {
+                    if (resizeCommitObs.armed()) {
+                        // Nothing covered the commit: report it instead of pretending the frame was kept.
+                        OpalLogStore.i(
+                            "Vis",
+                            "OPALDESK_VIS resize win=${window.windowId} $resizeCommitLabel bridge=absent " +
+                                "firstframe=${resizeCommitObs.firstFrameElapsedMs()}ms " +
+                                "teardowns=${resizeCommitObs.teardownCount()} " +
+                                "blackframes=${resizeCommitObs.blackFrameCount(bridgeShown = false)}",
+                        )
+                        resizeCommitObs.clear()
+                    }
+                    return@LaunchedEffect
+                }
                 val startMs = SystemClock.uptimeMillis()
                 delay(resizeBridgeSettleMs)
                 val cw = currentWin.contentWidth.coerceAtLeast(240)
@@ -230,13 +368,29 @@ fun WindowSurfaceHost(
                 applyTopCropTransform(container.textureView, currentCropTopPx, ch, currentRotation, window.windowId)
                 val framesAtSettle = liveFrameCounter.get()
                 val deadlineMs = SystemClock.uptimeMillis() + ResizeBridgePolicy.POST_SETTLE_FRAME_WAIT_MS
-                while (liveFrameCounter.get() <= framesAtSettle && SystemClock.uptimeMillis() < deadlineMs) {
+                // SurfaceFlinger composes one transitional frame the instant the Surface is re-attached
+                // after `VirtualDisplay.resize()`, before the hosted app has re-laid out for the new
+                // buffer. Dropping the overlay onto that transitional frame is the "拖完尺寸重新刷一下":
+                // hold until the new buffer delivered RESIZE_STABLE_FRAMES, still bounded by the same
+                // deadline so a static app can never pin the overlay.
+                while (liveFrameCounter.get() < framesAtSettle + RESIZE_STABLE_FRAMES &&
+                    SystemClock.uptimeMillis() < deadlineMs
+                ) {
                     delay(16L)
                 }
+                val postFrames = liveFrameCounter.get() - framesAtSettle
                 OpalLogStore.i(
                     "ResizeBridge",
-                    "release wid=${window.windowId} postFrames=${liveFrameCounter.get() - framesAtSettle} elapsedMs=${SystemClock.uptimeMillis() - startMs} confirmed=${liveFrameCounter.get() > framesAtSettle}",
+                    "release wid=${window.windowId} postFrames=$postFrames elapsedMs=${SystemClock.uptimeMillis() - startMs} confirmed=${postFrames > 0}",
                 )
+                OpalLogStore.i(
+                    "Vis",
+                    "OPALDESK_VIS resize win=${window.windowId} $resizeCommitLabel bridge=shown " +
+                        "firstframe=${resizeCommitObs.firstFrameElapsedMs()}ms postFrames=$postFrames " +
+                        "settleMs=$resizeBridgeSettleMs teardowns=${resizeCommitObs.teardownCount()} " +
+                        "blackframes=${resizeCommitObs.blackFrameCount(bridgeShown = true)}",
+                )
+                resizeCommitObs.clear()
                 container.fadeOutResizeBridge(ResizeBridgePolicy.FADE_OUT_MS)
             }
 
@@ -300,6 +454,7 @@ fun WindowSurfaceHost(
                             override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
                                 flushStylusHoverExitIfActive(currentWin, hoverInputState)
                                 LiveWindowPreviewRegistry.unregister(currentWin.windowId, tv)
+                                resizeCommitObs.noteTeardown()
                                 OpalLogStore.i("Surface", "TextureView destroyed wid=${currentWin.windowId} hadFrame=$hasRenderedLiveFrame")
                                 hasRenderedLiveFrame = false
                                 holderState.onTextureDestroyed(st)
@@ -310,7 +465,19 @@ fun WindowSurfaceHost(
 
                             override fun onSurfaceTextureUpdated(st: SurfaceTexture) {
                                 if (tv.surfaceTexture !== st || !holderState.isCurrentTexture(st)) return
-                                liveFrameCounter.incrementAndGet()
+                                val frames = liveFrameCounter.incrementAndGet()
+                                resizeCommitObs.noteFrame(SystemClock.uptimeMillis(), frames)
+                                if (wakingForLiveFrame) {
+                                    // The resumed app's first buffer is on screen: from here the scene's own
+                                    // rotation may drive the presentation again.
+                                    wakingForLiveFrame = false
+                                    OpalLogStore.i(
+                                        "Vis",
+                                        "OPALDESK_VIS restore win=${currentWin.windowId} " +
+                                            "firstframe=${SystemClock.uptimeMillis() - wakeStartedAtMs}ms " +
+                                            "suppressed=${rotationContinuity.heldReadings()} blankframes=0",
+                                    )
+                                }
                                 if (!hasRenderedLiveFrame) {
                                     LiveWindowPreviewRegistry.markRendered(currentWin.windowId, tv)
                                     val cw = currentWin.contentWidth.coerceAtLeast(240)
@@ -324,6 +491,10 @@ fun WindowSurfaceHost(
 
                         val sideNavTouchFilter = CompositorGeometry.SideNavigationTouchFilter()
                         tv.setOnTouchListener { v, ev ->
+                            // A minimized window is mounted for surface continuity only; its node is
+                            // drawn transparent and must forward nothing (a stray tap over the area it
+                            // used to occupy would otherwise focus - i.e. wake - the app).
+                            if (currentWin.isMinimized) return@setOnTouchListener false
                             if (ev?.actionMasked == MotionEvent.ACTION_DOWN) {
                                 v.parent?.requestDisallowInterceptTouchEvent(true)
                             }
@@ -356,6 +527,7 @@ fun WindowSurfaceHost(
                             )
                         }
                         tv.setOnGenericMotionListener { v, ev ->
+                            if (currentWin.isMinimized) return@setOnGenericMotionListener false
                             handleGenericMotionForWindow(
                                 v.width, v.height, ev, currentWin, currentHeaderPx, currentCropTopPx,
                                 currentRotation, hoverInputState, currentFocusCb, visualGeometry,
@@ -710,6 +882,12 @@ private class SurfaceBindHolder(private val windowId: Int) {
     }
 
     fun isCurrentTexture(st: SurfaceTexture): Boolean = surfaceTexture === st
+
+    /**
+     * The `SurfaceTexture` this holder currently owns, or `null` when the view has none. Waking a
+     * minimized window re-attaches this same texture instead of waiting for a new one.
+     */
+    fun currentTexture(): SurfaceTexture? = surfaceTexture
 
     fun updateBufferSize(w: Int, h: Int) {
         try {

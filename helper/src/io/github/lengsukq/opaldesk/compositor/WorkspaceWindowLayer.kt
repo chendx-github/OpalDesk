@@ -173,11 +173,15 @@ internal fun BoxScope.WorkspaceWindowLayer(
     // Live Z-ordered macOS Compositor Windows:
     // Keep composition order STABLE by windowId so AndroidView(TextureView) never detaches
     // or desyncs AndroidViewsHandler hit-testing on focus changes; drive draw & touch order via zIndex!
-    val stableWindows = remember(scene.visibleWindows) {
-        scene.visibleWindows.sortedBy { it.windowId }
+    // A minimized window is mounted here too, drawn invisible and made inert by its frame node:
+    // unmounting it destroys the SurfaceTexture that holds its last live frame, and that teardown is
+    // the blank-or-sideways moment the user sees when reopening a minimized window. Everything that
+    // means "on screen" — entrance motion, occlusion, the exit ghost — still follows `visibleIds`.
+    val stableWindows = remember(scene.windows) {
+        scene.windows.sortedBy { it.windowId }
     }
     val appLabels = remember(ui.allApps) { ui.allApps.associate { it.appKey to it.label } }
-    val visibleIds = stableWindows.map { it.windowId }.toSet()
+    val visibleIds = stableWindows.filter { !it.isMinimized }.map { it.windowId }.toSet()
     var previousVisibleIds by remember { mutableStateOf(visibleIds) }
     val knownIds = scene.windows.map { it.windowId }.toSet()
     LaunchedEffect(knownIds, status.connected) { WindowCloseMotion.reconcile(knownIds, status.connected) }
