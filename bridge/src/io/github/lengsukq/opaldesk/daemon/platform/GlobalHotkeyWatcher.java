@@ -21,7 +21,8 @@ import java.util.Set;
 import java.util.function.BooleanSupplier;
 
 /**
- * Shell-side evdev side-channel for the {@code Ctrl+Alt+Q} region screenshot (issue #14).
+ * Shell-side evdev side-channel for the focus-independent named hotkeys
+ * ({@code screenshot} = {@code Ctrl+Alt+Q}, {@code meta_search} = a bare {@code Win} tap).
  *
  * <p><b>Why a kernel side-channel</b>: {@code InputDispatcher} delivers key events by
  * {@code FocusedDisplayId}. While a guest {@code OpalWin-*} display owns keyboard focus (external
@@ -47,6 +48,10 @@ import java.util.function.BooleanSupplier;
  * <p>Log anchors are {@code key=value}: {@code hotkey: node-scan …}, {@code hotkey: node=… ok=…},
  * {@code hotkey: chord=…} and {@code hotkey: watch=…}. Failures (no permission, no node, no helper)
  * degrade to one line per state change and never throw.
+ *
+ * <p>The two named hotkeys share one reader per node but not one state machine: a
+ * {@link GlobalHotkeyPolicy.Chord} and a {@link GlobalHotkeyPolicy.MetaTap} are fed the same events,
+ * so a {@code Ctrl+Alt+Q} never fires {@code meta_search} and vice versa.
  */
 public final class GlobalHotkeyWatcher {
 
@@ -345,7 +350,7 @@ public final class GlobalHotkeyWatcher {
         lastEmptySignature = empty;
         System.out.println("hotkey: node=- ok=false reason=no-keyboard-node source=" + source
                 + " unreachable=" + unreachable.size()
-                + " hint=needs-keyboard-declaring-Q+CTRL+ALT");
+                + " hint=needs-keyboard-declaring-Q+CTRL+ALT-or-META");
     }
 
     private boolean isHelperConnected() {
@@ -393,6 +398,7 @@ public final class GlobalHotkeyWatcher {
             System.out.println("hotkey: node=" + node.path + " name=" + node.name
                     + " ok=true fmt=" + recordBytes + "B uid=" + io.uid());
             GlobalHotkeyPolicy.Chord chord = new GlobalHotkeyPolicy.Chord();
+            GlobalHotkeyPolicy.MetaTap metaTap = new GlobalHotkeyPolicy.MetaTap();
             GlobalHotkeyPolicy.Record record = new GlobalHotkeyPolicy.Record();
             byte[] buf = new byte[recordBytes];
             while (isActive(gen)) {
@@ -402,8 +408,12 @@ public final class GlobalHotkeyWatcher {
                 }
                 if (!GlobalHotkeyPolicy.decodeRecord(buf, 0, recordBytes, record)) continue;
                 if (record.type != GlobalHotkeyPolicy.EV_KEY) continue;
-                if (chord.onKey(record.code, record.value, clock.uptimeMillis())) {
-                    fire(node);
+                long nowMs = clock.uptimeMillis();
+                if (chord.onKey(record.code, record.value, nowMs)) {
+                    fire(node, BridgeProtocol.HOTKEY_SCREENSHOT, "keys=ctrl+alt+q");
+                }
+                if (metaTap.onKey(record.code, record.value, nowMs)) {
+                    fire(node, GlobalHotkeyPolicy.HOTKEY_META_SEARCH, "keys=meta");
                 }
             }
         } catch (FileNotFoundException denied) {
@@ -447,10 +457,9 @@ public final class GlobalHotkeyWatcher {
         return true;
     }
 
-    private void fire(GlobalHotkeyPolicy.DeviceNode node) {
+    private void fire(GlobalHotkeyPolicy.DeviceNode node, String name, String keys) {
         Listener sink = listener;
-        String name = BridgeProtocol.HOTKEY_SCREENSHOT;
-        System.out.println("hotkey: chord=" + name + " keys=ctrl+alt+q node=" + node.path
+        System.out.println("hotkey: chord=" + name + " " + keys + " node=" + node.path
                 + " dev=" + node.name + " uid=" + io.uid());
         if (sink == null) return;
         try {

@@ -45,6 +45,8 @@ import io.github.lengsukq.opaldesk.protocol.WindowTilingLayout
  * Persisted as comma-separated [prefKey] values in [AppPrefs].
  */
 enum class WorkstationShortcutId(val prefKey: String) {
+    /** Bare Win (Meta) tap: open/close the software search, Windows-style. */
+    WIN_KEY_SEARCH("win_key_search"),
     OPEN_SPOTLIGHT("open_spotlight"),
     SWITCH_WINDOW("alt_tab"),
     CLOSE_WINDOW("ctrl_w"),
@@ -66,6 +68,9 @@ data class ShortcutCheatItem(
     val title: String,
     val subtitle: String,
     val toggleId: WorkstationShortcutId? = null,
+    /** Localized overrides: when set, the cheatsheet renders the resource instead of [title]. */
+    val titleRes: Int? = null,
+    val subtitleRes: Int? = null,
 )
 
 sealed interface GlobalShortcutAction {
@@ -87,6 +92,14 @@ sealed interface GlobalShortcutAction {
  */
 object WorkstationShortcutCatalog {
     val windowShortcuts: List<ShortcutCheatItem> = listOf(
+        ShortcutCheatItem(
+            keys = listOf("Win"),
+            title = "单键 Win 调出搜索",
+            subtitle = "轻按 Win（Meta/Super）键开关软件搜索 · Win+L / Win+E 等组合键保持系统原义",
+            toggleId = WorkstationShortcutId.WIN_KEY_SEARCH,
+            titleRes = R.string.shortcut_winkey_search_title,
+            subtitleRes = R.string.shortcut_winkey_search_subtitle,
+        ),
         ShortcutCheatItem(
             keys = listOf("Alt", "Space"),
             title = "全局搜索 Spotlight",
@@ -205,8 +218,27 @@ object WorkstationShortcutCatalog {
     }
 
     /**
+     * Gate for the bare Win tap, shared by the host dispatcher, the daemon evdev side-channel and the
+     * cheatsheet row: answers "is the switch on", never "is this a tap". The gesture decision needs
+     * the release timestamp, so it lives in [WinKeySearchPolicy].
+     *
+     * The resolved action is [GlobalShortcutAction.OpenSpotlight] because the dispatcher already
+     * toggles: a second tap closes the search again.
+     */
+    fun resolveWinKeyTapAction(globalEnabled: Boolean, disabledIds: Set<String>): GlobalShortcutAction? =
+        if (globalEnabled && WorkstationShortcutId.WIN_KEY_SEARCH.prefKey !in disabledIds) {
+            GlobalShortcutAction.OpenSpotlight
+        } else {
+            null
+        }
+
+    /**
      * Pure JVM-testable resolver mapping a physical/remote `ACTION_DOWN` key event onto a
      * [GlobalShortcutAction], respecting both the master switch and per-shortcut disables.
+     *
+     * Deliberately chord-only: a bare Meta `ACTION_DOWN` resolves to null here, because the Win tap
+     * depends on the release (`WinKeySearchPolicy`). Keeping the two apart is what stops `Win+L`
+     * from being hijacked.
      */
     fun resolveGlobalShortcutAction(
         keyCode: Int,
@@ -472,7 +504,7 @@ fun ConsoleKeyboardShortcutsCard(
         Spacer(Modifier.height(8.dp))
         OpalSwitchRow(
             title = "启用桌面全局快捷键",
-            subtitle = "关闭后，Alt+Tab / Ctrl+W / Alt+Enter / 分屏等组合键全部原样透传给当前应用",
+            subtitle = "关闭后，单键 Win / Alt+Tab / Ctrl+W / Alt+Enter / 分屏等快捷键全部原样透传给当前应用",
             checked = globalEnabled,
             onCheckedChange = { AppPrefs.setGlobalShortcutsEnabled(ctx, it) },
         )

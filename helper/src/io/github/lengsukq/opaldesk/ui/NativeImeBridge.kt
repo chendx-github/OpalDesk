@@ -34,6 +34,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import io.github.lengsukq.opaldesk.BridgeClient
 import io.github.lengsukq.opaldesk.compositor.applyWindowTilingLayout
+import io.github.lengsukq.opaldesk.diagnostics.OpalLogStore
 import io.github.lengsukq.opaldesk.input.InputBindingRule
 import io.github.lengsukq.opaldesk.input.InputBindingAction
 import io.github.lengsukq.opaldesk.input.LocalInputBindingExecutor
@@ -117,6 +118,7 @@ object WorkstationKeyDispatcher {
     internal fun clearKeyOwners() {
         shortcutOwners.clear()
         windowKeyOwners.clear()
+        winKeySearchPolicy.cancelPending()
     }
     private fun keySequence(event: KeyEvent) =
         io.github.lengsukq.opaldesk.input.KeySequenceId(event.deviceId, event.keyCode, event.scanCode)
@@ -135,6 +137,14 @@ object WorkstationKeyDispatcher {
     @Volatile
     internal var lastHostKeyAtMs: Long = 0L
         private set
+    /** Log source for every `OPALDESK_WINKEY` line (host dispatcher and daemon evdev entry point). */
+    const val WIN_KEY_LOG_TAG = "WinKey"
+
+    /** Bare Win (Meta) tap tracking; see [WinKeySearchPolicy] for the gesture table. */
+    private val winKeySearchPolicy = WinKeySearchPolicy()
+
+    /** Timestamp of the last accepted Win tap, so the host and the daemon cannot toggle twice. */
+    private var lastWinKeyToggleMs = 0L
 
     @Volatile
     private var activeSpotlightKeyHandler: ((KeyEvent) -> Boolean)? = null
@@ -227,6 +237,37 @@ object WorkstationKeyDispatcher {
         _spotlightTogglePulseFlow.value = _spotlightTogglePulseFlow.value + 1L
     }
 
+    /** True when the master switch and the per-shortcut toggle both allow the bare Win tap. */
+    private fun isWinKeySearchEnabled(): Boolean =
+        WorkstationShortcutCatalog.resolveWinKeyTapAction(
+            globalEnabled = AppPrefs.globalShortcutsEnabledFlow.value,
+            disabledIds = AppPrefs.disabledShortcutIdsFlow.value,
+        ) != null
+
+    /**
+     * Single entry point for "a Win tap happened", shared by both clocks that can see the hardware:
+     * - `left` / `right`: the host dispatcher saw the physical key (an OpalDesk surface had focus);
+     * - `evdev`: only the daemon side-channel could see it (a guest window owned keyboard focus).
+     *
+     * The overlay is toggled, never opened unconditionally, so a second tap closes the search. Two
+     * clocks can report the same tap, hence [WinKeyTapDeduper]; a live region-screenshot marquee owns
+     * the keyboard and must not be replaced by the search.
+     */
+    fun toggleSpotlightFromWinKey(winKey: String) {
+        if (io.github.lengsukq.opaldesk.compositor.RegionScreenshotController.isSelecting()) {
+            OpalLogStore.i(WIN_KEY_LOG_TAG, "OPALDESK_WINKEY ignored reason=marquee win=$winKey")
+            return
+        }
+        val now = android.os.SystemClock.uptimeMillis()
+        if (!WinKeyTapDeduper.shouldToggle(lastWinKeyToggleMs, now)) {
+            OpalLogStore.i(WIN_KEY_LOG_TAG, "OPALDESK_WINKEY ignored reason=duplicate win=$winKey")
+            return
+        }
+        lastWinKeyToggleMs = now
+        OpalLogStore.i(WIN_KEY_LOG_TAG, "OPALDESK_WINKEY tap win=$winKey")
+        triggerSpotlightToggle()
+    }
+
     fun handleGlobalShortcut(event: KeyEvent): Boolean {
         if (event.action == KeyEvent.ACTION_DOWN) {
             lastHostKeyCode = event.keyCode
@@ -235,6 +276,24 @@ object WorkstationKeyDispatcher {
         // A live region-screenshot marquee owns the whole keyboard: Esc / Back cancel it and every
         // other key is swallowed here, so a half-finished selection never types into the guest.
         if (io.github.lengsukq.opaldesk.compositor.RegionScreenshotController.handleHostKey(event)) return true
+        // The Win tap is decided on release, so it is fed here — before the ACTION_UP/repeat early
+        // returns — and never consumes the event: a bare Meta press does nothing in every AOSP app.
+        winKeySearchPolicy.onKey(
+            keyCode = event.keyCode,
+            action = event.action,
+            repeatCount = event.repeatCount,
+            otherModifiersHeld = WinKeySearchPolicy.hasOtherModifierPressed(event.metaState),
+            nowMs = android.os.SystemClock.uptimeMillis(),
+            enabled = isWinKeySearchEnabled(),
+        )?.let { outcome ->
+            when (outcome) {
+                is WinKeyTapOutcome.Toggle -> toggleSpotlightFromWinKey(outcome.winKey.anchor)
+                is WinKeyTapOutcome.Ignored -> OpalLogStore.i(
+                    WIN_KEY_LOG_TAG,
+                    "OPALDESK_WINKEY ignored reason=${outcome.reason.anchor} win=${outcome.winKey.anchor}",
+                )
+            }
+        }
         val sequence = keySequence(event)
         if (event.action == KeyEvent.ACTION_UP) {
             return shortcutOwners.finish(sequence) != null || forwardOwnedWindowKey(event)
@@ -260,6 +319,8 @@ object WorkstationKeyDispatcher {
                 metaMask = normalizeAndroidMetaState(event.metaState),
             )
             if (executed) {
+                // The user's explicit binding wins over the Win tap.
+                winKeySearchPolicy.cancelPending()
                 shortcutOwners.remember(sequence, Unit)
                 return true
             }

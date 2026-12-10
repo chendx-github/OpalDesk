@@ -29,18 +29,30 @@ class EvdevHotkeyWatchPolicyTest {
     }
 
     @Test
-    fun `follows the per-shortcut toggle of the region screenshot`() {
-        assertFalse(EvdevHotkeyWatchPolicy.shouldWatch(true, true, setOf(EvdevHotkeyWatchPolicy.REGION_SCREENSHOT_PREF_KEY)))
-        // Disabling an unrelated shortcut must not disarm the screenshot side-channel.
+    fun `follows the per-shortcut toggles of both named hotkeys`() {
+        // Meta search still needs the side-channel, so turning the snip off alone must not disarm it.
+        assertTrue(EvdevHotkeyWatchPolicy.shouldWatch(true, true, setOf(EvdevHotkeyWatchPolicy.REGION_SCREENSHOT_PREF_KEY)))
+        assertTrue(EvdevHotkeyWatchPolicy.shouldWatch(true, true, setOf(EvdevHotkeyWatchPolicy.WIN_KEY_SEARCH_PREF_KEY)))
+        assertFalse(
+            "with both named hotkeys off there is nothing left to read the keyboard for",
+            EvdevHotkeyWatchPolicy.shouldWatch(
+                true,
+                true,
+                setOf(
+                    EvdevHotkeyWatchPolicy.REGION_SCREENSHOT_PREF_KEY,
+                    EvdevHotkeyWatchPolicy.WIN_KEY_SEARCH_PREF_KEY,
+                ),
+            ),
+        )
+        // Disabling an unrelated shortcut must not disarm the side-channel.
         assertTrue(EvdevHotkeyWatchPolicy.shouldWatch(true, true, setOf("ctrl_w", "alt_tab")))
     }
 
     @Test
-    fun `uses the same pref key as the workstation shortcut catalogue`() {
+    fun `uses the same pref keys as the workstation shortcut catalogue`() {
         // A rename on either side would silently disarm the side-channel.
-        assertTrue(
-            io.github.lengsukq.opaldesk.ui.WorkstationShortcutId.ALL_PREF_KEYS
-                .contains(EvdevHotkeyWatchPolicy.REGION_SCREENSHOT_PREF_KEY),
-        )
+        val catalogue = io.github.lengsukq.opaldesk.ui.WorkstationShortcutId.ALL_PREF_KEYS
+        assertTrue(catalogue.contains(EvdevHotkeyWatchPolicy.REGION_SCREENSHOT_PREF_KEY))
+        assertTrue(catalogue.contains(EvdevHotkeyWatchPolicy.WIN_KEY_SEARCH_PREF_KEY))
     }
 }

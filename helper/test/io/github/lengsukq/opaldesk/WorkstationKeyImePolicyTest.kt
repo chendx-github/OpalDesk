@@ -352,8 +352,8 @@ class WorkstationKeyImePolicyTest {
                 disabledIds = disabled,
             ),
         )
-        assertEquals(13, WorkstationShortcutCatalog.totalGlobalShortcutCount)
-        assertEquals(5, WorkstationShortcutCatalog.countActiveGlobalShortcuts(true, disabled))
+        assertEquals(14, WorkstationShortcutCatalog.totalGlobalShortcutCount)
+        assertEquals(6, WorkstationShortcutCatalog.countActiveGlobalShortcuts(true, disabled))
         assertEquals(0, WorkstationShortcutCatalog.countActiveGlobalShortcuts(false, emptySet()))
         assertTrue(WorkstationShortcutCatalog.hasCustomizations(true, disabled))
         assertFalse(WorkstationShortcutCatalog.hasCustomizations(true, emptySet()))
