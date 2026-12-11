@@ -242,3 +242,19 @@ tasks.named("preBuild") {
 tasks.matching { it.name.startsWith("merge") && it.name.endsWith("Assets") }.configureEach {
     dependsOn(syncBridgeDaemonAsset)
 }
+
+// JVM unit tests assert against checked-in files that are not on the test runtime classpath
+// (AndroidManifest.xml component/action routing, string resource parity, site/guide.json). Without
+// these declared inputs, editing one of them alone leaves :helper:testDebugUnitTest UP-TO-DATE —
+// and "added a manifest component, forgot its class" is exactly such an edit, so the guard in
+// ManifestComponentRoutingTest would never fire in CI. RELATIVE path sensitivity keeps the cache
+// key location independent (otherwise every worktree path change is a permanent cache miss).
+// If these files ever move into another sourceSet or a manifest merger, update this list with them.
+tasks.withType<Test>().configureEach {
+    inputs.files(
+        "AndroidManifest.xml",
+        "res/values/strings.xml",
+        "res/values-zh/strings.xml",
+        "../site/guide.json",
+    ).withPathSensitivity(PathSensitivity.RELATIVE)
+}

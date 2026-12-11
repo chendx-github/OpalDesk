@@ -26,6 +26,11 @@ import io.github.lengsukq.opaldesk.ui.WorkstationKeyDispatcher
  * app process only exists because of this broadcast). `android:permission="DUMP"` in the manifest
  * keeps it out of reach of ordinary third-party apps: `adb shell` (uid 2000) holds that permission,
  * exactly like it does for `dumpsys` and for [HostBlackoutActivity].
+ *
+ * Because `am broadcast -a … -p …` is an *implicit* broadcast, the receiver also needs an
+ * `<intent-filter>` for these two actions in the manifest; the package restriction alone does not
+ * resolve it. Without that filter the command completes with zero receivers, no log line, and
+ * `result=0` — i.e. the rescue path silently does nothing.
  */
 internal const val ACTION_KEYMAP = "io.github.lengsukq.opaldesk.KEYMAP"
 internal const val ACTION_KEYMAP_SELFTEST = "io.github.lengsukq.opaldesk.KEYMAP_SELFTEST"
@@ -35,6 +40,17 @@ internal const val EXTRA_KEYMAP_MODE = "mode"
 
 /** Alternative `--ez enabled true|false`, for scripts that already speak booleans. */
 internal const val EXTRA_KEYMAP_ENABLED = "enabled"
+
+/**
+ * Result codes returned by [KeyMappingBroadcastReceiver]; `am broadcast` echoes them as
+ * `Broadcast completed: result=…` (`1` applied, `0` ignored). `0` is also what a broadcast that
+ * matched *no* receiver prints, so the `OPALDESK_KEYMAP` anchor log — not the code — is the
+ * authoritative signal on a device.
+ */
+internal const val KEYMAP_RESULT_APPLIED = 1
+
+/** Nothing was applied (unknown action or an out-of-range `mode`). */
+internal const val KEYMAP_RESULT_IGNORED = 0
 
 /** Free-form origin marker written into the `OPALDESK_KEYMAP` anchor (`settings`, `adb`, ...). */
 internal const val EXTRA_KEYMAP_SOURCE = "source"
@@ -83,49 +99,65 @@ internal fun BridgeClient.logKeyMappingState(ctx: Context?, source: String) {
 }
 
 /**
- * `am broadcast` entry point of the switch; see the file KDoc for the two commands and the DUMP guard.
+ * The single implementation of both `am broadcast` entry points, shared so a second entry point can
+ * never drift from the receiver's decisions. Returns the result code [KeyMappingBroadcastReceiver]
+ * reports back.
+ */
+internal fun handleKeyMappingBroadcast(ctx: Context, intent: Intent): Int {
+    val appCtx = ctx.applicationContext ?: ctx
+    return when (intent.action) {
+        ACTION_KEYMAP -> {
+            val rawMode = if (intent.hasExtra(EXTRA_KEYMAP_MODE)) {
+                intent.getIntExtra(EXTRA_KEYMAP_MODE, -1)
+            } else {
+                null
+            }
+            val rawEnabled = if (intent.hasExtra(EXTRA_KEYMAP_ENABLED)) {
+                intent.getBooleanExtra(EXTRA_KEYMAP_ENABLED, false)
+            } else {
+                null
+            }
+            val requested = when {
+                rawMode != null -> KeyMappingMode.fromBroadcastMode(rawMode)
+                rawEnabled != null -> KeyMappingMode.fromPref(rawEnabled)
+                else -> null
+            }
+            if (requested == null) {
+                OpalLogStore.w(
+                    KEYMAP_LOG_TAG,
+                    "OPALDESK_KEYMAP ignored reason=bad-mode mode=$rawMode enabled=$rawEnabled",
+                )
+                return KEYMAP_RESULT_IGNORED
+            }
+            if (intent.hasExtra(EXTRA_KEYMAP_DOUBLE_TAP_MS)) {
+                AppPrefs.setKeyMappingDoubleTapMs(appCtx, intent.getIntExtra(EXTRA_KEYMAP_DOUBLE_TAP_MS, -1))
+            }
+            val source = intent.getStringExtra(EXTRA_KEYMAP_SOURCE)
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() } ?: "adb"
+            BridgeClient.applyKeyMappingToApp(
+                ctx = appCtx,
+                enabled = requested.mapsToApp,
+                source = source,
+            )
+            KEYMAP_RESULT_APPLIED
+        }
+        ACTION_KEYMAP_SELFTEST -> {
+            runKeyMappingSelfTest(appCtx)
+            KEYMAP_RESULT_APPLIED
+        }
+        else -> KEYMAP_RESULT_IGNORED
+    }
+}
+
+/**
+ * `am broadcast` entry point of the switch; see the file KDoc for the two commands, the DUMP guard
+ * and why the manifest filter is mandatory. `onReceive` runs the work synchronously (a preference
+ * write plus log lines), so no `goAsync()` is needed and the result code is set immediately.
  */
 class KeyMappingBroadcastReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context?, intent: Intent?) {
-        val action = intent?.action ?: return
         val appCtx = context?.applicationContext ?: return
-        when (action) {
-            ACTION_KEYMAP -> {
-                val rawMode = if (intent.hasExtra(EXTRA_KEYMAP_MODE)) {
-                    intent.getIntExtra(EXTRA_KEYMAP_MODE, -1)
-                } else {
-                    null
-                }
-                val rawEnabled = if (intent.hasExtra(EXTRA_KEYMAP_ENABLED)) {
-                    intent.getBooleanExtra(EXTRA_KEYMAP_ENABLED, false)
-                } else {
-                    null
-                }
-                val requested = when {
-                    rawMode != null -> KeyMappingMode.fromBroadcastMode(rawMode)
-                    rawEnabled != null -> KeyMappingMode.fromPref(rawEnabled)
-                    else -> null
-                }
-                if (requested == null) {
-                    OpalLogStore.w(
-                        KEYMAP_LOG_TAG,
-                        "OPALDESK_KEYMAP ignored reason=bad-mode mode=$rawMode enabled=$rawEnabled",
-                    )
-                    return
-                }
-                if (intent.hasExtra(EXTRA_KEYMAP_DOUBLE_TAP_MS)) {
-                    AppPrefs.setKeyMappingDoubleTapMs(appCtx, intent.getIntExtra(EXTRA_KEYMAP_DOUBLE_TAP_MS, -1))
-                }
-                val source = intent.getStringExtra(EXTRA_KEYMAP_SOURCE)
-                    ?.trim()
-                    ?.takeIf { it.isNotEmpty() } ?: "adb"
-                BridgeClient.applyKeyMappingToApp(
-                    ctx = appCtx,
-                    enabled = requested.mapsToApp,
-                    source = source,
-                )
-            }
-            ACTION_KEYMAP_SELFTEST -> runKeyMappingSelfTest(appCtx)
-        }
+        setResultCode(handleKeyMappingBroadcast(appCtx, intent ?: return))
     }
 }
