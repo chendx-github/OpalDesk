@@ -65,7 +65,8 @@ extension DeviceHubView {
                             largeCard: workspaceLayout == "large",
                             onOpen: { workspaceDevice = .adb(device.id) },
                             onPopout: { model.openRemoteAppPicker(for: .adb(device)) },
-                            onPrimary: { Task { await model.connectWiredUSB(device) } }
+                            onPrimary: { Task { await model.connectWiredUSB(device) } },
+                            onBackground: { Task { await model.connectBackgroundAdbDevice(device) } }
                         )
                     }
                     }
@@ -73,7 +74,7 @@ extension DeviceHubView {
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: OpalRadius.panel, style: .continuous))
-            .opalGlassSurface(.panel)
+            .opalGlassSurface(workspaceDevice == nil && !usbDevices.isEmpty ? .floatingBar : .panel, cornerRadius: 24)
         }
     }
 
@@ -135,7 +136,7 @@ extension DeviceHubView {
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: OpalRadius.panel, style: .continuous))
-            .opalGlassSurface(.panel)
+            .opalGlassSurface(workspaceDevice == nil && !tetherDevices.isEmpty ? .floatingBar : .panel, cornerRadius: 24)
         }
     }
 
@@ -194,7 +195,7 @@ extension DeviceHubView {
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: OpalRadius.panel, style: .continuous))
-            .opalGlassSurface(.panel)
+            .opalGlassSurface(workspaceDevice == nil && !bonjourDevices.isEmpty ? .floatingBar : .panel, cornerRadius: 24)
         }
     }
 
@@ -358,21 +359,33 @@ private struct DeviceConnectionRow: View {
     let onOpen: () -> Void
     let onPopout: () -> Void
     let onPrimary: () -> Void
+    var onBackground: (() -> Void)? = nil
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            if isDetail {
+    @ViewBuilder var body: some View {
+        if isDetail {
+            VStack(alignment: .leading, spacing: 16) {
                 identity
-            } else {
-                Button(action: onOpen) { identity }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(title)
+                connectAction
+                Divider()
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) { appAction; backgroundAction }
+                    VStack(alignment: .leading, spacing: 8) { appAction; backgroundAction }
+                }
             }
-            actions
+            .padding(22)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .opalGlassSurface(.floatingBar, cornerRadius: 24)
+        } else {
+            Button(action: onOpen) {
+                identity
+                    .padding(largeCard ? 20 : 14)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .opalGlassSurface(.card, cornerRadius: 20)
+            .opalInteractiveHover(cornerRadius: 20, lift: false)
         }
-        .padding(isDetail || largeCard ? 24 : 16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(OpalFluidPalette.cardTop, in: RoundedRectangle(cornerRadius: 16))
     }
 
     private var identity: some View {
@@ -389,18 +402,20 @@ private struct DeviceConnectionRow: View {
         .contentShape(Rectangle())
     }
 
-    private var actions: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) { appAction; connectAction }
-            VStack(alignment: .leading, spacing: 8) { appAction; connectAction }
-        }
-    }
+
     private var appAction: some View {
         Button(OpalL10n.text("hub.row.standalone_window")) {
             onPopout()
         }
         .buttonStyle(OpalLiquidButtonStyle(variant: .secondary, size: .regular, isPill: true))
         .disabled(isDisabled)
+    }
+    @ViewBuilder private var backgroundAction: some View {
+        if let onBackground {
+            Button(OpalL10n.text("hub.adb.background_connect"), action: onBackground)
+                .buttonStyle(OpalLiquidButtonStyle(variant: .secondary, size: .regular, isPill: true))
+                .disabled(isDisabled)
+        }
     }
     private var connectAction: some View {
         Button(primaryTitle) {

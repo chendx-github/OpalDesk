@@ -16,6 +16,7 @@ pub mod tls_bridge;
 pub mod tray_notify;
 pub mod trust;
 pub mod usb_tether;
+mod update;
 
 use adb::{AdbManager, AdbStatusInfo};
 use call_hud::CallHudManager;
@@ -331,6 +332,9 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            update::cast_check_update,
+            update::cast_download_update,
+            update::cast_cancel_update,
             commands::prefs::desktop_runtime_info,
             commands::prefs::get_client_prefs,
             commands::prefs::update_client_prefs,
@@ -349,6 +353,7 @@ pub fn run() {
             commands::device::adb_pair_wireless,
             commands::device::adb_connect_wireless,
             commands::window::open_standalone_window,
+            commands::window::open_device_files_window,
             commands::window::list_standalone_windows,
             commands::window::focus_standalone_window,
             commands::window::close_standalone_window,
@@ -371,6 +376,8 @@ pub fn run() {
             commands::files::save_binary_file,
             commands::files::begin_file_download,
             commands::files::write_file_download_chunk,
+            commands::files::file_download_checkpoint,
+            commands::files::suspend_file_download,
             commands::files::finish_file_download,
             commands::files::abort_file_download,
             commands::files::remove_temp_preview_file,

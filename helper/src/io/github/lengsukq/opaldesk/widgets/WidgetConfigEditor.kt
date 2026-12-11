@@ -171,6 +171,11 @@ internal fun WidgetConfigEditor(
                         OpalText(tr("每周起始日", "Start of week"), fontSize = 12.sp)
                         OpalSegmentedRow(listOf(tr("星期一","Monday"),tr("星期日","Sunday")), if (config.optBoolean("mondayFirst",isZh)) 0 else 1, { bool("mondayFirst",it == 0) })
                     }
+                    DesktopWidgetType.DISPLAY_CARD -> {
+                        OpalText(tr("紧凑布局优先显示", "Compact detail"), fontSize = 12.sp)
+                        OpalSegmentedRow(listOf(tr("刷新率", "Refresh rate"), tr("逻辑密度", "Density")),
+                            if (config.optBoolean("preferDensity")) 1 else 0, { bool("preferDensity", it == 1) })
+                    }
                     DesktopWidgetType.SYSTEM_MONITOR -> WidgetNumberChoice(tr("采样间隔（秒）", "Sample interval (s)"), listOf(2,5,10,30),config.optInt("sampleSeconds",5)) { number("sampleSeconds",it) }
                     DesktopWidgetType.DESKTOP_HUB -> {
                         OpalText(tr("默认页面", "Initial page"), fontSize = 12.sp)

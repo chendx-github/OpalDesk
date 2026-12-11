@@ -42,7 +42,7 @@ import java.util.Locale
  */
 @Composable
 internal fun rememberWorkspaceSystemTrayInfo(ctx: Context): SystemTrayInfo {
-    val scope = rememberCoroutineScope()
+    val scope = rememberDesktopCommandScope()
     var trayInfo by remember { mutableStateOf(SystemTrayInfo()) }
     val appearance by TopBarAppearanceStore.observe(ctx).collectAsState()
     val currentAppearance by rememberUpdatedState(appearance)
@@ -235,7 +235,7 @@ internal fun launchSystemSettingsInDex(
     }
     val (pkg, cls) = resolved
     scope.launch(Dispatchers.IO) {
-        val winId = BridgeClient.openWindow(pkg, cls, BridgeProtocol.Profile.AUTO)
+        val winId = BridgeClient.openWindow(pkg, cls)
         if (winId <= 0) {
             withContext(Dispatchers.Main) { openFallbackDirect() }
         }

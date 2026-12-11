@@ -19,7 +19,6 @@ public class WindowMruSerializationTest {
                 "com.example.app" + id,
                 "",
                 "Window " + id,
-                WindowProfile.DESKTOP,
                 new IntRect(0, 0, 800, 600),
                 800,
                 600,

@@ -144,6 +144,7 @@ fun MacControlCenterPopover(
     onToggleWidgetEditMode: () -> Unit = {},
     onOpenFeatureGuide: () -> Unit = {},
     onOpenDexSettings: (DexSettingsCategory) -> Unit = {},
+    queueDesktopScreenshot: (() -> Unit) -> Unit,
     onDismissPopover: () -> Unit = {},
     onOpenConsole: () -> Unit,
     onExitDesktop: () -> Unit,
@@ -346,6 +347,7 @@ fun MacControlCenterPopover(
                     },
                     onToggleRemoteAdvanced = { showRemoteAdvanced = !showRemoteAdvanced },
                     onToggleAutoPhoneTrackpad = onToggleAutoPhoneTrackpad,
+                    queueDesktopScreenshot = queueDesktopScreenshot,
                     onDismissPopover = onDismissPopover,
                 )
 

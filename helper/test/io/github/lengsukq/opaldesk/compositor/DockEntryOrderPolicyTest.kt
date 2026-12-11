@@ -27,8 +27,6 @@ class DockEntryOrderPolicyTest {
         pkg = pkg,
         activityClass = "",
         title = pkg,
-        profileName = "DESKTOP",
-        profileCode = BridgeProtocol.Profile.DESKTOP,
         state = if (minimized) BridgeProtocol.WinState.MINIMIZED else BridgeProtocol.WinState.LIVE,
         presentation = BridgeProtocol.Presentation.FLOATING,
         frame = WindowRect(0, 0, 800, 600),

@@ -32,6 +32,8 @@ final class CompositorTaskReconciler {
     interface ActionDispatcher {
         void markDirtyAndNotifyLocked();
         void performAction(int windowId, int action, boolean forceStopOnClose);
+        boolean performGuardedAction(int windowId, int action, boolean forceStopOnClose,
+                java.util.function.Predicate<WindowSession> guard);
     }
 
     private final Object lock;
@@ -168,25 +170,42 @@ final class CompositorTaskReconciler {
         return taskId > 0 && sessionsById.values().stream().anyMatch(w -> w.windowId != windowId && w.taskId == taskId);
     }
 
-    void reconcileWindowAfterBack(int windowId) {
+    private static boolean inResizeGrace(WindowSession ws, long now) {
+        return ws.lastResizeAtMs > 0L && now >= ws.lastResizeAtMs
+                && now - ws.lastResizeAtMs <= CompositorEngine.RESIZE_RECONCILE_GRACE_MS;
+    }
+
+    /** Returns true only when a negative task observation must be retried after resize settles. */
+    boolean reconcileWindowAfterBack(int windowId) {
         int displayId, taskId, userId;
         boolean independent;
         String pkg;
+        String uniqueId;
+        long resizeAt, launchAt, activeAt;
+        WindowSession original;
         synchronized (lock) {
             WindowSession ws = sessionsById.get(windowId);
-            if (ws == null || !ws.isLive() || ws.displayId <= 0) return;
+            if (ws == null || !ws.isLive() || ws.displayId <= 0) return false;
+            original = ws;
             displayId = ws.displayId;
             taskId = ws.taskId;
             pkg = ws.pkg;
             userId = ws.userId;
             independent = ws.independentTask;
+            uniqueId = ws.vdUniqueId;
+            resizeAt = ws.lastResizeAtMs;
+            launchAt = ws.lastLaunchAtMs;
+            activeAt = ws.lastActiveAtMs;
         }
+        java.util.function.Predicate<WindowSession> sameTarget = ws -> ws == original && ws.isLive()
+                && ws.displayId == displayId && java.util.Objects.equals(ws.vdUniqueId, uniqueId)
+                && ws.taskId == taskId && ws.lastLaunchAtMs == launchAt;
         int visibleTid = independent ? runtimeBridge.findOwnedVisibleTask(displayId, pkg, userId, taskId)
                 : runtimeBridge.findTopVisibleTaskIdOnDisplay(displayId, pkg, userId);
         if (visibleTid > 0) {
             synchronized (lock) {
                 WindowSession ws = sessionsById.get(windowId);
-                if (ws != null && ws.displayId == displayId && !claimedBySiblingLocked(windowId, visibleTid)) {
+                if (sameTarget.test(ws) && !claimedBySiblingLocked(windowId, visibleTid)) {
                     ws.emptyDisplayTicks = 0;
                     ws.emptySinceMs = 0L;
                     if (ws.taskId != visibleTid || ws.taskConfirmedDisplayId != displayId) {
@@ -196,16 +215,28 @@ final class CompositorTaskReconciler {
                     }
                 }
             }
-            return;
+            return false;
         }
         boolean stillRunningInBg = runtimeBridge.isTaskRunningWithActivities(taskId, displayId);
-        if (stillRunningInBg) {
-            System.out.println("OPALDESK_BACK_MOVED_TO_BG_MINIMIZE wid=" + windowId + " pkg=" + pkg);
-            dispatcher.performAction(windowId, BridgeProtocol.WIN_ACTION_MINIMIZE, true);
-        } else {
-            System.out.println("OPALDESK_BACK_EXITED_CLOSE wid=" + windowId + " pkg=" + pkg);
-            dispatcher.performAction(windowId, BridgeProtocol.WIN_ACTION_CLOSE, false);
+        synchronized (lock) {
+            WindowSession ws = sessionsById.get(windowId);
+            if (!sameTarget.test(ws)) return false;
+            if (inResizeGrace(ws, System.currentTimeMillis()) || ws.lastResizeAtMs != resizeAt) {
+                ws.emptyDisplayTicks = 0;
+                ws.emptySinceMs = 0L;
+                System.out.println("OPALDESK_BACK_DEFER_RESIZE wid=" + windowId + " pkg=" + pkg);
+                return true;
+            }
+            if (ws.lastActiveAtMs != activeAt) return false;
         }
+        boolean applied = dispatcher.performGuardedAction(windowId,
+                stillRunningInBg ? BridgeProtocol.WIN_ACTION_MINIMIZE : BridgeProtocol.WIN_ACTION_CLOSE,
+                stillRunningInBg,
+                ws -> sameTarget.test(ws) && ws.lastResizeAtMs == resizeAt && ws.lastActiveAtMs == activeAt
+                        && !inResizeGrace(ws, System.currentTimeMillis()));
+        if (applied) System.out.println((stillRunningInBg ? "OPALDESK_BACK_MOVED_TO_BG_MINIMIZE" :
+                "OPALDESK_BACK_EXITED_CLOSE") + " wid=" + windowId + " pkg=" + pkg);
+        return false;
     }
 
     void reconcileWithSystemTasks(long now) {
@@ -274,9 +305,7 @@ final class CompositorTaskReconciler {
                 } else if (ws.widgetActionOnly && ws.displayId <= 0 && ws.taskId <= 0) {
                     // No client surface arrived before the reservation expired.
                     toClose.add(ws.windowId);
-                } else if (ws.lastResizeAtMs > 0L
-                        && now >= ws.lastResizeAtMs
-                        && (now - ws.lastResizeAtMs) <= CompositorEngine.RESIZE_RECONCILE_GRACE_MS) {
+                } else if (inResizeGrace(ws, now)) {
                     // Off-surface VirtualDisplay resize momentarily toggles Display.STATE_OFF and
                     // triggers Activity reconfiguration; never treat that transient as backgrounded.
                     continue;

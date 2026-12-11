@@ -36,7 +36,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -199,10 +198,9 @@ fun DexMacTaskbar(
     }
 
     val requestedScale = DockAppearancePolicy.effectiveScale(dockScale, dockCustom.sizePreset)
-    val screen = androidx.compose.ui.platform.LocalConfiguration.current
-    val axisLength = if (dockCustom.position.isVertical && onCollapseToOrb == null)
-        minOf(screen.screenHeightDp.toFloat(), 560f) else minOf(screen.screenWidthDp.toFloat(), 780f * maxOf(1f, requestedScale))
-    val clampedScale = DockAppearancePolicy.adaptiveScale(requestedScale, taskbarEntries.size, axisLength, isCompactWidth)
+    // The lazy dock regions already scroll. Never silently shrink the user's
+    // selected icon size based on the number of pinned/running apps.
+    val clampedScale = requestedScale
     val metrics = remember(clampedScale, isCompactWidth) {
         DockAppearancePolicy.computeMetrics(clampedScale, isCompactWidth)
     }
@@ -232,13 +230,8 @@ fun DexMacTaskbar(
     }
     val tileCorner = ((if (isCompactWidth) 11f else 14f) * clampedScale).coerceIn(8f, 18f).dp
     val iconCorner = ((if (isCompactWidth) 8f else 9f) * clampedScale).coerceIn(6f, 13f).dp
-    val presetPadBonus = when (dockCustom.sizePreset) {
-        DockSizePreset.COMPACT -> -1.5f
-        DockSizePreset.STANDARD -> 0f
-        DockSizePreset.LARGE -> 2f
-    }
-    val hPadDp = (metrics.horizontalPaddingDp + presetPadBonus).coerceAtLeast(5f).dp
-    val vPadDp = (metrics.verticalPaddingDp + presetPadBonus * 0.6f).coerceAtLeast(3.5f).dp
+    val hPadDp = metrics.horizontalPaddingDp.dp
+    val vPadDp = metrics.verticalPaddingDp.dp
     val leadBtnSize = metrics.leadBtnDp.dp
     val searchBtnSize = metrics.searchBtnDp.dp
     val navBtnSize = metrics.navBtnDp.dp
@@ -302,8 +295,9 @@ fun DexMacTaskbar(
         when (dockPos) {
             DockPosition.BOTTOM -> Modifier.padding(start = sideMargin, end = sideMargin, bottom = metrics.bottomMarginDp.dp)
             DockPosition.TOP -> Modifier.padding(start = sideMargin, end = sideMargin, top = 6.dp)
-            DockPosition.LEFT -> Modifier.padding(start = metrics.bottomMarginDp.dp, top = 36.dp, bottom = 14.dp)
-            DockPosition.RIGHT -> Modifier.padding(end = metrics.bottomMarginDp.dp, top = 36.dp, bottom = 14.dp)
+            // The host already excludes the top bar. Keep both ends of the remaining area balanced.
+            DockPosition.LEFT -> Modifier.padding(start = metrics.bottomMarginDp.dp, top = sideMargin, bottom = sideMargin)
+            DockPosition.RIGHT -> Modifier.padding(end = metrics.bottomMarginDp.dp, top = sideMargin, bottom = sideMargin)
         }
     } else {
         Modifier
@@ -462,11 +456,13 @@ fun DexMacTaskbar(
                         BarComponentRegistry.dockAppsForItem(id, explicit, pinnedKeys, appKeys).map { key ->
                             DockLayoutEntry(BarComponentRegistry.dockAppId(key), id, metrics.appTileDp, appIndices.getValue(key))
                         }
-                    } else listOf(DockLayoutEntry("component:$id", id,
-                        if (id == BarComponentId.WIDGETS) {
-                            if (isVertical) (metrics.appTileDp*2.35f+10f).coerceIn(102f,136f)
+                    } else listOf(DockLayoutEntry("component:$id", id, when (id) {
+                        BarComponentId.WIDGETS -> if (isVertical) (metrics.appTileDp*2.35f+10f).coerceIn(102f,136f)
                             else (metrics.appTileDp*2.75f+12f).coerceIn(124f,156f)
-                        } else maxOf(metrics.leadBtnDp, metrics.navBtnDp, metrics.searchBtnDp)))
+                        BarComponentId.APPS -> metrics.leadBtnDp
+                        BarComponentId.SEARCH, BarComponentId.CONTROL -> metrics.searchBtnDp
+                        else -> metrics.navBtnDp
+                    }))
                 }
             }
             val renderTool: @Composable (String) -> Unit = { id ->
@@ -492,19 +488,31 @@ fun DexMacTaskbar(
                         entry.appIndex, hoveredAppIndex, dockPos, onAppHover, onLaunchOrToggleApp, onContextApp, modifier = animation)
                 } else Box(animation) { renderTool(entry.component) }
             }
+            // On very narrow screens a fixed recovery cluster can otherwise
+            // consume the entire scrollable viewport at 200%.
+            val recoverySize = componentPlan.recovery.sumOf {
+                (if (it == BarComponentId.APPS) metrics.leadBtnDp else metrics.navBtnDp).toDouble()
+            }.toFloat() + componentPlan.recovery.size * metrics.itemSpacingDp
+            val screen = androidx.compose.ui.platform.LocalConfiguration.current
+            val availableAxis = if (isVertical) minOf(screen.screenHeightDp.toFloat(), if (isFloating) 560f else Float.MAX_VALUE)
+                else minOf(screen.screenWidthDp.toFloat(), if (isFloating) metrics.maxWidthDp else Float.MAX_VALUE)
+            val scrollRecovery = recoverySize + metrics.horizontalPaddingDp * 2 + metrics.appTileDp > availableAxis
+            val renderedRegions = if (scrollRecovery) regions + listOf(componentPlan.recovery.map { id ->
+                DockLayoutEntry("component:$id", id, if (id == BarComponentId.APPS) metrics.leadBtnDp else metrics.navBtnDp)
+            }) else regions
             if (isVertical) {
                 Column(Modifier.then(if (isFloating) Modifier.heightIn(max = 560.dp) else Modifier.fillMaxHeight())
                     .then(dockSurfaceModifier).padding(horizontal = vPadDp, vertical = hPadDp),
-                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(metrics.itemSpacingDp.dp)) {
-                    DockLayoutRenderer(regions, true, metrics.itemSpacingDp.dp, Modifier.weight(1f, fill = false), renderEntry)
-                    componentPlan.recovery.forEach { renderTool(it) }
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(metrics.itemSpacingDp.dp, Alignment.CenterVertically)) {
+                    DockLayoutRenderer(renderedRegions, true, metrics.itemSpacingDp.dp, Modifier.weight(1f, fill = false), renderEntry)
+                    if (!scrollRecovery) componentPlan.recovery.forEach { renderTool(it) }
                 }
             } else {
                 Row(Modifier.then(if (isFloating) Modifier.widthIn(max = metrics.maxWidthDp.dp) else Modifier.fillMaxWidth())
                     .then(dockSurfaceModifier).padding(horizontal = hPadDp, vertical = vPadDp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(metrics.itemSpacingDp.dp)) {
-                    DockLayoutRenderer(regions, false, metrics.itemSpacingDp.dp, Modifier.weight(1f, fill = false), renderEntry)
-                    componentPlan.recovery.forEach { renderTool(it) }
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(metrics.itemSpacingDp.dp, Alignment.CenterHorizontally)) {
+                    DockLayoutRenderer(renderedRegions, false, metrics.itemSpacingDp.dp, Modifier.weight(1f, fill = false), renderEntry)
+                    if (!scrollRecovery) componentPlan.recovery.forEach { renderTool(it) }
                 }
             }
         }
@@ -541,7 +549,8 @@ private fun TaskbarAppEntryTile(
     LaunchedEffect(hovered, slot.appKey) { latestHoverCallback(slot.appKey, hovered) }
     DisposableEffect(slot.appKey) { onDispose { latestHoverCallback(slot.appKey, false) } }
     val isDragging = drag?.item != null || drag?.settling == true
-    val indicatorSpace = if (showRunningDots) (5f * clampedScale).coerceIn(4f, 7f) else 0f
+    val marker = remember(dockPosition, clampedScale) { dockRunningMarker(dockPosition, clampedScale) }
+    val indicatorSpace = if (showRunningDots) marker.hoverClearance.value else 0f
     val targetScale = if (isDragging) 1f else DockMotionPolicy.magnification(index, hoveredIndex,
         appTileSize.value - indicatorSpace, appIconSize.value + 2f)
     val hoverScale = animateFloatAsState(targetScale, tween(DesktopMotion.FOCUS, easing = DesktopMotion.Ease), label = "dockIconHover")
@@ -567,9 +576,8 @@ private fun TaskbarAppEntryTile(
         onDispose { DockMotionAnchors.remove(host, slot.appKey, anchorOwner) }
     }
 
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
+    Box(
+        contentAlignment = Alignment.Center,
         modifier = modifier
             .size(width = appTileSize, height = appTileSize)
             .onGloballyPositioned { DockMotionAnchors.update(host, slot.appKey, anchorOwner, it.boundsInRoot()) }
@@ -640,14 +648,14 @@ private fun TaskbarAppEntryTile(
         if (showRunningDots) {
             val dotScale = animateFloatAsState(if (isFocused) 1f else .5f,
                 tween(DesktopMotion.FOCUS, easing = DesktopMotion.Ease), label = "dockRunningDot")
-            Spacer(Modifier.height((2f * clampedScale).coerceIn(1.5f, 3f).dp))
             Box(
-                modifier = Modifier
-                    .size(
-                        width = (8f * clampedScale).dp,
-                        height = (2.8f * clampedScale).coerceIn(2.2f, 3.8f).dp,
-                    )
-                    .graphicsLayer { scaleX = dotScale.value }
+                modifier = Modifier.align(marker.edge)
+                    .padding(horizontal = if (dockPosition.isVertical) marker.inset else 0.dp,
+                        vertical = if (dockPosition.isVertical) 0.dp else marker.inset)
+                    .size(marker.width, marker.height)
+                    .graphicsLayer {
+                        if (dockPosition.isVertical) scaleY = dotScale.value else scaleX = dotScale.value
+                    }
                     .clip(CircleShape)
                     .background(
                         when {
@@ -845,7 +853,7 @@ fun DexAppDrawerPopover(
     apps: List<InstalledAppEntry>,
     desktopPkgs: List<String>,
     dockPinnedPkgs: List<String>,
-    onLaunch: (InstalledAppEntry, Int) -> Unit,
+    onLaunch: (InstalledAppEntry) -> Unit,
     onContextApp: (InstalledAppEntry, Offset) -> Unit,
     maxHeight: Dp = 460.dp,
     modifier: Modifier = Modifier,
@@ -881,7 +889,7 @@ fun DexAppDrawerPopover(
         onSelectApp = { item ->
             val entry = byKey[item.appKey]
                 ?: InstalledAppEntry(item.pkg, item.activityClass, item.label, item.userId, item.profileType)
-            onLaunch(entry, BridgeProtocol.Profile.AUTO)
+            onLaunch(entry)
         },
         headerContent = if (stageAddMode || stageDragEnabled) ({
             if (stageAddMode) OpalText(stringResource(if (stageNewGroupMode) R.string.stage_new_group_title else R.string.stage_add_app_title), fontSize = 16.sp, fontWeight = FontWeight.SemiBold)

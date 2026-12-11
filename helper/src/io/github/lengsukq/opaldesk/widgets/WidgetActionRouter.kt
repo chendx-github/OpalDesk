@@ -10,6 +10,8 @@ import android.os.Process
 import android.os.UserHandle
 import android.widget.Toast
 import io.github.lengsukq.opaldesk.BridgeClient
+import io.github.lengsukq.opaldesk.DesktopSessionCoordinator
+import io.github.lengsukq.opaldesk.writeDesktopGrant
 import io.github.lengsukq.opaldesk.diagnostics.OpalLogStore
 import io.github.lengsukq.opaldesk.protocol.BridgeProtocol
 import io.github.lengsukq.opaldesk.protocol.CompositorWindow
@@ -52,30 +54,36 @@ internal class WidgetActionRouter(
         }
         val payload = fillInIntent?.let(::Intent)
         val originalOptions = options?.let(::Bundle)
+        val grant = DesktopSessionCoordinator.commandGrant()
+        if (grant == null || !DesktopSessionCoordinator.isCurrent(grant)) return
         scope.launch {
             try {
                 val binder = BridgeClient.currentBinderIdentity()
                 val id = withContext(Dispatchers.IO) {
                     val service = BridgeClient.getService()
-                    if (service == null || service !== binder) return@withContext -1
+                    if (service == null || service !== binder || !DesktopSessionCoordinator.isCurrent(grant)) return@withContext -1
                     BridgeClient.transact(service, BridgeProtocol.Tx.PREPARE_WIDGET_ACTION, false,
                         { parcel ->
+                            parcel.writeDesktopGrant(grant)
                             parcel.writeString(providerPackage)
                             parcel.writeInt(1)
                             intent.writeToParcel(parcel, 0)
                         }, { it.readInt() }) ?: -1
                 }
+                if (!DesktopSessionCoordinator.isCurrent(grant)) return@launch
+                if (!DesktopSessionCoordinator.isCurrent(grant)) return@launch
+                if (!DesktopSessionCoordinator.isCurrent(grant)) return@launch
                 if (id <= 0 || BridgeClient.currentBinderIdentity() !== binder) {
                     dispatch(intent, payload, flagsMask, flagsValues, extraFlags, originalOptions)
                     return@launch
                 }
                 val userId = Process.myUid() / 100000
                 val target = withContext(Dispatchers.IO) {
-                    if (BridgeClient.currentBinderIdentity() !== binder) return@withContext null
+                    if (BridgeClient.currentBinderIdentity() !== binder || !DesktopSessionCoordinator.isCurrent(grant)) return@withContext null
                     BridgeClient.holdResourceReclaim(20_000)
                     if (BridgeClient.currentBinderIdentity() !== binder) return@withContext null
                     withTimeoutOrNull(3500) {
-                        while (BridgeClient.currentBinderIdentity() === binder) {
+                        while (BridgeClient.currentBinderIdentity() === binder && DesktopSessionCoordinator.isCurrent(grant)) {
                             val window = BridgeClient.refreshSceneSnapshot().windows.firstOrNull { it.windowId == id }
                             if (window != null && eligible(window, providerPackage, userId)) return@withTimeoutOrNull window
                             delay(100)
@@ -89,7 +97,7 @@ internal class WidgetActionRouter(
                     return@launch
                 }
                 val verified = withContext(Dispatchers.IO) {
-                    BridgeClient.currentBinderIdentity() === binder &&
+                    BridgeClient.currentBinderIdentity() === binder && DesktopSessionCoordinator.isCurrent(grant) &&
                         BridgeClient.refreshSceneSnapshot().windows.any { sameWindow(it, target) }
                 }
                 if (!verified || BridgeClient.currentBinderIdentity() !== binder) {

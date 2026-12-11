@@ -289,8 +289,6 @@ class RotationTransformTest {
         pkg = "com.example.rotated",
         activityClass = "",
         title = "Rotated",
-        profileName = "DESKTOP",
-        profileCode = BridgeProtocol.Profile.DESKTOP,
         state = BridgeProtocol.WinState.LIVE,
         presentation = BridgeProtocol.Presentation.FLOATING,
         frame = WindowRect(100, 100, 1180, 2020),

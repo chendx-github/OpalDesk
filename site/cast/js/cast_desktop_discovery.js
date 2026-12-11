@@ -158,7 +158,7 @@ export function renderDesktopMdnsDevices(app, devices = []) {
 
     actions.append(appBtn, btn);
     row.append(meta, actions);
-    attachDeviceWorkspace(row, title.textContent, sub.textContent, [appBtn, btn], t('workspace.details'), workspaceRouteKey('wifi', dev.host, dev.port || 19878), listEl.id, dev.fingerprint || dev.fingerprintPrefix);
+    attachDeviceWorkspace(row, title.textContent, sub.textContent, {cast: btn, apps: appBtn}, t('workspace.details'), workspaceRouteKey('wifi', dev.host, dev.port || 19878), listEl.id, dev.fingerprint || dev.fingerprintPrefix);
     listEl.appendChild(row);
   }
   restoreDeviceFocus(listEl, focus);
@@ -227,7 +227,7 @@ export function renderDesktopUsbTetherDevices(app, devices = []) {
 
     actions.append(appBtn, btn);
     row.append(meta, actions);
-    attachDeviceWorkspace(row, title.textContent, sub.textContent, [appBtn, btn], t('workspace.details'), workspaceRouteKey('wifi', dev.host, dev.port || 19878), listEl.id, dev.fingerprint);
+    attachDeviceWorkspace(row, title.textContent, sub.textContent, {cast: btn, apps: appBtn}, t('workspace.details'), workspaceRouteKey('wifi', dev.host, dev.port || 19878), listEl.id, dev.fingerprint);
     listEl.appendChild(row);
   }
 }
@@ -338,7 +338,7 @@ export async function refreshDesktopUsbPanel(app) {
       });
       actions.append(appBtn, btn);
       row.append(meta, actions);
-      attachDeviceWorkspace(row, title.textContent, sub.textContent, [appBtn, btn], t('workspace.details'), workspaceRouteKey('usb', '', 19878, dev.serial), listEl.id);
+      attachDeviceWorkspace(row, title.textContent, sub.textContent, {cast: btn, apps: appBtn}, t('workspace.details'), workspaceRouteKey('usb', '', 19878, dev.serial), listEl.id);
       listEl.appendChild(row);
     }
   } catch (err) {

@@ -17,6 +17,14 @@ typedef struct {
 #define JNI_METHOD(name) Java_io_github_lengsukq_opaldesk_daemon_stream_gamestream_GameStreamEnetTransport_##name
 #define MAX_WIRE 8192
 
+/* Independent JNI ABI: bump when the exported native contract changes. */
+JNIEXPORT jint JNICALL Java_io_github_lengsukq_opaldesk_daemon_stream_gamestream_GameStreamNativeLibrary_nativeAbiVersion(
+        JNIEnv *env, jclass cls) {
+    (void)env;
+    (void)cls;
+    return 1;
+}
+
 static int numeric_ip(JNIEnv *env, jstring str, struct in_addr *ip) {
     if (!str) return 0;
     const char *text = (*env)->GetStringUTFChars(env, str, NULL);

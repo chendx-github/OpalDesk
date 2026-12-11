@@ -161,7 +161,7 @@ public class FullscreenLeavesOtherWindowsAloneTest {
     @Test
     public void enteringAndLeavingFullscreenLeavesEveryOtherWindowUntouched() throws Exception {
         DaemonConfig cfg = new DaemonConfig(
-                new File(tmpDir.getRoot(), "r2.conf"), new File(tmpDir.getRoot(), "r2-profiles.conf"));
+                new File(tmpDir.getRoot(), "r2.conf"));
         cfg.updateRuntimeConfig(BridgeProtocol.INPUT_BACKEND_AUTO, 8, CANVAS_W, CANVAS_H, CANVAS_DPI);
         RecordingDriver driver = new RecordingDriver();
         CountingRuntime runtime = new CountingRuntime();
@@ -246,7 +246,7 @@ public class FullscreenLeavesOtherWindowsAloneTest {
 
     private static int openLiveWindow(
             CompositorEngine engine, String pkg, int left, int top, int right, int bottom) {
-        int wid = engine.openOrFocusWindow(pkg, "", BridgeProtocol.PROFILE_DESKTOP, 0, 0, 0, 0);
+        int wid = engine.openOrFocusWindow(pkg, "", 0, 0, 0, 0);
         assertTrue(wid > 0);
         engine.updateWindowFrame(wid, left, top, right, bottom, BridgeProtocol.PRES_FLOATING);
         assertTrue(engine.attachWindowSurface(wid, new Object(), 0, 0, 0, 60f) > 0);

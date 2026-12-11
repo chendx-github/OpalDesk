@@ -23,7 +23,6 @@ internal object DisplayAndInputPrefs {
     private const val KEY_EXTERNAL_PROJECTION_MODE = "external_projection_mode_v1"
     private const val KEY_EXTERNAL_ROTATION_DEGREES = "external_wired_rotation_degrees_v1"
     private const val KEY_EXTERNAL_OVERSCAN_PCT = "external_overscan_pct_v1"
-    private const val KEY_PINNED_PKGS = "pinned_dock_pkgs"
     private const val KEY_DESKTOP_SHORTCUTS = "desktop_shortcut_pkgs"
     private const val KEY_DOCK_PINNED = "dock_pinned_pkgs_v2"
     private const val KEY_WALLPAPER_PRESET = "desktop_wallpaper_preset"
@@ -56,11 +55,6 @@ internal object DisplayAndInputPrefs {
     /** "Suspend windows while the desktop is hidden" (default off): see [io.github.lengsukq.opaldesk.compositor.HostBackgroundPolicy]. */
     private const val KEY_SUSPEND_WHEN_HIDDEN = "suspend_windows_when_hidden_v1"
     private const val KEY_CUSTOM_RES_PRESETS = "custom_resolution_presets_v1"
-    private const val KEY_AUTO_CUSTOM_RES_ENABLED = "auto_custom_resolution_enabled_v1"
-    private const val KEY_EXTERNAL_NATIVE_1TO1_NO_SCALING = "external_native_1to1_no_scaling_v1"
-    private const val KEY_DEFAULT_CUSTOM_RES_W = "default_custom_resolution_w_v1"
-    private const val KEY_DEFAULT_CUSTOM_RES_H = "default_custom_resolution_h_v1"
-    private const val KEY_DEFAULT_CUSTOM_RES_FPS = "default_custom_resolution_fps_v1"
     private const val KEY_DEX_IME_DISPLAY_MODE = "dex_ime_display_mode_v1"
     private const val KEY_DEX_LOCKED_IME_ID = "dex_locked_ime_id_v1"
     private const val KEY_MUTE_HOST_IME_ON_CAST = "mute_host_ime_on_cast_v1"
@@ -230,8 +224,8 @@ internal object DisplayAndInputPrefs {
         _externalUiScaleFlow.value = DesktopScalePolicy.sanitize(p.getFloat(KEY_EXTERNAL_UI_SCALE, 1.25f), external = true)
         _mouseTargetFlow.value = p.getInt(KEY_MOUSE_TARGET, AppPrefs.MOUSE_TARGET_EXTERNAL)
             .coerceIn(AppPrefs.MOUSE_TARGET_LOCAL, AppPrefs.MOUSE_TARGET_EXTERNAL)
-        _desktopShortcutsFlow.value = loadPkgList(p, KEY_DESKTOP_SHORTCUTS, fallbackKey = KEY_PINNED_PKGS)
-        _dockPinnedFlow.value = loadPkgList(p, KEY_DOCK_PINNED, fallbackKey = KEY_PINNED_PKGS)
+        _desktopShortcutsFlow.value = loadPkgList(p, KEY_DESKTOP_SHORTCUTS)
+        _dockPinnedFlow.value = loadPkgList(p, KEY_DOCK_PINNED)
         _autoShowPhoneTrackpadFlow.value = p.getBoolean(KEY_AUTO_SHOW_PHONE_TRACKPAD, true)
         _autoEnterDexFlow.value = p.getBoolean(KEY_AUTO_ENTER_DEX, false)
         _externalProjectionModeFlow.value = p.getInt(KEY_EXTERNAL_PROJECTION_MODE, AppPrefs.PROJECTION_MODE_AUTO)
@@ -288,8 +282,8 @@ internal object DisplayAndInputPrefs {
         _spotlightRecentsFlow.value = parseSpotlightRecents(p.getString(KEY_SPOTLIGHT_RECENTS, null))
     }
 
-    private fun loadPkgList(p: SharedPreferences, key: String, fallbackKey: String): List<String> {
-        val raw = p.getString(key, null) ?: p.getString(fallbackKey, null)
+    private fun loadPkgList(p: SharedPreferences, key: String): List<String> {
+        val raw = p.getString(key, null)
         if (raw == null) return DEFAULT_PINNED
         if (raw.isBlank()) return emptyList()
         return raw.split(',').map { it.trim() }.filter { it.isNotEmpty() }.distinct()
@@ -664,36 +658,6 @@ internal object DisplayAndInputPrefs {
             ?.putString(KEY_CUSTOM_RES_PRESETS, CustomResolutionPolicy.serializePresets(updated))
             ?.apply()
         _customResolutionPresetsFlow.value = updated
-    }
-
-    internal data class LegacyResolutionSnapshot(
-        val autoCustomEnabled: Boolean,
-        val native1To1Enabled: Boolean,
-        val spec: CustomResolutionSpec,
-        val hasCustomizedSpec: Boolean,
-    )
-
-    internal fun readLegacyResolutionSnapshot(ctx: Context?): LegacyResolutionSnapshot? {
-        val p = AppPrefs.sharedPrefs(ctx) ?: return null
-        val autoEnabled = p.getBoolean(KEY_AUTO_CUSTOM_RES_ENABLED, false)
-        val native1To1 = p.getBoolean(KEY_EXTERNAL_NATIVE_1TO1_NO_SCALING, false)
-        val hasStoredSpec = p.contains(KEY_DEFAULT_CUSTOM_RES_W) && p.contains(KEY_DEFAULT_CUSTOM_RES_H)
-        val savedW = p.getInt(KEY_DEFAULT_CUSTOM_RES_W, CustomResolutionPolicy.DEFAULT_CUSTOM_SPEC.width)
-        val savedH = p.getInt(KEY_DEFAULT_CUSTOM_RES_H, CustomResolutionPolicy.DEFAULT_CUSTOM_SPEC.height)
-        val savedFps = p.getInt(KEY_DEFAULT_CUSTOM_RES_FPS, CustomResolutionPolicy.DEFAULT_CUSTOM_SPEC.fps)
-        val spec = CustomResolutionPolicy.sanitize(savedW, savedH, savedFps)
-            ?: CustomResolutionPolicy.DEFAULT_CUSTOM_SPEC
-        val customized = hasStoredSpec && (
-            spec.width != CustomResolutionPolicy.DEFAULT_CUSTOM_SPEC.width ||
-                spec.height != CustomResolutionPolicy.DEFAULT_CUSTOM_SPEC.height ||
-                spec.fps != CustomResolutionPolicy.DEFAULT_CUSTOM_SPEC.fps
-            )
-        return LegacyResolutionSnapshot(
-            autoCustomEnabled = autoEnabled,
-            native1To1Enabled = native1To1,
-            spec = spec,
-            hasCustomizedSpec = customized,
-        )
     }
 
     fun getDexImeDisplayMode(ctx: Context?): Int {

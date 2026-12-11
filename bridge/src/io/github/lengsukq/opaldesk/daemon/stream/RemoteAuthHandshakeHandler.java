@@ -117,22 +117,31 @@ final class RemoteAuthHandshakeHandler {
     }
 
     void handleWifiClient(SSLSocket sock) {
+        handleTlsClient(sock, null);
+    }
+
+    void handleUsbReverseClient(SSLSocket sock, String secret) {
+        handleTlsClient(sock, secret);
+    }
+
+    private void handleTlsClient(SSLSocket sock, String usbSecret) {
         try {
-            final boolean publicIpv6 = tlsAcceptor.isPublicClient(sock);
+            final boolean usbReverse = usbSecret != null;
+            final boolean publicIpv6 = !usbReverse && tlsAcceptor.isPublicClient(sock);
             boolean isUsbTetherLink = NetworkInterfaceClassifier.isUsbTetheringLocalAddress(sock.getLocalAddress());
-            if (tlsAcceptor.getWifiBindScope() == BridgeProtocol.TLS_BIND_SCOPE_USB_TETHER_ONLY && !isUsbTetherLink) {
+            if (!usbReverse && tlsAcceptor.getWifiBindScope() == BridgeProtocol.TLS_BIND_SCOPE_USB_TETHER_ONLY && !isUsbTetherLink) {
                 System.err.println("OPALDESK_USB_TETHER_REJECT_NON_USB local=" + sock.getLocalAddress());
                 ClientSession.closeTransportQuietly(sock);
                 return;
             }
-            int networkSinkType = isUsbTetherLink
+            int networkSinkType = usbReverse ? DisplaySink.SINK_REMOTE_USB : isUsbTetherLink
                     ? DisplaySink.SINK_REMOTE_USB_TETHER
                     : DisplaySink.SINK_REMOTE_WIFI;
 
             sock.setTcpNoDelay(true);
             sock.setKeepAlive(true);
             try { sock.setTrafficClass(REALTIME_MEDIA_TRAFFIC_CLASS); } catch (SocketException ignored) {}
-            int sendBufBytes = isUsbTetherLink ? USB_SOCKET_SEND_BUF_BYTES : WIFI_SOCKET_INITIAL_SEND_BUF_BYTES;
+            int sendBufBytes = (usbReverse || isUsbTetherLink) ? USB_SOCKET_SEND_BUF_BYTES : WIFI_SOCKET_INITIAL_SEND_BUF_BYTES;
             try { sock.setSendBufferSize(sendBufBytes); } catch (SocketException ignored) {}
             try { sock.setReceiveBufferSize(SOCKET_IO_BUFFER_BYTES); } catch (SocketException ignored) {}
             sock.setSoTimeout(HANDSHAKE_TIMEOUT_MS);
@@ -149,7 +158,32 @@ final class RemoteAuthHandshakeHandler {
             }
             OpalCastProtocol.HelloMsg hello = readAndValidateHello(frameTransport, sock);
             if (hello == null) return;
-            if (!isUsbTetherLink) {
+            if (usbReverse) {
+                if (!sock.getInetAddress().isLoopbackAddress() ||
+                        !java.security.MessageDigest.isEqual(("usb-adb:" + usbSecret).getBytes(java.nio.charset.StandardCharsets.US_ASCII),
+                                (hello.pinCode == null ? "" : hello.pinCode).getBytes(java.nio.charset.StandardCharsets.US_ASCII))) {
+                    sendAuthFailureAndClose(frameTransport, sock, "Invalid USB route");
+                    return;
+                }
+                // The trusted helper explicitly created this lease and transferred its
+                // random secret only over the authorized USB ADB channel. Never rotate
+                // or reuse a wireless pairing credential for this temporary connection.
+                String clientId = TrustStoreManager.sanitizeClientId(hello.clientId);
+                if (clientId.isEmpty() || !OpalCastProtocol.SESSION_ROLE_DESKTOP.equalsIgnoreCase(hello.sessionRole)
+                        || sessions.hasActiveSession()) {
+                    sendAuthFailureAndClose(frameTransport, sock, "USB receiver unavailable");
+                    return;
+                }
+                String clientName = TrustStoreManager.sanitizeClientName(hello.clientName, "Android USB");
+                completeHandshakeAndRun(networkSinkType, false, false, clientId, clientName,
+                        "", "USB session authorized", false, hello, sock,
+                        () -> sock.setSoTimeout(resolvePostAuthWifiSoTimeoutMs(hello)), frameTransport);
+                return;
+            } else if (hello.pinCode != null && hello.pinCode.startsWith("usb-adb:")) {
+                sendAuthFailureAndClose(frameTransport, sock, "USB route required");
+                return;
+            }
+            if (!usbReverse && !isUsbTetherLink) {
                 int wifiBuf = ClientSession.computeWifiTcpSendBufferBytes(resolveHelloBitrateKbps(networkSinkType, hello));
                 try { sock.setSendBufferSize(wifiBuf); } catch (SocketException ignored) {}
             }

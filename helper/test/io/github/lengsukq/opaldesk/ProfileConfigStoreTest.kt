@@ -43,7 +43,6 @@ class ProfileConfigStoreTest {
             globalCustomDpi = 220,
             windowDpiScalePct = 100,
             targetFps = 120,
-            externalUiScale = 1.25f,
             maxVdCount = 8,
             inputBackendMode = BridgeProtocol.InputBackend.UHID,
             keepLayoutOnExit = true,
@@ -59,7 +58,6 @@ class ProfileConfigStoreTest {
                 SavedLayoutWindow(
                     pkg = "com.tencent.mm",
                     activityClass = "com.tencent.mm.ui.LauncherUI",
-                    profileCode = BridgeProtocol.Profile.PORTRAIT,
                     leftRatio = 0.05f,
                     topRatio = 0.10f,
                     rightRatio = 0.35f,
@@ -299,7 +297,7 @@ class ProfileConfigStoreTest {
     }
 
     @Test
-    fun canonicalNativeMonitorTargetMatchesAcrossResolutionOverridesAndLegacyBindings() {
+    fun canonicalNativeMonitorTargetUsesExactBinding() {
         val stableTarget = ProfileConfigStore.resolveDisplayTarget(
             isExternalMonitor = true,
             remoteConnected = false,
@@ -311,47 +309,10 @@ class ProfileConfigStoreTest {
         )
         assertEquals("ext:dell u2723qe@3840x2160", stableTarget.key)
 
-        // Legacy binding created with logical dimensions still resolves to the bound slot
-        val legacyBoundSlot = ProfileConfigStore.defaultSlots().toMutableList()
-        legacyBoundSlot[4] = legacyBoundSlot[4].copy(boundTargets = listOf("ext:dell u2723qe@1920x1080"))
-        val legacyState = ProfileStoreState(slots = legacyBoundSlot)
-        assertEquals(4, ProfileConfigStore.resolveSlotIdForTarget(stableTarget, legacyState))
-
-        // Legacy v1 JSON (without version 2 fields) deserializes safely with autoCustomResolution disabled
-        val v1Json = "{\"version\":1,\"activeProfileId\":1,\"autoMatchTargetSlot\":true,\"profiles\":[{\"id\":1,\"name\":\"外接显示器\"}]}"
-        val parsedV1 = ProfileConfigStore.fromJson(v1Json)
-        assertNotNull(parsedV1)
-        assertFalse(parsedV1!!.migratedLegacyResolution)
-        assertFalse(parsedV1.slots[1].autoCustomResolutionEnabled)
-        assertEquals(null, parsedV1.slots[1].customResolution)
-    }
-
-    @Test
-    fun legacyResolutionMigrationPromotesOldPrefsIntoNonLocalSlotOnce() {
-        val base = ProfileStoreState(activeSlotId = 0, migratedLegacyResolution = false)
-        val migratedFromLocal = ProfileConfigStore.migrateLegacyResolutionState(
-            state = base,
-            autoCustomEnabled = true,
-            native1To1Enabled = false,
-            spec = CustomResolutionSpec(2560, 1440, 60, "2K 16:9"),
-            hasCustomizedSpec = true,
-        )
-        assertTrue(migratedFromLocal.migratedLegacyResolution)
-        // Local slot 0 must stay untouched; legacy settings migrate to slot 1
-        assertFalse(migratedFromLocal.slots[0].autoCustomResolutionEnabled)
-        assertTrue(migratedFromLocal.slots[1].autoCustomResolutionEnabled)
-        assertEquals(2560, migratedFromLocal.slots[1].customResolution?.width)
-        assertEquals(1440, migratedFromLocal.slots[1].customResolution?.height)
-
-        // Subsequent migration call is a no-op once migratedLegacyResolution == true
-        val secondPass = ProfileConfigStore.migrateLegacyResolutionState(
-            state = migratedFromLocal,
-            autoCustomEnabled = false,
-            native1To1Enabled = true,
-            spec = CustomResolutionSpec(3840, 2160, 60),
-            hasCustomizedSpec = true,
-        )
-        assertFalse(secondPass.slots[1].externalNative1To1)
-        assertEquals(2560, secondPass.slots[1].customResolution?.width)
+        val slots = ProfileConfigStore.defaultSlots().toMutableList()
+        slots[4] = slots[4].copy(boundTargets = listOf(stableTarget.key))
+        assertEquals(4, ProfileConfigStore.resolveSlotIdForTarget(stableTarget, ProfileStoreState(slots = slots)))
+        slots[4] = slots[4].copy(boundTargets = listOf("ext:dell u2723qe@1920x1080"))
+        assertEquals(stableTarget.defaultSlotId, ProfileConfigStore.resolveSlotIdForTarget(stableTarget, ProfileStoreState(slots = slots)))
     }
 }

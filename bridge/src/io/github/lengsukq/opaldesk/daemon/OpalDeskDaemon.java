@@ -164,7 +164,15 @@ public final class OpalDeskDaemon implements Runnable {
                 () -> helperBridge.pushSceneState(compositor.toSceneJson(), compositor.getStateSeq())));
         this.compositor.setBackReconcileScheduler(winId -> {
             mainHandler.postDelayed(() -> bgExec.execute(() -> compositor.reconcileWindowAfterBack(winId)), 240L);
-            mainHandler.postDelayed(() -> bgExec.execute(() -> compositor.reconcileWindowAfterBack(winId)), 560L);
+            mainHandler.postDelayed(() -> bgExec.execute(() -> {
+                if (compositor.reconcileWindowAfterBack(winId)) {
+                    // A video exit can resize its VD and then rotate the local host.
+                    // One bounded normal reconciliation after the grace period; never
+                    // reuse the old Back observation to minimize a newly focused window.
+                    mainHandler.postDelayed(() -> bgExec.execute(compositor::reconcileWithSystemTasks),
+                            CompositorEngine.RESIZE_RECONCILE_GRACE_MS + 100L);
+                }
+            }), 560L);
         });
         this.inputRouter.setDexInteractionListener((dispId, isTouch) -> {
             if (imeManager.reclaimBridgeImeIfYielded()) {
@@ -264,7 +272,12 @@ public final class OpalDeskDaemon implements Runnable {
                 () -> bgExec.execute(() -> {
                     compositor.reconcileWithSystemTasks();
                     remoteBridge.refreshHostTopAppIfChanged();
-                }));
+                }),
+                requests -> {
+                    if (config.isFollowAppOrientation() && compositor.getWindowCount() > 0) {
+                        bgExec.execute(() -> taskApi.dispatchAppOrientations(requests, compositor));
+                    }
+                });
 
         BridgeBinderService binderService = new BridgeBinderService(
                 services,
@@ -344,6 +357,12 @@ public final class OpalDeskDaemon implements Runnable {
             }
             io.github.lengsukq.opaldesk.daemon.util.DaemonBuildIdentity.captureAtStartup();
             io.github.lengsukq.opaldesk.daemon.util.DaemonStorage.prepare();
+            try {
+                io.github.lengsukq.opaldesk.daemon.stream.FileTransferReceiver.initializeUploadJournal(
+                    new File(io.github.lengsukq.opaldesk.daemon.util.DaemonStorage.CACHE, "upload-journal"));
+            } catch (IOException e) {
+                System.err.println("OPALCAST_UPLOAD_JOURNAL_WARN " + e.getMessage());
+            }
             DaemonLogBuffer.installSystemStreamTee();
             int restoredPrevLines = DaemonLogBuffer.loadPreviousAbnormalLogFile(
                     new File(io.github.lengsukq.opaldesk.daemon.util.DaemonStorage.PREVIOUS_LOG),

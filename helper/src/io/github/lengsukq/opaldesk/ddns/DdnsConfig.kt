@@ -34,7 +34,7 @@ internal data class DdnsSettings(
     val configured: Boolean = false,
 )
 
-internal enum class DdnsError { INVALID_CONFIG, NO_ADDRESS, RECORD_MISMATCH, PROXIED, DISABLED_RECORD, API_REJECTED, NETWORK, STORAGE, INACTIVE }
+internal enum class DdnsError { INVALID_CONFIG, NO_ADDRESS, RECORD_MISMATCH, PROXIED, DISABLED_RECORD, API_REJECTED, NETWORK, STORAGE, INACTIVE, PLUGIN_UNAVAILABLE }
 internal class DdnsFailure(val kind: DdnsError) : Exception(kind.name)
 
 internal object DdnsValidation {

@@ -90,6 +90,9 @@ internal fun DexThemeCenter(isZh: Boolean, uiState: WorkspaceUiState, onPickCust
             }
         }
     }
+    DesktopChromeAppearanceCard(isZh, config.chrome) { transform ->
+        DesktopThemePrefs.update(ctx) { current -> current.copy(chrome = transform(current.chrome)) }
+    }
     DesktopThemeSchemesSection(isZh)
 }
 

@@ -318,6 +318,7 @@ internal fun bindPresentationTrackpadContent(
                     monitorSummary = getPresentationSummary(),
                     externalDisplayId = getTargetDisplayId(),
                     sessionReady = pres.isShowing,
+                    allowSwitchToLocalDesktop = false,
                     badgePrefix = if (isWireless) "无线电视" else "独立满屏",
                     showOverscanControl = true,
                     isWirelessDisplay = isWireless,
@@ -330,12 +331,7 @@ internal fun bindPresentationTrackpadContent(
                     onCommitTextToFocusedWindow = { commitTextToFocusedExternalWindow(activity, it) },
                     onSwitchToLocalDesktop = {
                         onDismissPresentation()
-                        activity.startActivity(
-                            Intent(activity, DesktopActivity::class.java).apply {
-                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                            },
-                        )
-                        activity.finishAndRemoveTask()
+                        exitExternalDesktopByUser(activity, getTargetDisplayId())
                     },
                     onOpenConsole = { openConsoleOnPrimaryDisplay(activity) },
                     onExitExternal = { exitExternalDesktopByUser(activity, getTargetDisplayId()) },

@@ -1,5 +1,7 @@
 package io.github.lengsukq.opaldesk.daemon.stream;
 
+import io.github.lengsukq.opaldesk.daemon.plugin.OfficialPluginRuntime;
+import io.github.lengsukq.opaldesk.daemon.plugin.PublicIpv6PluginPolicy;
 import android.net.Credentials;
 import android.net.LocalServerSocket;
 import android.net.LocalSocket;
@@ -33,6 +35,69 @@ final class RemoteTlsAcceptor {
     interface ClientDispatch {
         void onUsbClientAccepted(LocalSocket client);
         void onWifiClientAccepted(SSLSocket client);
+        default void onUsbReverseClientAccepted(SSLSocket client, String secret) {
+            ClientSession.closeTransportQuietly(client);
+        }
+    }
+
+    int usbReverseState(String secret) {
+        synchronized (lifecycleLock) {
+            return usbReverseListener != null && usbReverseListener.secret().equals(secret)
+                    ? usbReverseListener.state(sessions) : -1;
+        }
+    }
+
+    RemoteStreamServer.UsbReverseConfig openUsbReverse() {
+        synchronized (lifecycleLock) {
+            if (stopped || usbReverseListener != null) return null;
+            try {
+                if (tlsIdentity == null) {
+                    String lanIp = RemoteStreamServer.detectLanIpv4Address();
+                    List<String> sans = (lanIp != null && !lanIp.isEmpty())
+                            ? Collections.singletonList(lanIp) : null;
+                    tlsIdentity = SelfSignedCertGenerator.loadOrCreate(certStoreFile, deviceName, sans);
+                }
+                UsbReverseTlsListener listener = new UsbReverseTlsListener(
+                        SelfSignedCertGenerator.createServerSSLContext(tlsIdentity),
+                        dispatch::onUsbReverseClientAccepted);
+                usbReverseListener = listener;
+                listener.start();
+                return new RemoteStreamServer.UsbReverseConfig(listener.port(), getCertFingerprint(), listener.secret());
+            } catch (Exception e) {
+                if (usbReverseListener != null) usbReverseListener.close();
+                usbReverseListener = null;
+                return null;
+            }
+        }
+    }
+
+    boolean closeUsbReverse(String secret) {
+        synchronized (lifecycleLock) {
+            if (usbReverseListener == null || !usbReverseListener.secret().equals(secret)) return false;
+            usbReverseListener.close();
+            usbReverseListener = null;
+            return true;
+        }
+    }
+
+    long installPublicIpv6Plugin(java.io.InputStream source) throws java.io.IOException, java.security.GeneralSecurityException {
+        synchronized (lifecycleLock) {
+            if (wifiEnabled && wifiBindScope == BridgeProtocol.TLS_BIND_SCOPE_PUBLIC_IPV6) {
+                throw new IllegalStateException("disable_required");
+            }
+
+            return OfficialPluginRuntime.installIpv6(source);
+        }
+    }
+
+    void uninstallPublicIpv6Plugin() throws java.io.IOException, java.security.GeneralSecurityException {
+        synchronized (lifecycleLock) {
+            OfficialPluginRuntime.uninstallIpv6();
+            if (wifiEnabled && wifiBindScope == BridgeProtocol.TLS_BIND_SCOPE_PUBLIC_IPV6) {
+                wifiBindScope = BridgeProtocol.TLS_BIND_SCOPE_ALL;
+                closePublicClientsLocked();
+            }
+        }
     }
 
     private final File certStoreFile;
@@ -51,6 +116,7 @@ final class RemoteTlsAcceptor {
 
     private LocalServerSocket usbServerSocket;
     private Thread usbAcceptThread;
+    private UsbReverseTlsListener usbReverseListener;
 
     private volatile boolean wifiEnabled = false;
     private volatile int wifiPort = RemoteStreamServer.DEFAULT_WIFI_PORT;
@@ -69,8 +135,8 @@ final class RemoteTlsAcceptor {
                 return t;
             });
     private final PublicIpv6Invitation invitation = new PublicIpv6Invitation();
-    private static final int MAX_PUBLIC_PENDING = 4;
-    private static final int MAX_PUBLIC_ACTIVE = 8;
+    // Accessed only under lifecycleLock. No policy means no off-link exposure.
+    private PublicIpv6PluginPolicy publicPolicy;
 
     RemoteTlsAcceptor(
             File certStoreFile,
@@ -93,8 +159,8 @@ final class RemoteTlsAcceptor {
 
     String publicInvite() {
         synchronized (lifecycleLock) {
-            return wifiEnabled && wifiBindScope == BridgeProtocol.TLS_BIND_SCOPE_PUBLIC_IPV6
-                    ? invitation.current() : "";
+            return wifiEnabled && wifiBindScope == BridgeProtocol.TLS_BIND_SCOPE_PUBLIC_IPV6 && publicPolicy != null
+                    ? invitation.current(publicPolicy.invitationTtlMs) : "";
         }
     }
 
@@ -105,9 +171,9 @@ final class RemoteTlsAcceptor {
     boolean allowPublicPairing(SSLSocket socket, String code) {
         synchronized (lifecycleLock) {
             if (socket.isClosed() || !wifiEnabled
-                    || wifiBindScope != BridgeProtocol.TLS_BIND_SCOPE_PUBLIC_IPV6
+                    || wifiBindScope != BridgeProtocol.TLS_BIND_SCOPE_PUBLIC_IPV6 || publicPolicy == null
                     || !invitation.consume(code)) return false;
-            if (publicIpv6Clients.containsKey(socket)) schedulePublicDeadlineLocked(socket, 70_000L);
+            if (publicIpv6Clients.containsKey(socket)) schedulePublicDeadlineLocked(socket, publicPolicy.approvalDeadlineMs);
             return true;
         }
     }
@@ -115,8 +181,8 @@ final class RemoteTlsAcceptor {
     boolean allowReversePairing(SSLSocket socket) {
         synchronized (lifecycleLock) {
             if (!publicIpv6Clients.containsKey(socket) || socket.isClosed()
-                    || !wifiEnabled || wifiBindScope != BridgeProtocol.TLS_BIND_SCOPE_PUBLIC_IPV6) return false;
-            schedulePublicDeadlineLocked(socket, 70_000L);
+                    || !wifiEnabled || wifiBindScope != BridgeProtocol.TLS_BIND_SCOPE_PUBLIC_IPV6 || publicPolicy == null) return false;
+            schedulePublicDeadlineLocked(socket, publicPolicy.approvalDeadlineMs);
             return true;
         }
     }
@@ -124,8 +190,8 @@ final class RemoteTlsAcceptor {
     boolean markPublicAuthenticated(SSLSocket socket) {
         synchronized (lifecycleLock) {
             if (!publicIpv6Clients.containsKey(socket) || socket.isClosed()
-                    || !wifiEnabled || wifiBindScope != BridgeProtocol.TLS_BIND_SCOPE_PUBLIC_IPV6
-                    || authenticatedPublicClients.size() >= MAX_PUBLIC_ACTIVE) return false;
+                    || !wifiEnabled || wifiBindScope != BridgeProtocol.TLS_BIND_SCOPE_PUBLIC_IPV6 || publicPolicy == null
+                    || authenticatedPublicClients.size() >= publicPolicy.activeLimit) return false;
             java.util.concurrent.ScheduledFuture<?> deadline = publicIpv6Clients.put(socket, null);
             if (deadline != null) deadline.cancel(false);
             authenticatedPublicClients.add(socket);
@@ -157,6 +223,7 @@ final class RemoteTlsAcceptor {
     }
 
     private void closePublicClientsLocked() {
+        publicPolicy = null;
         invitation.clear();
         for (SSLSocket client : new ArrayList<>(publicIpv6Clients.keySet())) {
             pairingCoordinator.cancelPeer(client.getInetAddress().getHostAddress());
@@ -205,6 +272,11 @@ final class RemoteTlsAcceptor {
                         false, wifiPort, getCertFingerprint(), BridgeProtocol.TLS_BIND_SCOPE_ALL);
             }
 
+            PublicIpv6PluginPolicy requestedPolicy = null;
+            if (effectiveScope == BridgeProtocol.TLS_BIND_SCOPE_PUBLIC_IPV6) {
+                requestedPolicy = OfficialPluginRuntime.ipv6PolicyForActivation();
+                if (requestedPolicy == null) effectiveScope = BridgeProtocol.TLS_BIND_SCOPE_ALL;
+            }
             String targetBindHost = "";
             if (effectiveScope == BridgeProtocol.TLS_BIND_SCOPE_USB_TETHER_ONLY) {
                 NetworkInterfaceClassifier.Endpoint usbEp = RemoteStreamServer.detectUsbTetherEndpoint();
@@ -228,6 +300,7 @@ final class RemoteTlsAcceptor {
                     wifiBindScope = effectiveScope;
                     if (effectiveScope != BridgeProtocol.TLS_BIND_SCOPE_PUBLIC_IPV6) closePublicClientsLocked();
                 }
+                publicPolicy = requestedPolicy;
                 return new RemoteStreamServer.WifiConfigStatus(true, wifiPort, getCertFingerprint(), wifiBindScope);
             }
 
@@ -255,6 +328,7 @@ final class RemoteTlsAcceptor {
 
                 wifiServerSocket = ss;
                 wifiBindScope = effectiveScope;
+                publicPolicy = requestedPolicy;
                 activeBindHost = targetBindHost;
                 wifiEnabled = true;
                 wifiAcceptThread = new Thread(() -> wifiAcceptLoop(ss), "ExtWifiStreamAccept");
@@ -295,6 +369,8 @@ final class RemoteTlsAcceptor {
     void shutdown() {
         synchronized (lifecycleLock) {
             stopped = true;
+            if (usbReverseListener != null) usbReverseListener.close();
+            usbReverseListener = null;
             stopWifiListenerLocked();
             publicDeadlines.shutdownNow();
             if (usbServerSocket != null) {
@@ -348,12 +424,12 @@ final class RemoteTlsAcceptor {
                 boolean publicIpv6 = PublicIpv6Policy.isOffLinkGlobalPeer(ssl.getInetAddress(), ssl.getLocalAddress());
                 synchronized (lifecycleLock) {
                     if (stopped || !wifiEnabled || wifiServerSocket != serverSock
-                            || (publicIpv6 && (wifiBindScope != BridgeProtocol.TLS_BIND_SCOPE_PUBLIC_IPV6
-                            || publicIpv6Clients.size() - authenticatedPublicClients.size() >= MAX_PUBLIC_PENDING))) {
+                            || (publicIpv6 && (wifiBindScope != BridgeProtocol.TLS_BIND_SCOPE_PUBLIC_IPV6 || publicPolicy == null
+                            || publicIpv6Clients.size() - authenticatedPublicClients.size() >= publicPolicy.pendingLimit))) {
                         ClientSession.closeTransportQuietly(ssl);
                         continue;
                     }
-                    if (publicIpv6) schedulePublicDeadlineLocked(ssl, 15_000L);
+                    if (publicIpv6) schedulePublicDeadlineLocked(ssl, publicPolicy.initialDeadlineMs);
                 }
                 Thread handler = new Thread(() -> {
                     try { dispatch.onWifiClientAccepted(ssl); }

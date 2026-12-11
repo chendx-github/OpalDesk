@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.absolutePadding
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -48,6 +49,7 @@ import io.github.lengsukq.opaldesk.ui.ChromeGlyph
 import io.github.lengsukq.opaldesk.ui.OpalGlyphIcon
 import io.github.lengsukq.opaldesk.ui.OpalBrandIcon
 import io.github.lengsukq.opaldesk.ui.OpalPalette
+import io.github.lengsukq.opaldesk.ui.desktopMenuBarFilm
 import io.github.lengsukq.opaldesk.ui.OpalText
 
 data class TrayNetworkState(
@@ -236,12 +238,12 @@ fun MacDesktopMenuBar(
     val density = LocalDensity.current
     val layoutDir = LocalLayoutDirection.current
     val baseSidePad = if (isCompactWidth) 8.dp else 14.dp
-    val cutoutStartPad = if (!isExternalMonitor) {
+    val cutoutLeftPad = if (!isExternalMonitor) {
         with(density) { WindowInsets.displayCutout.getLeft(density, layoutDir).toDp() }
     } else {
         0.dp
     }
-    val cutoutEndPad = if (!isExternalMonitor) {
+    val cutoutRightPad = if (!isExternalMonitor) {
         with(density) { WindowInsets.displayCutout.getRight(density, layoutDir).toDp() }
     } else {
         0.dp
@@ -252,16 +254,19 @@ fun MacDesktopMenuBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(CompositorGeometry.TOP_BAR_ENABLED_DP.dp)
-                .background(OpalPalette.MenuBarFill)
-                .padding(
-                    start = baseSidePad + cutoutStartPad,
-                    end = baseSidePad + cutoutEndPad,
+                .desktopMenuBarFilm()
+                .absolutePadding(
+                    left = baseSidePad + cutoutLeftPad,
+                    right = baseSidePad + cutoutRightPad,
                 ),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val recovery = BarComponentRegistry.requiresRecovery(BarKind.TOP, custom)
             Box(Modifier.weight(1f)) {
-                BarLayoutRenderer(custom) { id ->
+                CenteredMenuBarLayout(custom, protectedEnd = {
+                    if (showDockFallbackActions) MenuBarDockFallbackCluster(isCompactWidth, showAppDrawer, showExpose, onToggleAppDrawer, onToggleExpose)
+                    if (showDockFallbackActions || recovery) MenuBarIconButton(ChromeGlyph.CONTROL_CENTER, showControlCenter, OpalPalette.AccentBlue, onToggleControlCenter)
+                }) { id ->
                     when (id) {
                         "brand" -> Row(
                             modifier = Modifier
@@ -366,9 +371,6 @@ fun MacDesktopMenuBar(
                     }
                 }
             }
-            if (showDockFallbackActions) MenuBarDockFallbackCluster(isCompactWidth, showAppDrawer, showExpose, onToggleAppDrawer, onToggleExpose)
-            if (showDockFallbackActions || recovery) MenuBarIconButton(ChromeGlyph.CONTROL_CENTER, showControlCenter, OpalPalette.AccentBlue, onToggleControlCenter)
-
         }
         Box(
             modifier = Modifier

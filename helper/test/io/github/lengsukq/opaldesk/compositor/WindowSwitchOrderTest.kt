@@ -25,8 +25,6 @@ class WindowSwitchOrderTest {
         pkg = pkg,
         activityClass = "",
         title = "Window $id",
-        profileName = "DESKTOP",
-        profileCode = BridgeProtocol.Profile.DESKTOP,
         state = state,
         presentation = BridgeProtocol.Presentation.FLOATING,
         frame = WindowRect(0, 0, 100, 100),

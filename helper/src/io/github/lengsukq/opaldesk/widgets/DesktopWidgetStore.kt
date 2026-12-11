@@ -10,13 +10,10 @@ import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Persistent reactive store for desktop widget instances backed by [android.content.SharedPreferences].
- * Isolates widget layout & configuration per workspace profile slot (`0..4`), keeping slot 0
- * backward-compatible with legacy keys while storing other slots under `widgets_slot_<slotId>`.
+ * Isolates widget layout & configuration per workspace profile slot (`0..4`).
  */
 object DesktopWidgetStore {
     private const val PREFS_NAME = "opaldesk_desktop_widgets"
-    private const val KEY_INSTANCES_JSON = "widget_instances_json_v1"
-    private const val KEY_INITIALIZED = "widgets_initialized_v1"
     private const val SLOT_KEY_PREFIX = "widgets_slot_"
 
     private val lock = Any()
@@ -195,6 +192,7 @@ object DesktopWidgetStore {
 
     private fun loadSlotLocked(context: Context, slotId: Int) {
         val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        normalizeSlotZeroStorage(prefs)
         val initKey = initKeyForSlot(slotId)
         val jsonKey = jsonKeyForSlot(slotId)
         val alreadyInit = prefs.getBoolean(initKey, false)
@@ -216,6 +214,7 @@ object DesktopWidgetStore {
 
     fun referencedNativeIds(context: Context): Set<Int> = synchronized(lock) {
         val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        normalizeSlotZeroStorage(prefs)
         (0 until ProfileConfigStore.SLOT_COUNT).flatMap { slot ->
             DesktopWidgetGridMath.deserializeInstances(prefs.getString(jsonKeyForSlot(slot), "[]").orEmpty())
                 .mapNotNull(SystemWidgetHost::id)
@@ -224,6 +223,7 @@ object DesktopWidgetStore {
 
     fun reconcileNativeIds(context: Context) = synchronized(lock) {
         val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        if (!normalizeSlotZeroStorage(prefs)) return@synchronized
         val valid = (0 until ProfileConfigStore.SLOT_COUNT).all { slot ->
             runCatching { org.json.JSONArray(prefs.getString(jsonKeyForSlot(slot), "[]").orEmpty()); true }.getOrDefault(false)
         }
@@ -236,6 +236,7 @@ object DesktopWidgetStore {
         slotId: Int = currentSlotId,
     ): Boolean {
         val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        if (!normalizeSlotZeroStorage(prefs)) return false
         val previous = DesktopWidgetGridMath.deserializeInstances(prefs.getString(jsonKeyForSlot(slotId), "[]").orEmpty())
         val editor = prefs.edit()
             .putBoolean(initKeyForSlot(slotId), true)
@@ -263,9 +264,27 @@ object DesktopWidgetStore {
 
     private fun clampSlotId(slotId: Int): Int = slotId.coerceIn(0, ProfileConfigStore.SLOT_COUNT - 1)
 
+    // Slot zero's previous keys are still used by the current release. Move their
+    // contents once before any native widget ID reconciliation; do not retain a read fallback.
+    private fun normalizeSlotZeroStorage(prefs: android.content.SharedPreferences): Boolean {
+        val oldJson = "widget_instances_json_v1"
+        val oldInit = "widgets_initialized_v1"
+        if (!prefs.contains(oldJson) && !prefs.contains(oldInit)) return true
+        val json = jsonKeyForSlot(0)
+        val init = initKeyForSlot(0)
+        val editor = prefs.edit()
+        if (!prefs.contains(json) && prefs.contains(oldJson)) {
+            editor.putString(json, prefs.getString(oldJson, "[]"))
+        }
+        if (!prefs.contains(init)) {
+            editor.putBoolean(init, prefs.contains(oldJson) || prefs.getBoolean(oldInit, false))
+        }
+        return editor.remove(oldJson).remove(oldInit).commit()
+    }
+
     private fun jsonKeyForSlot(slotId: Int): String =
-        if (slotId == 0) KEY_INSTANCES_JSON else "$SLOT_KEY_PREFIX$slotId"
+        "$SLOT_KEY_PREFIX$slotId"
 
     private fun initKeyForSlot(slotId: Int): String =
-        if (slotId == 0) KEY_INITIALIZED else "${SLOT_KEY_PREFIX}${slotId}_init"
+        "${SLOT_KEY_PREFIX}${slotId}_init"
 }

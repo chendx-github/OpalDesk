@@ -241,6 +241,7 @@ private fun DdnsErrorText(error: DdnsError) {
             DdnsError.NETWORK -> R.string.ddns_error_network
             DdnsError.STORAGE -> R.string.ddns_error_storage
             DdnsError.INACTIVE -> R.string.ddns_error_inactive
+            DdnsError.PLUGIN_UNAVAILABLE -> R.string.ddns_error_plugin_unavailable
         }),
         fontSize = 11.sp, color = OpalPalette.AccentDanger,
     )

@@ -1,3 +1,5 @@
+"hub.adb.background_connect" = "Connect in background";
+"settings.cat.updates" = "Software Update";
 /* Language & Locale */
 "lang.title" = "Language";
 "lang.section" = "Language & Region";
@@ -911,7 +913,28 @@
 "app.tools.apk_panel_prompt" = "Inspect & Install";
 "app.tools.apk_unsupported_fmt" = "Unsupported package format: %@";
 "app.tools.apk_remote_warning_fmt" = "This package is already on phone storage (%@) and will be installed directly without re-uploading.";
-"app.tools.apk_disconnected" = "Not connected to an Android device. Connect cast or wait for Companion Mode.";
+"app.tools.apk_disconnected" = "Select a device and establish an authenticated connection. Casting is not required.";
+"files.device.target" = "Device";
+"files.device.choose" = "Choose a device";
+"files.device.online" = "Online";
+"files.device.offline" = "Offline";
+"files.device.reconnect" = "Reconnect";
+"files.device.cast_conflict" = "Another device is being cast. Stop its cast before opening a window on this device.";
+"files.device.online_count" = "%d devices online";
+"hub.device.notifications" = "Device notifications";
+"hub.device.notification_hint" = "Actions are sent to the device that posted each notification.";
+"hub.device.notification_disabled" = "Notification sync is disabled.";
+"hub.device.notification_empty" = "No notifications";
+"hub.device.clipboard_receive" = "Copy remote text";
+"hub.device.clipboard_send" = "Send local text";
+"hub.device.clipboard_image" = "Image";
+"hub.device.clipboard_receive_image" = "Copy remote image";
+"hub.device.clipboard_send_image" = "Send local image";
+"hub.device.clipboard_unavailable" = "No available text or original device disconnected";
+"files.device.casting" = "Casting";
+"files.transfer.retry" = "Retry from start";
+"files.transfer.retry_same_device" = "Reconnect to the original device to retry this transfer.";
+"files.transfer.destination_busy" = "The destination is already occupied by a file or another download.";
 "app.tools.apk_uploading_fmt" = "Uploading %@…";
 "app.tools.apk_uploading_pct_fmt" = "Uploading %@ (%d%%)";
 "app.tools.apk_verifying" = "Upload finished; waiting for phone verification…";

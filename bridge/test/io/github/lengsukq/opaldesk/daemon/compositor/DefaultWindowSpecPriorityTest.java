@@ -28,7 +28,6 @@ import static org.junit.Assert.assertTrue;
 public class DefaultWindowSpecPriorityTest {
 
     private static final String PKG = "com.example.notes";
-    private static final WindowProfile PROFILE = WindowProfile.RESPONSIVE;
     private static final IntRect FRAME = new IntRect(120, 80, 1020, 880);
 
     @Rule
@@ -71,17 +70,17 @@ public class DefaultWindowSpecPriorityTest {
 
     private DaemonConfig newConfig(String name) throws Exception {
         DaemonConfig cfg = new DaemonConfig(
-                new File(tmpDir.getRoot(), name + ".conf"), new File(tmpDir.getRoot(), name + "-profiles.conf"));
+                new File(tmpDir.getRoot(), name + ".conf"));
         cfg.updateRuntimeConfig(BridgeProtocol.INPUT_BACKEND_AUTO, 4, 1920, 1200, 240);
         return cfg;
     }
 
     private int[] spec(DaemonConfig cfg) {
         return new CompositorLayoutManager(cfg, new SilentRuntime())
-                .computeWindowSpecLocked(FRAME, false, PROFILE, PKG);
+                .computeWindowSpecLocked(FRAME, false, PKG);
     }
 
-    /** Tier 3: without a default and without an app override the spec is the profile derivation. */
+    /** Tier 3: without a default and without an app override the spec is the derived (responsive) one. */
     @Test
     public void tierProfileIsTheZeroChangeDefault() throws Exception {
         DaemonConfig cfg = newConfig("profile");
@@ -109,7 +108,7 @@ public class DefaultWindowSpecPriorityTest {
 
         // A geometry change no longer re-derives the pixels: the default pins them like a locked app.
         int[] afterDrag = new CompositorLayoutManager(cfg, new SilentRuntime()).computeWindowSpecLocked(
-                new IntRect(40, 60, 520, 420), false, PROFILE, PKG);
+                new IntRect(40, 60, 520, 420), false, PKG);
         assertEquals(1280, afterDrag[0]);
         assertEquals(800, afterDrag[1]);
     }
@@ -160,10 +159,10 @@ public class DefaultWindowSpecPriorityTest {
     public void defaultResolutionSurvivesARestart() throws Exception {
         File conf = new File(tmpDir.getRoot(), "restart.conf");
         File profiles = new File(tmpDir.getRoot(), "restart-profiles.conf");
-        DaemonConfig first = new DaemonConfig(conf, profiles);
+        DaemonConfig first = new DaemonConfig(conf);
         first.setDefaultWindowSpec(1280, 800);
 
-        DaemonConfig reloaded = new DaemonConfig(conf, profiles);
+        DaemonConfig reloaded = new DaemonConfig(conf);
         reloaded.loadAll();
         assertTrue(reloaded.hasDefaultWindowPixels());
         assertEquals(1280, reloaded.getDefaultWindowWidth());
@@ -178,14 +177,14 @@ public class DefaultWindowSpecPriorityTest {
         try (PrintWriter out = new PrintWriter(conf, "UTF-8")) {
             out.println("1920,1200,240,6,0,0,100,1,0,0,0,1,0,0,0,0,256000,0");
         }
-        DaemonConfig cfg = new DaemonConfig(conf, profiles);
+        DaemonConfig cfg = new DaemonConfig(conf);
         cfg.loadAll();
         assertFalse(cfg.hasDefaultWindowPixels());
         assertEquals(DaemonConfig.VD_SPEC_SRC_PROFILE, cfg.describeWindowSpecSource(PKG));
 
         cfg.setDefaultWindowSpec(1280, 800);
         cfg.saveMainConf();
-        DaemonConfig reloaded = new DaemonConfig(conf, profiles);
+        DaemonConfig reloaded = new DaemonConfig(conf);
         reloaded.loadAll();
         assertEquals(1280, reloaded.getDefaultWindowWidth());
         assertEquals(800, reloaded.getDefaultWindowHeight());

@@ -39,7 +39,7 @@ public class AppWindowGeometryPersistTest {
 
     private DaemonConfig newConfig(String name) throws Exception {
         DaemonConfig cfg = new DaemonConfig(
-                new File(tmpDir.getRoot(), name + ".conf"), new File(tmpDir.getRoot(), name + "-profiles.conf"));
+                new File(tmpDir.getRoot(), name + ".conf"));
         cfg.updateRuntimeConfig(BridgeProtocol.INPUT_BACKEND_AUTO, 4, 1920, 1200, 240);
         boundsFile = new File(tmpDir.getRoot(), "opaldesk_app_bounds.conf");
         return cfg;
@@ -168,7 +168,7 @@ public class AppWindowGeometryPersistTest {
         first.rememberWindowBounds(PKG, new IntRect(200, 100, 1100, 900), 1920, 1200, BridgeProtocol.PRES_SNAP_LEFT);
         first.flushPendingWindowBounds();
 
-        DaemonConfig reloaded = new DaemonConfig(conf, profiles);
+        DaemonConfig reloaded = new DaemonConfig(conf);
         reloaded.loadAll();
         DaemonConfig.SavedWindowBounds loaded = reloaded.getSavedWindowBounds(PKG);
         assertNotNull("the automatic memory is restored", loaded);

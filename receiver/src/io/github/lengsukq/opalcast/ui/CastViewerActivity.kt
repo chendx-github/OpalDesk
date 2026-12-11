@@ -54,6 +54,8 @@ class CastViewerActivity : Activity() {
         const val EXTRA_INITIAL_DISPLAY_MODE = "initial_display_mode"
         private const val REQ_MIC = 101
         private const val REQ_CAM = 102
+        @JvmStatic
+        fun canStartUsbReceiver(): Boolean = !io.github.lengsukq.opalcast.net.CastTargetGate.shared.hasActiveMedia()
     }
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -65,6 +67,8 @@ class CastViewerActivity : Activity() {
     private var backInvokedCallback: Any? = null
 
     private var targetHost = ""
+    private var usbAdbFingerprint = ""
+    private var usbAdbSecret = ""
     private var targetPort = ReceiverPolicy.DEFAULT_CAST_PORT
     private var targetLabel = ""
     private var initialDisplayMode = OpalCastClient.DISPLAY_MODE_DEX
@@ -145,6 +149,14 @@ class CastViewerActivity : Activity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
         targetHost = intent.getStringExtra(EXTRA_HOST).orEmpty().trim()
+        usbAdbFingerprint = intent.getStringExtra(io.github.lengsukq.opaldesk.net.UsbAdbReceiverLaunch.EXTRA_FINGERPRINT).orEmpty()
+        usbAdbSecret = intent.getStringExtra(io.github.lengsukq.opaldesk.net.UsbAdbReceiverLaunch.EXTRA_SECRET).orEmpty()
+        if (usbAdbFingerprint.isNotEmpty() && (targetHost != "127.0.0.1" ||
+                !io.github.lengsukq.opaldesk.net.UsbAdbReceiverLaunch.validSecret(usbAdbSecret) ||
+                !io.github.lengsukq.opaldesk.net.UsbAdbReceiverLaunch.validFingerprint(usbAdbFingerprint))) {
+            finish()
+            return
+        }
         targetPort = intent.getIntExtra(EXTRA_PORT, ReceiverPolicy.DEFAULT_CAST_PORT).coerceIn(1, 65535)
         targetLabel = intent.getStringExtra(EXTRA_LABEL).orEmpty().ifBlank { targetHost }
         initialDisplayMode = if (intent.getIntExtra(EXTRA_INITIAL_DISPLAY_MODE, OpalCastClient.DISPLAY_MODE_DEX) == OpalCastClient.DISPLAY_MODE_MIRROR) {
@@ -158,7 +170,7 @@ class CastViewerActivity : Activity() {
         }
         displayMode = initialDisplayMode
         peerName = targetLabel
-        ReceiverPrefs.recordRecentPeer(this, targetHost, targetPort, targetLabel)
+        if (usbAdbFingerprint.isEmpty()) ReceiverPrefs.recordRecentPeer(this, targetHost, targetPort, targetLabel)
 
         val dm = resources.displayMetrics
         val (rawW, rawH) = AndroidApiCompat.resolveWindowBoundsPx(this)
@@ -334,6 +346,7 @@ class CastViewerActivity : Activity() {
                 onToggleCamera = ::toggleRemoteCamera,
                 onFlipCamera = ::flipRemoteCamera,
                 onOpenAppPicker = {
+                    if (usbAdbFingerprint.isEmpty()) {
                     setToolbarExpanded(false)
                     client?.requestAppList()
                     RemoteAppPickerDialog(
@@ -343,6 +356,7 @@ class CastViewerActivity : Activity() {
                         peerLabel = peerName,
                         preloadedApps = remoteApps.takeIf { it.isNotEmpty() },
                     ).show()
+                    }
                 },
                 onRefreshKeyFrame = { client?.requestKeyFrame() },
                 onTogglePerformance = { performanceEnabled = !performanceEnabled; refreshPerformanceHud() },
@@ -402,7 +416,8 @@ class CastViewerActivity : Activity() {
         chrome.overlayRetryBtn.visibility = View.GONE
         chrome.overlayCard.visibility = View.VISIBLE
 
-        val boundNet = if (ReceiverPrefs.isUsbTetherEnabled(this)) {
+        val usbForward = io.github.lengsukq.opaldesk.net.UsbAdbForwardRoutes.isRoute(targetHost)
+        val boundNet = if (!usbForward && usbAdbFingerprint.isEmpty() && ReceiverPrefs.isUsbTetherEnabled(this)) {
             UsbTetherDiscovery.resolveBoundNetworkForHost(targetHost)
         } else {
             null
@@ -410,12 +425,14 @@ class CastViewerActivity : Activity() {
         val wifiLock = wifiLowLatencyLock ?: WifiLowLatencyLock(this, "OpalCast:ViewerRx").also {
             wifiLowLatencyLock = it
         }
-        if (boundNet == null) wifiLock.acquire() else wifiLock.release()
+        if (boundNet == null && !usbForward && usbAdbFingerprint.isEmpty()) wifiLock.acquire() else wifiLock.release()
 
         val peerClient = OpalCastClient(
             host = targetHost,
             port = targetPort,
-            savedAuthToken = ReceiverPrefs.getPeerAuthToken(this, targetHost),
+            savedAuthToken = if (usbAdbFingerprint.isEmpty()) ReceiverPrefs.getPeerAuthToken(this, targetHost) else "",
+            usbAdbFingerprint = usbAdbFingerprint,
+            usbAdbSecret = usbAdbSecret,
             pinContext = applicationContext,
             clientId = ReceiverPrefs.getOrCreateClientId(this),
             reqWidth = reqWidth,
@@ -438,13 +455,15 @@ class CastViewerActivity : Activity() {
                 }
 
                 override fun onAuthenticated(peerName: String, authToken: String, permanent: Boolean, certFingerprint: String) {
-                    if (permanent && authToken.isNotBlank()) {
+                    if (usbAdbFingerprint.isNotEmpty()) {
+                        // Ephemeral USB loopback ports must never be saved as network peers.
+                    } else if (permanent && authToken.isNotBlank()) {
                         ReceiverPrefs.savePeerAuthToken(this@CastViewerActivity, targetHost, authToken)
                     } else if (!permanent) {
                         ReceiverPrefs.clearPeerAuthToken(this@CastViewerActivity, targetHost)
                     }
                     val resolvedName = peerName.ifBlank { targetLabel }
-                    ReceiverPrefs.recordRecentPeer(this@CastViewerActivity, targetHost, targetPort, resolvedName)
+                    if (usbAdbFingerprint.isEmpty()) ReceiverPrefs.recordRecentPeer(this@CastViewerActivity, targetHost, targetPort, resolvedName)
                     runOnUiThread {
                         this@CastViewerActivity.peerName = resolvedName
                         connected = true
@@ -572,6 +591,13 @@ class CastViewerActivity : Activity() {
 
                 override fun onDisconnected(reason: String) {
                     runOnUiThread {
+                        if (usbAdbFingerprint.isNotEmpty()) {
+                            if (!isFinishing && !isDestroyed) {
+                                Toast.makeText(this@CastViewerActivity, R.string.viewer_disconnected_title, Toast.LENGTH_SHORT).show()
+                                finish()
+                            }
+                            return@runOnUiThread
+                        }
                         connected = false
                         refreshPerformanceHud()
                         heldForwardedKeyCodes.clear()
@@ -656,6 +682,7 @@ class CastViewerActivity : Activity() {
     }
 
     private fun popOutMirrorToFloating() {
+        if (usbAdbFingerprint.isNotEmpty()) return
         if (!AndroidApiCompat.canDrawOverlays(this)) {
             Toast.makeText(this, getString(R.string.perm_overlay_required), Toast.LENGTH_LONG).show()
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {

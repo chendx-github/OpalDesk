@@ -1,7 +1,6 @@
 package io.github.lengsukq.opaldesk.daemon;
 
 import io.github.lengsukq.opaldesk.daemon.DisplayGeometryUtil.IntRect;
-import io.github.lengsukq.opaldesk.daemon.compositor.WindowProfile;
 import io.github.lengsukq.opaldesk.daemon.input.MouseScheme;
 import io.github.lengsukq.opaldesk.daemon.input.MouseSchemeStore;
 import io.github.lengsukq.opaldesk.daemon.ipc.BridgeProtocol;
@@ -62,7 +61,7 @@ public class AppWindowSnapshotTest {
 
     private DaemonConfig newConfig(String name) {
         config = new DaemonConfig(
-                new File(tmpDir.getRoot(), name + ".conf"), new File(tmpDir.getRoot(), name + "-profiles.conf"));
+                new File(tmpDir.getRoot(), name + ".conf"));
         config.updateRuntimeConfig(BridgeProtocol.INPUT_BACKEND_AUTO, 4, 1920, 1200, 240);
         return config;
     }
@@ -70,7 +69,7 @@ public class AppWindowSnapshotTest {
     /** A fresh instance over the same files, i.e. what a daemon restart sees. */
     private DaemonConfig reload(String name) {
         DaemonConfig reloaded = new DaemonConfig(
-                new File(tmpDir.getRoot(), name + ".conf"), new File(tmpDir.getRoot(), name + "-profiles.conf"));
+                new File(tmpDir.getRoot(), name + ".conf"));
         reloaded.loadAll();
         return reloaded;
     }
@@ -106,7 +105,7 @@ public class AppWindowSnapshotTest {
         builder.bottomRatio = 0.75f;
         builder.presentation = BridgeProtocol.PRES_MAXIMIZED;
         builder.scalePct = 115;
-        builder.profileTier = WindowProfile.TABLET.name();
+        builder.profileTier = "TABLET";
         builder.orientationMode = BridgeProtocol.ORIENTATION_FOLLOW_APP;
         builder.mouseScheme = MouseScheme.SCRCPY_TOUCH.wire();
         builder.displayWidth = 1600;
@@ -283,6 +282,47 @@ public class AppWindowSnapshotTest {
         assertEquals("a line without a package is skipped", 2, snapshots.size());
     }
 
+    /**
+     * The tier column is a historical string, not an enum any more: a snapshot written before the merge
+     * (when the tier was a {@code WindowProfile} name) must load, survive a rewrite and still hold the
+     * same string. Losing it would silently drop the user's stored value, and dropping the whole record
+     * would lose the geometry with it.
+     */
+    @Test
+    public void aHistoricProfileTierStringSurvivesARestart() throws Exception {
+        String[] historicTiers = {"TABLET", "DESKTOP", "RESPONSIVE"};
+        try (PrintWriter out = new PrintWriter(snapshotFile(), "UTF-8")) {
+            out.println(WindowSnapshot.HEADER.trim());
+            for (int i = 0; i < historicTiers.length; i++) {
+                out.println("pkg=" + PKG + i + ",userId=0,leftRatio=0.125,topRatio=0.25,rightRatio=0.5"
+                        + ",bottomRatio=0.75,presentation=" + BridgeProtocol.PRES_FLOATING
+                        + ",profileTier=" + historicTiers[i] + ",updatedAtMs=1");
+            }
+        }
+
+        DaemonConfig loaded = newConfig("historic-tier");
+        loaded.loadAll();
+        for (int i = 0; i < historicTiers.length; i++) {
+            assertEquals(historicTiers[i], loaded.getAllWindowSnapshots().get(PKG + i).profileTier);
+        }
+
+        // A settings change rewrites the file through the capture path; the tier must not move.
+        loaded.refreshAllWindowSnapshots("tier");
+        String rewritten = readSnapshotFile();
+        for (String tier : historicTiers) {
+            assertTrue("the rewritten file still carries tier=" + tier,
+                    rewritten.contains("profileTier=" + tier));
+        }
+
+        DaemonConfig restarted = reload("historic-tier");
+        for (int i = 0; i < historicTiers.length; i++) {
+            WindowSnapshot record = restarted.getAllWindowSnapshots().get(PKG + i);
+            assertNotNull(record);
+            assertEquals(historicTiers[i], record.profileTier);
+            assertEquals("the geometry survives with the tier", 0.125f, record.leftRatio, 0.0001f);
+        }
+    }
+
     /** A record carries every per-App window parameter, not just the geometry. */
     @Test
     public void theRecordCarriesEveryWindowParameter() {
@@ -291,7 +331,6 @@ public class AppWindowSnapshotTest {
         cfg.setAppResolutionLocked(PKG, true);
         cfg.setAppOrientationMode(PKG, BridgeProtocol.ORIENTATION_FOLLOW_APP);
         cfg.setAppCustomDpi(PKG, 1150); // 1000 + 150 = "150% render scale" app preference
-        cfg.rememberProfile(PKG, WindowProfile.TABLET);
         MouseSchemeStore.put(PKG, MouseScheme.SCRCPY_TOUCH);
         cfg.rememberWindowBounds(PKG, 0, new IntRect(300, 150, 1200, 900), 1920, 1200, BridgeProtocol.PRES_MAXIMIZED);
         cfg.flushPendingWindowBounds();
@@ -300,7 +339,7 @@ public class AppWindowSnapshotTest {
         assertNotNull(record);
         assertEquals(BridgeProtocol.PRES_MAXIMIZED, record.presentation);
         assertEquals(150, record.scalePct);
-        assertEquals(WindowProfile.TABLET.name(), record.profileTier);
+        assertEquals(WindowSnapshot.PROFILE_TIER_DEFAULT, record.profileTier);
         assertEquals(BridgeProtocol.ORIENTATION_FOLLOW_APP, record.orientationMode);
         assertEquals(MouseScheme.SCRCPY_TOUCH.wire(), record.mouseScheme);
         assertEquals(1600, record.displayWidth);

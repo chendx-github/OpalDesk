@@ -91,7 +91,7 @@ public class LockedResolutionTest {
 
     private DaemonConfig newConfig(String name) throws Exception {
         DaemonConfig cfg = new DaemonConfig(
-                new File(tmpDir.getRoot(), name + ".conf"), new File(tmpDir.getRoot(), name + "-profiles.conf"));
+                new File(tmpDir.getRoot(), name + ".conf"));
         cfg.updateRuntimeConfig(BridgeProtocol.INPUT_BACKEND_AUTO, 4, 1920, 1200, 240);
         return cfg;
     }
@@ -101,7 +101,7 @@ public class LockedResolutionTest {
         DaemonConfig cfg = newConfig("lock");
         CompositorEngine engine = new CompositorEngine(
                 cfg, new VirtualDisplayPool(new RecordingDriver(), 4, false), new FakeRuntime(), null);
-        int wid = engine.openOrFocusWindow("com.example.notes", "", BridgeProtocol.PROFILE_DESKTOP, 0, 0, 0, 0);
+        int wid = engine.openOrFocusWindow("com.example.notes", "", 0, 0, 0, 0);
         cfg.setAppResolutionLocked("com.example.notes", true);
         engine.reapplyAppResolutionLock("com.example.notes");
         WindowSession locked = engine.getWindowSnapshot(wid);
@@ -128,7 +128,7 @@ public class LockedResolutionTest {
         DaemonConfig cfg = newConfig("unlocked");
         CompositorEngine engine = new CompositorEngine(
                 cfg, new VirtualDisplayPool(new RecordingDriver(), 4, false), new FakeRuntime(), null);
-        int wid = engine.openOrFocusWindow("com.example.notes", "", BridgeProtocol.PROFILE_DESKTOP, 0, 0, 0, 0);
+        int wid = engine.openOrFocusWindow("com.example.notes", "", 0, 0, 0, 0);
         WindowSession initial = engine.getWindowSnapshot(wid);
         assertFalse(initial.resolutionLocked);
         int initialWidth = initial.contentWidth;
@@ -143,7 +143,7 @@ public class LockedResolutionTest {
         DaemonConfig cfg = newConfig("unlock-fullscreen");
         CompositorEngine engine = new CompositorEngine(
                 cfg, new VirtualDisplayPool(new RecordingDriver(), 4, false), new FakeRuntime(), null);
-        int wid = engine.openOrFocusWindow("com.example.player", "", BridgeProtocol.PROFILE_DESKTOP, 0, 0, 0, 0);
+        int wid = engine.openOrFocusWindow("com.example.player", "", 0, 0, 0, 0);
         engine.performWindowAction(wid, BridgeProtocol.WIN_ACTION_TOGGLE_FULLSCREEN, null);
         WindowSession fullscreen = engine.getWindowSnapshot(wid);
         assertEquals(BridgeProtocol.PRES_FULLSCREEN, fullscreen.presentation);
@@ -173,17 +173,17 @@ public class LockedResolutionTest {
     public void lockFlagRoundTripsThroughDisk() throws Exception {
         File conf = new File(tmpDir.getRoot(), "roundtrip.conf");
         File profiles = new File(tmpDir.getRoot(), "roundtrip-profiles.conf");
-        DaemonConfig first = new DaemonConfig(conf, profiles);
+        DaemonConfig first = new DaemonConfig(conf);
         assertTrue(first.setAppResolutionLocked("com.example.notes", true));
         assertFalse("second identical write must not report a change",
                 first.setAppResolutionLocked("com.example.notes", true));
-        DaemonConfig reloaded = new DaemonConfig(conf, profiles);
+        DaemonConfig reloaded = new DaemonConfig(conf);
         reloaded.loadAll();
         assertTrue(reloaded.isAppResolutionLocked("com.example.notes"));
         assertFalse(reloaded.isAppResolutionLocked("com.example.other"));
 
         assertTrue(reloaded.setAppResolutionLocked("com.example.notes", false));
-        DaemonConfig cleared = new DaemonConfig(conf, profiles);
+        DaemonConfig cleared = new DaemonConfig(conf);
         cleared.loadAll();
         assertFalse(cleared.isAppResolutionLocked("com.example.notes"));
     }

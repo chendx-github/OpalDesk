@@ -147,6 +147,7 @@ export function buildWebStandalonePopupUrl({
   u.searchParams.set('port', String(target.transport === 'usb' ? (usbLocalPort || target.port || 19878) : (target.port || 19878)));
   if (target.transport === 'usb') u.searchParams.set('transport', 'usb');
   u.searchParams.set('role', SESSION_ROLE_STANDALONE_APP);
+  if (target.deviceKey) u.searchParams.set('deviceKey', target.deviceKey);
   u.searchParams.set('pkg', pkg);
   if (cls) u.searchParams.set('cls', cls);
   u.searchParams.set('appLabel', label);

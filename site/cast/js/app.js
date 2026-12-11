@@ -237,8 +237,7 @@ class OpalCastWebApp {
     this.standalone = new OpalStandaloneController(this);
     this.companion = new OpalCompanionController(this);
     this.fileBrowserClient = new OpalFileBrowserClient({
-      sendFrame: (type, flags, payload) => this.companion.sendControlFrame(type, flags, payload),
-      getBufferedAmount: () => this.companion.getControlBufferedAmount(),
+      sendFrame: () => false,
     });
     this.fileBrowser = new OpalFileBrowserController({ app: this, client: this.fileBrowserClient });
     this.recorder = new OpalScreenRecorder({
@@ -782,7 +781,9 @@ class OpalCastWebApp {
             host: this.companion.target.host,
             port: this.companion.target.port || 19878,
             adbSerial: this.companion.target.adbSerial || '',
-            deviceKey: `${this.companion.target.host}:${this.companion.target.port || 19878}`,
+            deviceKey: this.companion.target.transport === 'usb'
+              ? `usb:${this.companion.target.adbSerial || 'default'}`
+              : `${this.companion.target.host}:${this.companion.target.port || 19878}`,
             deviceName: this.companion.target.deviceName || this.companion.target.host || 'Android',
             certFingerprint: this.companion.target.certFingerprint || '',
           }

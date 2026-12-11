@@ -22,7 +22,6 @@ public final class WindowSession {
     public boolean independentTask = false;
 
     public String title;
-    public WindowProfile profile;
     public String state;          // LIVE | HIBERNATED | MINIMIZED
     public String presentation;   // FLOATING | MAXIMIZED | SNAP_*
     public IntRect frame;         // Outer window frame on compositor canvas (includes header chrome)
@@ -38,6 +37,11 @@ public final class WindowSession {
     public IntRect preStageFrame;
     public IntRect preStageRestoreFrame;
     public String preStagePresentation;
+    /** Transient app-requested orientation never replaces the user's saved geometry. */
+    public IntRect preAutoOrientationFrame;
+    public boolean manualOrientationOverride;
+    public String orientationActivityKey = "";
+    public int orientationRequest = Integer.MIN_VALUE;
 
     public int contentWidth;      // VirtualDisplay internal pixel width
     public int contentHeight;     // VirtualDisplay internal pixel height
@@ -90,14 +94,13 @@ public final class WindowSession {
             String pkg,
             String activityClass,
             String title,
-            WindowProfile profile,
             IntRect initialFrame,
             int contentWidth,
             int contentHeight,
             int contentDpi,
             long nowMs) {
         this(windowId, pkg, UserProfileAppPolicy.PRIMARY_USER_ID, UserProfileAppPolicy.PROFILE_PRIMARY,
-                activityClass, title, profile, initialFrame, contentWidth, contentHeight, contentDpi, nowMs);
+                activityClass, title, initialFrame, contentWidth, contentHeight, contentDpi, nowMs);
     }
 
     public WindowSession(
@@ -107,7 +110,6 @@ public final class WindowSession {
             String profileType,
             String activityClass,
             String title,
-            WindowProfile profile,
             IntRect initialFrame,
             int contentWidth,
             int contentHeight,
@@ -119,7 +121,6 @@ public final class WindowSession {
         this.profileType = UserProfileAppPolicy.normalizeProfileType(profileType, this.userId);
         this.activityClass = activityClass != null ? activityClass : "";
         this.title = (title != null && !title.isEmpty()) ? title : this.pkg;
-        this.profile = (profile != null) ? profile : WindowProfile.RESPONSIVE;
         // Start in LIVE so client mounts TextureView and calls attachWindowSurface() immediately;
         // isLive() remains false until displayId > 0 is assigned.
         this.state = BridgeProtocol.STATE_LIVE;
@@ -134,7 +135,7 @@ public final class WindowSession {
     }
 
     /**
-     * Records a live VirtualDisplay resize/profile transition and clears any transient
+     * Records a live VirtualDisplay resize transition and clears any transient
      * empty-display ticks accumulated while the display momentarily transitioned through STATE_OFF.
      */
     public void markResized(long nowMs) {
@@ -240,8 +241,6 @@ public final class WindowSession {
                 .put("userId", userId)
                 .put("cls", activityClass)
                 .put("title", title)
-                .put("profile", profile.name())
-                .put("profileCode", profile.code)
                 .put("state", state)
                 .put("presentation", presentation)
                 .put("left", frame.left)
@@ -276,6 +275,15 @@ public final class WindowSession {
                 .put("hasSnapshot", hibernatedSnapshotBytes != null && hibernatedSnapshotBytes.length > 0);
         if (!profileType.isEmpty()) {
             b.put("profileType", profileType);
+        }
+        if (!manualOrientationOverride && orientationRequest != Integer.MIN_VALUE && preStageFrame == null) {
+            b.put("appOrientationDirection", AppOrientationPolicy.direction(orientationRequest));
+        }
+        if (preAutoOrientationFrame != null) {
+            b.put("orientationBaseLeft", preAutoOrientationFrame.left)
+                .put("orientationBaseTop", preAutoOrientationFrame.top)
+                .put("orientationBaseRight", preAutoOrientationFrame.right)
+                .put("orientationBaseBottom", preAutoOrientationFrame.bottom);
         }
         return b.build();
     }

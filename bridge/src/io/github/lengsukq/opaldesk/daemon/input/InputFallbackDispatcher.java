@@ -88,6 +88,16 @@ public final class InputFallbackDispatcher {
         return dispatch(ev, displayId, vdUniqueId, dispW, dispH, true);
     }
 
+    /** Existing contacts must finish on the backend that accepted their DOWN. */
+    public boolean dispatchPinned(Object ev, int displayId, String uid, int width, int height, boolean uhid) {
+        try {
+            if (uhid) return adapter.injectViaUhid(ev, displayId, uid, width, height);
+            return adapter.isSystemInjectorAvailable() && adapter.injectViaSystem(ev, displayId);
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
     public boolean dispatch(
             Object ev,
             int displayId,
@@ -106,6 +116,19 @@ public final class InputFallbackDispatcher {
             int dispH,
             boolean allowAutoUhidFallback,
             int injectMode) {
+        return dispatchWithBackend(ev, displayId, vdUniqueId, dispW, dispH, allowAutoUhidFallback, injectMode)
+                != BridgeProtocol.INJECT_STATUS_BLOCKED;
+    }
+
+    /** Async-mode overload for callers that do not care which backend served the event. */
+    public int dispatchWithBackend(Object ev, int displayId, String vdUniqueId, int dispW, int dispH,
+            boolean allowAutoUhidFallback) {
+        return dispatchWithBackend(ev, displayId, vdUniqueId, dispW, dispH, allowAutoUhidFallback, INJECT_MODE_ASYNC);
+    }
+
+    /** Result is local to this injection, unlike the global diagnostic status. */
+    public int dispatchWithBackend(Object ev, int displayId, String vdUniqueId, int dispW, int dispH,
+            boolean allowAutoUhidFallback, int injectMode) {
         int backend = config.getInputBackendMode();
         boolean uhidTried = false;
         if (backend == BridgeProtocol.INPUT_BACKEND_UHID
@@ -113,16 +136,16 @@ public final class InputFallbackDispatcher {
             if (!allowAutoUhidFallback) {
                 // Passive hover events are cursorless no-ops under UHID and must never
                 // eagerly open a new /dev/uhid device before real touch/key interaction.
-                return true;
+                return BridgeProtocol.INJECT_STATUS_UHID;
             }
             uhidTried = true;
             if (adapter.injectViaUhid(ev, displayId, vdUniqueId, dispW, dispH)) {
                 updateInjectStatus(BridgeProtocol.INJECT_STATUS_UHID);
-                return true;
+                return BridgeProtocol.INJECT_STATUS_UHID;
             }
             if (backend == BridgeProtocol.INPUT_BACKEND_UHID) {
                 updateInjectStatus(BridgeProtocol.INJECT_STATUS_BLOCKED);
-                return false;
+                return BridgeProtocol.INJECT_STATUS_BLOCKED;
             }
         }
 
@@ -131,7 +154,7 @@ public final class InputFallbackDispatcher {
             try {
                 if (adapter.injectViaSystem(ev, displayId, injectMode)) {
                     updateInjectStatus(BridgeProtocol.INJECT_STATUS_SYSTEM);
-                    return true;
+                    return BridgeProtocol.INJECT_STATUS_SYSTEM;
                 }
                 systemFailureReason = "injectInputEvent returned false";
             } catch (Exception e) {
@@ -147,7 +170,7 @@ public final class InputFallbackDispatcher {
             // Do not latch permanent UHID fallback or report INJECT_STATUS_BLOCKED on benign
             // passive hover drops (e.g. hovering a freshly created VirtualDisplay while its
             // Activity is still registering its first InputWindowHandle).
-            return false;
+            return BridgeProtocol.INJECT_STATUS_BLOCKED;
         }
 
         // AUTO fallback to Linux /dev/uhid whenever system injection is rejected (SecurityException,
@@ -167,7 +190,7 @@ public final class InputFallbackDispatcher {
                     System.out.println("OPALDESK_UHID_AUTO_FALLBACK_ACTIVE displayId=" + displayId
                             + " reason=" + systemFailureReason);
                 }
-                return true;
+                return BridgeProtocol.INJECT_STATUS_UHID;
             }
         }
 
@@ -180,7 +203,7 @@ public final class InputFallbackDispatcher {
                     + ": " + systemFailureReason);
         }
         updateInjectStatus(BridgeProtocol.INJECT_STATUS_BLOCKED);
-        return false;
+        return BridgeProtocol.INJECT_STATUS_BLOCKED;
     }
 
     private void updateInjectStatus(int nextStatus) {

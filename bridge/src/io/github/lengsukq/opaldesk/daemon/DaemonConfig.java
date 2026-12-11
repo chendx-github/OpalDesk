@@ -1,7 +1,6 @@
 package io.github.lengsukq.opaldesk.daemon;
 
 import io.github.lengsukq.opaldesk.daemon.DisplayGeometryUtil.IntRect;
-import io.github.lengsukq.opaldesk.daemon.compositor.WindowProfile;
 import io.github.lengsukq.opaldesk.daemon.input.InputBindingRule;
 import io.github.lengsukq.opaldesk.daemon.ipc.BridgeProtocol;
 import io.github.lengsukq.opaldesk.daemon.util.AtomicFiles;
@@ -21,16 +20,17 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
- * OEM-agnostic persistent daemon configuration ({@code /data/local/tmp/opaldesk<suffix>/config/opaldesk_v2.conf} (DaemonStorage.CONFIG),
- * {@code …/config/opaldesk_profiles.conf}, {@code …/config/opaldesk_app_dpis.conf},
- * {@code …/config/opaldesk_app_display.conf}, and
- * {@code …/config/opaldesk_app_bounds.conf}) and package safety policy.
+ * OEM-agnostic persistent daemon configuration ({@code /data/local/tmp/opaldesk<suffix>/config/opaldesk_v2.conf}
+ * ({@link DaemonStorage#CONFIG}), {@code …/config/opaldesk_app_dpis.conf},
+ * {@code …/config/opaldesk_app_bounds.conf}, {@code …/config/opaldesk_app_res_lock.conf},
+ * {@code …/config/opaldesk_app_orientation.conf}, {@code …/config/opaldesk_app_display.conf}, and
+ * {@code …/config/opaldesk_window_snapshots.conf}, which is the durable union of all the per-App
+ * parameter maps) and package safety policy.
  *
  * <p>Contains zero vendor-specific (MIUI/HyperOS/ColorOS/OneUI) package hardcodes.
  */
 public final class DaemonConfig {
     public static final String DEFAULT_CONF_PATH = DaemonStorage.CONFIG + "/opaldesk_v2.conf";
-    public static final String DEFAULT_PROFILE_CONF_PATH = DaemonStorage.CONFIG + "/opaldesk_profiles.conf";
     public static final String DEFAULT_LAUNCH_COUNTS_PATH = DaemonStorage.CONFIG + "/opaldesk_app_counts.conf";
     public static final String DEFAULT_APP_DPIS_PATH = DaemonStorage.CONFIG + "/opaldesk_app_dpis.conf";
     public static final String DEFAULT_APP_BOUNDS_PATH = DaemonStorage.CONFIG + "/opaldesk_app_bounds.conf";
@@ -129,14 +129,15 @@ public final class DaemonConfig {
     }
 
     /**
-     * Which of the three inputs of the {@code per-App override > 全局默认 > profile 档位推导} chain
+     * Which of the four inputs of the {@code per-App override > 全局默认 > 锁定预设 > 窗口推导} chain
      * produced a window's applied VirtualDisplay pixels (see {@link #describeWindowSpecSource}).
      *
      * <ul>
      *   <li>{@code app} - the user pinned pixels for this package (only while locked).</li>
      *   <li>{@code default} - the global default resolution for new windows.</li>
-     *   <li>{@code lock} - locked, but to the profile preset rather than to user pixels.</li>
-     *   <li>{@code profile} - follows the live window.</li>
+     *   <li>{@code lock} - locked, but to the window preset rather than to user pixels.</li>
+     *   <li>{@code profile} - follows the live window. The wire value is historical: it is what the
+     *       client already parses for "derived from the window", so it keeps its spelling.</li>
      * </ul>
      */
     public static final String VD_SPEC_SRC_APP = "app";
@@ -360,7 +361,6 @@ public final class DaemonConfig {
     private final File blackoutBackupFile;
     private final File rootEnhanceBackupFile;
     private final WindowProfileStore profileStore;
-    private final Map<String, WindowProfile> appProfiles = new HashMap<>();
     private final Map<String, Integer> appLaunchCounts = new HashMap<>();
     private final Map<String, Integer> appCustomDpis = new LinkedHashMap<>();
     private final Map<String, SavedWindowBounds> appWindowBounds = new LinkedHashMap<>();
@@ -370,7 +370,7 @@ public final class DaemonConfig {
     private final Map<String, String> lastGeometryRestoreSignature = new LinkedHashMap<>();
     private java.util.concurrent.ScheduledExecutorService windowBoundsFlusher;
     private java.util.concurrent.ScheduledFuture<?> pendingWindowBoundsWrite;
-    /** Packages whose VirtualDisplay pixels/dpi stay pinned to their profile preset while the window resizes. */
+    /** Packages whose VirtualDisplay pixels/dpi stay pinned to the window preset while the window resizes. */
     private final java.util.Set<String> appResolutionLocks = new java.util.LinkedHashSet<>();
     /** Per-app user-pinned pixels ({@code w}/{@code h}) and/or density ({@code dpi}); see {@link DisplayOverride}. */
     private final Map<String, DisplayOverride> appDisplayOverrides = new LinkedHashMap<>();
@@ -406,6 +406,9 @@ public final class DaemonConfig {
     private int targetFps = 0; // 0 = auto match display refresh rate
     private int windowDpiScalePct = 100; // 85=compact, 100=standard/auto, 115=large
     private int windowSupersampleMode = DisplayGeometryUtil.WINDOW_SUPERSAMPLE_COMPAT;
+    private int defaultWindowPreset = WindowSnapGeometry.PRESET_PORTRAIT;
+    private boolean followAppOrientation = true;
+    private boolean mouseTouchCompatibility = false;
     private int globalCustomDpi = 0; // 0 = auto (use profile + scalePct), 120..560 = fixed global DPI
     // Default VirtualDisplay pixels of a new window; 0 = follow the profile tier (the legacy behavior).
     private int defaultWindowWidth = 0;
@@ -428,17 +431,12 @@ public final class DaemonConfig {
     private String inputBindingsJson = InputBindingRule.toJsonList(InputBindingRule.defaultRules());
 
     public DaemonConfig() {
-        this(new File(DEFAULT_CONF_PATH), new File(DEFAULT_PROFILE_CONF_PATH), new File(DEFAULT_LAUNCH_COUNTS_PATH));
+        this(new File(DEFAULT_CONF_PATH));
     }
 
-    public DaemonConfig(File confFile, File profileFile) {
-        this(confFile, profileFile, deriveSiblingFile(confFile, "opaldesk_app_counts.conf", DEFAULT_LAUNCH_COUNTS_PATH));
-    }
-
-    public DaemonConfig(File confFile, File profileFile, File launchCountsFile) {
+    public DaemonConfig(File confFile) {
         this.confFile = (confFile != null) ? confFile : new File(DEFAULT_CONF_PATH);
-        File resolvedProfileFile = (profileFile != null) ? profileFile : new File(DEFAULT_PROFILE_CONF_PATH);
-        File resolvedCountsFile = (launchCountsFile != null) ? launchCountsFile : new File(DEFAULT_LAUNCH_COUNTS_PATH);
+        File resolvedCountsFile = deriveSiblingFile(this.confFile, "opaldesk_app_counts.conf", DEFAULT_LAUNCH_COUNTS_PATH);
         File appDpisFile = deriveSiblingFile(this.confFile, "opaldesk_app_dpis.conf", DEFAULT_APP_DPIS_PATH);
         File appBoundsFile = deriveSiblingFile(this.confFile, "opaldesk_app_bounds.conf", DEFAULT_APP_BOUNDS_PATH);
         File appResLockFile = deriveSiblingFile(this.confFile, "opaldesk_app_res_lock.conf", DEFAULT_APP_RES_LOCK_PATH);
@@ -463,7 +461,7 @@ public final class DaemonConfig {
         this.rootEnhanceBackupFile = deriveSiblingFile(
                 this.confFile, "opaldesk_root_enhance_backup.conf", DEFAULT_ROOT_ENHANCE_BACKUP_PATH);
         this.profileStore = new WindowProfileStore(
-                lock, ioLock, resolvedProfileFile, resolvedCountsFile,
+                lock, ioLock, resolvedCountsFile,
                 appDpisFile, appBoundsFile, imeConfFile, inputBindingsFile, appResLockFile, appOrientationFile,
                 appDisplayFile, windowSnapshotFile);
     }
@@ -478,7 +476,6 @@ public final class DaemonConfig {
 
     public void loadAll() {
         loadMainConf();
-        profileStore.loadAppProfiles(appProfiles);
         profileStore.loadAppLaunchCounts(appLaunchCounts);
         profileStore.loadAppCustomDpis(appCustomDpis);
         profileStore.loadAppWindowBounds(appWindowBounds);
@@ -688,6 +685,18 @@ public final class DaemonConfig {
         synchronized (lock) { return windowSupersampleMode; }
     }
 
+    public int getDefaultWindowPreset() {
+        synchronized (lock) { return defaultWindowPreset; }
+    }
+
+    public boolean isFollowAppOrientation() {
+        synchronized (lock) { return followAppOrientation; }
+    }
+
+    public boolean isMouseTouchCompatibility() {
+        synchronized (lock) { return mouseTouchCompatibility; }
+    }
+
     public int getGlobalCustomDpi() {
         synchronized (lock) { return globalCustomDpi; }
     }
@@ -718,14 +727,9 @@ public final class DaemonConfig {
      * under the user's hands.
      */
     public boolean setDefaultWindowSpec(int width, int height) {
-        int nextW = 0;
-        int nextH = 0;
-        if (width > 0 && height > 0) {
-            nextW = DisplayGeometryUtil.alignEven(
-                    width, DisplayGeometryUtil.MIN_WINDOW_EDGE_PX, DisplayGeometryUtil.MAX_WINDOW_EDGE_PX);
-            nextH = DisplayGeometryUtil.alignEven(
-                    height, DisplayGeometryUtil.MIN_WINDOW_EDGE_PX, DisplayGeometryUtil.MAX_WINDOW_EDGE_PX);
-        }
+        int[] pixels = normalizeDefaultWindowPixels(width, height);
+        int nextW = pixels[0];
+        int nextH = pixels[1];
         boolean changed;
         synchronized (lock) {
             changed = nextW != defaultWindowWidth || nextH != defaultWindowHeight;
@@ -734,6 +738,21 @@ public final class DaemonConfig {
         }
         if (changed) saveMainConf();
         return changed;
+    }
+
+    /**
+     * Canonical clamp of the user's default window pixels: {@code {0, 0}} when either half is unset (the
+     * window then follows {@link #getDefaultWindowPreset()}), otherwise both edges aligned inside
+     * {@code [MIN_WINDOW_EDGE_PX, MAX_WINDOW_EDGE_PX]}. Shared by the conf loader and the setter so the
+     * two can never disagree about what a stored {@code w,h} means.
+     */
+    private static int[] normalizeDefaultWindowPixels(int width, int height) {
+        if (width <= 0 || height <= 0) return new int[]{0, 0};
+        return new int[]{
+                DisplayGeometryUtil.alignEven(
+                        width, DisplayGeometryUtil.MIN_WINDOW_EDGE_PX, DisplayGeometryUtil.MAX_WINDOW_EDGE_PX),
+                DisplayGeometryUtil.alignEven(
+                        height, DisplayGeometryUtil.MIN_WINDOW_EDGE_PX, DisplayGeometryUtil.MAX_WINDOW_EDGE_PX)};
     }
 
     public void setGlobalCustomDpi(int dpi) {
@@ -940,7 +959,7 @@ public final class DaemonConfig {
     /**
      * Which of the three inputs produced this window's applied VirtualDisplay pixels, for the scene
      * JSON's {@code vdSrc}: pinned to the user's own pixels ({@code app}), pinned to the global default
-     * resolution ({@code default}), pinned to the profile preset ({@code lock}), or driven by the live
+     * resolution ({@code default}), pinned to the window preset ({@code lock}), or driven by the live
      * window ({@code profile}). The density is reported separately by {@link #resolveEffectiveCustomDpi}.
      */
     public String describeWindowSpecSource(String pkg) {
@@ -951,7 +970,7 @@ public final class DaemonConfig {
                 return VD_SPEC_SRC_APP;
             }
             // The default pixels are applied whether or not the app is locked, so they outrank the
-            // profile-preset branch below exactly like they do in the spec resolver.
+            // locked-preset branch below exactly like they do in the spec resolver.
             if (defaultWindowWidth > 0 && defaultWindowHeight > 0) return VD_SPEC_SRC_DEFAULT;
             if (valid && appResolutionLocks.contains(pkg)) return VD_SPEC_SRC_LOCK;
             return VD_SPEC_SRC_PROFILE;
@@ -960,7 +979,7 @@ public final class DaemonConfig {
 
     /**
      * {@code true} when {@code pkg} opted into "locked resolution": its VirtualDisplay pixels and
-     * density stay pinned to the profile preset, so resizing the host window only changes the
+     * density stay pinned to the window preset, so resizing the host window only changes the
      * client-side render scale (possible letterbox) and never re-lays-out the app.
      */
     public boolean isAppResolutionLocked(String pkg) {
@@ -1120,7 +1139,6 @@ public final class DaemonConfig {
         WindowSnapshot previous = windowSnapshots.get(WindowSnapshot.key(pkg, userId));
         SavedWindowBounds bounds = appWindowBounds.get(pkg);
         DisplayOverride override = appDisplayOverrides.get(pkg);
-        WindowProfile tier = appProfiles.get(pkg);
         Integer customDensity = appCustomDpis.get(pkg);
         io.github.lengsukq.opaldesk.daemon.input.MouseScheme mouseScheme =
                 io.github.lengsukq.opaldesk.daemon.input.MouseSchemeStore.snapshot().get(pkg);
@@ -1146,9 +1164,7 @@ public final class DaemonConfig {
                 && io.github.lengsukq.opaldesk.input.DisplayTuningBounds.isAppScalePercent(customDensity))
                 ? io.github.lengsukq.opaldesk.input.DisplayTuningBounds.decodeAppScalePercent(customDensity)
                 : WindowSnapshot.SCALE_FOLLOW_GLOBAL;
-        builder.profileTier = (tier != null)
-                ? tier.name()
-                : (previous != null ? previous.profileTier : WindowProfile.RESPONSIVE.name());
+        builder.profileTier = (previous != null) ? previous.profileTier : WindowSnapshot.PROFILE_TIER_DEFAULT;
         builder.orientationMode = BridgeProtocol.normalizeOrientationMode(
                 appOrientationModes.getOrDefault(pkg, BridgeProtocol.ORIENTATION_IGNORE));
         builder.mouseScheme = (mouseScheme != null)
@@ -1448,6 +1464,20 @@ public final class DaemonConfig {
         }
     }
 
+    /** Slot synchronization overrides only apps that actually have saved bounds. */
+    public void mergeWindowBounds(Map<String, SavedWindowBounds> nextMap) {
+        if (nextMap == null || nextMap.isEmpty()) return;
+        synchronized (lock) {
+            for (Map.Entry<String, SavedWindowBounds> e : nextMap.entrySet()) {
+                if (PackagePolicy.isValidPackageName(e.getKey()) && e.getValue() != null
+                        && (appWindowBounds.size() < 512 || appWindowBounds.containsKey(e.getKey()))) {
+                    appWindowBounds.put(e.getKey(), e.getValue());
+                }
+            }
+        }
+        profileStore.saveAppWindowBounds(appWindowBounds);
+    }
+
     public void replaceAllWindowBounds(Map<String, SavedWindowBounds> nextMap) {
         // A coalesced write still in flight belongs to the map this sync is about to replace.
         flushPendingWindowBounds();
@@ -1533,6 +1563,18 @@ public final class DaemonConfig {
     }
 
     public void updateDisplayPrefs(int reqTargetFps, int reqDpiScalePct, int reqSupersampleMode) {
+        updateDisplayPrefs(reqTargetFps, reqDpiScalePct, reqSupersampleMode, -1);
+    }
+
+    public void updateDisplayPrefs(int reqTargetFps, int reqDpiScalePct, int reqSupersampleMode, int reqWindowPreset) {
+        updateDisplayPrefs(reqTargetFps, reqDpiScalePct, reqSupersampleMode, reqWindowPreset, -1);
+    }
+
+    public void updateDisplayPrefs(int reqTargetFps, int reqDpiScalePct, int reqSupersampleMode, int reqWindowPreset, int reqFollowOrientation) {
+        updateDisplayPrefs(reqTargetFps, reqDpiScalePct, reqSupersampleMode, reqWindowPreset, reqFollowOrientation, -1);
+    }
+
+    public void updateDisplayPrefs(int reqTargetFps, int reqDpiScalePct, int reqSupersampleMode, int reqWindowPreset, int reqFollowOrientation, int reqMouseTouchCompatibility) {
         synchronized (lock) {
             if (reqTargetFps == 0 || (reqTargetFps >= 30 && reqTargetFps <= 165)) {
                 this.targetFps = reqTargetFps;
@@ -1542,6 +1584,16 @@ public final class DaemonConfig {
             }
             if (reqSupersampleMode >= 0) {
                 this.windowSupersampleMode = DisplayGeometryUtil.clampWindowSupersampleMode(reqSupersampleMode);
+            }
+            if (reqWindowPreset >= WindowSnapGeometry.PRESET_PORTRAIT
+                    && reqWindowPreset <= WindowSnapGeometry.PRESET_DESKTOP) {
+                this.defaultWindowPreset = reqWindowPreset;
+            }
+            if (reqFollowOrientation == 0 || reqFollowOrientation == 1) {
+                followAppOrientation = reqFollowOrientation == 1;
+            }
+            if (reqMouseTouchCompatibility == 0 || reqMouseTouchCompatibility == 1) {
+                mouseTouchCompatibility = reqMouseTouchCompatibility == 1;
             }
         }
         saveMainConf();
@@ -1671,30 +1723,6 @@ public final class DaemonConfig {
         saveMainConf();
     }
 
-    public WindowProfile getSavedProfile(String pkg) {
-        if (!PackagePolicy.isValidPackageName(pkg)) return null;
-        synchronized (lock) {
-            return appProfiles.get(pkg);
-        }
-    }
-
-    public void rememberProfile(String pkg, WindowProfile profile) {
-        if (!PackagePolicy.isValidPackageName(pkg) || profile == null) return;
-        boolean changed;
-        synchronized (lock) {
-            changed = appProfiles.get(pkg) != profile;
-            if (changed && (appProfiles.size() < 512 || appProfiles.containsKey(pkg))) {
-                appProfiles.put(pkg, profile);
-            } else {
-                changed = false;
-            }
-        }
-        if (!changed) return;
-        profileStore.saveAppProfiles(appProfiles);
-        // The direction tier is part of the unified snapshot (see WindowSnapshot#profileTier).
-        refreshWindowSnapshot(pkg, "tier");
-    }
-
     public int getAppLaunchCount(String pkg) {
         if (!PackagePolicy.isValidPackageName(pkg)) return 0;
         synchronized (lock) {
@@ -1792,16 +1820,35 @@ public final class DaemonConfig {
                 if (parts.length >= 18) {
                     pseudoBlackoutPreferred = "1".equals(parts[17].trim());
                 }
-                if (parts.length >= 20) {
-                    // Older confs stop before these fields: absent keys keep the "follow the profile" default.
-                    int defW = Integer.parseInt(parts[18].trim());
-                    int defH = Integer.parseInt(parts[19].trim());
-                    defaultWindowWidth = (defW > 0 && defH > 0)
-                            ? DisplayGeometryUtil.alignEven(defW, DisplayGeometryUtil.MIN_WINDOW_EDGE_PX,
-                                    DisplayGeometryUtil.MAX_WINDOW_EDGE_PX) : 0;
-                    defaultWindowHeight = defaultWindowWidth > 0
-                            ? DisplayGeometryUtil.alignEven(defH, DisplayGeometryUtil.MIN_WINDOW_EDGE_PX,
-                                    DisplayGeometryUtil.MAX_WINDOW_EDGE_PX) : 0;
+                if (parts.length >= 19) {
+                    int field18 = Integer.parseInt(parts[18].trim());
+                    if (field18 >= DisplayGeometryUtil.MIN_WINDOW_EDGE_PX) {
+                        // Legacy fork layout: this slot held the default window WIDTH (pixels) with the height
+                        // next to it. A geometry preset is 0..PRESET_DESKTOP (<= 4), so a pixel-sized value
+                        // identifies the writer unambiguously - and the ambiguity is read at most once,
+                        // because saveMainConf() always writes the canonical layout below.
+                        int defH = (parts.length >= 20) ? Integer.parseInt(parts[19].trim()) : 0;
+                        int[] pixels = normalizeDefaultWindowPixels(field18, defH);
+                        defaultWindowWidth = pixels[0];
+                        defaultWindowHeight = pixels[1];
+                        System.out.println("OPALDESK_CONF_LEGACY_FORK_LAYOUT field18=" + field18
+                                + " defaultWindow=" + defaultWindowWidth + "x" + defaultWindowHeight);
+                    } else {
+                        defaultWindowPreset = WindowSnapGeometry.normalizeInitialWindowPreset(field18);
+                        if (parts.length >= 20) {
+                            followAppOrientation = "1".equals(parts[19].trim());
+                        }
+                        if (parts.length >= 21) {
+                            mouseTouchCompatibility = "1".equals(parts[20].trim());
+                        }
+                        if (parts.length >= 22) {
+                            int defH = (parts.length >= 23) ? Integer.parseInt(parts[22].trim()) : 0;
+                            int[] pixels = normalizeDefaultWindowPixels(
+                                    Integer.parseInt(parts[21].trim()), defH);
+                            defaultWindowWidth = pixels[0];
+                            defaultWindowHeight = pixels[1];
+                        }
+                    }
                 }
             }
         } catch (IOException | NumberFormatException e) {
@@ -1822,8 +1869,10 @@ public final class DaemonConfig {
                         + audioRouteMode + ","
                         + windowSupersampleMode + ","
                         + (forcePhoneSpeaker ? 1 : 0) + "," + (preferLocalAudio ? 1 : 0) + ","
-                        + resourceMode + "," + castAudioBitrate + "," + (pseudoBlackoutPreferred ? 1 : 0) + ","
-                        + defaultWindowWidth + "," + defaultWindowHeight + "\n";
+                        + resourceMode + "," + castAudioBitrate + "," + (pseudoBlackoutPreferred ? 1 : 0)
+                        + "," + defaultWindowPreset + "," + (followAppOrientation ? 1 : 0)
+                        + "," + (mouseTouchCompatibility ? 1 : 0)
+                        + "," + defaultWindowWidth + "," + defaultWindowHeight + "\n";
             }
             try {
                 AtomicFiles.writeAtomicUtf8(confFile, content, AtomicFiles.MODE_OWNER_RW);

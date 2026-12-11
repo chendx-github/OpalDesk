@@ -106,8 +106,6 @@ class RotationContinuityTest {
         pkg = "com.example.video",
         activityClass = "",
         title = "Video",
-        profileName = "RESPONSIVE",
-        profileCode = BridgeProtocol.Profile.RESPONSIVE,
         state = BridgeProtocol.WinState.LIVE,
         presentation = BridgeProtocol.Presentation.FLOATING,
         frame = WindowRect(100, 100, 1380, 820),

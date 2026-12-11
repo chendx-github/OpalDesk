@@ -27,6 +27,42 @@ internal class WindowHoverInputState {
     private var contactDownTime = -1L
     private var contactSource = 0
     private var lastScrollTime = -1L
+    private var nativeDownTime = -1L
+    private var nativeContact = false
+    private var lastRawAction = -1
+    private var lastRawEventTime = -1L
+    private var lastRawDevice = Int.MIN_VALUE
+
+    /** Select the transport at DOWN; never switch halfway through a contact. */
+    @Synchronized
+    fun selectNativeContact(action: Int, downTime: Long, eligible: Boolean): Boolean {
+        if (action == 0) {
+            nativeDownTime = downTime
+            nativeContact = eligible
+        }
+        val selected = nativeDownTime == downTime && nativeContact
+        if (action == 1 || action == 3) {
+            if (nativeDownTime == downTime) {
+                nativeDownTime = -1L
+                nativeContact = false
+            }
+        }
+        return selected
+    }
+
+    @Synchronized
+    fun hasNativeContact(downTime: Long): Boolean = nativeContact && nativeDownTime == downTime
+
+    /** Compose and AndroidView can observe the same generic event. Deduplicate only identical stamps. */
+    @Synchronized
+    fun claimRawGeneric(action: Int, eventTime: Long, device: Int): Boolean {
+        if (lastRawAction == action && lastRawEventTime == eventTime && lastRawDevice == device) return false
+        if (action == WindowStylusInputPolicy.ACTION_SCROLL && !tryClaimScroll(eventTime)) return false
+        lastRawAction = action
+        lastRawEventTime = eventTime
+        lastRawDevice = device
+        return true
+    }
 
     @Synchronized
     fun resolveContactSource(actionMasked: Int, downTime: Long, candidate: Int): Int {

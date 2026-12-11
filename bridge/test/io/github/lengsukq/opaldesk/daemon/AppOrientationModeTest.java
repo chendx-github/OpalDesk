@@ -136,7 +136,7 @@ public class AppOrientationModeTest {
 
     private DaemonConfig newConfig(String name) throws Exception {
         DaemonConfig cfg = new DaemonConfig(
-                new File(tmpDir.getRoot(), name + ".conf"), new File(tmpDir.getRoot(), name + "-profiles.conf"));
+                new File(tmpDir.getRoot(), name + ".conf"));
         cfg.updateRuntimeConfig(BridgeProtocol.INPUT_BACKEND_AUTO, 4, 1920, 1200, 240);
         return cfg;
     }
@@ -148,7 +148,7 @@ public class AppOrientationModeTest {
         RecordingDriver driver = new RecordingDriver();
         CompositorEngine engine = new CompositorEngine(
                 cfg, new VirtualDisplayPool(driver, 4, false), new FakeRuntime(), null);
-        int wid = engine.openOrFocusWindow("com.example.video", "", BridgeProtocol.PROFILE_DESKTOP, 0, 0, 0, 0);
+        int wid = engine.openOrFocusWindow("com.example.video", "", 0, 0, 0, 0);
         assertEquals(BridgeProtocol.ORIENTATION_FOLLOW_APP, engine.getWindowSnapshot(wid).orientationMode);
         assertTrue(engine.attachWindowSurface(wid, new Object(), 0, 0, 0, 60f) > 0);
         assertEquals(Collections.singletonList(BridgeProtocol.ORIENTATION_FOLLOW_APP),
@@ -162,7 +162,7 @@ public class AppOrientationModeTest {
         FakeRuntime runtime = new FakeRuntime();
         CompositorEngine engine = new CompositorEngine(
                 cfg, new VirtualDisplayPool(new RecordingDriver(), 4, false), runtime, null);
-        int wid = engine.openOrFocusWindow("com.example.video", "", BridgeProtocol.PROFILE_DESKTOP, 0, 0, 0, 0);
+        int wid = engine.openOrFocusWindow("com.example.video", "", 0, 0, 0, 0);
         assertTrue(engine.attachWindowSurface(wid, new Object(), 0, 0, 0, 60f) > 0);
         WindowSession session = engine.getWindowSnapshot(wid);
         int baseW = session.contentWidth;
@@ -197,7 +197,7 @@ public class AppOrientationModeTest {
         RecordingDriver driver = new RecordingDriver();
         CompositorEngine engine = new CompositorEngine(
                 cfg, new VirtualDisplayPool(driver, 4, false), runtime, null);
-        int wid = engine.openOrFocusWindow("com.example.video", "", BridgeProtocol.PROFILE_DESKTOP, 0, 0, 0, 0);
+        int wid = engine.openOrFocusWindow("com.example.video", "", 0, 0, 0, 0);
         assertTrue(engine.attachWindowSurface(wid, new Object(), 0, 0, 0, 60f) > 0);
         engine.updateWindowFrame(wid, 120, 80, 760, 980, BridgeProtocol.PRES_FLOATING);
         WindowSession portrait = engine.getWindowSnapshot(wid);
@@ -245,7 +245,7 @@ public class AppOrientationModeTest {
         FakeRuntime runtime = new FakeRuntime();
         CompositorEngine engine = new CompositorEngine(
                 cfg, new VirtualDisplayPool(new RecordingDriver(), 4, false), runtime, null);
-        int wid = engine.openOrFocusWindow("com.example.video", "", BridgeProtocol.PROFILE_DESKTOP, 0, 0, 0, 0);
+        int wid = engine.openOrFocusWindow("com.example.video", "", 0, 0, 0, 0);
         assertTrue(engine.attachWindowSurface(wid, new Object(), 0, 0, 0, 60f) > 0);
         engine.updateWindowFrame(wid, 120, 80, 760, 980, BridgeProtocol.PRES_FLOATING);
         IntRect portraitFrame = engine.getWindowSnapshot(wid).frame;
@@ -280,7 +280,7 @@ public class AppOrientationModeTest {
         RecordingDriver driver = new RecordingDriver();
         CompositorEngine engine = new CompositorEngine(
                 cfg, new VirtualDisplayPool(driver, 4, false), runtime, null);
-        int wid = engine.openOrFocusWindow(pkg, "", BridgeProtocol.PROFILE_DESKTOP, 0, 0, 0, 0);
+        int wid = engine.openOrFocusWindow(pkg, "", 0, 0, 0, 0);
         assertTrue(engine.attachWindowSurface(wid, new Object(), 0, 0, 0, 60f) > 0);
         engine.updateWindowFrame(wid, 120, 80, 760, 980, BridgeProtocol.PRES_FLOATING);
         WindowSession portrait = engine.getWindowSnapshot(wid);
@@ -306,7 +306,7 @@ public class AppOrientationModeTest {
         FakeRuntime runtime = new FakeRuntime();
         CompositorEngine engine = new CompositorEngine(
                 cfg, new VirtualDisplayPool(new RecordingDriver(), 4, false), runtime, null);
-        int wid = engine.openOrFocusWindow(pkg, "", BridgeProtocol.PROFILE_DESKTOP, 0, 0, 0, 0);
+        int wid = engine.openOrFocusWindow(pkg, "", 0, 0, 0, 0);
         assertTrue(engine.attachWindowSurface(wid, new Object(), 0, 0, 0, 60f) > 0);
         engine.updateWindowFrame(wid, 120, 80, 760, 980, BridgeProtocol.PRES_FLOATING);
         IntRect floating = engine.getWindowSnapshot(wid).frame;
@@ -334,7 +334,7 @@ public class AppOrientationModeTest {
         FakeRuntime runtime = new FakeRuntime();
         CompositorEngine engine = new CompositorEngine(
                 cfg, new VirtualDisplayPool(new RecordingDriver(), 4, false), runtime, null);
-        int wid = engine.openOrFocusWindow(pkg, "", BridgeProtocol.PROFILE_DESKTOP, 0, 0, 0, 0);
+        int wid = engine.openOrFocusWindow(pkg, "", 0, 0, 0, 0);
         assertTrue(engine.attachWindowSurface(wid, new Object(), 0, 0, 0, 60f) > 0);
         engine.updateWindowFrame(wid, 120, 80, 760, 980, BridgeProtocol.PRES_FLOATING);
         IntRect portraitFrame = engine.getWindowSnapshot(wid).frame;
@@ -361,7 +361,7 @@ public class AppOrientationModeTest {
         RecordingDriver driver = new RecordingDriver();
         CompositorEngine engine = new CompositorEngine(
                 cfg, new VirtualDisplayPool(driver, 4, false), runtime, null);
-        int wid = engine.openOrFocusWindow("com.example.video", "", BridgeProtocol.PROFILE_DESKTOP, 0, 0, 0, 0);
+        int wid = engine.openOrFocusWindow("com.example.video", "", 0, 0, 0, 0);
         assertTrue(engine.attachWindowSurface(wid, new Object(), 0, 0, 0, 60f) > 0);
         int displayId = engine.getWindowSnapshot(wid).displayId;
         assertEquals(BridgeProtocol.ORIENTATION_IGNORE, engine.getWindowSnapshot(wid).orientationMode);
@@ -390,7 +390,7 @@ public class AppOrientationModeTest {
         FakeRuntime runtime = new FakeRuntime();
         CompositorEngine engine = new CompositorEngine(
                 cfg, new VirtualDisplayPool(new RecordingDriver(), 4, false), runtime, null);
-        int wid = engine.openOrFocusWindow("com.example.video", "", BridgeProtocol.PROFILE_DESKTOP, 0, 0, 0, 0);
+        int wid = engine.openOrFocusWindow("com.example.video", "", 0, 0, 0, 0);
         assertTrue(engine.attachWindowSurface(wid, new Object(), 0, 0, 0, 60f) > 0);
 
         cfg.setAppOrientationMode("com.example.video", BridgeProtocol.ORIENTATION_FOLLOW_APP);
@@ -417,7 +417,7 @@ public class AppOrientationModeTest {
         RecordingDriver driver = new RecordingDriver();
         CompositorEngine engine = new CompositorEngine(
                 cfg, new VirtualDisplayPool(driver, 4, false), runtime, null);
-        int wid = engine.openOrFocusWindow("com.example.video", "", BridgeProtocol.PROFILE_DESKTOP, 0, 0, 0, 0);
+        int wid = engine.openOrFocusWindow("com.example.video", "", 0, 0, 0, 0);
         assertTrue(engine.attachWindowSurface(wid, new Object(), 0, 0, 0, 60f) > 0);
         int firstDisplayId = engine.getWindowSnapshot(wid).displayId;
 
@@ -452,7 +452,7 @@ public class AppOrientationModeTest {
         RecordingDriver driver = new RecordingDriver();
         CompositorEngine engine = new CompositorEngine(
                 cfg, new VirtualDisplayPool(driver, 4, false), runtime, null);
-        int wid = engine.openOrFocusWindow("com.example.video", "", BridgeProtocol.PROFILE_DESKTOP, 0, 0, 0, 0);
+        int wid = engine.openOrFocusWindow("com.example.video", "", 0, 0, 0, 0);
         assertTrue(engine.attachWindowSurface(wid, new Object(), 0, 0, 0, 60f) > 0);
 
         runtime.requestedRotation = 1;
@@ -473,7 +473,7 @@ public class AppOrientationModeTest {
         runtime.rotation = 1;
         CompositorEngine engine = new CompositorEngine(
                 cfg, new VirtualDisplayPool(new RecordingDriver(), 4, false), runtime, null);
-        int wid = engine.openOrFocusWindow("com.example.notes", "", BridgeProtocol.PROFILE_DESKTOP, 0, 0, 0, 0);
+        int wid = engine.openOrFocusWindow("com.example.notes", "", 0, 0, 0, 0);
         assertTrue(engine.attachWindowSurface(wid, new Object(), 0, 0, 0, 60f) > 0);
         engine.pollDisplayRotations();
         assertEquals(0, engine.getWindowSnapshot(wid).displayRotation);
@@ -484,15 +484,15 @@ public class AppOrientationModeTest {
     public void orientationModeRoundTripsThroughDisk() throws Exception {
         File conf = new File(tmpDir.getRoot(), "orientation.conf");
         File profiles = new File(tmpDir.getRoot(), "orientation-profiles.conf");
-        DaemonConfig first = new DaemonConfig(conf, profiles);
+        DaemonConfig first = new DaemonConfig(conf);
         assertEquals(BridgeProtocol.ORIENTATION_IGNORE, first.resolveEffectiveOrientationMode("com.example.video"));
         assertTrue(first.setAppOrientationMode("com.example.video", BridgeProtocol.ORIENTATION_LANDSCAPE));
-        DaemonConfig reloaded = new DaemonConfig(conf, profiles);
+        DaemonConfig reloaded = new DaemonConfig(conf);
         reloaded.loadAll();
         assertEquals(BridgeProtocol.ORIENTATION_LANDSCAPE,
                 reloaded.resolveEffectiveOrientationMode("com.example.video"));
         assertTrue(reloaded.setAppOrientationMode("com.example.video", BridgeProtocol.ORIENTATION_IGNORE));
-        DaemonConfig cleared = new DaemonConfig(conf, profiles);
+        DaemonConfig cleared = new DaemonConfig(conf);
         cleared.loadAll();
         assertEquals(BridgeProtocol.ORIENTATION_IGNORE,
                 cleared.resolveEffectiveOrientationMode("com.example.video"));

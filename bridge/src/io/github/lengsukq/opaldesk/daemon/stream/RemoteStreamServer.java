@@ -58,6 +58,16 @@ public final class RemoteStreamServer {
         void onVideoQueueHealthy(int sessionId);
     }
 
+    public static final class UsbReverseConfig {
+        public final int port;
+        public final String fingerprint, secret;
+        UsbReverseConfig(int port, String fingerprint, String secret) {
+            this.port = port;
+            this.fingerprint = fingerprint;
+            this.secret = secret;
+        }
+    }
+
     public static final class WifiConfigStatus {
         public final boolean enabled;
         public final int port;
@@ -101,6 +111,9 @@ public final class RemoteStreamServer {
                 new RemoteTlsAcceptor.ClientDispatch() {
                     @Override public void onUsbClientAccepted(LocalSocket client) { authHandler.handleUsbClient(client); }
                     @Override public void onWifiClientAccepted(SSLSocket client) { authHandler.handleWifiClient(client); }
+                    @Override public void onUsbReverseClientAccepted(SSLSocket client, String secret) {
+                        authHandler.handleUsbReverseClient(client, secret);
+                    }
                 });
         this.authHandler = new RemoteAuthHandshakeHandler(
                 this.deviceName, this.trustStore, pairingCoordinator, sessions, tlsAcceptor, listener,
@@ -114,6 +127,12 @@ public final class RemoteStreamServer {
     public String getActiveBindHost() { return tlsAcceptor.getActiveBindHost(); }
     public String getCertFingerprint() { return tlsAcceptor.getCertFingerprint(); }
     public String getPublicIpv6Invite() { return tlsAcceptor.publicInvite(); }
+    public long installPublicIpv6Plugin(java.io.InputStream source) throws java.io.IOException, java.security.GeneralSecurityException {
+        return tlsAcceptor.installPublicIpv6Plugin(source);
+    }
+    public void uninstallPublicIpv6Plugin() throws java.io.IOException, java.security.GeneralSecurityException {
+        tlsAcceptor.uninstallPublicIpv6Plugin();
+    }
     public PairingApprovalCoordinator getPairingCoordinator() { return pairingCoordinator; }
     public void setPairingChangeListener(PairingApprovalCoordinator.ChangeListener listener) { pairingCoordinator.setChangeListener(listener); }
     public int getTrustedCount() { return trustStore.getTrustedCount(); }
@@ -145,6 +164,10 @@ public final class RemoteStreamServer {
     void finishOpalCastSetup(int sessionId) { sessions.finishOpalCastSetup(sessionId); }
 
     public void startUsbListener() { tlsAcceptor.startUsbListener(); }
+
+    public UsbReverseConfig openUsbReverse() { return tlsAcceptor.openUsbReverse(); }
+    public boolean closeUsbReverse(String secret) { return tlsAcceptor.closeUsbReverse(secret); }
+    public int usbReverseState(String secret) { return tlsAcceptor.usbReverseState(secret); }
 
     public WifiConfigStatus configureWifi(boolean enable, int requestedPort) {
         return configureWifi(enable, requestedPort, BridgeProtocol.TLS_BIND_SCOPE_ALL);

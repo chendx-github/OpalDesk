@@ -33,10 +33,10 @@ class DesktopWidgetModelsTest {
     }
 
     @Test
-    fun catalogCoversAllTwelveWidgetTypesWithValidSpansAndBilingualCopy() {
-        assertEquals(13, DesktopWidgetType.entries.size)
-        assertEquals(12, DesktopWidgetCatalog.specs.size)
-        assertEquals(12, DesktopWidgetCatalog.specs.map { it.type }.toSet().size)
+    fun catalogCoversAllBuiltInWidgetTypesOnceWithValidSpansAndBilingualCopy() {
+        val registered = DesktopWidgetCatalog.specs.map { it.type }
+        assertEquals(DesktopWidgetType.entries.toSet() - DesktopWidgetType.SYSTEM_APP_WIDGET, registered.toSet())
+        assertEquals(registered.size, registered.toSet().size)
 
         for (type in DesktopWidgetType.entries) {
             val spec = DesktopWidgetCatalog.specOf(type)

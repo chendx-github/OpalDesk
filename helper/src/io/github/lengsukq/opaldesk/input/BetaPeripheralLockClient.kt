@@ -46,8 +46,7 @@ internal object BetaPeripheralLockClient {
     }
 
     private fun readConfiguration(parcel: android.os.Parcel, parsed: State?): State? {
-        if (parsed == null || parcel.dataAvail() < 12) return parsed
-        parcel.readInt() // former compatibility slot, retained for wire layout
+        if (parsed == null || parcel.dataAvail() != 8) return null
         return parsed.copy(penExternal = parcel.readInt() != 0, touchExternal = parcel.readInt() != 0)
     }
 
@@ -97,7 +96,6 @@ internal object BetaPeripheralLockClient {
                     it.writeInt(if (enabled) 1 else 0)
                     it.writeInt(if (active) 1 else 0)
                     it.writeLong(sequence)
-                    it.writeInt(if (enabled) 1 else 0) // legacy compatibility slot
                     it.writeInt(if (pen) 1 else 0)
                     it.writeInt(if (touch) 1 else 0)
                 },

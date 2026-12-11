@@ -74,7 +74,20 @@ enum class DockWidgetType(
         subtitleEn = "Live download/upload throughput alongside display Hz",
         badgeZh = "网络 · 刷新率",
         badgeEn = "Net & Hz",
+    ),
+    TALLY(
+        id = "dock_tally",
+        accentColorHex = 0xFF419989,
+        titleZh = "随手计数",
+        titleEn = "Tally Counter",
+        subtitleZh = "盘点、练习时随手加减，离开桌面后保留计数",
+        subtitleEn = "Count items or practice reps without leaving the Dock. Your tally is saved locally.",
+        badgeZh = "免打扰",
+        badgeEn = "Offline",
     );
+
+    val hasOwnTapActions: Boolean get() = this == MINI_MEDIA || this == TALLY
+    val needsTelemetry: Boolean get() = !hasOwnTapActions
 
     fun title(isZh: Boolean): String = if (isZh) titleZh else titleEn
     fun subtitle(isZh: Boolean): String = if (isZh) subtitleZh else subtitleEn

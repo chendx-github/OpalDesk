@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="region_shot_title">区域截图</string>
+    <string name="region_shot_size">选区：%1$d × %2$d 像素</string>
+    <string name="region_shot_save">保存选区</string>
+</resources>

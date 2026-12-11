@@ -96,6 +96,8 @@ internal class AirMouseMotionProcessor {
             else -> filteredX to filteredY
         }
         val gain = 800f * sensitivity.coerceIn(.5f, 3f) * (1f + .6f * (speed - .25f).coerceIn(0f, 2f))
-        return Delta((sy * gain * dt).coerceIn(-180f,180f), (sx * gain * dt).coerceIn(-180f,180f))
+        // Positive yaw about the screen's up axis turns the pointing direction left
+        // (device forward is -Z), while screen coordinates increase to the right.
+        return Delta((-sy * gain * dt).coerceIn(-180f,180f), (sx * gain * dt).coerceIn(-180f,180f))
     }
 }

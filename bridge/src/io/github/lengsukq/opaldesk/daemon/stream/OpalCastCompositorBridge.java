@@ -212,6 +212,8 @@ public final class OpalCastCompositorBridge implements RemoteStreamServer.Sessio
         volatile int touchTargetHeight = 0;
         final Map<Integer, HeldKeyTarget> heldKeys = new LinkedHashMap<>();
         final Map<Integer, float[]> activeTouchPointers = new LinkedHashMap<>();
+        // Accessed under inputStateLock. No new touch sequence until the old target accepts CANCEL.
+        boolean touchCancelPending;
         volatile int lastKeyMetaState = 0;
         final AtomicInteger lastImeShowSeq = new AtomicInteger(-1);
         final AtomicLong imeProbeGen = new AtomicLong(0L);
@@ -655,16 +657,23 @@ public final class OpalCastCompositorBridge implements RemoteStreamServer.Sessio
 
     /** Authenticated Moonlight host uses the same exclusive registry and DeX lifecycle. */
     private GameStreamDesktopResources reserveGameStreamDesktop() {
+        final var ownership = io.github.lengsukq.opaldesk.daemon.compositor.DesktopOwnership.INSTANCE;
+        long desktopToken = ownership.reserveMoonlight();
+        if (desktopToken == 0) return null;
         long lease = server.acquireGameStreamLease();
-        if (lease == 0) return null;
+        if (lease == 0) {
+            ownership.releaseMoonlight(desktopToken);
+            return null;
+        }
         try {
             mediaDevices.stopAudio();
             GameStreamDesktopResources desktop = new GameStreamDesktopResources(server, services, config, sessionHandler,
-                    inputRouter, bridgeImeActiveSupplier, lease);
+                    inputRouter, bridgeImeActiveSupplier, lease, desktopToken);
             desktop.setTextCommitter(() -> directImeCommitter);
             return desktop;
         } catch (RuntimeException failure) {
             server.releaseGameStreamLease(lease);
+            ownership.releaseMoonlight(desktopToken);
             throw failure;
         }
     }
@@ -716,6 +725,27 @@ public final class OpalCastCompositorBridge implements RemoteStreamServer.Sessio
 
     public RemoteStreamServer.WifiConfigStatus configureWifi(boolean enable, int port, int bindScope) {
         return wifiCoordinator.configureWifi(enable, port, bindScope);
+    }
+
+    public RemoteStreamServer.UsbReverseConfig openUsbReverse() {
+        if (server.hasActiveSession() || isGameStreamActive() || isGameStreamEnabled()) return null;
+        return server.openUsbReverse();
+    }
+
+    public boolean closeUsbReverse(String secret) {
+        return server.closeUsbReverse(secret);
+    }
+
+    public int usbReverseState(String secret) { return server.usbReverseState(secret); }
+
+    public void installPublicIpv6Plugin(java.io.InputStream source) throws java.io.IOException, java.security.GeneralSecurityException {
+        server.installPublicIpv6Plugin(source);
+        notifyRemoteStateChanged();
+    }
+
+    public void uninstallPublicIpv6Plugin() throws java.io.IOException, java.security.GeneralSecurityException {
+        server.uninstallPublicIpv6Plugin();
+        notifyRemoteStateChanged();
     }
 
     public void disconnectActiveClient() {
@@ -901,6 +931,13 @@ public final class OpalCastCompositorBridge implements RemoteStreamServer.Sessio
     @Override
     public void onSessionConnected(
             int sessionId, int sinkType, String clientId, String clientName, OpalCastProtocol.HelloMsg hello) {
+        final boolean desktopAdmission = hello == null || (!hello.isCompanion() && !hello.isAppCatalog());
+        final var ownership = io.github.lengsukq.opaldesk.daemon.compositor.DesktopOwnership.INSTANCE;
+        if (desktopAdmission && !ownership.reserveRemote(sessionId, hello == null || !hello.isStandaloneApp())) {
+            System.out.println("OPALDESK_DESKTOP_ADMISSION_DENIED remote sid=" + sessionId);
+            server.disconnectSession(sessionId, "desktop_session_busy");
+            return;
+        }
         synchronized (sessionLifecycleLock) {
             activeTransportSessionIds.add(sessionId);
         }
@@ -908,11 +945,19 @@ public final class OpalCastCompositorBridge implements RemoteStreamServer.Sessio
             wifiCoordinator.onSessionConnected();
         }
         worker.execute(() -> {
-            if (!server.beginOpalCastSetup(sessionId)) return;
             try {
-                sessionHandler.setupSession(sessionId, sinkType, hello);
+                if (!server.beginOpalCastSetup(sessionId)) return;
+                try {
+                    if (desktopAdmission && !ownership.awaitRemotePredecessor(sessionId, 8000)) {
+                        server.disconnectSession(sessionId, "desktop_handoff_timeout");
+                        return;
+                    }
+                    sessionHandler.setupSession(sessionId, sinkType, hello);
+                } finally {
+                    server.finishOpalCastSetup(sessionId);
+                }
             } finally {
-                server.finishOpalCastSetup(sessionId);
+                if (desktopAdmission) ownership.finishRemoteSetup(sessionId);
             }
         });
     }
@@ -923,7 +968,8 @@ public final class OpalCastCompositorBridge implements RemoteStreamServer.Sessio
         boolean wasDesktop;
         boolean noSessionsRemain;
         synchronized (sessionLifecycleLock) {
-            activeTransportSessionIds.remove(sessionId);
+            // A transport rejected before admission must not run desktop/global cleanup.
+            if (!activeTransportSessionIds.remove(sessionId) && !sessions.containsKey(sessionId)) return;
             s = sessions.remove(sessionId);
             wasDesktop = (sessionId == desktopSessionId);
             if (wasDesktop) {
@@ -966,6 +1012,7 @@ public final class OpalCastCompositorBridge implements RemoteStreamServer.Sessio
             }
             wifiCoordinator.onAllSessionsDisconnected();
         }
+        io.github.lengsukq.opaldesk.daemon.compositor.DesktopOwnership.INSTANCE.finishRemoteDisconnect(sessionId);
         if (!wasCompanion) notifyRemoteStateChanged();
     }
 
@@ -1065,7 +1112,7 @@ public final class OpalCastCompositorBridge implements RemoteStreamServer.Sessio
         String act = msg.action.toLowerCase(Locale.ROOT);
         if ("launch".equals(act) || "focus".equals(act) || "open".equals(act)) {
             if (!msg.pkg.isEmpty()) {
-                compositor.openOrFocusWindow(msg.pkg, msg.cls, msg.userId, BridgeProtocol.PROFILE_AUTO, 0, 0, 0, 0);
+                compositor.openOrFocusWindow(msg.pkg, msg.cls, msg.userId, 0, 0, 0, 0);
             }
         } else if ("close_all".equals(act)) {
             compositor.closeAllWindows(true);
@@ -1122,6 +1169,13 @@ public final class OpalCastCompositorBridge implements RemoteStreamServer.Sessio
     public void onFileOpRequest(int sessionId, OpalCastProtocol.FileOpRequestMsg msg) {
         ActiveRemoteSession s = sessions.get(sessionId);
         if (s == null || s.closed || msg == null) return;
+        if ("upload_prepare".equals(msg.op)) {
+            FileTransferReceiver receiver = s.fileReceiver;
+            if (receiver != null) fileIoWorker.execute(() -> {
+                if (!s.closed) server.sendFileOpResponse(sessionId, receiver.prepareResumableUpload(msg));
+            });
+            return;
+        }
         fileIoWorker.execute(() -> fileManager.executeRequest(
                 msg,
                 resp -> server.sendFileOpResponse(sessionId, resp),

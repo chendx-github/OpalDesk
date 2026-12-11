@@ -6,6 +6,10 @@ import android.os.Looper
 import android.os.SystemClock
 import android.widget.Toast
 import io.github.lengsukq.opaldesk.BridgeClient
+import io.github.lengsukq.opaldesk.DesktopRenderGrant
+import io.github.lengsukq.opaldesk.DesktopSessionCoordinator
+import io.github.lengsukq.opaldesk.DesktopSessionPolicy
+import io.github.lengsukq.opaldesk.DesktopSessionCapability
 import io.github.lengsukq.opaldesk.R
 import io.github.lengsukq.opaldesk.prefs.AppPrefs
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -18,6 +22,7 @@ internal object ExternalInputRescue {
     internal data class Session(
         val displayId: Int, val epoch: Long, val requestId: Long,
         val deadline: Long, val phase: Phase, val remainingSeconds: Int,
+        val grant: DesktopRenderGrant,
     )
     private val handler = Handler(Looper.getMainLooper())
     private val mutableSession = MutableStateFlow<Session?>(null)
@@ -27,7 +32,7 @@ internal object ExternalInputRescue {
 
     fun owns(displayId: Int): Boolean = mutableSession.value?.let {
         it.displayId == displayId && it.epoch == ExternalTrackpadBridge.currentSessionEpoch() &&
-            BridgeClient.statusFlow.value.connected
+            BridgeClient.statusFlow.value.connected && DesktopSessionCoordinator.isCurrent(it.grant)
     } == true
 
     fun toggle(context: Context) {
@@ -40,10 +45,12 @@ internal object ExternalInputRescue {
         clear()
         val ext = ExternalTrackpadBridge.sessionFlow.value
         if (!ext.isPhysicalActive || !BridgeClient.statusFlow.value.connected) return
+        if (!DesktopSessionPolicy.allows(DesktopSessionCoordinator.current(), DesktopSessionCapability.EXTERNAL_INPUT_RESCUE)) return
+        val grant = DesktopSessionCoordinator.commandGrant()?.takeIf { DesktopSessionCoordinator.isCurrent(it) } ?: return
         io.github.lengsukq.opaldesk.ui.WorkstationKeyDispatcher.clearKeyOwners()
         BridgeClient.releaseLocalInputAsync()
         val active = Session(ext.displayId, ExternalTrackpadBridge.currentSessionEpoch(), ++sequence,
-            SystemClock.elapsedRealtime() + TIMEOUT_MS, Phase.SWITCHING, (TIMEOUT_MS / 1000).toInt())
+            SystemClock.elapsedRealtime() + TIMEOUT_MS, Phase.SWITCHING, (TIMEOUT_MS / 1000).toInt(), grant)
         mutableSession.value = active
         if (BridgeClient.statusFlow.value.hostScreenOff) BridgeClient.setHostScreenPowerAsync(true)
         BridgeClient.setTemporaryMouseTargetAsync(AppPrefs.MOUSE_TARGET_LOCAL, active.displayId) {

@@ -14,6 +14,8 @@ enum class DexSettingsCategory {
     INPUT_IME,
     WINDOWS,
     SYSTEM_DIAG,
+    PLUGINS,
+    ABOUT,
 }
 
 enum class DexSettingsLayoutMode {
@@ -142,17 +144,37 @@ object DexSettingsCatalog {
             glyph = ChromeGlyph.EXPOSE,
         ),
         DexSettingsCategoryMeta(
+            category = DexSettingsCategory.PLUGINS,
+            titleZh = "插件中心",
+            titleEn = "Plugins",
+            subtitleZh = "按需安装、更新与插件配置",
+            subtitleEn = "Install, update & configure extensions",
+            keywords = listOf("插件", "扩展", "moonlight", "ipv6", "ddns", "plugin", "extension"),
+            badgeColor = Color(0xFFAF52DE),
+            glyph = ChromeGlyph.APPS_GRID,
+        ),
+        DexSettingsCategoryMeta(
             category = DexSettingsCategory.SYSTEM_DIAG,
             titleZh = "主机引擎与诊断",
             titleEn = "Engine & Diagnostics",
-            subtitleZh = "Shizuku/守护进程状态、日志上传、FAQ 与版本",
-            subtitleEn = "Shizuku/daemon status, log upload, FAQ & version",
+            subtitleZh = "Shizuku/守护进程状态、日志上传与常见问题",
+            subtitleEn = "Shizuku/daemon status, logs & troubleshooting",
             keywords = listOf(
-                "引擎", "守护进程", "shizuku", "root", "诊断", "日志", "上传", "faq", "帮助", "版本", "关于",
-                "engine", "daemon", "diagnostics", "logs", "upload", "help", "version", "about",
+                "引擎", "守护进程", "shizuku", "root", "诊断", "日志", "上传", "faq", "帮助", "协议",
+                "engine", "daemon", "diagnostics", "logs", "upload", "help", "protocol",
             ),
             badgeColor = Color(0xFF64748B),
             glyph = ChromeGlyph.CONTROL_CENTER,
+        ),
+        DexSettingsCategoryMeta(
+            category = DexSettingsCategory.ABOUT,
+            titleZh = "关于 OpalDesk",
+            titleEn = "About OpalDesk",
+            subtitleZh = "应用版本、构建号与 GitHub 仓库",
+            subtitleEn = "Version, build number & GitHub repository",
+            keywords = listOf("软件信息", "源码", "开源", "software", "source code", "release"),
+            badgeColor = Color(0xFF526AA3),
+            glyph = ChromeGlyph.EXTERNAL_MONITOR,
         ),
     )
 

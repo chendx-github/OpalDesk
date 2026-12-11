@@ -158,7 +158,7 @@ private fun SwipeableNotificationContainer(
     val dismissThresholdPx = with(density) { 72.dp.toPx() }
     val flyOutPx = with(density) { 360.dp.toPx() }
     val offsetX = remember(itemKey) { Animatable(0f) }
-    val scope = rememberCoroutineScope()
+    val scope = rememberDesktopCommandScope()
     var isDragging by remember(itemKey) { mutableStateOf(false) }
 
     Box(

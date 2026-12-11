@@ -6,11 +6,11 @@ import androidx.compose.ui.unit.dp
 
 /** Shared rounded visual language for controls and nested desktop surfaces. */
 internal object OpalShapes {
-    val compactRadius = 12.dp
-    val controlRadius = 16.dp
-    val cardRadius = 20.dp
-    val panelRadius = 26.dp
-    val windowRadius = 18.dp
+    val compactRadius = 16.dp
+    val controlRadius = 20.dp
+    val cardRadius = 24.dp
+    val panelRadius = 28.dp
+    val windowRadius = 22.dp
     val capsule = CircleShape
     val compact = RoundedCornerShape(compactRadius)
     val control = RoundedCornerShape(controlRadius)

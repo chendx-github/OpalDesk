@@ -3,6 +3,9 @@ import java.io.File
 import java.io.FileOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.security.KeyFactory
+import java.security.spec.X509EncodedKeySpec
+import java.util.Base64
 import java.util.zip.CRC32
 import java.util.zip.Deflater
 import java.util.zip.ZipEntry
@@ -26,6 +29,15 @@ import org.gradle.process.ExecOperations
 
 plugins {
     `java-library`
+}
+
+// Builds the native extension independently of the core daemon DEX.
+tasks.register<Copy>("stageMoonlightPluginPayload") {
+    group = "build"
+    description = "Stages the arm64 Moonlight native extension for official plugin signing."
+    dependsOn(compileGameStreamEnetAndroid)
+    from(gameStreamAndroidLibrary)
+    into(layout.buildDirectory.dir("plugins/moonlight"))
 }
 
 // Full opt-in soak is ten minutes; ordinary builds run neither this nor its
@@ -230,11 +242,31 @@ abstract class GenerateBridgeBuildConfigTask : DefaultTask() {
     @get:Input
     abstract val signingSource: Property<String>
 
+    @get:Input
+    abstract val pluginPublicKey: Property<String>
+
+    @get:Input
+    abstract val pluginMode: Property<String>
+
     @get:OutputDirectory
     abstract val outputDir: DirectoryProperty
 
     @TaskAction
     fun generate() {
+        val pluginKey = pluginPublicKey.get()
+        val mode = pluginMode.get()
+        if (mode !in setOf("preview", "official") || (mode == "official") != pluginKey.isNotBlank()) {
+            throw GradleException("Use officialPluginMode=official with a configured plugin public key, or preview without a key")
+        }
+        if (pluginKey.isNotEmpty()) {
+            try {
+                KeyFactory.getInstance("EC").generatePublic(
+                    X509EncodedKeySpec(Base64.getDecoder().decode(pluginKey))
+                )
+            } catch (e: Exception) {
+                throw GradleException("Invalid official plugin EC public key", e)
+            }
+        }
         val pkgDir = outputDir.get().asFile.resolve("io/github/lengsukq/opaldesk/daemon")
         pkgDir.mkdirs()
         val outFile = pkgDir.resolve("BridgeBuildConfig.java")
@@ -249,6 +281,7 @@ abstract class GenerateBridgeBuildConfigTask : DefaultTask() {
                 public static final String EXPECTED_HELPER_CERT_SHA256 = "${expectedHelperCertSha256.get()}";
                 public static final String HELPER_PACKAGE = "${helperPackage.get()}";
                 public static final int OPALCAST_PROTOCOL_VERSION = ${opalCastProtocolVersion.get()};
+                public static final String OFFICIAL_PLUGIN_PUBLIC_KEY = "${pluginKey}";
 
                 private BridgeBuildConfig() {
                 }
@@ -457,29 +490,113 @@ val generateBridgeBuildConfig = tasks.register<GenerateBridgeBuildConfigTask>("g
     helperPackage.set("com.chendx.opaldesk")
     opalCastProtocolVersion.set(1)
     signingSource.set(rootProject.extra["opalDeskSigningSource"] as String)
+    pluginPublicKey.set(providers.gradleProperty("officialPluginPublicKey").orElse(""))
+    pluginMode.set(providers.gradleProperty("officialPluginMode").orElse("preview"))
     outputDir.set(layout.buildDirectory.dir("generated/bridgeConfig"))
 }
+
+val officialPluginBuild = providers.gradleProperty("officialPluginMode").orNull == "official"
+val moonlightPluginSources = rootProject.file("plugins/moonlight/src")
+val ipv6PluginSources = rootProject.file("plugins/ipv6/src")
 
 sourceSets {
     named("main") {
         java.setSrcDirs(listOf("src"))
         java.srcDir(rootProject.file("shared/input/src"))
+        java.srcDir(rootProject.file("shared/plugins/src"))
         java.srcDir(generateBridgeBuildConfig.map { it.outputDir })
+        if (!officialPluginBuild) {
+            java.srcDir(moonlightPluginSources)
+            java.srcDir(ipv6PluginSources)
+        }
     }
     named("test") {
         java.setSrcDirs(listOf("test"))
+        // Official core excludes implementation code. JVM tests compile the real
+        // plugin sources as test fixtures, never as part of the official daemon.
+        if (officialPluginBuild) {
+            java.srcDir(moonlightPluginSources)
+            java.srcDir(ipv6PluginSources)
+        }
         resources.srcDir(rootProject.file("shared/input/test-vectors"))
     }
 }
 
+val moonlightPluginRuntime by configurations.creating
+val moonlightCodec = "io.github.jaredmdobson:concentus:1.0.2"
 dependencies {
     compileOnly(files(androidJar))
-    implementation("io.github.jaredmdobson:concentus:1.0.2")
+    add(moonlightPluginRuntime.name, moonlightCodec)
+    if (!officialPluginBuild) implementation(moonlightCodec)
+    testImplementation(moonlightCodec)
     testCompileOnly(files(androidJar))
     testImplementation("junit:junit:4.13.2")
 }
 
 val compileJavaTask = tasks.named<JavaCompile>("compileJava")
+
+val pluginHostClasspath = tasks.register<Jar>("pluginHostClasspath") {
+    dependsOn(compileJavaTask)
+    archiveFileName.set("plugin-host-classpath.jar")
+    destinationDirectory.set(layout.buildDirectory.dir("plugins/host"))
+    from(compileJavaTask.flatMap { it.destinationDirectory })
+    exclude("io/github/lengsukq/opaldesk/extensions/**")
+}
+
+fun registerPluginDex(name: String, sources: File): TaskProvider<Exec> {
+    val suffix = name.replaceFirstChar { it.uppercaseChar() }
+    val compile = tasks.register<JavaCompile>("compile${suffix}PluginJava") {
+        dependsOn(pluginHostClasspath)
+        source(fileTree(sources) { include("**/*.java") })
+        if (name == "ipv6") source(fileTree(rootProject.file("plugins/ipv6/helper/src")) { include("**/*.java") })
+        classpath = files(pluginHostClasspath.flatMap { it.archiveFile }, androidJar)
+        if (name == "moonlight") classpath += moonlightPluginRuntime
+        destinationDirectory.set(layout.buildDirectory.dir("plugins/$name/classes"))
+    }
+    val jar = tasks.register<Jar>("jar${suffix}Plugin") {
+        dependsOn(compile)
+        from(compile.flatMap { it.destinationDirectory })
+        archiveFileName.set("plugin.jar")
+        destinationDirectory.set(layout.buildDirectory.dir("plugins/$name/jar"))
+    }
+    val output = layout.buildDirectory.dir("plugins/$name/dex")
+    return tasks.register<Exec>("dex${suffix}Plugin") {
+        dependsOn(jar, pluginHostClasspath)
+        inputs.file(jar.flatMap { it.archiveFile })
+        inputs.file(pluginHostClasspath.flatMap { it.archiveFile })
+        inputs.file(androidJar)
+        if (name == "moonlight") inputs.files(moonlightPluginRuntime)
+        outputs.file(output.map { it.file("classes.dex") })
+        doFirst {
+            val dir = output.get().asFile
+            dir.mkdirs()
+            val arguments = mutableListOf(d8Executable.absolutePath, "--min-api", "30", "--lib", androidJar.absolutePath,
+                "--classpath", pluginHostClasspath.get().archiveFile.get().asFile.absolutePath,
+                "--output", dir.absolutePath, jar.get().archiveFile.get().asFile.absolutePath)
+            if (name == "moonlight") arguments += moonlightPluginRuntime.files.map { it.absolutePath }.sorted()
+            commandLine(arguments)
+            environment("JAVA_HOME", System.getProperty("java.home"))
+        }
+        doLast {
+            val files = output.get().asFile.listFiles()?.filter { it.name.endsWith(".dex") }.orEmpty()
+            check(files.size == 1 && files[0].name == "classes.dex" && files[0].length() > 112) {
+                "Plugin must produce exactly one nonempty DEX"
+            }
+        }
+    }
+}
+
+val moonlightPluginDex = registerPluginDex("moonlight", moonlightPluginSources)
+val ipv6PluginDex = registerPluginDex("ipv6", ipv6PluginSources)
+tasks.named<Copy>("stageMoonlightPluginPayload") {
+    dependsOn(moonlightPluginDex)
+    from(layout.buildDirectory.file("plugins/moonlight/dex/classes.dex")) { rename { "plugin.dex" } }
+}
+tasks.register<Copy>("stageIpv6PluginPayload") {
+    dependsOn(ipv6PluginDex)
+    from(layout.buildDirectory.file("plugins/ipv6/dex/classes.dex")) { rename { "plugin.dex" } }
+    into(layout.buildDirectory.dir("plugins/ipv6"))
+}
 
 tasks.register<Test>("testGameStreamEnetNative") {
     dependsOn(tasks.named("testClasses"), compileGameStreamEnetHost, compileGameStreamEnetTestPeer)
@@ -509,6 +626,9 @@ val dexBridgeJar = tasks.register<DexBridgeJarTask>("dexBridgeJar") {
     // Opt-in only until device interoperability has been verified; legacy builds
     // must not acquire an NDK dependency merely to use the original cast protocol.
     if (providers.gradleProperty("gameStreamNative").orNull == "true") {
+        if (providers.gradleProperty("officialPluginMode").orNull == "official") {
+            throw GradleException("Official plugin distributions must not bundle Moonlight native libraries")
+        }
         dependsOn(compileGameStreamEnetAndroid)
         gameStreamNativeLibraries.from(gameStreamAndroidLibrary)
     }

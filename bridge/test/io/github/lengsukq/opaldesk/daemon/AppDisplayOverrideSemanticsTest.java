@@ -92,7 +92,7 @@ public class AppDisplayOverrideSemanticsTest {
 
     private DaemonConfig newConfig(String name) throws Exception {
         DaemonConfig cfg = new DaemonConfig(
-                new File(tmpDir.getRoot(), name + ".conf"), new File(tmpDir.getRoot(), name + "-profiles.conf"));
+                new File(tmpDir.getRoot(), name + ".conf"));
         cfg.updateRuntimeConfig(BridgeProtocol.INPUT_BACKEND_AUTO, 4, 1920, 1200, 240);
         return cfg;
     }
@@ -108,7 +108,7 @@ public class AppDisplayOverrideSemanticsTest {
         DaemonConfig cfg = newConfig("row1");
         cfg.setAppResolutionLocked(PKG, true);
         CompositorEngine engine = newEngine(cfg);
-        int wid = engine.openOrFocusWindow(PKG, "", BridgeProtocol.PROFILE_DESKTOP, 0, 0, 0, 0);
+        int wid = engine.openOrFocusWindow(PKG, "", 0, 0, 0, 0);
         WindowSession opened = engine.getWindowSnapshot(wid);
         int w0 = opened.contentWidth, h0 = opened.contentHeight, d0 = opened.contentDpi;
 
@@ -126,7 +126,7 @@ public class AppDisplayOverrideSemanticsTest {
     public void row2_noOverrideUnlockedFollowsTheWindow() throws Exception {
         DaemonConfig cfg = newConfig("row2");
         CompositorEngine engine = newEngine(cfg);
-        int wid = engine.openOrFocusWindow(PKG, "", BridgeProtocol.PROFILE_DESKTOP, 0, 0, 0, 0);
+        int wid = engine.openOrFocusWindow(PKG, "", 0, 0, 0, 0);
         int w0 = engine.getWindowSnapshot(wid).contentWidth;
         engine.updateWindowFrame(wid, 40, 60, 520, 420, BridgeProtocol.PRES_FLOATING);
         WindowSession dragged = engine.getWindowSnapshot(wid);
@@ -142,7 +142,7 @@ public class AppDisplayOverrideSemanticsTest {
         cfg.setAppResolutionLocked(PKG, true);
         cfg.setAppDisplayOverride(PKG, 1280, 800, 0);
         CompositorEngine engine = newEngine(cfg);
-        int wid = engine.openOrFocusWindow(PKG, "", BridgeProtocol.PROFILE_DESKTOP, 0, 0, 0, 0);
+        int wid = engine.openOrFocusWindow(PKG, "", 0, 0, 0, 0);
         WindowSession opened = engine.getWindowSnapshot(wid);
         assertEquals(1280, opened.contentWidth);
         assertEquals(800, opened.contentHeight);
@@ -169,7 +169,7 @@ public class AppDisplayOverrideSemanticsTest {
         cfg.setAppResolutionLocked(PKG, true);
         cfg.setAppDisplayOverride(PKG, 1600, 900, 320);
         CompositorEngine engine = newEngine(cfg);
-        int wid = engine.openOrFocusWindow(PKG, "", BridgeProtocol.PROFILE_DESKTOP, 0, 0, 0, 0);
+        int wid = engine.openOrFocusWindow(PKG, "", 0, 0, 0, 0);
         WindowSession opened = engine.getWindowSnapshot(wid);
         assertEquals(1600, opened.contentWidth);
         assertEquals(900, opened.contentHeight);
@@ -182,14 +182,14 @@ public class AppDisplayOverrideSemanticsTest {
         DaemonConfig overridden = newConfig("row4-override");
         overridden.setAppDisplayOverride(PKG, 1280, 800, 400);
         CompositorEngine withOverride = newEngine(overridden);
-        int wid = withOverride.openOrFocusWindow(PKG, "", BridgeProtocol.PROFILE_DESKTOP, 0, 0, 0, 0);
+        int wid = withOverride.openOrFocusWindow(PKG, "", 0, 0, 0, 0);
         WindowSession opened = withOverride.getWindowSnapshot(wid);
 
         // Same window with no override at all: the pixels must be identical, so the custom 1280x800 is
         // not pinning anything while the lock switch is off.
         DaemonConfig baseline = newConfig("row4-baseline");
         CompositorEngine plain = newEngine(baseline);
-        int plainWid = plain.openOrFocusWindow(PKG, "", BridgeProtocol.PROFILE_DESKTOP, 0, 0, 0, 0);
+        int plainWid = plain.openOrFocusWindow(PKG, "", 0, 0, 0, 0);
         WindowSession reference = plain.getWindowSnapshot(plainWid);
         assertEquals(reference.contentWidth, opened.contentWidth);
         assertEquals(reference.contentHeight, opened.contentHeight);
@@ -211,7 +211,7 @@ public class AppDisplayOverrideSemanticsTest {
         DaemonConfig cfg = newConfig("row5");
         cfg.setAppDisplayOverride(PKG, 0, 0, 380);
         CompositorEngine engine = newEngine(cfg);
-        int wid = engine.openOrFocusWindow(PKG, "", BridgeProtocol.PROFILE_DESKTOP, 0, 0, 0, 0);
+        int wid = engine.openOrFocusWindow(PKG, "", 0, 0, 0, 0);
         assertEquals(380, engine.getWindowSnapshot(wid).contentDpi);
 
         engine.updateWindowFrame(wid, 40, 60, 520, 420, BridgeProtocol.PRES_FLOATING);
@@ -259,7 +259,7 @@ public class AppDisplayOverrideSemanticsTest {
         cfg.setAppResolutionLocked(PKG, true);
         cfg.setAppDisplayOverride(PKG, 1280, 800, 320);
         CompositorEngine engine = newEngine(cfg);
-        engine.openOrFocusWindow(PKG, "", BridgeProtocol.PROFILE_DESKTOP, 0, 0, 0, 0);
+        engine.openOrFocusWindow(PKG, "", 0, 0, 0, 0);
         String scene = engine.toSceneJson();
         assertTrue(scene, scene.contains("\"vdSrc\":\"" + DaemonConfig.VD_SPEC_SRC_APP + "\""));
         assertTrue(scene, scene.contains("\"vdReqW\":1280"));
@@ -273,11 +273,11 @@ public class AppDisplayOverrideSemanticsTest {
     public void overridesRoundTripThroughDiskAndClearedOnesStayCleared() throws Exception {
         File conf = new File(tmpDir.getRoot(), "roundtrip.conf");
         File profiles = new File(tmpDir.getRoot(), "roundtrip-profiles.conf");
-        DaemonConfig first = new DaemonConfig(conf, profiles);
+        DaemonConfig first = new DaemonConfig(conf);
         first.setAppDisplayOverride(PKG, 1920, 1080, 480);
         first.setAppDisplayOverride("com.example.reader", 0, 0, 300);
 
-        DaemonConfig reloaded = new DaemonConfig(conf, profiles);
+        DaemonConfig reloaded = new DaemonConfig(conf);
         reloaded.loadAll();
         assertEquals(1920, reloaded.getAppDisplayOverride(PKG).width);
         assertEquals(1080, reloaded.getAppDisplayOverride(PKG).height);
@@ -286,7 +286,7 @@ public class AppDisplayOverrideSemanticsTest {
         assertNull(reloaded.getAppDisplayOverride("com.example.other"));
 
         reloaded.setAppDisplayOverride(PKG, 0, 0, 0);
-        DaemonConfig cleared = new DaemonConfig(conf, profiles);
+        DaemonConfig cleared = new DaemonConfig(conf);
         cleared.loadAll();
         assertNull("a cleared override must not come back on restart", cleared.getAppDisplayOverride(PKG));
         assertEquals(0, cleared.resolveEffectiveCustomDpi(PKG));
@@ -304,7 +304,7 @@ public class AppDisplayOverrideSemanticsTest {
             out.println(PKG + "=340");
             out.println("com.example.scaled=" + io.github.lengsukq.opaldesk.input.DisplayTuningBounds.encodeAppScalePercent(125));
         }
-        DaemonConfig migrated = new DaemonConfig(conf, profiles);
+        DaemonConfig migrated = new DaemonConfig(conf);
         migrated.loadAll();
         assertEquals(340, migrated.resolveEffectiveCustomDpi(PKG));
         assertEquals(340, migrated.getAppDisplayOverride(PKG).dpi);
@@ -315,7 +315,7 @@ public class AppDisplayOverrideSemanticsTest {
 
         // Clearing the migrated density must survive a restart even though the legacy value is still on disk.
         migrated.setAppDisplayOverride(PKG, 0, 0, 0);
-        DaemonConfig cleared = new DaemonConfig(conf, profiles);
+        DaemonConfig cleared = new DaemonConfig(conf);
         cleared.loadAll();
         assertEquals(0, cleared.resolveEffectiveCustomDpi(PKG));
     }

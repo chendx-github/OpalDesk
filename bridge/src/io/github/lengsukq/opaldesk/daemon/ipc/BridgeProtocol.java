@@ -8,7 +8,7 @@ package io.github.lengsukq.opaldesk.daemon.ipc;
  * standard Android {@code WINDOWING_MODE_FULLSCREEN (1)} inside an isolated {@code VirtualDisplay}.
  */
 public final class BridgeProtocol {
-    public static final int PROTOCOL_VERSION = 2;
+    public static final int PROTOCOL_VERSION = 4;
     public static final int TRACKPAD_TOUCH_SWIPE = 0x40000000;
 
     // ---- Binder, LocalSocket & Helper IPC identifiers ----
@@ -85,7 +85,8 @@ public final class BridgeProtocol {
     // ---- Universal Compositor Binder Transaction Codes ----
     public static final int TX_GET_DAEMON_STATUS = 10;
     public static final int TX_GET_SCENE_SNAPSHOT = 11;
-    public static final int TX_OPEN_WINDOW = 12;
+    // Transaction 12 retired: old window-profile parcel layout.
+    public static final int TX_OPEN_WINDOW = 68;
     public static final int TX_ATTACH_WINDOW_SURFACE = 13;
     public static final int TX_DETACH_WINDOW_SURFACE = 14;
     public static final int TX_UPDATE_WINDOW_FRAME = 15;
@@ -121,10 +122,27 @@ public final class BridgeProtocol {
     public static final int TX_SET_CAST_AUDIO_BITRATE = 80;
     public static final int TX_SET_PSEUDO_BLACKOUT_MODE = 81;
     public static final int TX_HOST_BLACKOUT_DISMISSED = 82;
-    public static final int TX_SET_BETA_PERIPHERAL_LOCK = 83;
-    public static final int TX_GET_BETA_PERIPHERAL_STATE = 84;
+    // 83/84 retired: old parcel layout. Never reuse those transaction IDs.
+    public static final int TX_SET_BETA_PERIPHERAL_LOCK = 93;
+    public static final int TX_GET_BETA_PERIPHERAL_STATE = 94;
     public static final int TX_GET_GAMESTREAM_STATE = 85;
     public static final int TX_GAMESTREAM_COMMAND = 86;
+    public static final int TX_OFFICIAL_PLUGIN_STATE = 87;
+    public static final int TX_OFFICIAL_PLUGIN_INSTALL = 88;
+    public static final int TX_OFFICIAL_PLUGIN_UNINSTALL = 89;
+    public static final int TX_OFFICIAL_PLUGIN_VERIFY_MANIFEST = 90;
+    public static final int TX_OFFICIAL_PLUGIN_SETTINGS = 91;
+    public static final int TX_OFFICIAL_PLUGIN_SETTING_CHANGE = 92;
+    public static final int TX_OFFICIAL_PLUGIN_EXPORT_IPV6 = 95;
+    public static final int TX_ACQUIRE_DESKTOP_OWNERSHIP = 96;
+    public static final int TX_RELEASE_DESKTOP_OWNERSHIP = 97;
+    public static final int TX_DESKTOP_RENDERER_READY = 98;
+    public static final int TX_RESERVE_PHYSICAL_LAUNCH = 100;
+    public static final int TX_CANCEL_PHYSICAL_LAUNCH = 101;
+    public static final int TX_INJECT_NATIVE_WINDOW_MOTION = 102;
+    public static final int TX_OPEN_USB_REVERSE = 103;
+    public static final int TX_CLOSE_USB_REVERSE = 104;
+    public static final int TX_USB_REVERSE_STATE = 105;
     public static final int TX_LAUNCH_EXTERNAL_DESKTOP = 45;
     public static final int TX_SET_DEX_IME_CONFIG = 46;
     public static final int TX_SET_DEX_IME_SESSION_ACTIVE = 47;
@@ -140,14 +158,16 @@ public final class BridgeProtocol {
     public static final int TX_INPUT_BINDING_CAPTURE = 57;
     public static final int TX_SET_FORCE_PHONE_SPEAKER = 58;
     public static final int TX_SET_WIRED_DISPLAY_ROTATION = 59;
-    public static final int TX_OPEN_INDEPENDENT_WINDOW = 60;
+    // Transaction 60 retired: old independent-window parcel layout.
+    public static final int TX_OPEN_INDEPENDENT_WINDOW = 69;
     public static final int TX_HOLD_RESOURCE_RECLAIM = 61;
     public static final int TX_RELEASE_LOCAL_INPUT = 62;
     public static final int TX_PREPARE_WIDGET_ACTION = 65;
     public static final int TX_PREPARE_UNINSTALL = 66;
     public static final int TX_AUTOMATION_TAP = 67;
-    public static final int TX_SET_APP_RESOLUTION_LOCK = 68;
-    public static final int TX_SET_APP_ORIENTATION_MODE = 69;    /**
+    public static final int TX_SET_APP_RESOLUTION_LOCK = 106;
+    public static final int TX_SET_APP_ORIENTATION_MODE = 107;
+    /**
      * Helper → daemon: arm/disarm the shell-side evdev hotkey side-channel. Request payload is one
      * int ({@code 0} off / {@code 1} on); the reply is one int ({@code 1} = armed, {@code 0} = off).
      * The helper replays this on every Binder (re)connect — a restarted daemon has no watcher and
@@ -155,7 +175,7 @@ public final class BridgeProtocol {
      * re-binds. Arming is not a promise that a keyboard node was readable: the watcher reports that
      * separately in its own {@code hotkey: node-scan}/{@code node=-} log lines and simply stays quiet.
      */
-    public static final int TX_SET_GLOBAL_HOTKEY_WATCH = 70;
+    public static final int TX_SET_GLOBAL_HOTKEY_WATCH = 108;
     /**
      * Helper → daemon: per-app display override (the user-typed {@code 宽 × 高} and/or the per-app DPI).
      * Op {@link #APP_DISPLAY_OP_SET_ONE} carries {@code (pkg, width, height, dpi)}; op
@@ -163,7 +183,7 @@ public final class BridgeProtocol {
      * density are independent fields: {@code 0} in one means "follow the window/profile" for that
      * dimension only, and all-zero clears the record.
      */
-    public static final int TX_SET_APP_DISPLAY_OVERRIDE = 71;
+    public static final int TX_SET_APP_DISPLAY_OVERRIDE = 109;
     /**
      * Helper → daemon: per-app mouse semantics grade plus the global default
      * ({@link io.github.lengsukq.opaldesk.daemon.input.MouseScheme}). Op
@@ -174,7 +194,7 @@ public final class BridgeProtocol {
      * carries one {@code wire} int. The helper owns the durable copy and re-pushes on every
      * reconnect, so the daemon keeps the runtime map only.
      */
-    public static final int TX_SET_MOUSE_SCHEME = 73;
+    public static final int TX_SET_MOUSE_SCHEME = 111;
     /**
      * Helper → daemon: a desktop UI became visible ({@code 1}) or stopped drawing ({@code 0}), plus the
      * "suspend windows while the desktop is hidden" opt-in ({@code 0} off = default, {@code 1} on). The
@@ -187,7 +207,7 @@ public final class BridgeProtocol {
      * edge from its own client-Surface bookkeeping, so an older Helper that never sends this code is not
      * left with the old behavior; {@code reason} names the reporter for the {@code OPALDESK_BG} anchor.
      */
-    public static final int TX_SET_HOST_FOREGROUND = 74;
+    public static final int TX_SET_HOST_FOREGROUND = 112;
     public static final int MOUSE_SCHEME_OP_SET_ONE = 0;
     public static final int MOUSE_SCHEME_OP_REPLACE_ALL = 1;
     public static final int MOUSE_SCHEME_OP_SET_DEFAULT = 2;
@@ -203,7 +223,7 @@ public final class BridgeProtocol {
      * already open windows are deliberately not re-spec'd (see
      * {@code DaemonConfig#setDefaultWindowSpec}).
      */
-    public static final int TX_SET_DEFAULT_WINDOW_SPEC = 72;
+    public static final int TX_SET_DEFAULT_WINDOW_SPEC = 110;
 
     public static final int TX_SHUTDOWN = 99;
 
@@ -303,6 +323,7 @@ public final class BridgeProtocol {
      */
     public static final int REMOVE_CONTENT_MODE_DESTROY = 2;
 
+
     // ---- Per-App Orientation Semantics (TX_SET_APP_ORIENTATION_MODE) ----
     /**
      * Legacy default: {@code ignoreOrientationRequest(true)} and no {@code ROTATES_WITH_CONTENT}, so a
@@ -320,14 +341,6 @@ public final class BridgeProtocol {
         return (mode == ORIENTATION_FOLLOW_APP || mode == ORIENTATION_LANDSCAPE || mode == ORIENTATION_PORTRAIT)
                 ? mode : ORIENTATION_IGNORE;
     }
-
-    // ---- Window Profiles (Per-Window Independent Resolution & DPI) ----
-    public static final int PROFILE_AUTO = 0;
-    public static final int PROFILE_DESKTOP = 1;
-    public static final int PROFILE_PORTRAIT = 2;
-    public static final int PROFILE_TABLET = 3;
-    public static final int PROFILE_RESPONSIVE = 4;
-
     // ---- Window Lifecycle States ----
     public static final String STATE_LIVE = "LIVE";
     public static final String STATE_HIBERNATED = "HIBERNATED";
@@ -354,13 +367,10 @@ public final class BridgeProtocol {
     public static final int WIN_ACTION_CLOSE = 4;
     public static final int WIN_ACTION_SEND_BACK = 5;
     public static final int WIN_ACTION_WAKE = 6;
-    public static final int WIN_ACTION_SET_PROFILE_DESKTOP = 7;
-    public static final int WIN_ACTION_SET_PROFILE_PORTRAIT = 8;
-    public static final int WIN_ACTION_SET_PROFILE_TABLET = 9;
+    // Actions 7, 8, 9 and 13 are retired; do not reuse them.
     public static final int WIN_ACTION_RELOAD_APP = 10;
     public static final int WIN_ACTION_TOGGLE_FULLSCREEN = 11;
     public static final int WIN_ACTION_TOGGLE_ORIENTATION = 12;
-    public static final int WIN_ACTION_SET_PROFILE_RESPONSIVE = 13;
 
     // ---- Input Backends & Status ----
     public static final int INPUT_BACKEND_AUTO = 0;

@@ -1,6 +1,5 @@
 package io.github.lengsukq.opaldesk.daemon;
 
-import io.github.lengsukq.opaldesk.daemon.compositor.WindowProfile;
 import io.github.lengsukq.opaldesk.daemon.ipc.BridgeProtocol;
 
 import java.util.ArrayList;
@@ -28,6 +27,13 @@ public final class WindowSnapshot {
 
     /** Version header of {@code opaldesk_window_snapshots.conf}. */
     public static final String HEADER = "# opaldesk window snapshot v1: one line per App instance, k=v pairs\n";
+
+    /**
+     * Default of {@link #profileTier}. The tier's only remaining meaning is the persisted historical
+     * value: the profile enum upstream dropped is gone, but the column stays so a snapshot written by an
+     * older build keeps (and re-writes) the tier string it had instead of being skipped or losing data.
+     */
+    public static final String PROFILE_TIER_DEFAULT = "RESPONSIVE";
 
     /** {@link #mouseScheme} / {@link #scalePct} value meaning "follow the global default". */
     public static final int FOLLOW_GLOBAL = -1;
@@ -89,7 +95,11 @@ public final class WindowSnapshot {
     public final String presentation;
     /** Per-App render scale percent; {@link #SCALE_FOLLOW_GLOBAL} follows the global window scale. */
     public final int scalePct;
-    /** {@code DESKTOP | PORTRAIT | TABLET | RESPONSIVE} - the direction tier of the window. */
+    /**
+     * The window's historical direction tier, persisted verbatim ({@link #PROFILE_TIER_DEFAULT} for a
+     * record that never had one). Read and written as an opaque string: no build validates or interprets
+     * it any more, so upgrading can never drop a record or rewrite the user's stored value.
+     */
     public final String profileTier;
     /** {@code BridgeProtocol.ORIENTATION_*}: who decides the window's direction. */
     public final int orientationMode;
@@ -135,7 +145,7 @@ public final class WindowSnapshot {
         public float bottomRatio;
         public String presentation = BridgeProtocol.PRES_FLOATING;
         public int scalePct;
-        public String profileTier = WindowProfile.RESPONSIVE.name();
+        public String profileTier = PROFILE_TIER_DEFAULT;
         public int orientationMode = BridgeProtocol.ORIENTATION_IGNORE;
         public int mouseScheme = FOLLOW_GLOBAL;
         public int displayWidth;
@@ -227,12 +237,9 @@ public final class WindowSnapshot {
     }
 
     private static String normalizeTier(String raw) {
-        if (raw != null) {
-            for (WindowProfile tier : WindowProfile.values()) {
-                if (tier.name().equals(raw.trim())) return tier.name();
-            }
-        }
-        return WindowProfile.RESPONSIVE.name();
+        if (raw == null) return PROFILE_TIER_DEFAULT;
+        String trimmed = raw.trim();
+        return trimmed.isEmpty() ? PROFILE_TIER_DEFAULT : trimmed;
     }
 
     private static Field text(String key, Function<WindowSnapshot, String> get, BiConsumer<Builder, String> set) {

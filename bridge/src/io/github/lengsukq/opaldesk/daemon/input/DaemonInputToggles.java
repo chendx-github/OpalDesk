@@ -21,7 +21,20 @@ public final class DaemonInputToggles {
      */
     public static final String PROP_SUPPRESS_BUTTON_PRESS = "persist.opaldesk.suppress_mouse_button_press";
 
+    /**
+     * {@code 1} switches the daemon to upstream's native MotionEvent parcel lane
+     * ({@code TX_INJECT_NATIVE_WINDOW_MOTION}) and makes {@code DaemonStatus.nativeMotionPassthrough}
+     * report it.
+     *
+     * <p>Defaults to {@code 0}: the fork's own per-display injection path stays the only lane, so a
+     * helper that supports raw parcels cannot silently take over the clicks and drags the fork
+     * synthesizes (and grades) itself. Only {@link MouseScheme#REAL_MOUSE} windows are eligible even
+     * when it is on, because a raw parcel cannot express a degraded grade.
+     */
+    public static final String PROP_NATIVE_MOTION_PASSTHROUGH = "persist.opaldesk.native_motion_passthrough";
+
     private static volatile Boolean suppressButtonPress;
+    private static volatile Boolean nativeMotionPassthrough;
 
     private DaemonInputToggles() {}
 
@@ -38,6 +51,27 @@ public final class DaemonInputToggles {
     /** Test/override hook: forces the value without touching system properties. */
     public static void setSuppressMouseButtonPress(boolean suppressed) {
         suppressButtonPress = suppressed;
+    }
+
+    /** Cached because every native-parcel injection asks for it. */
+    public static boolean nativeMotionPassthrough() {
+        Boolean cached = nativeMotionPassthrough;
+        if (cached == null) {
+            cached = readBooleanProperty(PROP_NATIVE_MOTION_PASSTHROUGH);
+            nativeMotionPassthrough = cached;
+        }
+        return cached;
+    }
+
+    /** Test/override hook: forces the value without touching system properties. */
+    public static void setNativeMotionPassthrough(boolean enabled) {
+        nativeMotionPassthrough = enabled;
+    }
+
+    /** Test hook: forgets the cached values so the next read consults the system properties again. */
+    static void resetForTest() {
+        suppressButtonPress = null;
+        nativeMotionPassthrough = null;
     }
 
     private static boolean readBooleanProperty(String name) {

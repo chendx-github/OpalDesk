@@ -15,6 +15,55 @@ const WINDOW_DESTROY_POLL_INTERVAL: Duration = Duration::from_millis(20);
 const WINDOW_DESTROY_TIMEOUT: Duration = Duration::from_millis(1500);
 const STANDALONE_MIN_WIDTH: f64 = 360.0;
 const STANDALONE_MIN_HEIGHT: f64 = 280.0;
+const DEVICE_FILES_PREFIX: &str = "device-files-";
+
+fn valid_lower_hex(value: &str, length: usize) -> bool {
+    value.len() == length && value.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+/// A native document window with no credentials or connection endpoint in
+/// its URL. The main webview owns the actual authenticated device route.
+#[tauri::command]
+pub async fn open_device_files_window(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+    state: tauri::State<'_, DesktopState>,
+    fingerprint: String,
+    channel: String,
+    title: String,
+) -> Result<(), String> {
+    if window.label() != "main" || !valid_lower_hex(&fingerprint, 64) || !valid_lower_hex(&channel, 32) {
+        return Err("Invalid device file window request".into());
+    }
+    let prefix = format!("{DEVICE_FILES_PREFIX}{fingerprint}-");
+    let label = format!("{prefix}{channel}");
+    let _guard = state.standalone_window_lock.lock().await;
+    if let Some(existing) = app.get_webview_window(&label) {
+        let _ = existing.show();
+        let _ = existing.set_focus();
+        return Ok(());
+    }
+    let windows = app.webview_windows();
+    let count = windows.keys().filter(|name| name.starts_with(DEVICE_FILES_PREFIX) && !name.starts_with(prefix.as_str())).count();
+    if count >= 8 { return Err("Too many device file windows".into()); }
+    for (name, old) in windows {
+        if name.starts_with(prefix.as_str()) { let _ = old.destroy(); }
+    }
+    let url = format!("device-files.html?device={fingerprint}&channel={channel}");
+    let name: String = title.chars().filter(|c| !c.is_control()).take(100).collect();
+    let builder = WebviewWindowBuilder::new(&app, &label, WebviewUrl::App(url.into()))
+        .title(format!("OpalCast · {name}"))
+        .inner_size(860.0, 610.0)
+        .min_inner_size(480.0, 360.0)
+        .resizable(true)
+        .disable_drag_drop_handler()
+        .enable_clipboard_access()
+        .center();
+    #[cfg(target_os = "windows")]
+    let builder = builder.additional_browser_args(WEBVIEW2_BROWSER_ARGS);
+    builder.build().map_err(|e| format!("Cannot open device file window: {e}"))?;
+    Ok(())
+}
 
 pub(crate) fn sanitize_standalone_label(pkg: &str) -> String {
     let sanitized: String = pkg
@@ -154,6 +203,11 @@ pub async fn open_standalone_window(
     }
 
     let current_live = collect_live_standalone_windows(&app, &state);
+    // Protect native concurrent window creation even when two frontend
+    // requests race before their local window lists are refreshed.
+    if current_live.iter().any(|window| window.device_key != device_key) {
+        return Err("Another device is casting. Close its cast windows first.".into());
+    }
     if current_live.len() >= MAX_STANDALONE_WINDOWS {
         return Ok(OpenStandaloneWindowResult {
             status: "limit_reached",

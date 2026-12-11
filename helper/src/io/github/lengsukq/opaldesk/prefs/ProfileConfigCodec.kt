@@ -22,17 +22,20 @@ internal object ProfileConfigCodec {
             // state, so a saved layout has to store exactly what "exit fullscreen" would restore,
             // otherwise reopening the slot leaves the window immersive.
             val hasRestore = w.restoreRight > w.restoreLeft && w.restoreBottom > w.restoreTop
-            val src = if (w.isFullscreen && hasRestore) w.restoreLeft else w.frame.left
-            val srcTop = if (w.isFullscreen && hasRestore) w.restoreTop else w.frame.top
-            val srcRight = if (w.isFullscreen && hasRestore) w.restoreRight else w.frame.right
-            val srcBottom = if (w.isFullscreen && hasRestore) w.restoreBottom else w.frame.bottom
+            // `orientationBaseFrame` is the upright box the daemon kept for a window it reshaped for the
+            // app's own orientation (absent for our own per-app rotation shape): persisting the rotated
+            // box instead would restore a landscape slot for an app that is back in portrait.
+            val base = w.orientationBaseFrame
+            val src = if (w.isFullscreen && hasRestore) w.restoreLeft else (base?.left ?: w.frame.left)
+            val srcTop = if (w.isFullscreen && hasRestore) w.restoreTop else (base?.top ?: w.frame.top)
+            val srcRight = if (w.isFullscreen && hasRestore) w.restoreRight else (base?.right ?: w.frame.right)
+            val srcBottom = if (w.isFullscreen && hasRestore) w.restoreBottom else (base?.bottom ?: w.frame.bottom)
             val pres = if (w.isFullscreen) {
                 w.restorePresentation.ifEmpty { BridgeProtocol.Presentation.FLOATING }
             } else w.presentation
             SavedLayoutWindow(
                 pkg = w.pkg,
                 activityClass = w.activityClass,
-                profileCode = w.profileCode,
                 leftRatio = (src / cw).coerceIn(-0.5f, 0.95f),
                 topRatio = (srcTop / ch).coerceIn(0f, 0.95f),
                 rightRatio = (srcRight / cw).coerceIn(0.1f, 1.5f),
@@ -51,7 +54,6 @@ internal object ProfileConfigCodec {
             if (idx > 0) sb.append(',')
             sb.append("{\"pkg\":").append(MiniJson.quote(w.pkg))
             sb.append(",\"cls\":").append(MiniJson.quote(w.activityClass))
-            sb.append(",\"profileCode\":").append(w.profileCode)
             sb.append(",\"l\":").append((w.leftRatio * 10000f).roundToInt())
             sb.append(",\"t\":").append((w.topRatio * 10000f).roundToInt())
             sb.append(",\"r\":").append((w.rightRatio * 10000f).roundToInt())
@@ -78,7 +80,6 @@ internal object ProfileConfigCodec {
                 SavedLayoutWindow(
                     pkg = pkg,
                     activityClass = wo.str("cls", ""),
-                    profileCode = wo.int("profileCode", BridgeProtocol.Profile.AUTO),
                     leftRatio = wo.int("l", 1000) / 10000f,
                     topRatio = wo.int("t", 1000) / 10000f,
                     rightRatio = wo.int("r", 7000) / 10000f,
@@ -137,7 +138,6 @@ internal object ProfileConfigCodec {
         append("{\"version\":3")
         append(",\"activeProfileId\":").append(state.activeSlotId.coerceIn(0, ProfileConfigStore.SLOT_COUNT - 1))
         append(",\"autoMatchTargetSlot\":").append(state.autoMatchTargetSlot)
-        append(",\"migratedLegacyResolution\":").append(state.migratedLegacyResolution)
         append(",\"profiles\":[")
         state.slots.forEachIndexed { idx, p ->
             if (idx > 0) append(',')
@@ -149,7 +149,6 @@ internal object ProfileConfigCodec {
             append(",\"defWindowH\":").append(p.defaultWindowHeight)
             append(",\"windowDpiScalePct\":").append(p.windowDpiScalePct)
             append(",\"targetFps\":").append(p.targetFps)
-            append(",\"externalUiScale\":").append(String.format(Locale.US, "%.4f", p.externalUiScale.toDouble()))
             append(",\"maxVdCount\":").append(p.maxVdCount)
             append(",\"inputBackendMode\":").append(p.inputBackendMode)
             append(",\"keepLayoutOnExit\":").append(p.keepLayoutOnExit)
@@ -260,10 +259,8 @@ internal object ProfileConfigCodec {
         if (raw.isNullOrBlank()) return null
         return try {
             val root = MiniJson.parseObject(raw) ?: return null
-            val version = root.int("version", 1)
             val activeId = root.int("activeProfileId", 0).coerceIn(0, ProfileConfigStore.SLOT_COUNT - 1)
             val autoMatch = root.bool("autoMatchTargetSlot", true)
-            val migratedLegacyRes = root.bool("migratedLegacyResolution", version >= 2)
             val defaults = ProfileConfigStore.defaultSlots()
             val byId = LinkedHashMap<Int, WorkspaceProfileConfig>()
             defaults.forEach { byId[it.id] = it }
@@ -386,7 +383,6 @@ internal object ProfileConfigCodec {
                         defaultWindowHeight = defaultSpec.second,
                         windowDpiScalePct = io.github.lengsukq.opaldesk.input.DisplayTuningBounds.clampDpiScalePercent(po.int("windowDpiScalePct", 100)),
                         targetFps = po.int("targetFps", 0).let { if (it == 0 || it in 30..165) it else 0 },
-                        externalUiScale = DesktopScalePolicy.sanitize(po.double("externalUiScale", 1.25).toFloat(), external = true),
                         maxVdCount = po.int("maxVdCount", 6).coerceIn(2, 12),
                         inputBackendMode = po.int("inputBackendMode", BridgeProtocol.InputBackend.AUTO)
                             .coerceIn(BridgeProtocol.InputBackend.AUTO, BridgeProtocol.InputBackend.UHID),
@@ -414,7 +410,6 @@ internal object ProfileConfigCodec {
                 workingConfig = list[activeId],
                 hasUnsavedChanges = false,
                 autoMatchTargetSlot = autoMatch,
-                migratedLegacyResolution = migratedLegacyRes,
             )
         } catch (_: Throwable) {
             null

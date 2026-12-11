@@ -25,8 +25,6 @@ class WindowFullscreenContentFitTest {
             pkg = "com.example.notes",
             activityClass = "",
             title = "Notes",
-            profileName = "RESPONSIVE",
-            profileCode = BridgeProtocol.Profile.RESPONSIVE,
             state = BridgeProtocol.WinState.LIVE,
             presentation = presentation,
             frame = if (presentation == BridgeProtocol.Presentation.FULLSCREEN) {

@@ -9,25 +9,26 @@ import io.github.lengsukq.opaldesk.daemon.util.DaemonStorage;
 import java.io.File;
 import java.net.Inet4Address;
 import java.net.InetAddress;
-import java.security.SecureRandom;
+import io.github.lengsukq.opaldesk.daemon.plugin.PluginCodeRuntime;
+import io.github.lengsukq.opaldesk.daemon.plugin.sdk.MoonlightControlPlane;
+import io.github.lengsukq.opaldesk.daemon.plugin.sdk.MoonlightSession;
+import io.github.lengsukq.opaldesk.daemon.plugin.sdk.MoonlightDiscovery;
 import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 
 /** Explicitly enabled, private-LAN-only GameStream host. No listener when disabled. */
-final class GameStreamHost implements GameStreamControlApi.DesktopBackend, AutoCloseable {
+final class GameStreamHost implements MoonlightControlPlane.DesktopBackend, AutoCloseable {
     private final AndroidServices services;
     private final DaemonConfig config;
     private final Supplier<GameStreamDesktopResources> reserve;
     private final Supplier<Collection<Integer>> uids;
     private final Runnable changed;
-    private final AtomicReference<GameStreamDesktopSession> active=new AtomicReference<>();
+    private final AtomicReference<MoonlightSession> active=new AtomicReference<>();
     private final LinkedHashSet<String> usedKeys=new LinkedHashSet<>();
-    private GameStreamControlServer server;
-    private GameStreamPairingCoordinator pairing;
-    private GameStreamTrustStore trust;
-    private GameStreamLanDiscovery discovery;
+    private MoonlightControlPlane server;
+    private MoonlightDiscovery discovery;
     private java.util.concurrent.ScheduledExecutorService networkWatch;
     private Inet4Address bind;
     private volatile GameStreamEncoderCapabilities capabilities;
@@ -48,15 +49,13 @@ final class GameStreamHost implements GameStreamControlApi.DesktopBackend, AutoC
         if(!capabilities.available())return false;
         var identity=SelfSignedCertGenerator.loadOrCreateGameStreamIdentity(
                 new File(DaemonStorage.CONFIG,"gamestream_identity.p12"),"OpalDesk","OpalDeskGameStreamLocal".toCharArray());
-        var pins=new GameStreamTrustStore(new File(DaemonStorage.CONFIG,"gamestream_pins"));
-        var approval=new GameStreamPairingCoordinator(identity,pins,new SecureRandom(),()->System.nanoTime()/1_000_000L);
-        GameStreamControlServer candidate=null;
+        MoonlightControlPlane candidate=null;
         try{
-            candidate=new GameStreamControlServer(address,prefix,GameStreamControlApi.HTTP_PORT,
-                    GameStreamControlApi.HTTPS_PORT,identity,pins,approval,"OpalDesk",this);
-            bind=address;trust=pins;pairing=approval;server=candidate;enabled=true;
+            candidate=PluginCodeRuntime.moonlight().controlPlane(address,prefix,identity,
+                    new File(DaemonStorage.CONFIG,"gamestream_pins"),this);
+            bind=address;server=candidate;enabled=true;
             candidate.start();
-            discovery=new GameStreamLanDiscovery(services.context,address);
+            discovery=PluginCodeRuntime.moonlight().discovery(services.context,address);
             discovery.start();
             networkWatch=java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r->{
                 Thread t=new Thread(r,"OpalGameStreamLanWatch");t.setDaemon(true);return t;
@@ -66,11 +65,11 @@ final class GameStreamHost implements GameStreamControlApi.DesktopBackend, AutoC
                 synchronized(this){if(enabled&&discovery!=null)discovery.start();}
             },2,2,java.util.concurrent.TimeUnit.SECONDS);
             return true;
-        }catch(Exception failure){
-            enabled=false;server=null;pairing=null;trust=null;bind=null;
+        }catch(Exception|LinkageError failure){
+            enabled=false;server=null;bind=null;
             if(discovery!=null){discovery.close();discovery=null;}
             if(networkWatch!=null){networkWatch.shutdownNow();networkWatch=null;}
-            if(candidate!=null)candidate.close();else approval.close();
+            if(candidate!=null)candidate.close();
             throw failure;
         }
     }
@@ -89,15 +88,15 @@ final class GameStreamHost implements GameStreamControlApi.DesktopBackend, AutoC
     GameStreamDesktopResources.Geometry geometry(){var session=active.get();return session==null?null:session.geometry();}
     int displayId(){var g=geometry();return g==null?-1:g.displayId;}
     void syncAudioUids(){var session=active.get();if(session!=null)session.syncAudioUids();}
-    synchronized GameStreamPairingCoordinator.Request pending(){return pairing==null?null:pairing.pendingRequest();}
+    synchronized MoonlightControlPlane.Request pending(){return server==null?null:server.pending();}
     synchronized boolean approve(String requestId,String pin)throws Exception{
-        return enabled&&pairing!=null&&pairing.approve(requestId,pin);
+        return enabled&&server!=null&&server.approve(requestId,pin);
     }
-    synchronized boolean reject(String requestId){return pairing!=null&&pairing.reject(requestId);}
-    synchronized java.util.Set<String> pins(){return trust==null?java.util.Collections.emptySet():trust.listPins();}
+    synchronized boolean reject(String requestId){return server!=null&&server.reject(requestId);}
+    synchronized java.util.Set<String> pins(){return server==null?java.util.Collections.emptySet():server.pins();}
 
     @Override public synchronized String launch(String peer,String fingerprint,byte[] key,int keyId)throws Exception{
-        if(!enabled||active.get()!=null||trust==null||!trust.listPins().contains(fingerprint))return null;
+        if(!enabled||active.get()!=null||server==null||!server.pins().contains(fingerprint))return null;
         InetAddress ip=InetAddress.getByName(peer);
         if(!(ip instanceof Inet4Address)||!ip.isSiteLocalAddress())return null;
         // Refuse nonce reuse for the lifetime of this daemon, including canceled launches.
@@ -106,30 +105,36 @@ final class GameStreamHost implements GameStreamControlApi.DesktopBackend, AutoC
         var desktop=reserve.get();
         if(desktop==null)return null;
         usedKeys.add(digest);
-        var session=new GameStreamDesktopSession(fingerprint,desktop,services.context,bind,(Inet4Address)ip,
-                key,keyId,config.getCastAudioBitrate(),config.getAudioRouteMode()==BridgeProtocol.AUDIO_ROUTE_SPLIT_BY_APP,
-                uids,capabilities,this::ended);
-        active.set(session);
+        MoonlightSession session=null;
         try{
+            session=PluginCodeRuntime.moonlight().createSession(fingerprint,desktop,services.context,bind,(Inet4Address)ip,
+                    key,keyId,config.getCastAudioBitrate(),config.getAudioRouteMode()==BridgeProtocol.AUDIO_ROUTE_SPLIT_BY_APP,
+                    uids,capabilities,this::ended);
+            if(session==null)throw new IllegalStateException("Moonlight session unavailable");
+            active.set(session);
             String url=session.open();
             changed.run();
             return url;
         }catch(Exception|LinkageError failure){
-            session.close();
+            if(session!=null){
+                // The session's drain callback owns release once construction succeeded.
+                // Never release the display while another close is still draining media.
+                session.close();
+            }else desktop.close();
             return null;
         }
     }
 
-    private void ended(GameStreamDesktopSession session){
+    private void ended(MoonlightSession session){
         if(active.compareAndSet(session,null))changed.run();
     }
     @Override public String resume(String peer,String fingerprint,byte[] key,int keyId)throws Exception{
         var old=active.get();
         if(old!=null){
-            if(!old.fingerprint.equals(fingerprint))return null;
+            if(!old.fingerprint().equals(fingerprint))return null;
             // Reject a replay before disrupting the current desktop.
             synchronized(this){
-                if(!enabled||trust==null||!trust.listPins().contains(fingerprint)
+                if(!enabled||server==null||!server.pins().contains(fingerprint)
                         ||usedKeys.contains(SelfSignedCertGenerator.sha256Hex(key)))return null;
             }
             old.close();
@@ -142,22 +147,22 @@ final class GameStreamHost implements GameStreamControlApi.DesktopBackend, AutoC
     @Override public boolean cancel(String fingerprint){
         var session=active.get();
         if(session==null)return true;
-        if(!session.fingerprint.equals(fingerprint))return false;
+        if(!session.fingerprint().equals(fingerprint))return false;
         session.close();return session.awaitDrained(3000);
     }
     boolean disconnect(){var session=active.get();if(session==null)return true;session.close();return session.awaitDrained(3000);}
     boolean revoke(String fingerprint)throws Exception{
-        synchronized(this){if(trust==null||!trust.revoke(fingerprint))return false;}
+        synchronized(this){if(server==null||!server.revoke(fingerprint))return false;}
         cancel(fingerprint);return true;
     }
     void disable(){
-        GameStreamControlServer old;
-        GameStreamLanDiscovery oldDiscovery;
+        MoonlightControlPlane old;
+        MoonlightDiscovery oldDiscovery;
         java.util.concurrent.ScheduledExecutorService oldWatch;
         synchronized(this){
             if(disabling)return;
             disabling=true;
-            enabled=false;old=server;server=null;pairing=null;trust=null;bind=null;
+            enabled=false;old=server;server=null;bind=null;
             oldDiscovery=discovery;discovery=null;oldWatch=networkWatch;networkWatch=null;
         }
         try{

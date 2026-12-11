@@ -11,6 +11,8 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.runtime.key
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -62,6 +64,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -148,10 +155,24 @@ internal fun DexSettingsOverlay(
         }
         val windowHeight = if (maximized) maxHeight else (maxHeight * 0.88f).coerceAtMost(680.dp)
         val layoutMode = computeDexSettingsLayoutMode(windowWidth.value)
+        val aboutVisible = selectedCategory == DexSettingsCategory.ABOUT && uiState.dexSettingsFocused &&
+            (layoutMode != DexSettingsLayoutMode.COMPACT_PHONE || phoneInDetail)
+        val leaveAbout: () -> Unit = {
+            if (layoutMode == DexSettingsLayoutMode.COMPACT_PHONE) phoneInDetail = false else onDismiss()
+        }
+        if (aboutVisible && LocalOnBackPressedDispatcherOwner.current != null) {
+            BackHandler(onBack = leaveAbout)
+        }
         val outerShape = if (maximized) OpalShapes.compact else OpalShapes.panel
         val limitX = with(density) { ((maxWidth - windowWidth) / 2f).toPx() }.coerceAtLeast(0f)
         val limitY = with(density) { ((maxHeight - windowHeight) / 2f).toPx() }.coerceAtLeast(0f)
         val containerModifier = Modifier
+            .onPreviewKeyEvent { event ->
+                if (aboutVisible && event.key == Key.Escape) {
+                    if (event.type == KeyEventType.KeyUp) leaveAbout()
+                    true
+                } else false
+            }
             .offset {
                 if (maximized) IntOffset.Zero else IntOffset(
                     dragOffset.x.coerceIn(-limitX, limitX).roundToInt(),
@@ -554,6 +575,11 @@ private fun DexSettingsCategoryContent(
             onDismiss = onDismiss,
         )
         DexSettingsCategory.THEME -> DexThemeCenter(isZh, uiState, onPickCustomWallpaper)
+        DexSettingsCategory.ABOUT -> DexAboutSettingsSection()
+        DexSettingsCategory.PLUGINS -> {
+            val status by bridge.statusFlow.collectAsState()
+            io.github.lengsukq.opaldesk.ui.OfficialPluginsSection(status.connected, isZh)
+        }
         DexSettingsCategory.DOCK -> DexDockSettingsSection(isZh = isZh)
         DexSettingsCategory.DISPLAY_CAST -> DexDisplayCastSettingsSection(
             bridge = bridge,
@@ -735,7 +761,7 @@ private fun settingsNavigationGroups(categories: List<DexSettingsCategory>, isZh
     listOf(
         (if (isZh) "个性化" else "Personalization") to listOf(DexSettingsCategory.APPEARANCE, DexSettingsCategory.THEME, DexSettingsCategory.DOCK),
         (if (isZh) "工作空间" else "Workspace") to listOf(DexSettingsCategory.WINDOWS, DexSettingsCategory.DISPLAY_CAST, DexSettingsCategory.INPUT_IME, DexSettingsCategory.AUDIO),
-        (if (isZh) "系统" else "System") to listOf(DexSettingsCategory.SYSTEM_DIAG),
+        (if (isZh) "系统" else "System") to listOf(DexSettingsCategory.PLUGINS, DexSettingsCategory.SYSTEM_DIAG, DexSettingsCategory.ABOUT),
     ).map { (heading, entries) -> heading to entries.filter { it in categories } }.filter { it.second.isNotEmpty() }
 
 @Composable

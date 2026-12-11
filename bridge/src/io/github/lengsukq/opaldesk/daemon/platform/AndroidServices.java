@@ -55,6 +55,7 @@ public final class AndroidServices {
     public final Method startActivityMethod;
     public final Method startActivityAsUserMethod;
     public final Method focusTopTaskMethod;
+    private final Method focusedRootTaskInfoMethod;
     public final Method moveDisplayToTopMethod;
     public final Method setDisplayImePolicyMethod;
     public final Method getDisplayImePolicyMethod;
@@ -110,6 +111,8 @@ public final class AndroidServices {
         this.startActivityMethod = findMethodByName(iActivityTaskManager, "startActivity", 11);
         this.startActivityAsUserMethod = resolveStartActivityAsUserMethod(iActivityTaskManager);
         this.focusTopTaskMethod = findMethodByName(iActivityTaskManager, "focusTopTask", 1);
+        this.focusedRootTaskInfoMethod = iActivityTaskManager == null ? null
+                : findMethodOrNull(iActivityTaskManager.getClass(), "getFocusedRootTaskInfo");
         this.moveDisplayToTopMethod = findMethodByName(iWindowManager, "moveDisplayToTop", 2);
         this.setDisplayImePolicyMethod = (iWindowManager != null)
                 ? findMethodOrNull(iWindowManager.getClass(), "setDisplayImePolicy", int.class, int.class) : null;
@@ -237,6 +240,21 @@ public final class AndroidServices {
     public void verifyVirtualDisplayDecorPolicy(int displayId) { imePolicyHelper.verifyVirtualDisplayDecorPolicy(displayId); }
     static int resolveRemoveContentModeDestroy() { return AndroidImePolicyHelper.resolveRemoveContentModeDestroy(); }
     public void focusDisplay(int displayId) { imePolicyHelper.focusDisplay(displayId); }
+
+    /** Only skip focus mutation when the platform itself confirms the focused root task.
+     * Missing/denied APIs retain the established focus recovery behavior. */
+    public void focusDisplayIfNeeded(int displayId) {
+        if (focusedRootTaskInfoMethod != null && iActivityTaskManager != null) {
+            try {
+                Object task = focusedRootTaskInfoMethod.invoke(iActivityTaskManager);
+                if (task != null && task.getClass().getField("displayId").getInt(task) == displayId) return;
+            } catch (ReflectiveOperationException | RuntimeException ignored) {
+                // Older OEMs may not expose this query; never assume the desktop's
+                // logical focus flag guarantees WindowManager/IME focus.
+            }
+        }
+        focusDisplay(displayId);
+    }
     public void restoreDefaultDisplayTopFocus() { imePolicyHelper.restoreDefaultDisplayTopFocus(); }
     public void ensurePointerIconVisible() { imePolicyHelper.ensurePointerIconVisible(); }
     public void focusDisplayTaskOnly(int displayId) { imePolicyHelper.focusDisplayTaskOnly(displayId); }
@@ -353,8 +371,8 @@ public final class AndroidServices {
     public boolean launchExternalDesktopHost(int displayId, boolean includeExternalExtras, boolean isWireless) {
         return activityLauncher.launchExternalDesktopHost(displayId, includeExternalExtras, isWireless);
     }
-    public boolean launchExternalDesktopOnDisplay(int displayId, boolean isWireless) {
-        return activityLauncher.launchExternalDesktopOnDisplay(displayId, isWireless);
+    public boolean launchExternalDesktopOnDisplay(int displayId, boolean isWireless, long reservation, long launchToken) {
+        return activityLauncher.launchExternalDesktopOnDisplay(displayId, isWireless, reservation, launchToken);
     }
     public List<ActivityManager.RunningAppProcessInfo> getRunningAppProcesses() {
         return activityLauncher.getRunningAppProcesses();

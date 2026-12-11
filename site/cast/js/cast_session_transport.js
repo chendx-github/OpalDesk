@@ -5,6 +5,8 @@
 
 import { probeHttpsHealth } from './activation_client.js';
 import { formatEndpointAuthority } from './endpoint.js';
+import { OpalFileBrowserClient } from './file_browser_client.js';
+import { acquireMediaTarget, mediaTargetKey } from './cast_target_gate.js';
 import { createReversePairing, drawReverseQr } from './reverse_pairing.js';
 import {
   computeAdaptiveAutoBitrateStep,
@@ -131,6 +133,16 @@ export async function ensureDesktopTlsTunnel(app, host, port, wsPath, explicitPi
 }
 
 export async function startCastConnection(app, { audioOverride = null } = {}) {
+  if (app.castConnectInFlight) return;
+  app.castConnectInFlight = true;
+  try {
+    await startCastConnectionInternal(app, audioOverride);
+  } finally {
+    app.castConnectInFlight = false;
+  }
+}
+
+async function startCastConnectionInternal(app, audioOverride) {
   app.setCastError('');
   $('castTrustBox').hidden = true;
 
@@ -153,16 +165,16 @@ export async function startCastConnection(app, { audioOverride = null } = {}) {
           app.activeHost = '127.0.0.1';
           app.activePort = port;
           app.activeUsbLocalPort = port;
-          openCastWebSocket(app, `ws://127.0.0.1:${port}/ws`, '127.0.0.1', port, true, audioOverride);
+          await openCastWebSocket(app, `ws://127.0.0.1:${port}/ws`, '127.0.0.1', port, true, audioOverride);
           return;
         }
         await flushPendingCustomAdbPath(app);
         const status = await app.desktop.refreshAdbStatus();
         if (status.available) {
           const devices = await app.desktop.scanAdbDevices();
-          const chosen =
-            devices.find((d) => d.serial === app.selectedAdbSerial && d.state === 'device') ||
-            devices.find((d) => d.state === 'device');
+          const chosen = app.selectedAdbSerial
+            ? devices.find((d) => d.serial === app.selectedAdbSerial && d.state === 'device')
+            : devices.find((d) => d.state === 'device');
           if (!chosen) throw new Error(t('cast.errNoUsbDevice'));
           $('connectCastBtn').textContent = t('cast.usbBootstrappingBtn');
           const fwd = await app.desktop.bootstrapAndForwardUsb(chosen.serial);
@@ -170,12 +182,12 @@ export async function startCastConnection(app, { audioOverride = null } = {}) {
           app.activeHost = '127.0.0.1';
           app.activePort = fwd.localPort;
           app.activeUsbLocalPort = fwd.localPort;
-          openCastWebSocket(app, fwd.localWsUrl, '127.0.0.1', fwd.localPort, true, audioOverride);
+          await openCastWebSocket(app, fwd.localWsUrl, '127.0.0.1', fwd.localPort, true, audioOverride);
           return;
         }
         app.activeHost = '127.0.0.1';
         app.activePort = port;
-        openCastWebSocket(app, `ws://127.0.0.1:${port}/ws`, '127.0.0.1', port, true, audioOverride);
+        await openCastWebSocket(app, `ws://127.0.0.1:${port}/ws`, '127.0.0.1', port, true, audioOverride);
         return;
       }
 
@@ -188,7 +200,7 @@ export async function startCastConnection(app, { audioOverride = null } = {}) {
       app.activeHost = host;
       app.activePort = port;
       app.activeVerifiedFingerprint = tunnel.verifiedFingerprint;
-      openCastWebSocket(app, tunnel.localWsUrl, host, port, false, audioOverride);
+      await openCastWebSocket(app, tunnel.localWsUrl, host, port, false, audioOverride);
     } catch (err) {
       $('connectCastBtn').disabled = false;
       $('connectCastBtn').textContent = defaultBtnLabel;
@@ -215,18 +227,33 @@ export async function startCastConnection(app, { audioOverride = null } = {}) {
   app.activeHost = host;
   app.activePort = port;
   const wsUrl = `${isUsb ? 'ws' : 'wss'}://${formatEndpointAuthority(host, port)}/ws`;
-  openCastWebSocket(app, wsUrl, host, port, isUsb, audioOverride);
+  await openCastWebSocket(app, wsUrl, host, port, isUsb, audioOverride);
 }
 
-export function openCastWebSocket(app, wsUrl, host, port, isUsb, audioOverride = null) {
-  if (app.sessionRole === SESSION_ROLE_DESKTOP) {
-    app.companion.disconnect('', { quiet: true });
-  }
+export async function openCastWebSocket(app, wsUrl, host, port, isUsb, audioOverride = null) {
   teardownCastSocket(app);
+  if (app.sessionRole === SESSION_ROLE_DESKTOP) app.companion?.onCastOwnerChanged?.();
+  // Keep the same endpoint key in parent and child windows. On USB the
+  // forwarded port is the transport's unique address, not the lobby port.
+  const key = mediaTargetKey(host, port, isUsb);
+  if (app.standalone?.mayCastToEndpoint && !await app.standalone.mayCastToEndpoint(host, port, isUsb)) {
+    $('connectCastBtn').disabled = false;
+    $('connectCastBtn').textContent = app.desktop.enabled ? t('cast.connectDesktopBtn') : t('cast.connectWebBtn');
+    app.setCastError(t('cast.otherTargetBusy'));
+    return;
+  }
+  const release = await acquireMediaTarget(key);
+  if (!release) {
+    $('connectCastBtn').disabled = false;
+    $('connectCastBtn').textContent = app.desktop.enabled ? t('cast.connectDesktopBtn') : t('cast.connectWebBtn');
+    app.setCastError(t('cast.otherTargetBusy'));
+    return;
+  }
   let ws;
   try {
     ws = new WebSocket(wsUrl);
   } catch (err) {
+    release();
     $('connectCastBtn').disabled = false;
     $('connectCastBtn').textContent = app.desktop.enabled ? t('cast.connectDesktopBtn') : t('cast.connectWebBtn');
     const detail = err?.message || String(err || '');
@@ -242,7 +269,14 @@ export function openCastWebSocket(app, wsUrl, host, port, isUsb, audioOverride =
     return;
   }
   ws.binaryType = 'arraybuffer';
+  ws.addEventListener('close', release, { once: true });
   app.ws = ws;
+  // A file request belongs to this exact socket, never the next cast target.
+  app.fileBrowserClient = new OpalFileBrowserClient({
+    sendFrame: (type, flags, payload) => app.ws === ws && app.authenticated &&
+      ws.readyState === WebSocket.OPEN && app.sendOpalFrame(type, flags, payload),
+    getBufferedAmount: () => app.ws === ws ? Number(ws.bufferedAmount || 0) : 0,
+  });
 
   const reqSpec = computeInitialStreamSpec(app);
   const savedToken = isUsb
@@ -309,7 +343,7 @@ export function openCastWebSocket(app, wsUrl, host, port, isUsb, audioOverride =
   };
 
   ws.onmessage = (ev) => {
-    if (!(ev.data instanceof ArrayBuffer)) return;
+    if (app.ws !== ws || !(ev.data instanceof ArrayBuffer)) return;
     let frame;
     try {
       frame = decodeFrame(ev.data);
@@ -320,6 +354,7 @@ export function openCastWebSocket(app, wsUrl, host, port, isUsb, audioOverride =
   };
 
   ws.onerror = () => {
+    if (app.ws !== ws) return;
     if (!app.authenticated) {
       if (isUsb) {
         const usbTip = app.desktop.enabled
@@ -335,7 +370,7 @@ export function openCastWebSocket(app, wsUrl, host, port, isUsb, audioOverride =
 
   ws.onclose = (ev) => {
     const wasAuth = app.authenticated;
-    if (!app.ws) return;
+    if (app.ws !== ws) return;
     const defaultFail = isUsb ? t('cast.errUsbSessionFail', { port }) : t('cast.errSessionFail');
     const reason = ev.reason || (wasAuth ? t('cast.errDisconnected') : defaultFail);
     disconnectCast(app, reason);
@@ -454,7 +489,11 @@ export function applyLiveResizeConfig(app, { bitrateOverrideKbps = null, silent 
 }
 
 export async function sendDroppedFiles(app, files) {
+  const socket = app.ws;
+  const isCurrent = () => Boolean(socket && app.ws === socket &&
+    app.authenticated && socket.readyState === WebSocket.OPEN);
   for (const file of files) {
+    if (!isCurrent()) return;
     const transferId = app.transferSeq++;
     const canSlice = typeof file.slice === 'function' && Number.isFinite(Number(file.size));
     const fallbackBuf = canSlice ? null : new Uint8Array(await file.arrayBuffer());
@@ -471,6 +510,10 @@ export async function sendDroppedFiles(app, files) {
       let flags = FILE_FLAG_DATA;
       if (isFirst) flags |= FILE_FLAG_START;
       if (end >= totalSize) flags |= FILE_FLAG_END;
+      if (!isCurrent()) {
+        app.showToast(t('cast.fileFailToast', { error: t('cast.errDisconnected') }));
+        return;
+      }
       const sent = app.sendOpalFrame(
         TYPE_FILE_TRANSFER_CHUNK,
         0,
@@ -486,7 +529,7 @@ export async function sendDroppedFiles(app, files) {
       }
       isFirst = false;
       offset = end;
-      while (app.ws && app.ws.readyState === WebSocket.OPEN && app.ws.bufferedAmount > 2 * 1024 * 1024) {
+      while (isCurrent() && socket.bufferedAmount > 2 * 1024 * 1024) {
         await new Promise((r) => setTimeout(r, 30));
       }
     }
@@ -519,11 +562,11 @@ export function disconnectCast(app, reasonMessage = '') {
     app.recorder.stop();
   }
   app.fileBrowserClient?.reset(t('cast.errDisconnected'));
-  app.fileBrowser?.clearSessionCaches?.();
+  if (app.fileBrowserClient && app.fileBrowser?.client === app.fileBrowserClient) app.fileBrowser.clearSessionCaches?.();
   app.syncBlackoutUi();
   app.syncRemoteFullscreenUi();
   teardownCastSocket(app);
-  app.companion?.renderCompanionHub();
+  app.companion?.onCastOwnerChanged?.();
   app.video.reset();
   app.audio.reset();
   $('stageView').hidden = true;
@@ -550,6 +593,8 @@ export function disconnectCast(app, reasonMessage = '') {
 }
 
 export function teardownCastSocket(app) {
+  app.fileBrowserClient?.reset(t('cast.errDisconnected'));
+  if (app.fileBrowserClient && app.fileBrowser?.client === app.fileBrowserClient) app.fileBrowser.clearSessionCaches?.();
   app.input.setEnabled(false);
   clearInterval(app.pingTimer);
   app.pingTimer = null;
@@ -560,6 +605,7 @@ export function teardownCastSocket(app) {
   app.pingSentMap.clear();
   app.connected = false;
   app.authenticated = false;
+  app.authenticatedDeviceFingerprint = '';
   if (app.ws) {
     app.ws.onopen = null;
     app.ws.onmessage = null;

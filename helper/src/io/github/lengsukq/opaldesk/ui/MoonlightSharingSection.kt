@@ -28,7 +28,7 @@ import kotlinx.coroutines.withContext
 
 /** The Android device sends only. This entry is hidden in non-preview distributions. */
 @Composable
-internal fun MoonlightSharingSection(connected:Boolean,isZh:Boolean){
+internal fun MoonlightSharingSection(connected:Boolean,isZh:Boolean,showDiagnostics:Boolean=true){
     val ctx=LocalContext.current
     val onPhone=LocalView.current.display?.displayId==Display.DEFAULT_DISPLAY
     val scope=rememberCoroutineScope()
@@ -76,7 +76,7 @@ internal fun MoonlightSharingSection(connected:Boolean,isZh:Boolean){
             }else{if(isZh)"等待 Moonlight 连接" else "Waiting for Moonlight"},
                 fontSize=12.sp,color=OpalPalette.TextSecondary)
             OpalText(text=state.address, fontSize=15.sp)
-            state.stats?.let{s->
+            if(showDiagnostics) state.stats?.let{s->
                 if(s.width>0&&s.height>0)OpalText(text="${s.width}×${s.height} @ ${s.fps} Hz · ${s.dpi} DPI",
                     fontSize=12.sp,color=OpalPalette.TextSecondary)
                 OpalText(text=if(isZh)"平均发送 ${s.avgFps.toInt()} FPS · ${s.wireKbps.toInt()} kbps · 编码目标 ${s.encoderKbps} kbps"

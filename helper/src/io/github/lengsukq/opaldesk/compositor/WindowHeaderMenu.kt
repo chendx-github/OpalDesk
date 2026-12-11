@@ -64,7 +64,7 @@ import io.github.lengsukq.opaldesk.ui.OpalGlyphIcon
 import io.github.lengsukq.opaldesk.ui.OpalText
 import io.github.lengsukq.opaldesk.ui.desktopMotionClick
 import io.github.lengsukq.opaldesk.ui.desktopPanelEntrance
-import io.github.lengsukq.opaldesk.ui.liquidGlassSurface
+import io.github.lengsukq.opaldesk.ui.desktopMenuGlass
 
 enum class WindowMenuIcon { DPI, PIN, SNAP_LEFT, SNAP_RIGHT, MAXIMIZE, RESTORE, DESKTOP, TABLET, PHONE, RELOAD, CROP, ROTATE, CONTROL_CENTER, MORE, CLOSE, MINIMIZE, BACK }
 
@@ -203,12 +203,7 @@ internal fun WindowHeaderMenu(
             .width(menuWidth)
             .heightIn(max = maxHeight)
             .desktopPanelEntrance(travelDp = 3f)
-            .liquidGlassSurface(
-                shape = OpalShapes.card,
-                fill = OpalPalette.SolidPopoverFill,
-                rim = OpalPalette.LiquidGlassRim,
-                elevation = 16.dp,
-            )
+            .desktopMenuGlass(OpalShapes.card, elevation = 16.dp, overWindow = true)
             .pointerInput(Unit) { detectTapGestures {} }
             .padding(6.dp)
             .desktopVerticalScroll(rememberScrollState()),

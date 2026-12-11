@@ -11,7 +11,7 @@ public class GameStreamCanvasConfigTest {
 
     @Test public void negotiatedCanvasIsSessionScopedAndRejectsPhoneUpdates() throws Exception {
         File conf=new File(tmp.getRoot(),"daemon.conf"), profiles=new File(tmp.getRoot(),"profiles.conf");
-        DaemonConfig cfg=new DaemonConfig(conf,profiles);
+        DaemonConfig cfg=new DaemonConfig(conf);
         cfg.updateRuntimeConfig(-1,-1,1080,2400,320);
         assertTrue(cfg.beginGameStreamCanvas(1,1920,1080,240));
         assertFalse(cfg.beginGameStreamCanvas(2,2560,1440,240));
@@ -30,7 +30,7 @@ public class GameStreamCanvasConfigTest {
         cfg.endGameStreamCanvas(1);
         assertEquals(3024,cfg.getCanvasWidth());
         cfg.endGameStreamCanvas(2);
-        DaemonConfig persisted=new DaemonConfig(conf,profiles);
+        DaemonConfig persisted=new DaemonConfig(conf);
         persisted.loadAll();
         assertEquals(1080,persisted.getCanvasWidth());
         assertEquals(2400,persisted.getCanvasHeight());

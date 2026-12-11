@@ -70,6 +70,9 @@ class OpalCastClient(
     private val defaultRejectedMessage: String = "Connection rejected by host",
     private val listener: Listener,
     private val pinContext: Context? = null,
+    private val expectedDeviceFingerprint: String = "",
+    private val usbAdbFingerprint: String = "",
+    private val usbAdbSecret: String = "",
 ) {
     data class RemoteAppEntry(
         val pkg: String,
@@ -83,8 +86,36 @@ class OpalCastClient(
         val appKey: String get() = ReceiverPolicy.formatAppKey(pkg, userId)
     }
 
+    internal fun sendScopedClipboardImage(png: ByteArray): Boolean {
+        if (sessionRole != SESSION_ROLE_COMPANION || remoteFiles?.isOnline() != true ||
+            closed.get() || stopping.get() || !ClipboardPng.valid(png) ||
+            outQueue.remainingCapacity() < 224) return false
+        val payload = ByteBuffer.allocate(9 + png.size).put(1.toByte())
+            .putLong(textSeq.incrementAndGet()).put(png).array()
+        return outQueue.offer(UplinkFrame(OpalCastWireCodec.TYPE_INPUT_TEXT, 1,
+            safeElapsedRealtimeNanos() / 1000L, payload))
+    }
+
+    internal fun sendScopedClipboardText(text: String): Boolean {
+        if (sessionRole != SESSION_ROLE_COMPANION || remoteFiles?.isOnline() != true ||
+            closed.get() || stopping.get() || text.isEmpty() || text.toByteArray(Charsets.UTF_8).size > 256 * 1024) return false
+        return outQueue.offer(UplinkFrame(OpalCastWireCodec.TYPE_INPUT_TEXT, 0, safeElapsedRealtimeNanos() / 1000L,
+            OpalCastWireCodec.encodeTextEvent(text, textSeq.incrementAndGet(), false)))
+    }
+
+    internal fun sendNotificationAction(action: JSONObject): Boolean {
+        if (sessionRole != SESSION_ROLE_COMPANION || remoteFiles?.isOnline() != true ||
+            closed.get() || stopping.get()) return false
+        return outQueue.offer(UplinkFrame(0x31, 0, safeElapsedRealtimeNanos() / 1000L,
+            action.toString().toByteArray(Charsets.UTF_8)))
+    }
+
     interface Listener {
         fun onWaitingForApproval() {}
+        fun onNotificationEvent(payload: ByteArray) {}
+        fun onClipboardText(text: String) {}
+        fun onClipboardImage(png: ByteArray) {}
+        fun onAuthenticationRejected(message: String) {}
         fun onAuthenticated(peerName: String, authToken: String, permanent: Boolean, certFingerprint: String)
         fun onAppListReceived(apps: List<RemoteAppEntry>) {}
         fun onRemoteImeRequest(show: Boolean, inputType: Int) {}
@@ -110,6 +141,7 @@ class OpalCastClient(
         const val SESSION_ROLE_DESKTOP = "desktop"
         const val SESSION_ROLE_STANDALONE_APP = "standalone_app"
         const val SESSION_ROLE_APP_CATALOG = "app_catalog"
+        const val SESSION_ROLE_COMPANION = "companion"
 
         internal fun defaultAudioEnabled(sessionRole: String): Boolean =
             sessionRole == SESSION_ROLE_DESKTOP || sessionRole == SESSION_ROLE_STANDALONE_APP
@@ -198,10 +230,23 @@ class OpalCastClient(
     }
 
     private val running = AtomicBoolean(false)
+    private val started = AtomicBoolean(false)
+    private val isMediaSession = sessionRole == SESSION_ROLE_DESKTOP || sessionRole == SESSION_ROLE_STANDALONE_APP
     private val stopping = AtomicBoolean(false)
     private val closed = AtomicBoolean(false)
     private val authCompleted = AtomicBoolean(false)
     private val outQueue = LinkedBlockingQueue<UplinkFrame>(256)
+    internal val remoteFiles = if (sessionRole == SESSION_ROLE_COMPANION) RemoteFileSession { type, payload ->
+        var accepted = false
+        val deadline = safeUptimeMillis() + 10_000
+        while (!accepted && running.get() && !stopping.get() && !closed.get() &&
+            !Thread.currentThread().isInterrupted && safeUptimeMillis() < deadline) {
+            if (outQueue.remainingCapacity() > 224) {
+                accepted = outQueue.offer(UplinkFrame(type, 0, safeElapsedRealtimeNanos() / 1000L, payload))
+            } else Thread.sleep(10)
+        }
+        accepted
+    } else null
     private val textSeq = AtomicLong(1L)
     private val lastIdrRequestMs = AtomicLong(0L)
     private val lastRxActivityMs = AtomicLong(0L)
@@ -212,6 +257,8 @@ class OpalCastClient(
 
     @Volatile
     private var socket: SSLSocket? = null
+    private val usbForward = io.github.lengsukq.opaldesk.net.UsbAdbForwardRoutes.isRoute(host)
+    @Volatile private var usbPipe: io.github.lengsukq.opaldesk.net.UsbAdbForwardRoutes.Pipe? = null
 
     @Volatile
     private var pendingUdpSocket: DatagramSocket? = null
@@ -240,6 +287,13 @@ class OpalCastClient(
     }
 
     fun start() {
+        if (!started.compareAndSet(false, true) || stopping.get() || closed.get()) return
+        if (isMediaSession && !CastTargetGate.shared.acquire(this, CastTargetGate.endpoint(host, port))) {
+            closed.set(true)
+            listener.onError("Another device is casting. Disconnect it first.")
+            listener.onDisconnected("Another device is casting. Disconnect it first.")
+            return
+        }
         if (!running.compareAndSet(false, true)) return
         Thread(::ioLoop, "OpalCastRx").apply {
             isDaemon = true
@@ -285,7 +339,11 @@ class OpalCastClient(
             runCatching { udpReceiver?.stop() }
             runCatching { pendingUdpSocket?.close() }
             runCatching { socket?.close() }
+            runCatching { usbPipe?.close() }
+            remoteFiles?.disconnect()
+            runCatching { usbPipe?.close() }
             mediaDecoder.releaseAll()
+            remoteFiles?.disconnect()
         }
         if (isOnMainThread()) {
             Thread(tearDown, "OpalCastClientStop").apply {
@@ -529,7 +587,19 @@ class OpalCastClient(
             ssl.startHandshake()
             val peerCert = ssl.session.peerCertificates.firstOrNull() as? X509Certificate
             val fp = if (peerCert != null) OpalCastWireCodec.sha256Hex(peerCert.encoded) else ""
-            effectiveAuthToken = Ipv6TlsPinStore.validateBeforeAuth(pinContext, host, ssl, fp, savedAuthToken)
+            if (usbAdbFingerprint.isNotEmpty() && (host != "127.0.0.1" ||
+                    !io.github.lengsukq.opaldesk.net.UsbAdbReceiverLaunch.validSecret(usbAdbSecret) ||
+                    !io.github.lengsukq.opaldesk.net.UsbAdbReceiverLaunch.validFingerprint(usbAdbFingerprint) ||
+                    !usbAdbFingerprint.equals(fp, ignoreCase = true))) {
+                throw javax.net.ssl.SSLHandshakeException("USB sender certificate mismatch")
+            }
+            if (expectedDeviceFingerprint.isNotBlank() && !expectedDeviceFingerprint.equals(fp, ignoreCase = true)) {
+                val message = "Device certificate mismatch"
+                listener.onAuthenticationRejected(message)
+                throw javax.net.ssl.SSLHandshakeException(message)
+            }
+            effectiveAuthToken = if (usbAdbFingerprint.isNotEmpty()) "" else
+                Ipv6TlsPinStore.validateBeforeAuth(pinContext, host, ssl, fp, savedAuthToken)
             ssl.soTimeout = 70_000
             return ssl to fp
         } catch (t: Throwable) {
@@ -539,7 +609,7 @@ class OpalCastClient(
     }
 
     private fun ioLoop() {
-        runCatching { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DISPLAY) }
+        if (isMediaSession) runCatching { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DISPLAY) }
         var disconnectReason = defaultDisconnectReason
         try {
             val effectiveCodec = when {
@@ -547,15 +617,23 @@ class OpalCastClient(
                 preferredCodec.equals(ReceiverPolicy.WIRE_CODEC_HEVC, ignoreCase = true) -> ReceiverPolicy.WIRE_CODEC_HEVC
                 else -> AndroidApiCompat.resolvePreferredCastCodec(ReceiverPolicy.CODEC_PREF_AUTO)
             }
-            val (ssl, peerFp) = openTlsSocket()
+            val pipe = if (usbForward) io.github.lengsukq.opaldesk.net.UsbAdbForwardRoutes.open(host) else null
+            usbPipe = pipe
+            val tls = if (pipe == null) openTlsSocket() else null
+            val ssl = tls?.first
+            val peerFp = tls?.second ?: io.github.lengsukq.opaldesk.net.UsbAdbForwardRoutes.identity(host)
+            if (usbForward) effectiveAuthToken = ""
             socket = ssl
-            val input = BufferedInputStream(ssl.inputStream, 131_072)
-            val output = BufferedOutputStream(ssl.outputStream, 65_536)
+            // stop() may have run while DNS/TLS was in flight.
+            if (stopping.get() || closed.get() || !running.get()) return
+            if (stopping.get() || closed.get() || !running.get()) return
+            val input = BufferedInputStream(pipe?.input ?: requireNotNull(ssl).inputStream, 131_072)
+            val output = BufferedOutputStream(pipe?.output ?: requireNotNull(ssl).outputStream, 65_536)
 
             val initialBitrateKbps = if (preferredBitrateKbps > 0) {
                 preferredBitrateKbps.coerceIn(ReceiverPolicy.MIN_BITRATE_KBPS, MAX_MANUAL_BITRATE_KBPS)
             } else 0
-            val localUdp = if (sessionRole != SESSION_ROLE_APP_CATALOG) OpalCastUdpReceiver.openLocalSocket(targetNetwork) else null
+            val localUdp = if (isMediaSession && !usbForward && usbAdbFingerprint.isEmpty()) OpalCastUdpReceiver.openLocalSocket(targetNetwork) else null
             pendingUdpSocket = localUdp
             val helloJson = JSONObject().apply {
                 put("protocolVersion", 1)
@@ -570,10 +648,11 @@ class OpalCastClient(
                 put("displayMode", initialDisplayMode)
                 put("audioEnabled", audioEnabled)
                 put("authToken", effectiveAuthToken)
-                put("pinCode", Ipv6TlsPinStore.invitationFor(host, ssl, peerFp))
-                put("transportHint", ReceiverPolicy.resolveTransportHint(isUsbTether))
+                put("pinCode", if (usbForward) "" else if (usbAdbFingerprint.isEmpty()) Ipv6TlsPinStore.invitationFor(host, requireNotNull(ssl), peerFp) else "usb-adb:$usbAdbSecret")
+                put("transportHint", if (usbForward) "usb_adb_android" else ReceiverPolicy.resolveTransportHint(isUsbTether))
                 put("clientPlatform", CLIENT_PLATFORM_ANDROID)
                 put("sessionRole", sessionRole)
+                if (sessionRole == SESSION_ROLE_COMPANION) put("companionEvents", false)
                 if (localUdp != null && localUdp.localPort > 0) {
                     put("udpMediaPort", localUdp.localPort)
                     put("udpFecPct", OpalCastUdpReceiver.DEFAULT_FEC_PCT)
@@ -585,7 +664,9 @@ class OpalCastClient(
             wireCodec.writeFrame(output, OpalCastWireCodec.TYPE_HELLO, 0, SystemClock.elapsedRealtimeNanos() / 1000L, helloJson)
             output.flush()
 
-            if (effectiveAuthToken.isBlank()) {
+            if (usbForward || usbAdbFingerprint.isNotEmpty()) {
+                // ADB and reverse lease authentication do not require wireless pairing.
+            } else if (effectiveAuthToken.isBlank()) {
                 listener.onWaitingForApproval()
             } else {
                 Thread({
@@ -603,7 +684,7 @@ class OpalCastClient(
                 isDaemon = true
                 start()
             }
-            val audioThread = if (sessionRole != SESSION_ROLE_APP_CATALOG && audioEnabled) {
+            val audioThread = if (isMediaSession && audioEnabled) {
                 mediaDecoder.startAudioThread()
             } else {
                 null
@@ -631,6 +712,7 @@ class OpalCastClient(
             runCatching { pendingUdpSocket?.close() }
             runCatching { socket?.close() }
             mediaDecoder.releaseAll()
+            if (isMediaSession) CastTargetGate.shared.release(this)
             listener.onDisconnected(disconnectReason)
         }
     }
@@ -686,11 +768,11 @@ class OpalCastClient(
         }
     }
 
-    private fun handleDownlinkFrame(frame: OpalCastRxFrame, peerFp: String, ssl: SSLSocket) {
+    private fun handleDownlinkFrame(frame: OpalCastRxFrame, peerFp: String, ssl: SSLSocket?) {
         when (frame.type) {
             OpalCastWireCodec.TYPE_AUTH_RESULT -> {
                 authCompleted.set(true)
-                try { ssl.soTimeout = AUTHENTICATED_SO_TIMEOUT_MS } catch (_: Throwable) {}
+                try { ssl?.soTimeout = AUTHENTICATED_SO_TIMEOUT_MS } catch (_: Throwable) {}
                 if (frame.payload.isEmpty()) return
                 val ok = frame.payload[0].toInt() != 0
                 val jsonText = if (frame.payload.size > 1) {
@@ -700,15 +782,16 @@ class OpalCastClient(
                 }
                 val obj = try { JSONObject(jsonText) } catch (_: Throwable) { JSONObject() }
                 if (ok) {
+                    remoteFiles?.connected()
                     val peerName = obj.optString("deviceName", host)
                     val token = obj.optString("authToken", "")
                     val permanent = obj.optBoolean("permanent", token.isNotEmpty())
                     val fp = peerFp
-                    Ipv6TlsPinStore.rememberAfterApproval(pinContext, host, ssl, peerFp, token, permanent)
+                    if (ssl != null && usbAdbFingerprint.isEmpty()) Ipv6TlsPinStore.rememberAfterApproval(pinContext, host, ssl, peerFp, token, permanent)
                     val udpPort = obj.optInt("udpMediaPort", 0)
                     val udpSid = obj.optInt("udpSessionId", 0)
                     val udpKeyB64 = obj.optString("udpKeyBase64", "")
-                    if (udpPort > 0 && udpKeyB64.isNotBlank()) {
+                    if (isMediaSession && udpPort > 0 && udpKeyB64.isNotBlank()) {
                         val sock = pendingUdpSocket
                         val key = OpalCastUdpReceiver.decodeBase64(udpKeyB64)
                         if (sock != null && key != null && key.size == 16) {
@@ -726,19 +809,31 @@ class OpalCastClient(
                     listener.onAuthenticated(peerName, token, permanent, fp)
                 } else {
                     val err = obj.optString("message", defaultRejectedMessage)
+                    listener.onAuthenticationRejected(err)
                     listener.onError(err)
                     stop()
                 }
             }
             OpalCastWireCodec.TYPE_DEVICE_STATE -> OpalCastWireCodec.routeDeviceState(frame.payload, listener)
+            0x1B, 0x1C, 0x13 -> remoteFiles?.receive(frame.type, frame.payload)
+            0x19 -> if (sessionRole == SESSION_ROLE_COMPANION && remoteFiles?.isOnline() == true &&
+                frame.payload.size <= 512 * 1024) listener.onNotificationEvent(frame.payload.copyOf())
+            0x11 -> if (sessionRole == SESSION_ROLE_COMPANION && remoteFiles?.isOnline() == true) {
+                if (frame.flags and 1 != 0 && frame.payload.size in 32..(ClipboardPng.MAX_BYTES + 8)) {
+                    val png = frame.payload.copyOfRange(8, frame.payload.size)
+                    if (ClipboardPng.valid(png)) listener.onClipboardImage(png)
+                } else if (frame.flags and 1 == 0 && frame.payload.size in 8..(256 * 1024 + 8)) {
+                    listener.onClipboardText(String(frame.payload, 8, frame.payload.size - 8, Charsets.UTF_8))
+                }
+            }
             OpalCastWireCodec.TYPE_APP_LIST -> OpalCastWireCodec.routeAppList(frame.payload, listener)
             OpalCastWireCodec.TYPE_IME_REQUEST -> OpalCastWireCodec.routeImeRequest(frame.payload, listener)
             OpalCastWireCodec.TYPE_MIC_STATE -> OpalCastWireCodec.routeMicState(frame.payload, listener)
             OpalCastWireCodec.TYPE_CAMERA_STATE -> OpalCastWireCodec.routeCameraState(frame.payload, listener)
-            OpalCastWireCodec.TYPE_VIDEO_CONFIG -> mediaDecoder.handleVideoConfig(frame.payload)
-            OpalCastWireCodec.TYPE_VIDEO_FRAME -> mediaDecoder.handleVideoFrame(frame.payload, frame.length, frame.flags, frame.timestampUs)
-            OpalCastWireCodec.TYPE_AUDIO_CONFIG -> mediaDecoder.handleAudioConfig(frame.payload)
-            OpalCastWireCodec.TYPE_AUDIO_FRAME -> mediaDecoder.enqueueAudioFrame(frame.payload, frame.timestampUs)
+            OpalCastWireCodec.TYPE_VIDEO_CONFIG -> if (isMediaSession) mediaDecoder.handleVideoConfig(frame.payload)
+            OpalCastWireCodec.TYPE_VIDEO_FRAME -> if (isMediaSession) mediaDecoder.handleVideoFrame(frame.payload, frame.length, frame.flags, frame.timestampUs)
+            OpalCastWireCodec.TYPE_AUDIO_CONFIG -> if (isMediaSession) mediaDecoder.handleAudioConfig(frame.payload)
+            OpalCastWireCodec.TYPE_AUDIO_FRAME -> if (isMediaSession) mediaDecoder.enqueueAudioFrame(frame.payload, frame.timestampUs)
             OpalCastWireCodec.TYPE_PONG -> lastRxActivityMs.set(safeUptimeMillis())
         }
     }

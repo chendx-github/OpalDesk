@@ -29,10 +29,9 @@ OpalDesk (`io.github.lengsukq.opaldesk`) is a **100% OEM-agnostic, Rootless-Firs
 ├── bridge/                                  # Pure Java 11 Shell Daemon (:bridge -> assets/opaldesk.jar)
 │   ├── src/io/github/lengsukq/opaldesk/daemon/
 │   │   ├── OpalDeskDaemon.java              # Entry point, --verify-helper / --stop / --root-enhance, privilege drop
-│   │   ├── DaemonConfig.java                # Vendor-neutral config & per-app WindowProfile persistence
+│   │   ├── DaemonConfig.java                # Vendor-neutral config & per-app DPI/window bounds persistence
 │   │   ├── DisplayGeometryUtil.java         # Even-aligned frames, snap zones, DPI & cascade math
 │   │   ├── compositor/
-│   │   │   ├── WindowProfile.java           # DESKTOP, PORTRAIT, TABLET independent resolution/DPI profiles
 │   │   │   ├── WindowSession.java           # Pure JVM state model & JSON serializer
 │   │   │   ├── VirtualDisplayPool.java      # LRU lease pool, snapshot hibernation & dynamic OEM quota ceiling
 │   │   │   └── CompositorEngine.java        # Window lifecycle, Z-order, snap/maximize & task reconciliation

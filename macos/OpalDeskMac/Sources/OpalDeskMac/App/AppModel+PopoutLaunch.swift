@@ -141,6 +141,8 @@ extension AppModel {
                     showToast(msg)
                 case .invalidPackage:
                     showToast(OpalL10n.text("app.popout.invalid_pkg"))
+                case .deviceConflict:
+                    break
                 }
                 return
             }
@@ -369,6 +371,8 @@ extension AppModel {
             showToast(msg)
         case .invalidPackage:
             showToast(OpalL10n.text("app.popout.invalid_pkg"))
+        case .deviceConflict:
+            break
         }
     }
 
@@ -378,6 +382,10 @@ extension AppModel {
         context: PopoutConnectionContext,
         forceReload: Bool
     ) -> PopoutOpenResult {
+        guard mayOpenPopout(on: entry) else {
+            showToast(OpalL10n.text("files.device.cast_conflict"))
+            return .deviceConflict
+        }
         let prefKey = entry.appKey
         let savedPref = popoutAppPrefsStore.preference(for: prefKey, deviceKey: entry.deviceKey)
         let savedPinned = savedPref?.pinnedOnTop
@@ -463,6 +471,8 @@ extension AppModel {
             case .alreadyOpen(let existingId, _):
                 popoutManager.focusWindow(id: existingId)
             case .invalidPackage:
+                break
+            case .deviceConflict:
                 break
             }
         } catch {

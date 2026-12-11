@@ -115,6 +115,13 @@ object ControlCenterActions {
         saveBitmapAsync(ctx.applicationContext, copy, prefix = "OpalDesk_Win")
     }
 
+    /** A secure (`FLAG_SECURE`) or detached window has no frame to copy; [RegionScreenshotEditor] asks this too. */
+    internal fun canCaptureDesktop(win: Window?): Boolean {
+        if (win == null || win.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0) return false
+        val decor = win.decorView
+        return decor.isAttachedToWindow && decor.isShown && decor.width > 0 && decor.height > 0
+    }
+
     /**
      * Whole-desktop shot. The frame comes from the shared [ScreenCaptureFrame] `PixelCopy` helper:
      * window compositor output only, never `view.draw()` (see that file for the why).

@@ -1,4 +1,6 @@
-package io.github.lengsukq.opaldesk.daemon.stream.gamestream;
+package io.github.lengsukq.opaldesk.extensions.moonlight;
+
+import io.github.lengsukq.opaldesk.daemon.stream.gamestream.*;
 
 import java.net.*;
 import java.nio.ByteBuffer;

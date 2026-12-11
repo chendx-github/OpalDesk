@@ -3,7 +3,6 @@ package io.github.lengsukq.opaldesk.daemon;
 import io.github.lengsukq.opaldesk.daemon.DisplayGeometryUtil.IntRect;
 import io.github.lengsukq.opaldesk.daemon.compositor.CompositorEngine;
 import io.github.lengsukq.opaldesk.daemon.compositor.VirtualDisplayPool;
-import io.github.lengsukq.opaldesk.daemon.compositor.WindowProfile;
 import io.github.lengsukq.opaldesk.daemon.compositor.WindowSession;
 import io.github.lengsukq.opaldesk.daemon.ipc.BridgeProtocol;
 
@@ -77,7 +76,7 @@ public class WindowPixelBudgetTest {
     public void supersampledWindowSpecStaysWithinPrimaryPanelBudget() {
         IntRect frame = new IntRect(0, 0, 1760, 980);
         int[] spec = DisplayGeometryUtil.resolveWindowBufferSpec(
-                frame, 240, false, WindowProfile.DESKTOP, 50, 560, 0,
+                frame, 240, false, 50, 560, 0,
                 DisplayGeometryUtil.WINDOW_SUPERSAMPLE_COMPAT);
         int[] capped = DisplayGeometryUtil.clampToPixelBudget(spec[0], spec[1], spec[2], 2412L * 1080L);
         assertTrue((long) capped[0] * capped[1] <= 2412L * 1080L);
@@ -132,7 +131,7 @@ public class WindowPixelBudgetTest {
     private CompositorEngine newEngine(String name, int canvasW, int canvasH, int canvasDpi, long presentationBudgetPx)
             throws Exception {
         DaemonConfig cfg = new DaemonConfig(
-                new File(tmpDir.getRoot(), name + ".conf"), new File(tmpDir.getRoot(), name + "-profiles.conf"));
+                new File(tmpDir.getRoot(), name + ".conf"));
         cfg.updateRuntimeConfig(BridgeProtocol.INPUT_BACKEND_AUTO, 4, canvasW, canvasH, canvasDpi);
         return new CompositorEngine(cfg, new VirtualDisplayPool(new RecordingDriver(), 4, false),
                 new BudgetRuntime(presentationBudgetPx), null);
@@ -140,7 +139,7 @@ public class WindowPixelBudgetTest {
 
     /** Opens one window and toggles it fullscreen, so the requested spec is the whole canvas. */
     private static int[] openFullscreenSpec(CompositorEngine engine, String pkg) {
-        int windowId = engine.openOrFocusWindow(pkg, "", BridgeProtocol.PROFILE_DESKTOP, 0, 0, 0, 0);
+        int windowId = engine.openOrFocusWindow(pkg, "", 0, 0, 0, 0);
         engine.performWindowAction(windowId, BridgeProtocol.WIN_ACTION_TOGGLE_FULLSCREEN, null);
         WindowSession session = engine.getWindowSnapshot(windowId);
         assertEquals(BridgeProtocol.PRES_FULLSCREEN, session.presentation);

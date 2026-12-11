@@ -7,6 +7,32 @@ import org.junit.Test
 
 class WindowStylusInputPolicyTest {
     @Test
+    fun nativeParcelRouteDoesNotSwitchMidGesture() {
+        val s = WindowHoverInputState()
+        assertTrue(s.selectNativeContact(0, 100L, true))
+        assertTrue(s.hasNativeContact(100L))
+        assertTrue(s.selectNativeContact(5, 100L, false))
+        assertTrue(s.selectNativeContact(2, 100L, false))
+        assertFalse(s.selectNativeContact(1, 99L, true))
+        assertTrue(s.selectNativeContact(1, 100L, false))
+        assertFalse(s.hasNativeContact(100L))
+        assertFalse(s.selectNativeContact(0, 200L, false))
+        assertFalse(s.selectNativeContact(2, 200L, true))
+        assertFalse(s.selectNativeContact(3, 200L, true))
+    }
+
+    @Test
+    fun rawScrollIsDeduplicatedAcrossNativeAndCompatibilityObservers() {
+        val s = WindowHoverInputState()
+        assertTrue(s.claimRawGeneric(8, 100L, 3))
+        assertFalse(s.claimRawGeneric(8, 100L, 3))
+        assertFalse(s.tryClaimScroll(100L))
+        assertTrue(s.tryClaimScroll(101L))
+        assertFalse(s.claimRawGeneric(8, 101L, 3))
+        assertTrue(s.claimRawGeneric(7, 102L, 3))
+        assertTrue(s.claimRawGeneric(7, 103L, 3))
+    }
+    @Test
     fun nativeContactsKeepSourceByDefaultWithoutChangingMouseOrLegacyHover() {
         val p = WindowStylusInputPolicy
         val finger = intArrayOf(p.TOOL_TYPE_FINGER)

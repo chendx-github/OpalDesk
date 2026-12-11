@@ -9,7 +9,7 @@ import android.util.Log
  * and caller UID / Binder descriptor trust verification.
  */
 object BridgeProtocol {
-    const val PROTOCOL_VERSION = 2
+    const val PROTOCOL_VERSION = 4
     // Only used in token-scoped host trackpad gesture packets; never sent as a mouse button.
     const val TRACKPAD_TOUCH_SWIPE = 0x40000000
     // Cross-process identifiers. The Kotlin and Java BridgeProtocol must stay byte-identical on
@@ -75,7 +75,8 @@ object BridgeProtocol {
     object Tx {
         const val GET_DAEMON_STATUS = 10
         const val GET_SCENE_SNAPSHOT = 11
-        const val OPEN_WINDOW = 12
+        // Transaction 12 retired: old window-profile parcel layout.
+        const val OPEN_WINDOW = 68
         const val ATTACH_WINDOW_SURFACE = 13
         const val DETACH_WINDOW_SURFACE = 14
         const val UPDATE_WINDOW_FRAME = 15
@@ -111,10 +112,27 @@ object BridgeProtocol {
         const val SET_CAST_AUDIO_BITRATE = 80
         const val SET_PSEUDO_BLACKOUT_MODE = 81
         const val HOST_BLACKOUT_DISMISSED = 82
-        const val SET_BETA_PERIPHERAL_LOCK = 83
-        const val GET_BETA_PERIPHERAL_STATE = 84
+        // 83/84 retired: old parcel layout.
+        const val SET_BETA_PERIPHERAL_LOCK = 93
+        const val GET_BETA_PERIPHERAL_STATE = 94
         const val GET_GAMESTREAM_STATE = 85
+        const val ACQUIRE_DESKTOP_OWNERSHIP = 96
+        const val RELEASE_DESKTOP_OWNERSHIP = 97
+        const val DESKTOP_RENDERER_READY = 98
+        const val RESERVE_PHYSICAL_LAUNCH = 100
+        const val CANCEL_PHYSICAL_LAUNCH = 101
+        const val INJECT_NATIVE_WINDOW_MOTION = 102
+        const val OPEN_USB_REVERSE = 103
+        const val CLOSE_USB_REVERSE = 104
+        const val USB_REVERSE_STATE = 105
         const val GAMESTREAM_COMMAND = 86
+        const val OFFICIAL_PLUGIN_STATE = 87
+        const val OFFICIAL_PLUGIN_INSTALL = 88
+        const val OFFICIAL_PLUGIN_UNINSTALL = 89
+        const val OFFICIAL_PLUGIN_VERIFY_MANIFEST = 90
+        const val OFFICIAL_PLUGIN_SETTINGS = 91
+        const val OFFICIAL_PLUGIN_SETTING_CHANGE = 92
+        const val OFFICIAL_PLUGIN_EXPORT_IPV6 = 95
         const val LAUNCH_EXTERNAL_DESKTOP = 45
         const val SET_DEX_IME_CONFIG = 46
         const val SET_DEX_IME_SESSION_ACTIVE = 47
@@ -130,7 +148,8 @@ object BridgeProtocol {
         const val INPUT_BINDING_CAPTURE = 57
         const val SET_FORCE_PHONE_SPEAKER = 58
         const val SET_WIRED_DISPLAY_ROTATION = 59
-        const val OPEN_INDEPENDENT_WINDOW = 60
+        // Transaction 60 retired: old independent-window parcel layout.
+        const val OPEN_INDEPENDENT_WINDOW = 69
         const val HOLD_RESOURCE_RECLAIM = 61
         const val RELEASE_LOCAL_INPUT = 62
         const val PREPARE_WIDGET_ACTION = 65
@@ -225,6 +244,12 @@ object BridgeProtocol {
         const val NATIVE_1X = 2
     }
 
+    object WindowPreset {
+        const val PORTRAIT = 0
+        const val TABLET = 1
+        const val DESKTOP = 2
+    }
+
     object ExternalScaling {
         const val SMART_AUTO = 0
         const val NATIVE_1TO1 = 1
@@ -274,14 +299,6 @@ object BridgeProtocol {
         const val RELEASE_EXTERNAL = 4
     }
 
-    object Profile {
-        const val AUTO = 0
-        const val DESKTOP = 1
-        const val PORTRAIT = 2
-        const val TABLET = 3
-        const val RESPONSIVE = 4
-    }
-
     object WinState {
         const val LIVE = "LIVE"
         const val HIBERNATED = "HIBERNATED"
@@ -309,13 +326,10 @@ object BridgeProtocol {
         const val CLOSE = 4
         const val SEND_BACK = 5
         const val WAKE = 6
-        const val SET_PROFILE_DESKTOP = 7
-        const val SET_PROFILE_PORTRAIT = 8
-        const val SET_PROFILE_TABLET = 9
+        // Actions 7, 8, 9 and 13 are retired.
         const val RELOAD_APP = 10
         const val TOGGLE_FULLSCREEN = 11
         const val TOGGLE_ORIENTATION = 12
-        const val SET_PROFILE_RESPONSIVE = 13
     }
 
     object InputBackend {

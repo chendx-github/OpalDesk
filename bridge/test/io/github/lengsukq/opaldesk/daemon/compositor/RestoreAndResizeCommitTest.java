@@ -119,8 +119,7 @@ public class RestoreAndResizeCommitTest {
 
     private DaemonConfig newConfig(String name) throws Exception {
         DaemonConfig cfg = new DaemonConfig(
-                new File(tmpDir.getRoot(), name + ".conf"),
-                new File(tmpDir.getRoot(), name + "-profiles.conf"));
+                new File(tmpDir.getRoot(), name + ".conf"));
         cfg.updateRuntimeConfig(BridgeProtocol.INPUT_BACKEND_AUTO, 4, CANVAS_W, CANVAS_H, CANVAS_DPI);
         assertTrue("the window must follow its app for rotation to matter at all",
                 cfg.setAppOrientationMode(PKG, BridgeProtocol.ORIENTATION_FOLLOW_APP));
@@ -134,7 +133,7 @@ public class RestoreAndResizeCommitTest {
     }
 
     private static int openLiveWindow(CompositorEngine engine) {
-        int wid = engine.openOrFocusWindow(PKG, "", BridgeProtocol.PROFILE_DESKTOP, 0, 0, 0, 0);
+        int wid = engine.openOrFocusWindow(PKG, "", 0, 0, 0, 0);
         assertTrue(wid > 0);
         engine.updateWindowFrame(wid, LEFT, TOP, RIGHT, BOTTOM, BridgeProtocol.PRES_FLOATING);
         assertTrue(engine.attachWindowSurface(wid, new Object(), 0, 0, 0, 60f) > 0);

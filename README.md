@@ -54,6 +54,13 @@ OpalDesk 是面向 Android 手机、平板和外接屏的桌面工作站。它�
 - **桌面工具**：包括统一应用搜索、Dock 与桌面快捷方式、窗口布局保存、桌面小组件、通知中心、控制中心及深浅主题。
 - **免 Root 优先**：可通过设备内 Wireless Debugging、Shizuku/Sui 或电脑 ADB 激活。通过 Root 启动时，守护进程会在注册服务前尝试降权至 Android shell 身份；Root 增强设置为可选项。
 
+### 当前开发版（尚未正式发布）
+
+- **官方插件中心**：Moonlight 与 IPv6 公网远程控制采用独立签名插件、独立版本和声明式设置；正式发布模式需先完成两个插件的公开资产验证。
+- **多设备工作台**：一个 OpalCast 可维护多个后台设备连接，任一时刻只选择一台作为投屏目标。文件、通知和剪贴板操作按已验证设备归属；不同平台的连接方式与功能范围有所差异。
+- **桌面体验**：窗口动效速度、关闭收缩幅度和玻璃通透度可调；增加区域截图、显示器名片与 Dock 计数器等工具。
+- **传输与更新**：强化断点恢复和下载防覆盖，Android、macOS、Windows 接收端增加手动检查更新入口（Web 无安装器更新）。Windows 原生构建、正式插件发布和多设备真机验收仍待完成。
+
 ## 快速开始
 
 **手机 A 被控制，手机 B 控制 A：** A 安装 `OpalDesk_v<版本>.apk`，B 安装 `OpalCast_v<版本>.apk`。电脑控制 A 时安装 `OpalCast_v<版本>-macos.zip` 或 `OpalCast_v<版本>-windows-x64-setup.exe` / `.msi`，也可打开 [OpalCast Web](https://lengsukq.github.io/OpalDesk/cast/)。旧版电脑客户端曾使用 OpalDesk 名称；Android 两个包的名称不变。
@@ -85,6 +92,7 @@ OpalDesk 是面向 Android 手机、平板和外接屏的桌面工作站。它�
 - **receiver**：单独的 OpalCast Android 接收 APK，面向 API 21 及以上设备。
 - **macos / windows**：原生 Swift 6 macOS 客户端和 Tauri v2 Windows 客户端。
 - **site**：GitHub Pages 产品展示、Web Cast 接收端与局域网激活页面。
+- **plugins / shared/plugins**：官方插件独立源码、共享签名格式与 SDK 契约；正式模式下与主程序分离构建。
 - **docs**：用户指南、Android 窗口引擎实现说明与国际化规范。
 
 守护进程与主机 APK 通过经过签名校验的 Binder IPC 通信。应用画面通过 TextureView/SurfaceTexture 进入 Compose 工作区；窗口移动主要改变客户端的窗口几何，窗口尺寸变化在提交后调整对应显示屏。显示屏配额不足时，后台窗口可进入快照休眠。详细说明见 [Android 窗口引擎实现说明](docs/ANDROID_WINDOW_ENGINE_DESIGN.md)。
@@ -118,6 +126,10 @@ Android JVM 单元测试：`./gradlew :bridge:test :helper:testDebugUnitTest`。
 - [使用指南](docs/USER_GUIDE.md)
 - [Android 窗口引擎实现说明](docs/ANDROID_WINDOW_ENGINE_DESIGN.md)
 - [跨端国际化规范](docs/I18N_SPEC.md)
+- [官方插件构建与发布](plugins/README.md)
+- [官方插件注册与开发指南](plugins/REGISTRATION.md)
+- [OpalCast 应用内更新](docs/OPALCAST_IN_APP_UPDATE.md)
+- [OpalCast 四端布局与验收](docs/OPALCAST_UI_OPTIMIZATION_PLAN.md)
 - [更新日志](CHANGELOG.md)
 - [Windows 客户端开发说明](windows/README.md)
 - [第三方组件声明](THIRD_PARTY_NOTICES.md)

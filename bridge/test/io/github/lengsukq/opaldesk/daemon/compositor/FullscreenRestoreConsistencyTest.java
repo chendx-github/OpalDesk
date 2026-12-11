@@ -128,8 +128,7 @@ public class FullscreenRestoreConsistencyTest {
 
     private DaemonConfig newConfig(String name) throws Exception {
         DaemonConfig cfg = new DaemonConfig(
-                new File(tmpDir.getRoot(), name + ".conf"),
-                new File(tmpDir.getRoot(), name + "-profiles.conf"));
+                new File(tmpDir.getRoot(), name + ".conf"));
         cfg.updateRuntimeConfig(BridgeProtocol.INPUT_BACKEND_AUTO, 4, CANVAS_W, CANVAS_H, CANVAS_DPI);
         return cfg;
     }
@@ -142,7 +141,7 @@ public class FullscreenRestoreConsistencyTest {
 
     /** Opens a window, parks it at the known floating frame and gives it a live VirtualDisplay. */
     private static int openLiveWindow(CompositorEngine engine) {
-        int wid = engine.openOrFocusWindow(PKG, "", BridgeProtocol.PROFILE_DESKTOP, 0, 0, 0, 0);
+        int wid = engine.openOrFocusWindow(PKG, "", 0, 0, 0, 0);
         assertTrue(wid > 0);
         engine.updateWindowFrame(
                 wid, FLOAT_LEFT, FLOAT_TOP, FLOAT_RIGHT, FLOAT_BOTTOM, BridgeProtocol.PRES_FLOATING);
@@ -426,7 +425,7 @@ public class FullscreenRestoreConsistencyTest {
         // A fresh engine on the same config is a daemon restart.
         CountingDriver driver = new CountingDriver();
         CompositorEngine second = newEngine(cfg, driver, new CountingRuntime());
-        int reopened = second.openOrFocusWindow(PKG, "", BridgeProtocol.PROFILE_DESKTOP, 0, 0, 0, 0);
+        int reopened = second.openOrFocusWindow(PKG, "", 0, 0, 0, 0);
         WindowSession restored = second.getWindowSnapshot(reopened);
         assertEquals(BridgeProtocol.PRES_FLOATING, restored.presentation);
         assertEquals("fullscreen is not remembered across a restart", floatingFrame, restored.frame);

@@ -39,7 +39,6 @@ import io.github.lengsukq.opaldesk.ui.OpalStatusBadge
 import io.github.lengsukq.opaldesk.ui.OpalSwitchRow
 import io.github.lengsukq.opaldesk.ui.HostAudioPreferenceSelector
 import io.github.lengsukq.opaldesk.ui.OpalText
-import io.github.lengsukq.opaldesk.update.AppUpdateManager
 import java.util.Locale
 
 @Composable
@@ -508,6 +507,31 @@ internal fun DexWindowsSettingsSection(
     DexSettingsGroupCard(
         title = if (isZh) "窗口与多任务" else "Windows & Multitasking",
     ) {
+        OpalText(if (isZh) "默认应用窗口尺寸" else "Default App Window Size", fontSize = 12.5.sp, color = OpalPalette.TextSecondary)
+        OpalSegmentedRow(
+            options = if (isZh) listOf("竖屏", "平板", "桌面") else listOf("Portrait", "Tablet", "Desktop"),
+            selectedIndex = status.defaultWindowPreset,
+            disabledIndices = if (status.connected && !status.restartRequired) emptySet() else setOf(0, 1, 2),
+            onSelect = { bridge.updateDefaultWindowPresetAsync(it) },
+        )
+        OpalText(
+            if (isZh) "竖屏 9:16 · 平板 4:3 · 桌面 16:10。仅用于没有窗口记忆的新应用，已记住的位置和大小优先。"
+            else "Portrait 9:16 · Tablet 4:3 · Desktop 16:10. Applies to apps without saved bounds; remembered size and position take priority.",
+            fontSize = 11.sp, color = OpalPalette.TextSecondary,
+        )
+        OpalSwitchRow(
+            title = if (isZh) "跟随应用方向请求" else "Follow App Orientation",
+            subtitle = if (isZh) "应用请求横竖屏时自动调整浮动窗口；手动调整优先，不改变长期窗口记忆。" else "Adapt floating windows to app orientation requests; manual changes take priority and saved bounds stay intact.",
+            checked = status.followAppOrientation,
+            enabled = status.connected && !status.restartRequired,
+            onCheckedChange = { bridge.updateFollowAppOrientationAsync(it) },
+        )
+        DexSettingsDivider()
+        OpalText(
+            if (isZh) "窗口记忆：自动保存单个应用的位置、大小和窗口模式。"
+            else "Remember App Window: automatically saves each app's position, size and window mode.",
+            fontSize = 11.sp, color = OpalPalette.TextSecondary,
+        )
         OpalSwitchRow(
             title = if (isZh) "台前调度" else "Stage Manager",
             subtitle = if (isZh) "在桌面侧边切换任务组；也可在控制中心快速开启" else "Switch groups from desktop thumbnails; also available in Control Center",
@@ -536,7 +560,7 @@ internal fun DexWindowsSettingsSection(
         )
         OpalSwitchRow(
             title = if (isZh) "退出时记住窗口布局" else "Keep Layout on Exit",
-            subtitle = "",
+            subtitle = if (isZh) "保存整套桌面布局；单个应用窗口大小和位置会自动记忆。" else "Save the whole desktop layout; individual app size and position are remembered automatically.",
             checked = working.keepLayoutOnExit,
             onCheckedChange = { ProfileConfigStore.setWorkingKeepLayoutOnExit(it) },
         )
@@ -571,6 +595,16 @@ internal fun DexWindowsSettingsSection(
         if (scene.resourceProtected) OpalText(if (isZh) "重要业务运行中，已暂停额外回收" else "Active media/session protected; extra reclamation paused",
             fontSize = 11.sp, color = OpalPalette.TextSecondary)
         OpalText(text = if (isZh) "仅对长时间最小化的窗口进行额外回收；性能优先关闭软预算。" else "Extra reclamation applies only to long-minimized windows. Performance disables the soft budget.",
+            fontSize = 11.sp, color = OpalPalette.TextSecondary)
+        OpalText(text = if (isZh) "鼠标输入模式" else "Mouse Input Mode", fontSize = 12.5.sp, color = OpalPalette.TextSecondary)
+        OpalSegmentedRow(
+            options = if (isZh) listOf("原生鼠标", "触摸兼容") else listOf("Native Mouse", "Touch Compatibility"),
+            selectedIndex = if (status.mouseTouchCompatibility) 1 else 0,
+            disabledIndices = if (status.connected && !status.restartRequired) emptySet() else setOf(0, 1),
+            onSelect = { bridge.updateMouseTouchCompatibilityAsync(it == 1) },
+        )
+        OpalText(text = if (isZh) "默认保留真实鼠标按键事件；特殊应用可切换为左键模拟触摸。UHID 保留原有兼容行为。"
+            else "Native mouse button events by default; switch to touch emulation for specific apps. UHID keeps its compatibility behavior.",
             fontSize = 11.sp, color = OpalPalette.TextSecondary)
         OpalText(text = if (isZh) "窗口输入注入后端" else "Window Input Backend", fontSize = 12.5.sp, color = OpalPalette.TextSecondary)
         val backendIdx = when (if (status.connected) status.inputBackendMode else working.inputBackendMode) {
@@ -632,7 +666,6 @@ internal fun DexSystemDiagSettingsSection(
 ) {
     val ctx = LocalContext.current
     val status by bridge.statusFlow.collectAsState()
-    val versionName = remember(ctx) { AppUpdateManager.getCurrentVersionName(ctx) }
     var autoShizuku by remember { mutableStateOf(AppPrefs.isAutoShizukuEnabled(ctx)) }
     var autoRoot by remember { mutableStateOf(AppPrefs.isAutoRootEnabled(ctx)) }
 
@@ -698,9 +731,9 @@ internal fun DexSystemDiagSettingsSection(
         )
     }
 
-    // 2. Diagnostics, FAQ & Version Info
+    // Keep the negotiated protocol with engine diagnostics; application details live under About.
     DexSettingsGroupCard(
-        title = if (isZh) "诊断与关于" else "Diagnostics & About",
+        title = if (isZh) "诊断与帮助" else "Diagnostics & Help",
     ) {
         DexSettingsActionRow(
             title = if (isZh) "上传诊断日志" else "Upload Logs",
@@ -730,15 +763,8 @@ internal fun DexSystemDiagSettingsSection(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                OpalText(text = if (isZh) "OpalDesk 版本信息" else "OpalDesk Version", fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
-                OpalText(
-                    text = if (isZh) "协议版本 v${if (status.protocolVersion > 0) status.protocolVersion else BridgeProtocol.PROTOCOL_VERSION}" else "Protocol v${if (status.protocolVersion > 0) status.protocolVersion else BridgeProtocol.PROTOCOL_VERSION}",
-                    fontSize = 11.5.sp,
-                    color = OpalPalette.TextSecondary,
-                )
-            }
-            OpalStatusBadge(label = "v$versionName", color = OpalPalette.AccentCyan)
+            OpalText(text = if (isZh) "协议版本" else "Protocol version", fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
+            OpalStatusBadge(label = "v${status.protocolVersion.takeIf { it > 0 } ?: BridgeProtocol.PROTOCOL_VERSION}", color = OpalPalette.AccentCyan)
         }
     }
 }

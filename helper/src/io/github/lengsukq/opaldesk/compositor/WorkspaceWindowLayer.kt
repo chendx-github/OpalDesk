@@ -101,7 +101,7 @@ internal fun BoxScope.WorkspaceWindowLayer(
 ) {
     val ctx = LocalContext.current
     val density = LocalDensity.current
-    val scope = rememberCoroutineScope()
+    val scope = rememberDesktopCommandScope()
 
     val status by BridgeClient.statusFlow.collectAsState()
     val scene by BridgeClient.sceneFlow.collectAsState()

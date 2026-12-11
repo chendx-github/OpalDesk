@@ -1,4 +1,6 @@
-package io.github.lengsukq.opaldesk.daemon.stream.gamestream;
+package io.github.lengsukq.opaldesk.extensions.moonlight;
+
+import io.github.lengsukq.opaldesk.daemon.plugin.sdk.MoonlightControlPlane;
 
 import io.github.lengsukq.opaldesk.daemon.security.SelfSignedCertGenerator;
 import java.io.File;

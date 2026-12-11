@@ -6,6 +6,34 @@ All notable changes to **OpalDesk** will be documented in this file.
 
 ---
 
+## [Unreleased]
+
+Changes prepared for v1.0.37; not a published release until signed builds and release checks complete.
+
+- **Official plugins:** independent signed Moonlight and IPv6 code packages, plugin center, declarative settings registration, versioned configuration and pre-release verification of public artifacts.
+- **Device management:** multi-device background connections and device-scoped tools; Android verifies full certificate identities before merging connection routes and supports recovery through known alternate routes.
+- **File transfers:** reserve macOS download destinations, require explicit replacement consent, use atomic no-clobber publication, and preserve Android resumable partial files after transport stalls. Android downloads time out after 120 seconds without progress rather than a fixed total duration.
+- **Desktop experience:** adjustable motion speed, floating-window close shrink and glass transparency, unified close/restore preview policy, region screenshots, display information and Dock tally widgets.
+- **OpalCast updates:** platform-specific stable release selection and verified downloads; bounded streaming and lifecycle cancellation on Android/macOS. Web excludes native updater commands.
+- **Interaction:** preserve remote input ownership, isolate decoder generations, reuse stable-ID Android notification/transfer adapters and guard clipboard routing across Activity recreation.
+- **Feedback fixes:** correct air-mouse horizontal direction and trackpad tap displacement detection; harden macOS audio startup and playback callback ownership; add bounded keyboard/mouse routing and Moonlight audio diagnostics. Device-specific reports remain subject to hardware validation.
+
+Validation: Android and macOS Release builds and 1,380 automated tests passed (6 skipped); Android tablet installation and startup checked. Production plugin publication, native Windows build and independent multi-host hardware regression are pending.
+
+See [plugin registration](plugins/REGISTRATION.md), [plugin publication](plugins/README.md) and [cross-client acceptance](docs/OPALCAST_UI_OPTIMIZATION_PLAN.md).
+
+---
+
+## [1.0.36]
+
+Experimental Moonlight LAN streaming, native Opus and audio pacing improvements, optional external-display edge navigation, and OpalCast workspace refinements. See [v1.0.36 release notes](scripts/v1.0.36-notes.md).
+
+## [1.0.35]
+
+Native peripheral routing (Beta), trackpad and external input improvements, desktop setting consolidation, casting audio quality and simulated screen-off, task group fixes and optional local MCP automation. See [v1.0.35 release notes](scripts/v1.0.35-notes.md).
+
+---
+
 ## [1.0.34] - 2026-12-06
 
 - **Adaptive app display:** unified automatic layout, independent percentage-based app scaling, remembered display settings, and improved managed-task status-bar inset handling.

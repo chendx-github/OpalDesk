@@ -98,6 +98,10 @@ public final class AppOrientationCompatHelper {
 
     public static String[] buildApplyCommand(int sdkInt, String pkg) {
         StringBuilder script = new StringBuilder();
+        // "Ignore": the platform must not turn the display on an app request, exactly like the mode's
+        // own ignoreOrientationRequest/vdFlags half (see DisplayOrientationPolicy). Turning these two
+        // changes OFF would let every followed-by-accident app reshape its window, which is the
+        // behaviour this mode exists to prevent.
         script.append("am compat enable --no-kill ")
                 .append(CHANGE_OVERRIDE_ANY_ORIENTATION_TO_USER).append(" \"$1\"; ");
         script.append("am compat enable --no-kill ")

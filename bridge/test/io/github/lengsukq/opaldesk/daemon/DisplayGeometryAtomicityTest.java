@@ -100,12 +100,12 @@ public class DisplayGeometryAtomicityTest {
     @Test
     public void frameResizeIssuesOneAtomicResizeOnTheExistingDisplay() throws Exception {
         DaemonConfig cfg = new DaemonConfig(
-                new File(tmpDir.getRoot(), "atomic.conf"), new File(tmpDir.getRoot(), "atomic-profiles.conf"));
+                new File(tmpDir.getRoot(), "atomic.conf"));
         cfg.updateRuntimeConfig(BridgeProtocol.INPUT_BACKEND_AUTO, 4, 1920, 1200, 240);
         RecordingDriver driver = new RecordingDriver();
         CompositorEngine engine = new CompositorEngine(
                 cfg, new VirtualDisplayPool(driver, 4, false), new FakeRuntime(), null);
-        int wid = engine.openOrFocusWindow("com.example.notes", "", BridgeProtocol.PROFILE_DESKTOP, 0, 0, 0, 0);
+        int wid = engine.openOrFocusWindow("com.example.notes", "", 0, 0, 0, 0);
         assertTrue(engine.attachWindowSurface(wid, new Object(), 0, 0, 0, 60f) > 0);
         assertEquals(1, driver.createCount);
         driver.resizeSpecs.clear();
@@ -124,12 +124,12 @@ public class DisplayGeometryAtomicityTest {
     @Test
     public void repeatedFrameUpdatesCoalesceIntoTheLatestGeometry() throws Exception {
         DaemonConfig cfg = new DaemonConfig(
-                new File(tmpDir.getRoot(), "coalesce.conf"), new File(tmpDir.getRoot(), "coalesce-profiles.conf"));
+                new File(tmpDir.getRoot(), "coalesce.conf"));
         cfg.updateRuntimeConfig(BridgeProtocol.INPUT_BACKEND_AUTO, 4, 1920, 1200, 240);
         RecordingDriver driver = new RecordingDriver();
         CompositorEngine engine = new CompositorEngine(
                 cfg, new VirtualDisplayPool(driver, 4, false), new FakeRuntime(), null);
-        int wid = engine.openOrFocusWindow("com.example.notes", "", BridgeProtocol.PROFILE_DESKTOP, 0, 0, 0, 0);
+        int wid = engine.openOrFocusWindow("com.example.notes", "", 0, 0, 0, 0);
         assertTrue(engine.attachWindowSurface(wid, new Object(), 0, 0, 0, 60f) > 0);
         driver.resizeSpecs.clear();
 

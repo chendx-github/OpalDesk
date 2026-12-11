@@ -30,7 +30,7 @@ import io.github.lengsukq.opaldesk.ui.OpalPalette
 import io.github.lengsukq.opaldesk.ui.OpalText
 import io.github.lengsukq.opaldesk.ui.desktopMotionClick
 import io.github.lengsukq.opaldesk.ui.desktopPanelEntrance
-import io.github.lengsukq.opaldesk.ui.liquidGlassSurface
+import io.github.lengsukq.opaldesk.ui.desktopMenuGlass
 
 /**
  * macOS-style Workstation Brand Menu anchored below the top-left `● OpalDesk ▾` menu trigger.
@@ -65,12 +65,7 @@ fun WorkstationBrandMenuPopover(
         modifier = modifier
             .width(224.dp)
             .desktopPanelEntrance(travelDp = -4f)
-            .liquidGlassSurface(
-                shape = shape,
-                fill = OpalPalette.LiquidPopoverFill,
-                rim = OpalPalette.LiquidGlassRim,
-                elevation = 24.dp,
-            )
+            .desktopMenuGlass(shape, elevation = 24.dp)
             .pointerInput(Unit) { detectTapGestures {} }
             .padding(6.dp),
         verticalArrangement = Arrangement.spacedBy(1.dp),

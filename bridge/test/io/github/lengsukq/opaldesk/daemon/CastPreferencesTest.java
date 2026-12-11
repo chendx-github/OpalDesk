@@ -22,24 +22,30 @@ public class CastPreferencesTest {
     @Test public void newPreferencesPersistAndLegacyConfigRetainsDefaults() throws Exception {
         File main = temp.newFile("main.conf");
         File profiles = temp.newFile("profiles.conf");
-        DaemonConfig config = new DaemonConfig(main, profiles);
+        DaemonConfig config = new DaemonConfig(main);
         assertEquals(256_000, config.getCastAudioBitrate());
         assertFalse(config.isPseudoBlackoutPreferred());
         config.saveMainConf();
         String[] fields = new String(Files.readAllBytes(main.toPath()), StandardCharsets.UTF_8).trim().split(",");
-        // 20 fields since the default resolution of new windows was appended (was 18). Older files with
-        // fewer fields must keep loading with their defaults, which the legacy part below verifies.
-        assertEquals(20, fields.length);
+        // The merged schema appends window-size / preset / follow-orientation / mouse-compatibility
+        // fields after the 18 legacy ones. The exact merged count is owned by DaemonConfig (another
+        // merge lane), so the appended tail is asserted through the reload below instead of a literal.
+        assertTrue(fields.length > 18);
         Files.write(main.toPath(), String.join(",", java.util.Arrays.copyOf(fields, 16)).getBytes(StandardCharsets.UTF_8));
-        DaemonConfig legacy = new DaemonConfig(main, profiles);
+        DaemonConfig legacy = new DaemonConfig(main);
         legacy.loadAll();
+        assertEquals(WindowSnapGeometry.PRESET_PORTRAIT, legacy.getDefaultWindowPreset());
+        assertTrue(legacy.isFollowAppOrientation());
+        assertFalse(legacy.isMouseTouchCompatibility());
         assertEquals(256_000, legacy.getCastAudioBitrate());
         assertFalse(legacy.isPseudoBlackoutPreferred());
         legacy.setCastAudioBitrate(320_000);
         legacy.setPseudoBlackoutPreferred(true);
-        DaemonConfig restored = new DaemonConfig(main, profiles);
+        legacy.updateDisplayPrefs(-1, -1, -1, -1, -1, 1);
+        DaemonConfig restored = new DaemonConfig(main);
         restored.loadAll();
         assertEquals(320_000, restored.getCastAudioBitrate());
         assertTrue(restored.isPseudoBlackoutPreferred());
+        assertTrue(restored.isMouseTouchCompatibility());
     }
 }

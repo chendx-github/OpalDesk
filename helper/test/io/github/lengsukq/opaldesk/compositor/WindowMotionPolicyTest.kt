@@ -33,4 +33,16 @@ class WindowMotionPolicyTest {
         assertEquals(.04f, WindowMotionPolicy.thumbnailScale(frame, 1f, 1f), .001f)
         assertEquals(.45f, WindowMotionPolicy.thumbnailScale(frame, 1000f, 1000f), .001f)
     }
+
+    @Test fun customFloatingShrinkHasNoOvershoot() {
+        assertEquals(1f, WindowMotionPolicy.floatingCloseScale(1f, 0), .001f)
+        assertEquals(.97f, WindowMotionPolicy.floatingCloseScale(.5f, 6), .001f)
+        assertEquals(.94f, WindowMotionPolicy.floatingCloseScale(2f, 250), .001f)
+    }
+
+    @Test fun floatingCloseOnlyShrinksByTwoPercent() {
+        assertEquals(1f, WindowMotionPolicy.floatingCloseScale(-1f), .001f)
+        assertEquals(.99f, WindowMotionPolicy.floatingCloseScale(.5f), .001f)
+        assertEquals(.98f, WindowMotionPolicy.floatingCloseScale(2f), .001f)
+    }
 }

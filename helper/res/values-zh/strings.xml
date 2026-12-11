@@ -1,5 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="usb_adb_forward_title">连接 USB ADB 设备</string>
+    <string name="usb_adb_forward_empty">未发现 USB ADB 设备，请检查 OTG 数据线及 USB 调试。</string>
+    <string name="usb_adb_title">USB ADB 有线直连（测试版）</string>
+    <string name="usb_adb_mirror_title">默认进入镜像模式</string>
+    <string name="usb_adb_mirror_subtitle">关闭时进入 DeX 桌面，下次 USB 连接生效。</string>
+    <string name="usb_adb_idle">使用支持 OTG 的数据线，授权后自动打开对方的 OpalCast 或 OpalDesk。</string>
+    <string name="usb_adb_wait">等待单台 USB 设备连接及引擎空闲</string>
+    <string name="usb_adb_multiple">检测到多台 ADB 设备，请仅连接一台</string>
+    <string name="usb_adb_permission">请在本机允许 USB 访问</string>
+    <string name="usb_adb_authorizing">请在对方设备允许 USB 调试</string>
+    <string name="usb_adb_opening">正在建立纯 USB 通道</string>
+    <string name="usb_adb_receiving">接收端已启动，正在等待投屏</string>
+    <string name="usb_adb_connected">USB ADB 投屏已连接</string>
+    <string name="usb_adb_no_receiver">请在接收设备安装 OpalCast 或 OpalDesk，再重新插线。</string>
+    <string name="usb_adb_launch_failed">无法打开接收端，请更新接收应用、解锁设备后重新插线。</string>
+    <string name="usb_adb_error">连接已停止或失败，请重新插线或关闭后再开启此功能。</string>
     <!-- Core App, Shortcuts, Quick Tiles & IME (14 canonical keys preserved) -->
     <string name="app_name">OpalDesk (cdx)</string>
     <string name="shortcut_workstation_short">进入 DeX</string>
@@ -76,6 +92,10 @@
     <string name="nav_tab_display">显示</string>
     <string name="nav_tab_settings">设置</string>
     <string name="nav_tab_logs">日志</string>
+    <string name="nav_tab_plugins">插件</string>
+    <string name="ddns_error_plugin_unavailable">IPv6 插件不可用，请重新安装或修复插件。</string>
+    <string name="nav_header_plugins_title">插件中心</string>
+    <string name="nav_header_plugins_subtitle">按需扩展功能，管理版本与配置</string>
     <string name="nav_header_workstation_subtitle">多窗合成工作站</string>
     <string name="nav_header_display_title">显示与外设</string>
     <string name="nav_header_display_subtitle">外观、画质与外接设备</string>
@@ -96,7 +116,8 @@
     <string name="video_wallpaper_preview_hint">视频将静音循环播放，节能或投屏时显示静态封面。</string>
     <string name="video_wallpaper_apply">应用壁纸</string>
     <string name="toast_wallpaper_read_failed">无法读取所选图片</string>
-    <string name="toast_cast_locks_local_desktop">投屏进行中，无法进入本机桌面，请使用本机触控板或先断开投屏</string>
+    <string name="toast_cast_locks_local_desktop">其他桌面会话正在运行，请使用手机触控板或先退出当前会话</string>
+    <string name="toast_desktop_session_busy">请先退出当前桌面会话，再启动其他桌面</string>
     <string name="toast_not_in_external_or_cast">当前未处于外接屏或桌面投屏状态</string>
     <string name="toast_open_dev_settings_manual">请手动打开系统「设置 → 开发者选项」</string>
     <string name="toast_open_tether_settings_manual">请手动前往系统「设置 → 便携式热点 / USB 网络共享」开启</string>
@@ -803,9 +824,6 @@
     <string name="taskbar_dnd_short">勿扰</string>
     <string name="taskbar_drawer_search">搜索应用（点击启动 · 右键 / 长按固定）</string>
     <string name="taskbar_profile_auto">自动记忆</string>
-    <string name="taskbar_profile_desktop">桌面横屏</string>
-    <string name="taskbar_profile_portrait">手机竖屏</string>
-    <string name="taskbar_profile_tablet">平板 4:3</string>
     <string name="taskbar_tiling_title">快速分屏布局</string>
     <string name="taskbar_tiling_sub_count">当前 %1$d 窗可排列</string>
     <string name="taskbar_tiling_sub_empty">打开应用后一键排列</string>

@@ -157,12 +157,7 @@ fun GuideIconContextMenu(
         modifier = modifier
             .desktopPanelEntrance()
             .width(214.dp)
-            .liquidGlassSurface(
-                shape = shape,
-                fill = OpalPalette.SolidPopoverFill,
-                rim = OpalPalette.SolidPopoverRim,
-                elevation = 22.dp,
-            )
+            .desktopMenuGlass(shape, elevation = 22.dp)
             .pointerInput(Unit) { detectTapGestures {} }
             .padding(7.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),

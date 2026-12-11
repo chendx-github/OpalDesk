@@ -61,6 +61,7 @@ import io.github.lengsukq.opaldesk.ui.DesktopMotion
 import io.github.lengsukq.opaldesk.ui.ChromeGlyph
 import io.github.lengsukq.opaldesk.ui.OpalGlyphIcon
 import io.github.lengsukq.opaldesk.ui.OpalPalette
+import io.github.lengsukq.opaldesk.ui.desktopTitleBarFilm
 import io.github.lengsukq.opaldesk.ui.OpalText
 import io.github.lengsukq.opaldesk.ui.WindowTrafficLightCluster
 import io.github.lengsukq.opaldesk.ui.WindowTrafficLightPolicy
@@ -200,6 +201,7 @@ fun CompositorWindowFrameNode(
     val frameWidthDp = with(density) { activeFrame.width.coerceAtLeast(220).toDp() }
     val frameHeightDp = with(density) { activeFrame.height.coerceAtLeast(220).toDp() }
     val headerHeightPx = if (isFullscreen) 0 else with(density) { CompositorGeometry.HEADER_HEIGHT_DP.dp.roundToPx() }
+    val currentHeaderHeightPx by rememberUpdatedState(headerHeightPx)
     val swapHeaderButtons by AppPrefs.swapWindowHeaderButtonsFlow.collectAsState()
     val barLayouts by BarLayoutStore.observe(ctx).collectAsState()
     val customHeader = barLayouts[BarKind.WINDOW] ?: BarComponentRegistry.default(BarKind.WINDOW, swapHeaderButtons)
@@ -227,11 +229,16 @@ fun CompositorWindowFrameNode(
                         restoringWindow,
                         window.windowId,
                         closeToken,
+                        softenFloatingClose = !isFullscreen && !window.isMaximized &&
+                            window.presentation == BridgeProtocol.Presentation.FLOATING && currentStageArea == null,
                     )
                 },
             )
             .onGloballyPositioned { frameCoords = it; visualGeometry?.update(window.windowId, it) }
-            // Focus immediately on initial press (zero double-tap delay, zero 120Hz hover churn) and absorb
+            // Focus title chrome immediately. Live content is focused by the daemon before DOWN
+            // injection; hibernated content owns its WAKE click. Do not reorder their gesture
+            // by independently raising the window from this ancestor on the Initial pass.
+            // Absorb
             // any leftover unconsumed pointer event on the bottom-up Main pass (NEVER Final, which is
             // top-down and would cancel AndroidView TextureView ACTION_MOVE drags/scrolls!).
             .pointerInput(window.windowId, "focus_and_shield", minimized) {
@@ -249,7 +256,8 @@ fun CompositorWindowFrameNode(
                         return@awaitEachGesture
                     }
                     currentWindowInteraction()
-                    if (!currentWin.focused) {
+                    fun requestFocusIfVisible() {
+                        if (currentWin.focused) return
                         val pt = down.position
                         val occluded = visualGeometry.isWindowPointOccluded(
                             target = currentWin,
@@ -261,10 +269,13 @@ fun CompositorWindowFrameNode(
                             BridgeClient.sendWindowActionAsync(currentWin.windowId, BridgeProtocol.WinAction.FOCUS)
                         }
                     }
+                    val titlePress = !currentWin.isFullscreen && down.position.y < currentHeaderHeightPx
+                    if (titlePress) requestFocusIfVisible()
                     // Shield only a DOWN which no child claimed. Consuming unclaimed MOVE/UP
                     // after a child accepted DOWN cancels Foundation touch clicks and drags.
                     val first = awaitPointerEvent(PointerEventPass.Main)
                     val shieldOwnsGesture = first.changes.none { it.isConsumed }
+                    if (!titlePress && shieldOwnsGesture) requestFocusIfVisible()
                     if (shieldOwnsGesture) first.changes.forEach { it.consume() }
                     if (first.changes.any { it.pressed }) {
                         do {
@@ -310,7 +321,7 @@ fun CompositorWindowFrameNode(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(CompositorGeometry.HEADER_HEIGHT_DP.dp)
-                    .background(headerBg)
+                    .desktopTitleBarFilm(headerBg)
                     .onGloballyPositioned { titleCoords = it }
                     .pointerInput(window.windowId, canvasW, canvasH) {
                         var lastTapMs = 0L

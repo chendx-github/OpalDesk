@@ -3,6 +3,7 @@ package io.github.lengsukq.opaldesk.compositor
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -12,6 +13,7 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideIn
 import androidx.compose.animation.slideOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -39,6 +41,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.input.pointer.pointerInput
@@ -68,6 +79,67 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+// Retain the live composition only until its exit ends. A rapid re-open reverses
+// from the current opacity; the shared launcher keeps its single original entrance.
+@Composable
+internal fun KeepPanelForExit(visible: Boolean, content: @Composable (() -> Float) -> Unit) {
+    var retained by remember { mutableStateOf(false) }
+    if (!visible && !retained) return
+    val motion = remember { WorkspacePanelExitMotion() }
+    SideEffect { if (visible) retained = true }
+    LaunchedEffect(visible) {
+        motion.settle(visible)
+        if (!visible) retained = false
+    }
+    content { motion.opacity }
+}
+
+internal class WorkspacePanelExitMotion {
+    private val alpha = Animatable(1f)
+    val opacity: Float get() = alpha.value
+
+    suspend fun settle(visible: Boolean) {
+        val target = if (visible) 1f else 0f
+        if (alpha.value != target) alpha.animateTo(target, tween(DesktopMotion.EXIT, easing = DesktopMotion.Ease))
+    }
+}
+
+// Record only this panel's display list (never a bitmap or the desktop). On
+// retirement don't place, hit-test or focus its children; replay the last layer.
+@Composable
+internal fun PanelExitLayer(
+    visible: Boolean,
+    opacity: () -> Float,
+    modifier: Modifier,
+    content: @Composable () -> Unit,
+) {
+    val layer = rememberGraphicsLayer()
+    val focusManager = LocalFocusManager.current
+    var ownsFocus by remember { mutableStateOf(false) }
+    LaunchedEffect(visible) {
+        if (!visible && ownsFocus) focusManager.clearFocus(force = true)
+    }
+    Layout(
+        content = { Box { content() } },
+        modifier = modifier
+            .then(if (visible) Modifier else Modifier.clearAndSetSemantics {})
+            .onFocusChanged { ownsFocus = it.hasFocus }
+            .focusGroup()
+            .drawWithContent {
+                if (visible) layer.record { this@drawWithContent.drawContent() }
+                layer.alpha = opacity()
+                drawLayer(layer)
+            },
+    ) { children, constraints ->
+        if (visible) {
+            val panel = children.single().measure(constraints)
+            layout(panel.width, panel.height) { panel.place(0, 0) }
+        } else {
+            layout(constraints.constrainWidth(layer.size.width), constraints.constrainHeight(layer.size.height)) {}
+        }
+    }
+}
+
 @Composable
 internal fun BoxScope.WorkspaceOverlayHost(
     ui: WorkspaceUiState,
@@ -95,7 +167,7 @@ internal fun BoxScope.WorkspaceOverlayHost(
     onExitDesktop: () -> Unit,
 ) {
     val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
+    val scope = rememberDesktopCommandScope()
     val status by BridgeClient.statusFlow.collectAsState()
     val scene by BridgeClient.sceneFlow.collectAsState()
     val desktopPkgs by AppPrefs.desktopShortcutsFlow.collectAsState()
@@ -190,10 +262,11 @@ internal fun BoxScope.WorkspaceOverlayHost(
             ),
         )
     }
-    val stageDragEnabled = StageOverlayPolicy.from(ui, status.connected, hasFullscreenWindow).catalogDrag
+    val stageDragEnabled = ui.showAppDrawer && StageOverlayPolicy.from(ui, status.connected, hasFullscreenWindow).catalogDrag
     var catalogOrigin by remember { mutableStateOf(Offset.Zero) }
     Box(Modifier.fillMaxSize().onGloballyPositioned { catalogOrigin = it.positionInRoot() })
     fun targetAt(point: Offset): StageCatalogTarget? {
+        if (!ui.showAppDrawer) return null
         val group = ui.stage.groups ?: return null
         if (!StageOverlayPolicy.from(ui, BridgeClient.statusFlow.value.connected, hasFullscreenWindow).catalogDrag) return null
         fun rootRect(frame: io.github.lengsukq.opaldesk.protocol.WindowRect) =
@@ -235,7 +308,7 @@ internal fun BoxScope.WorkspaceOverlayHost(
     StageCatalogDragFeedback(catalogDrag, catalogOrigin, ui, ::targetAt)
 
     // Floating Rounded Glass App Launcher Popover above Dock or below Top Menu Bar
-    if (ui.showAppDrawer) {
+    KeepPanelForExit(ui.showAppDrawer) { exitOpacity ->
         val drawerBottomPadDp = if (dockVisible && dockEdgeInsets.bottom > 0f) dockEdgeInsets.bottom + 8f else 16f
         val stageRailOpen = StageOverlayPolicy.from(ui, status.connected, hasFullscreenWindow).visible
         val topRail = StageWorkspaceLayout.usesTopRail(canvasW, canvasH)
@@ -255,44 +328,49 @@ internal fun BoxScope.WorkspaceOverlayHost(
         }
         val drawerMaxH = (maxHeight - (drawerTopPadDp + drawerBottomPadDp + 16f).dp)
             .coerceIn(1.dp, 480.dp)
-        CompositionLocalProvider(LocalSpotlightDrag provides catalogDrag.takeIf { stageDragEnabled }) {
-        DexAppDrawerPopover(
-            apps = ui.allApps,
-            desktopPkgs = if (ui.stageRequested) emptyList() else desktopPkgs,
-            dockPinnedPkgs = dockPinnedPkgs,
-            maxHeight = drawerMaxH,
-            stageAddMode = ui.stageRequested && ui.stage.addAppPicker,
-            stageNewGroupMode = ui.stageRequested && ui.stage.newGroupPicker,
-            stageDragEnabled = stageDragEnabled,
-            onLaunch = { entry, profileCode ->
-                val stageGroup = ui.stage.pickerTargetGroupId()?.takeIf { ui.stageRequested }
-                val assist = ui.stage.pickerSplitAssist ?: ui.stage.splitAssist
-                if (ui.stageRequested) {
-                    if (stageGroup == null || !StageOverlayPolicy.from(ui, status.connected, hasFullscreenWindow).catalogDrag) return@DexAppDrawerPopover
-                    ui.showAppDrawer = false
-                    if (stageGroup != StageTaskGroups.NEW_GROUP_TARGET && assist != null && assist.groupId == stageGroup) {
-                        ui.stage.splitAssist = assist
-                        if (WorkspaceWindowActions.selectSplitCompanion(ui, entry.appKey, scene)) return@DexAppDrawerPopover
-                    }
-                    ui.stage.catalogDrop = StageCatalogDrop(entry.appKey, stageGroup, profileCode = profileCode)
-                } else {
-                    ui.showAppDrawer = false
-                    AppPrefs.recordAppLaunch(ctx, entry.appKey)
-                    scope.launch(Dispatchers.IO) {
-                        BridgeClient.openWindow(entry.pkg, entry.activityClass, profileCode, userId = entry.userId)
-                    }
-                }
-            },
-            onContextApp = { entry, rootPos ->
-                val running = scene.windows.firstOrNull { it.pkg == entry.pkg && it.userId == entry.userId }
-                ui.contextMenuTarget = Triple(entry.appKey, running, rootPos)
-            },
-            modifier = Modifier
-                .align(drawerAlignment)
-                .padding(start = drawerStartPadDp.dp, end = drawerEndPadDp.dp, top = drawerTopPadDp.dp, bottom = drawerBottomPadDp.dp)
-                .zIndex(10_020f)
-                .graphicsLayer { alpha = if (catalogDrag.item != null) 0f else 1f },
-        )
+        PanelExitLayer(
+            visible = ui.showAppDrawer,
+            opacity = exitOpacity,
+            modifier = Modifier.align(drawerAlignment).zIndex(10_020f)
+                .padding(start = drawerStartPadDp.dp, end = drawerEndPadDp.dp, top = drawerTopPadDp.dp, bottom = drawerBottomPadDp.dp),
+        ) {
+            CompositionLocalProvider(LocalSpotlightDrag provides catalogDrag.takeIf { stageDragEnabled }) {
+                DexAppDrawerPopover(
+                    apps = ui.allApps,
+                    desktopPkgs = if (ui.stageRequested) emptyList() else desktopPkgs,
+                    dockPinnedPkgs = dockPinnedPkgs,
+                    maxHeight = drawerMaxH,
+                    stageAddMode = ui.stageRequested && ui.stage.addAppPicker,
+                    stageNewGroupMode = ui.stageRequested && ui.stage.newGroupPicker,
+                    stageDragEnabled = stageDragEnabled,
+                    onLaunch = { entry ->
+                        if (!ui.showAppDrawer) return@DexAppDrawerPopover
+                        val stageGroup = ui.stage.pickerTargetGroupId()?.takeIf { ui.stageRequested }
+                        val assist = ui.stage.pickerSplitAssist ?: ui.stage.splitAssist
+                        if (ui.stageRequested) {
+                            if (stageGroup == null || !StageOverlayPolicy.from(ui, status.connected, hasFullscreenWindow).catalogDrag) return@DexAppDrawerPopover
+                            ui.showAppDrawer = false
+                            if (stageGroup != StageTaskGroups.NEW_GROUP_TARGET && assist != null && assist.groupId == stageGroup) {
+                                ui.stage.splitAssist = assist
+                                if (WorkspaceWindowActions.selectSplitCompanion(ui, entry.appKey, scene)) return@DexAppDrawerPopover
+                            }
+                            ui.stage.catalogDrop = StageCatalogDrop(entry.appKey, stageGroup)
+                        } else {
+                            ui.showAppDrawer = false
+                            AppPrefs.recordAppLaunch(ctx, entry.appKey)
+                            scope.launch(Dispatchers.IO) {
+                                BridgeClient.openWindow(entry.pkg, entry.activityClass, userId = entry.userId)
+                            }
+                        }
+                    },
+                    onContextApp = { entry, rootPos ->
+                        if (!ui.showAppDrawer) return@DexAppDrawerPopover
+                        val running = scene.windows.firstOrNull { it.pkg == entry.pkg && it.userId == entry.userId }
+                        ui.contextMenuTarget = Triple(entry.appKey, running, rootPos)
+                    },
+                    modifier = Modifier.graphicsLayer { alpha = if (catalogDrag.item != null) 0f else 1f },
+                )
+            }
         }
     }
 
@@ -481,25 +559,23 @@ internal fun BoxScope.WorkspaceOverlayHost(
         }
     }
 
-    // Mission Control / Exposé Multi-Window Overview Overlay
-    AnimatedVisibility(
-        visible = ui.showExposeOverview || ui.exposeMotion.hasReturning,
-        enter = EnterTransition.None,
-        exit = fadeOut(tween(DesktopMotion.EXIT, easing = DesktopMotion.Ease)),
+    // Keep the presentation clock outside the conditional host: the first open starts at zero.
+    ExposeOverviewFrame(
+        isOpen = ui.showExposeOverview,
+        hasReturning = ui.exposeMotion.hasReturning,
         modifier = Modifier.fillMaxSize().zIndex(10_030f),
-    ) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            WorkspaceExposeHost(
-                ui = ui,
-                canvasW = canvasW,
-                canvasH = canvasH,
-                densityVal = densityVal,
-                effectiveDockInsetDp = effectiveDockInsetDp,
-                effectiveTopBarDp = effectiveTopWorkInsetDp,
-                isCompactWidth = isCompactWidth,
-                onOpenConsole = onOpenConsole,
-            )
-        }
+    ) { presentation ->
+        WorkspaceExposeHost(
+            ui = ui,
+            canvasW = canvasW,
+            canvasH = canvasH,
+            densityVal = densityVal,
+            effectiveDockInsetDp = effectiveDockInsetDp,
+            effectiveTopBarDp = effectiveTopWorkInsetDp,
+            isCompactWidth = isCompactWidth,
+            onOpenConsole = onOpenConsole,
+            presentation = presentation,
+        )
     }
 
     // Windows-style Alt+Tab row. Mounted above Mission Control (10_030f) but below the region-shot
@@ -552,7 +628,7 @@ private fun BoxScope.WorkspaceNotificationsHost(
     hasFullscreenWindow: Boolean,
 ) {
     val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
+    val scope = rememberDesktopCommandScope()
     val scene by BridgeClient.sceneFlow.collectAsState()
     val notifications by io.github.lengsukq.opaldesk.notifications.OpalNotificationStore.notificationsFlow.collectAsState()
     val liveNotificationBanner by io.github.lengsukq.opaldesk.notifications.OpalNotificationStore.bannerFlow.collectAsState()
@@ -654,7 +730,7 @@ private fun BoxScope.WorkspaceUtilityModalsHost(
     onExitDesktop: () -> Unit,
 ) {
     val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
+    val scope = rememberDesktopCommandScope()
     val status by BridgeClient.statusFlow.collectAsState()
     val scene by BridgeClient.sceneFlow.collectAsState()
     val remote by BridgeClient.remoteStatusFlow.collectAsState()

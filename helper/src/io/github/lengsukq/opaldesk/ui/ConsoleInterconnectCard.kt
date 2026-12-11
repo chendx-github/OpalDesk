@@ -323,6 +323,30 @@ private fun InterconnectConnectTab(
         },
     )
     Spacer(Modifier.height(9.dp))
+    val usbActivity = ctx as? Activity
+    if (usbActivity != null) {
+        OpalButton(
+            label = stringResource(R.string.usb_adb_forward_title),
+            compact = true, filled = false,
+            enabled = !remote.blocksPeerReceiving,
+            modifier = Modifier.fillMaxWidth(),
+            onClick = {
+                io.github.lengsukq.opaldesk.net.UsbAdbForwardRoutes.choose(usbActivity,
+                    ctx.getString(R.string.usb_adb_forward_title), ctx.getString(R.string.usb_adb_forward_empty),
+                    object : io.github.lengsukq.opaldesk.net.UsbAdbForwardRoutes.Callback {
+                        override fun connected(host: String, label: String) {
+                            if (!usbActivity.isFinishing && !usbActivity.isDestroyed)
+                                onConnectPeerCast(host, 19878, label)
+                        }
+                        override fun failed(reason: String) {
+                            if (!usbActivity.isFinishing && !usbActivity.isDestroyed)
+                                Toast.makeText(ctx, reason, Toast.LENGTH_LONG).show()
+                        }
+                    })
+            },
+        )
+        Spacer(Modifier.height(9.dp))
+    }
     if (usbTetherEnabled) {
         UsbTetherPeerDiscoveryBox(
             remote = remote,

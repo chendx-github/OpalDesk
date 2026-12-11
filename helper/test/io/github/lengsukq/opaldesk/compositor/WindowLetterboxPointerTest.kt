@@ -28,8 +28,6 @@ class WindowLetterboxPointerTest {
         pkg = "com.example.locked",
         activityClass = "",
         title = "Locked",
-        profileName = "DESKTOP",
-        profileCode = BridgeProtocol.Profile.DESKTOP,
         state = BridgeProtocol.WinState.LIVE,
         presentation = BridgeProtocol.Presentation.FLOATING,
         frame = WindowRect(100, 100, 1100, 900),

@@ -186,14 +186,14 @@ public class HelperDisconnectReattachTest {
         final CompositorEngine engine;
 
         Fixture(File dir) {
-            config = new DaemonConfig(new File(dir, "reconnect_main.conf"), new File(dir, "reconnect_prof.conf"));
+            config = new DaemonConfig(new File(dir, "reconnect_main.conf"));
             config.updateRuntimeConfig(BridgeProtocol.INPUT_BACKEND_AUTO, 4, 2000, 1200, 240);
             engine = new CompositorEngine(config, new VirtualDisplayPool(driver, 4, false), runtime, null);
         }
 
         /** Opens one window of {@code pkg} for {@code userId} and mounts a client surface on it. */
         int openAttached(String pkg, int userId) {
-            int winId = engine.openOrFocusWindow(pkg, "", userId, BridgeProtocol.PROFILE_AUTO, 0, 0, 0, 0);
+            int winId = engine.openOrFocusWindow(pkg, "", userId, 0, 0, 0, 0);
             assertTrue("openWindow must allocate an id", winId > 0);
             assertTrue("attach must allocate a display", engine.attachWindowSurface(winId, new Object(), 960, 640, 240, 60f) > 0);
             return winId;
@@ -489,7 +489,7 @@ public class HelperDisconnectReattachTest {
 
         // The per-package bounds file has only one slot, and the clone's close overwrote it. Restoring by
         // package alone would hand the primary the clone's position.
-        int cloneAgain = f.engine.openOrFocusWindow(pkg, "", 11, BridgeProtocol.PROFILE_AUTO, 0, 0, 0, 0);
+        int cloneAgain = f.engine.openOrFocusWindow(pkg, "", 11, 0, 0, 0, 0);
         IntRect restoredClone = f.engine.getWindowSnapshot(cloneAgain).frame;
         assertEquals(cloneBounds.left, restoredClone.left);
         assertEquals(cloneBounds.top, restoredClone.top);
@@ -497,7 +497,7 @@ public class HelperDisconnectReattachTest {
         assertEquals(cloneBounds.height(), restoredClone.height());
         assertTrue(f.engine.performWindowAction(cloneAgain, BridgeProtocol.WIN_ACTION_CLOSE, null));
 
-        int primaryAgain = f.engine.openOrFocusWindow(pkg, "", 0, BridgeProtocol.PROFILE_AUTO, 0, 0, 0, 0);
+        int primaryAgain = f.engine.openOrFocusWindow(pkg, "", 0, 0, 0, 0, 0);
         IntRect restoredPrimary = f.engine.getWindowSnapshot(primaryAgain).frame;
         assertEquals(primaryBounds.left, restoredPrimary.left);
         assertEquals(primaryBounds.top, restoredPrimary.top);
@@ -517,13 +517,13 @@ public class HelperDisconnectReattachTest {
         assertTrue(f.engine.performWindowAction(primary, BridgeProtocol.WIN_ACTION_CLOSE, null));
 
         // This profile never had a window: no record at all beats the wrong window's record.
-        int fresh = f.engine.openOrFocusWindow(pkg, "", 12, BridgeProtocol.PROFILE_AUTO, 0, 0, 0, 0);
+        int fresh = f.engine.openOrFocusWindow(pkg, "", 12, 0, 0, 0, 0);
         assertNotEquals(primaryBounds, f.engine.getWindowSnapshot(fresh).frame);
         assertTrue(f.engine.performWindowAction(fresh, BridgeProtocol.WIN_ACTION_CLOSE, null));
 
         // The primary still restores exactly its own rect, even though its clone wrote the bounds file last.
         IntRect restored = f.engine.getWindowSnapshot(
-                f.engine.openOrFocusWindow(pkg, "", 0, BridgeProtocol.PROFILE_AUTO, 0, 0, 0, 0)).frame;
+                f.engine.openOrFocusWindow(pkg, "", 0, 0, 0, 0, 0)).frame;
         assertEquals(primaryBounds.left, restored.left);
         assertEquals(primaryBounds.top, restored.top);
         assertEquals(primaryBounds.width(), restored.width());

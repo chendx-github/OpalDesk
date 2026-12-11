@@ -39,6 +39,10 @@ data class DaemonStatus(
     val forcePhoneSpeaker: Boolean = false,
     val daemonJarSha256: String? = null,
     val versionState: DaemonVersionState = DaemonVersionState.UNKNOWN,
+    val defaultWindowPreset: Int = BridgeProtocol.WindowPreset.PORTRAIT,
+    val followAppOrientation: Boolean = true,
+    val mouseTouchCompatibility: Boolean = false,
+    val nativeMotionPassthrough: Boolean = false,
 ) {
     val restartRequired: Boolean get() = connected && versionState == DaemonVersionState.RESTART_REQUIRED
     val injectBackendLabel: String
@@ -80,6 +84,7 @@ data class RemoteStreamStatus(
     val publicIpv6Invite: String = "",
     val moonlightEnabled: Boolean = false,
     val moonlightActive: Boolean = false,
+    val publicIpv6PluginAvailable: Boolean = true,
 ) {
     val blocksPeerReceiving: Boolean
         get() = connected || moonlightEnabled || moonlightActive
@@ -368,8 +373,6 @@ data class CompositorWindow(
     val pkg: String,
     val activityClass: String,
     val title: String,
-    val profileName: String,
-    val profileCode: Int,
     val state: String,
     val presentation: String,
     val frame: WindowRect,
@@ -414,13 +417,16 @@ data class CompositorWindow(
      * `0` = an older daemon did not send it; [WindowSwitchOrder] then reproduces the legacy cycle.
      */
     val lastActiveAtMs: Long = 0L,
+    /** Upright box the daemon kept before it reshaped the window for the app's own orientation. */
+    val orientationBaseFrame: WindowRect? = null,
+    /** Direction the app asked for ([AppOrientationPolicy] `FREE/PORTRAIT/LANDSCAPE`); `0` = none. */
+    val appOrientationDirection: Int = 0,
 ) {
     val isLive: Boolean get() = state == BridgeProtocol.WinState.LIVE && displayId > 0
     val isHibernated: Boolean get() = state == BridgeProtocol.WinState.HIBERNATED
     val isMinimized: Boolean get() = state == BridgeProtocol.WinState.MINIMIZED
     val isMaximized: Boolean get() = presentation == BridgeProtocol.Presentation.MAXIMIZED
     val isFullscreen: Boolean get() = presentation == BridgeProtocol.Presentation.FULLSCREEN
-    val isPortraitProfile: Boolean get() = profileCode == BridgeProtocol.Profile.PORTRAIT
     val isSecondaryProfile: Boolean get() = userId > 0
     val appKey: String get() = AppProfileKey.format(pkg, userId)
 }
@@ -490,8 +496,6 @@ object CompositorSceneParser {
                             pkg = o.optString("pkg", ""),
                             activityClass = o.optString("cls", ""),
                             title = o.optString("title", ""),
-                            profileName = o.optString("profile", "DESKTOP"),
-                            profileCode = o.optInt("profileCode", BridgeProtocol.Profile.DESKTOP),
                             state = o.optString("state", BridgeProtocol.WinState.HIBERNATED),
                             presentation = o.optString("presentation", BridgeProtocol.Presentation.FLOATING),
                             frame = WindowRect(
@@ -518,6 +522,12 @@ object CompositorSceneParser {
                             lastActiveAtMs = o.optLong("lastActiveAt", 0L),
                             orientationMode = BridgeProtocol.Orientation.normalize(o.optInt("orientationMode", 0)),
                             displayRotation = o.optInt("displayRotation", 0),
+                            orientationBaseFrame = if (o.has("orientationBaseLeft") && o.has("orientationBaseTop") &&
+                                o.has("orientationBaseRight") && o.has("orientationBaseBottom")) {
+                                WindowRect(o.optInt("orientationBaseLeft"), o.optInt("orientationBaseTop"),
+                                    o.optInt("orientationBaseRight"), o.optInt("orientationBaseBottom"))
+                            } else null,
+                            appOrientationDirection = o.optInt("appOrientationDirection", 0),
                             zOrder = o.optInt("zOrder", 0),
                             focused = o.optBoolean("focused", false),
                             snapshotVersion = o.optLong("snapshotVer", 0L),

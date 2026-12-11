@@ -23,7 +23,7 @@ public class ExternalMouseRouterDebounceTest {
     @Test
     public void temporaryMouseTargetRestoresSavedPreferenceAndIgnoresStaleTimeout() throws Exception {
         File tmpDir = Files.createTempDirectory("opal_input_rescue_test").toFile();
-        DaemonConfig cfg = new DaemonConfig(new File(tmpDir, "v2.conf"), new File(tmpDir, "profiles.conf"));
+        DaemonConfig cfg = new DaemonConfig(new File(tmpDir, "v2.conf"));
         List<Runnable> tasks = new ArrayList<>();
         ExternalMouseRouter.DelayScheduler scheduler = new ExternalMouseRouter.DelayScheduler() {
             @Override public void postDelayed(Runnable task, long delayMs) { tasks.add(task); }
@@ -57,7 +57,7 @@ public class ExternalMouseRouterDebounceTest {
     @Test
     public void debouncedPhysicalKeyboardDisconnectSuppressesTransientBlipAndHonorsSustainedDisconnect() throws Exception {
         File tmpDir = Files.createTempDirectory("opal_kbd_debounce_test").toFile();
-        DaemonConfig cfg = new DaemonConfig(new File(tmpDir, "v2.conf"), new File(tmpDir, "profiles.conf"));
+        DaemonConfig cfg = new DaemonConfig(new File(tmpDir, "v2.conf"));
         AtomicInteger hwFlags = new AtomicInteger(1);
         List<String> policyCalls = new ArrayList<>();
         List<Boolean> kbdEvents = new ArrayList<>();

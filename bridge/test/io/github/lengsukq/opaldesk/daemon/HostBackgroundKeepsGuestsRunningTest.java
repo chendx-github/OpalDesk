@@ -198,7 +198,7 @@ public class HostBackgroundKeepsGuestsRunningTest {
         final CompositorEngine engine;
 
         Fixture(File dir, int maxDisplays) {
-            config = new DaemonConfig(new File(dir, "hostbg_main.conf"), new File(dir, "hostbg_prof.conf"));
+            config = new DaemonConfig(new File(dir, "hostbg_main.conf"));
             config.updateRuntimeConfig(BridgeProtocol.INPUT_BACKEND_AUTO, maxDisplays, 2000, 1200, 240);
             vdPool = new VirtualDisplayPool(driver, maxDisplays, false);
             engine = new CompositorEngine(config, vdPool, runtime, null);
@@ -209,7 +209,7 @@ public class HostBackgroundKeepsGuestsRunningTest {
         }
 
         int openAttached(String pkg) {
-            int winId = engine.openOrFocusWindow(pkg, "", 0, BridgeProtocol.PROFILE_AUTO, 0, 0, 0, 0);
+            int winId = engine.openOrFocusWindow(pkg, "", 0, 0, 0, 0, 0);
             assertTrue("openWindow must allocate an id", winId > 0);
             assertTrue("attach must allocate a display",
                     engine.attachWindowSurface(winId, new Object(), 960, 640, 240, 60f) > 0);

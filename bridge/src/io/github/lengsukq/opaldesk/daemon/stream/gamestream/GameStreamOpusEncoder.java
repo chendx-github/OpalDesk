@@ -1,12 +1,14 @@
 package io.github.lengsukq.opaldesk.daemon.stream.gamestream;
 
-import io.github.jaredmdobson.concentus.OpusApplication;
-import io.github.jaredmdobson.concentus.OpusEncoder;
+import io.github.lengsukq.opaldesk.daemon.plugin.PluginCodeRuntime;
+import io.github.lengsukq.opaldesk.daemon.plugin.sdk.MoonlightExtension.JavaOpusEncoder;
 import java.util.Arrays;
 
 /** Session-local CBR Opus encoder with exactly the negotiated PCM duration. */
 public final class GameStreamOpusEncoder implements AutoCloseable {
-    private OpusEncoder encoder;
+    @FunctionalInterface public interface FallbackFactory { JavaOpusEncoder create(int bitrate) throws Exception; }
+    private JavaOpusEncoder encoder;
+    private final FallbackFactory fallbackFactory;
     private long nativeHandle;
     private final int bitrate;
     private boolean closed;
@@ -17,7 +19,12 @@ public final class GameStreamOpusEncoder implements AutoCloseable {
         this(durationMs, bitrate, true);
     }
 
-    GameStreamOpusEncoder(int durationMs, int bitrate, boolean preferNative) throws Exception {
+    public GameStreamOpusEncoder(int durationMs, int bitrate, boolean preferNative) throws Exception {
+        this(durationMs, bitrate, preferNative, b -> PluginCodeRuntime.moonlight().createJavaOpus(b));
+    }
+
+    public GameStreamOpusEncoder(int durationMs, int bitrate, boolean preferNative, FallbackFactory factory) throws Exception {
+        fallbackFactory = java.util.Objects.requireNonNull(factory);
         if ((durationMs != 5 && durationMs != 10) || bitrate < 64000 || bitrate > 512000) {
             throw new IllegalArgumentException("Unsupported Opus settings");
         }
@@ -31,13 +38,7 @@ public final class GameStreamOpusEncoder implements AutoCloseable {
     }
 
     private void initJava() throws Exception {
-        encoder = new OpusEncoder(48000, 2, OpusApplication.OPUS_APPLICATION_RESTRICTED_LOWDELAY);
-        encoder.setBitrate(bitrate);
-        // Java Opus runs alongside video/FEC; favor deadline reliability.
-        encoder.setComplexity(2);
-        encoder.setUseVBR(false);
-        encoder.setUseDTX(false);
-        encoder.setForceChannels(2);
+        encoder = fallbackFactory.create(bitrate);
     }
 
     public int samplesPerChannel() { return samplesPerChannel; }
@@ -64,7 +65,7 @@ public final class GameStreamOpusEncoder implements AutoCloseable {
                 System.err.println("OPALDESK_GAMESTREAM_OPUS_JAVA_FALLBACK");
             }
         }
-        if(nativeHandle==0)count=encoder.encode(interleavedPcm,0,samplesPerChannel,destination,0,1275);
+        if(nativeHandle==0)count=encoder.encode(interleavedPcm,samplesPerChannel,destination);
         if(count<=0||count>1275)throw new IllegalStateException("Invalid Opus output");
         return count;
     }

@@ -58,6 +58,9 @@ object BridgeClient {
     internal val companionSyncExec = Executors.newSingleThreadExecutor { r ->
         Thread(r, "OpalCompanionSync").apply { isDaemon = true }
     }
+    internal val desktopControlExec = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "OpalDesktopControl").apply { isDaemon = true }
+    }
     internal val dpiExec = Executors.newSingleThreadExecutor { r ->
         Thread(r, "OpalDpiApply").apply { isDaemon = true }
     }
@@ -175,10 +178,11 @@ object BridgeClient {
 
     internal fun releaseLocalInputAsync(keysOnly: Boolean = false) {
         val original = binder ?: return
+        val grant = DesktopSessionCoordinator.commandGrant()
         inputExec.execute {
-            if (binder !== original) return@execute
-            transact(original, BridgeProtocol.Tx.RELEASE_LOCAL_INPUT, oneway = true,
-                writeArgs = { it.writeInt(if (keysOnly) 1 else 0) }) { Unit }
+            if (binder !== original || !DesktopSessionCoordinator.isControlOriginCurrent(grant)) return@execute
+            transact(original, BridgeProtocol.Tx.RELEASE_LOCAL_INPUT, oneway = false,
+                writeArgs = { it.writeInt(if (keysOnly) 1 else 0) }) { it.readInt() }
         }
     }
 
@@ -204,6 +208,7 @@ object BridgeClient {
         io.github.lengsukq.opaldesk.input.BetaPeripheralLockClient.reset()
         io.github.lengsukq.opaldesk.ui.WorkstationKeyDispatcher.clearKeyOwners()
         binder = next
+        DesktopSessionCoordinator.onDaemonIdentityChanged()
         _statusFlow.value = DaemonStatus()
         OpalLogStore.i("IPC", "Daemon Binder connected")
         DaemonPostmortemCollector.onDaemonBinderConnected()
@@ -211,6 +216,7 @@ object BridgeClient {
             next.linkToDeath({
                 if (binder === next) {
                     binder = null
+                    DesktopSessionCoordinator.onDaemonIdentityChanged()
                     io.github.lengsukq.opaldesk.input.BetaPeripheralLockClient.reset()
                     io.github.lengsukq.opaldesk.ui.WorkstationKeyDispatcher.clearKeyOwners()
                     _statusFlow.value = DaemonStatus(connected = false)
@@ -231,10 +237,10 @@ object BridgeClient {
                 io.github.lengsukq.opaldesk.prefs.ProfileConfigStore.hydrate(ctx)
                 io.github.lengsukq.opaldesk.prefs.AppPrefs.hydrateFlows(ctx)
                 // The daemon is the live writer of the per-app geometry memory, so its copy is newer than
-                // whatever the slot file last saved. Pull it first, otherwise the push below would
-                // overwrite the geometry the user just set with a stale slot snapshot.
-                pullDaemonWindowBoundsSync()
-                syncProfileToDaemonSync(next, io.github.lengsukq.opaldesk.prefs.ProfileConfigStore.workingConfig)
+                // whatever the slot file last saved. `reconnect = true` makes the daemon the source of
+                // truth for this push, otherwise the geometry the user just set would be overwritten by a
+                // stale slot snapshot.
+                syncProfileToDaemonSync(next, io.github.lengsukq.opaldesk.prefs.ProfileConfigStore.workingConfig, reconnect = true)
                 val st = refreshStatus()
                 val micOn = io.github.lengsukq.opaldesk.prefs.AppPrefs.isRemoteMicEnabled(ctx)
                 val camOn = st.rootEnhanced && io.github.lengsukq.opaldesk.prefs.AppPrefs.isRemoteCameraEnabled(ctx)
@@ -453,6 +459,10 @@ object BridgeClient {
                 windowSupersampleMode = if (reply.dataAvail() >= 4) reply.readInt() else BridgeProtocol.WindowSupersample.COMPAT,
                 forcePhoneSpeaker = if (reply.dataAvail() >= 4) reply.readInt() != 0 else false,
                 daemonJarSha256 = if (reply.dataAvail() >= 4) reply.readString().orEmpty() else null,
+                defaultWindowPreset = if (reply.dataAvail() >= 4) reply.readInt().coerceIn(0, 2) else BridgeProtocol.WindowPreset.PORTRAIT,
+                followAppOrientation = if (reply.dataAvail() >= 4) reply.readInt() != 0 else true,
+                mouseTouchCompatibility = if (reply.dataAvail() >= 4) reply.readInt() != 0 else false,
+                nativeMotionPassthrough = if (reply.dataAvail() >= 4) reply.readInt() != 0 else false,
             )
         }?.let { st ->
             st.copy(versionState = io.github.lengsukq.opaldesk.protocol.DaemonVersionPolicy.evaluate(
@@ -573,11 +583,17 @@ object BridgeClient {
         windowSupersampleMode: Int = -1,
     ) = updateDisplayPrefsAsyncImpl(targetFps, windowDpiScalePct, windowSupersampleMode)
 
-    fun launchExternalDesktopOnDisplayAsync(
+    fun updateDefaultWindowPresetAsync(preset: Int) = updateDefaultWindowPresetAsyncImpl(preset)
+    fun updateFollowAppOrientationAsync(enabled: Boolean) = updateFollowAppOrientationAsyncImpl(enabled)
+    fun updateMouseTouchCompatibilityAsync(enabled: Boolean) = updateMouseTouchCompatibilityAsyncImpl(enabled)
+
+    internal fun launchExternalDesktopOnDisplayAsync(
         displayId: Int,
         isWireless: Boolean = false,
+        reservation: PhysicalLaunchGrant,
+        launchToken: Long,
         onDone: ((Boolean) -> Unit)? = null,
-    ) = launchExternalDesktopOnDisplayAsyncImpl(displayId, isWireless, onDone)
+    ) = launchExternalDesktopOnDisplayAsyncImpl(displayId, isWireless, reservation, launchToken, onDone)
 
     fun setGlobalCustomDpiAsync(ctx: Context?, globalCustomDpi: Int) =
         setGlobalCustomDpiAsyncImpl(ctx, globalCustomDpi)
@@ -709,26 +725,26 @@ object BridgeClient {
     fun openWindow(
         pkg: String,
         activityClass: String = "",
-        profileCode: Int = BridgeProtocol.Profile.AUTO,
         left: Int = 0,
         top: Int = 0,
         right: Int = 0,
         bottom: Int = 0,
         userId: Int = 0,
         independent: Boolean = false,
-    ): Int = openWindowImpl(pkg, activityClass, profileCode, left, top, right, bottom, userId, independent)
+    ): Int = openWindowImpl(pkg, activityClass, left, top, right, bottom, userId, independent)
 
-    fun attachWindowSurface(
+    internal fun attachWindowSurface(
+        grant: DesktopRenderGrant,
         windowId: Int,
         surface: Surface,
         contentW: Int,
         contentH: Int,
         dpi: Int,
         fps: Float,
-    ): Int = attachWindowSurfaceImpl(windowId, surface, contentW, contentH, dpi, fps)
+    ): Int = attachWindowSurfaceImpl(grant, windowId, surface, contentW, contentH, dpi, fps)
 
-    fun detachWindowSurface(windowId: Int, releaseDisplay: Boolean): Boolean =
-        detachWindowSurfaceImpl(windowId, releaseDisplay)
+    internal fun detachWindowSurface(grant: DesktopRenderGrant, windowId: Int, releaseDisplay: Boolean): Boolean =
+        detachWindowSurfaceImpl(grant, windowId, releaseDisplay)
 
     fun updateWindowFrameAsync(
         windowId: Int,
@@ -859,7 +875,7 @@ object BridgeClient {
                     svc,
                     BridgeProtocol.Tx.CLOSE_ALL_WINDOWS,
                     oneway = false,
-                    writeArgs = { d -> d.writeInt(if (removeTasks) 1 else 0) },
+                    writeArgs = { d -> d.writeDesktopGrant(DesktopSessionCoordinator.commandGrant()); d.writeInt(if (removeTasks) 1 else 0) },
                 ) { it.readInt() }
             }
             sentShutdownViaBinder = (
@@ -875,6 +891,7 @@ object BridgeClient {
             waitForDaemonControlSocketExit(waitForExitMs)
         }
         binder = null
+        DesktopSessionCoordinator.onDaemonIdentityChanged()
         _statusFlow.value = DaemonStatus(connected = false)
         io.github.lengsukq.opaldesk.ui.WorkstationKeyDispatcher.clearKeyOwners()
         _sceneFlow.value = CompositorScene()

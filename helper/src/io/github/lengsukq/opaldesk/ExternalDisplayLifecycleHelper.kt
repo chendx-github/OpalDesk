@@ -283,12 +283,19 @@ internal fun scheduleShellDirectLaunchFallback(
     isWireless: Boolean,
     reason: String,
 ) {
-    val launchToken = ExternalAutoLaunchState.tracker.currentLaunchToken()
+    val launchToken = ExternalAutoLaunchState.tracker.beginFallback(
+        targetId, ExternalAutoLaunchState.tracker.currentLaunchToken(),
+    )
+    if (launchToken < 0) return
     OpalLogStore.i(
         EXT_LIFECYCLE_TAG,
         "Escalating external desktop to shell-daemon Direct Extended launch on displayId=$targetId ($reason)",
     )
     Handler(Looper.getMainLooper()).postDelayed({
+        if (!DesktopSessionCoordinator.canProjectPhysical(isWireless, targetId)) {
+            BridgeService.failPhysicalLaunch(targetId, launchToken)
+            return@postDelayed
+        }
         if (!ExternalAutoLaunchState.tracker.isLaunchTokenActive(targetId, launchToken)) {
             OpalLogStore.i(
                 EXT_LIFECYCLE_TAG,
@@ -296,13 +303,19 @@ internal fun scheduleShellDirectLaunchFallback(
             )
             return@postDelayed
         }
-        BridgeClient.launchExternalDesktopOnDisplayAsync(targetId, isWireless) { ok ->
+        BridgeService.withPhysicalLaunchReservation(targetId, launchToken) { reservation ->
+        BridgeClient.launchExternalDesktopOnDisplayAsync(targetId, isWireless, reservation, launchToken) { ok ->
             if (!ok) {
+                if (!DesktopSessionCoordinator.canProjectPhysical(isWireless, targetId)) {
+                    BridgeService.failPhysicalLaunch(targetId, launchToken, reservation)
+                    return@launchExternalDesktopOnDisplayAsync
+                }
                 if (!ExternalAutoLaunchState.tracker.isLaunchTokenActive(targetId, launchToken)) {
                     OpalLogStore.i(
                         EXT_LIFECYCLE_TAG,
                         "Cancelled Display 0 fallback relaunch for user-dismissed displayId=$targetId",
                     )
+                    DesktopSessionCoordinator.cancelPhysicalLaunch(reservation)
                     return@launchExternalDesktopOnDisplayAsync
                 }
                 OpalLogStore.w(
@@ -319,9 +332,12 @@ internal fun scheduleShellDirectLaunchFallback(
                     putExtra(ExternalDesktopActivity.EXTRA_PREFER_PRESENTATION, false)
                     putExtra(ExternalDesktopActivity.EXTRA_IS_WIRELESS_DISPLAY, isWireless)
                     putExtra(ExternalDesktopActivity.EXTRA_SHELL_LAUNCHED, true)
+                    putExtra(ExternalDesktopActivity.EXTRA_PHYSICAL_RESERVATION, reservation.generation.toString())
+                    putExtra(ExternalDesktopActivity.EXTRA_PHYSICAL_LAUNCH_TOKEN, launchToken.toString())
                 }
-                DisplayLaunchHelper.launchOnDisplay0(appCtx, fallbackIntent)
+                if (!DisplayLaunchHelper.launchOnDisplay0(appCtx, fallbackIntent)) BridgeService.failPhysicalLaunch(targetId, launchToken, reservation)
             }
+        }
         }
     }, SHELL_RELAUNCH_DELAY_MS)
 }

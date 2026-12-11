@@ -31,6 +31,9 @@ public class AppOrientationCompatHelperTest {
         String[] cmd34 = AppOrientationCompatHelper.buildApplyCommand(34, "com.example.piliplus");
         assertEquals("sh", cmd34[0]);
         assertEquals("-c", cmd34[1]);
+        // "Ignore" suppresses the app's own request on both halves: the platform compat changes and the
+        // per-display ignoreOrientationRequest. Keeping them disabled would let any app reshape its
+        // window, which is exactly what this mode exists to prevent.
         assertTrue(cmd34[2].contains("enable --no-kill 310816437"));
         assertTrue(cmd34[2].contains("enable --no-kill 254631730"));
         assertTrue(cmd34[2].contains("disable --no-kill 265452344"));

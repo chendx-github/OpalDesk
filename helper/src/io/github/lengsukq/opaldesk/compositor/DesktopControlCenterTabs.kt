@@ -648,7 +648,7 @@ internal fun ControlCenterDesktopTab(
                     stringResource(R.string.dock_size_standard),
                     stringResource(R.string.dock_size_large),
                 ),
-                selectedIndex = DockSizePreset.entries.indexOf(dockCustom.sizePreset).coerceAtLeast(1),
+                selectedIndex = DockSizePreset.entries.indexOf(dockCustom.sizePreset),
                 onSelect = { idx ->
                     onSelectDockSizePreset(DockSizePreset.entries.getOrElse(idx) { DockSizePreset.STANDARD })
                 },
@@ -666,7 +666,7 @@ internal fun ControlCenterDesktopTab(
                     stringResource(R.string.dock_glass_balanced),
                     stringResource(R.string.dock_glass_frosted),
                 ),
-                selectedIndex = DockGlassStyle.entries.indexOf(dockCustom.glassStyle).coerceAtLeast(1),
+                selectedIndex = DockGlassStyle.entries.indexOf(dockCustom.glassStyle),
                 onSelect = { idx ->
                     onSelectDockGlassStyle(DockGlassStyle.entries.getOrElse(idx) { DockGlassStyle.BALANCED })
                 },

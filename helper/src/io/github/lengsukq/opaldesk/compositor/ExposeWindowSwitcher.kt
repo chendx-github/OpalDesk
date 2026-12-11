@@ -55,8 +55,7 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -82,7 +81,6 @@ import io.github.lengsukq.opaldesk.ui.OpalGlyphIcon
 import io.github.lengsukq.opaldesk.ui.OpalLiquidGlassScrimBackdrop
 import io.github.lengsukq.opaldesk.ui.OpalPalette
 import io.github.lengsukq.opaldesk.ui.OpalText
-import io.github.lengsukq.opaldesk.ui.DesktopMotion
 import io.github.lengsukq.opaldesk.protocol.CompositorGeometry
 import io.github.lengsukq.opaldesk.ui.liquidGlassSurface
 import kotlinx.coroutines.Dispatchers
@@ -102,6 +100,7 @@ internal fun WorkspaceExposeHost(
     effectiveTopBarDp: Float = io.github.lengsukq.opaldesk.protocol.CompositorGeometry.TOP_BAR_DP,
     isCompactWidth: Boolean,
     onOpenConsole: () -> Unit,
+    presentation: ExposeOverviewPresentation,
 ) {
     val ctx = LocalContext.current
     val scene by BridgeClient.sceneFlow.collectAsState()
@@ -130,6 +129,7 @@ internal fun WorkspaceExposeHost(
         stageMode = ui.stageRequested,
         layoutWindowCount = WorkspaceWindowActions.tilingWindowCount(scene, ui),
         isOpen = ui.showExposeOverview,
+        presentation = presentation,
         motion = ui.exposeMotion,
         canvasW = canvasW,
         canvasH = canvasH,
@@ -228,6 +228,7 @@ internal fun ExposeWindowSwitcherOverlay(
     stageMode: Boolean,
     layoutWindowCount: Int,
     isOpen: Boolean,
+    presentation: ExposeOverviewPresentation,
     motion: ExposeMotionState,
     canvasW: Int,
     canvasH: Int,
@@ -256,16 +257,22 @@ internal fun ExposeWindowSwitcherOverlay(
 ) {
     val dismissInteraction = remember { MutableInteractionSource() }
     val headerPx = with(LocalDensity.current) { CompositorGeometry.HEADER_HEIGHT_DP.dp.toPx() }
+    // Freeze the empty/list branch during retirement if the invoked action closes every window.
+    val lastHadWindows = remember { mutableStateOf(windows.isNotEmpty()) }
+    androidx.compose.runtime.SideEffect { if (isOpen) lastHadWindows.value = windows.isNotEmpty() }
+    val hasWindows = if (isOpen) windows.isNotEmpty() else lastHadWindows.value
     Box(Modifier.fillMaxSize().onGloballyPositioned { motion.origin = it.positionInRoot() }) {
-        AnimatedVisibility(
-            visible = isOpen,
-            enter = fadeIn(tween(DesktopMotion.FOCUS, easing = DesktopMotion.Ease)),
-            exit = fadeOut(tween(DesktopMotion.EXIT, easing = DesktopMotion.Ease)),
-        ) {
-            Box(Modifier.fillMaxSize().clickable(
-                interactionSource = dismissInteraction, indication = null, enabled = isOpen, onClick = onDismiss,
-            )) {
-                OpalLiquidGlassScrimBackdrop()
+        if (presentation.hasChrome(isOpen)) {
+            // Only the background owns the dismiss target. Remove it on close so the
+            // retiring overview cannot swallow a Dock click or a gesture on the desktop.
+            val dismiss = if (!isOpen) Modifier else Modifier.clickable(
+                interactionSource = dismissInteraction, indication = null, onClick = onDismiss,
+            )
+            Box(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxSize().then(dismiss).graphicsLayer {
+                    compositingStrategy = CompositingStrategy.ModulateAlpha
+                    alpha = presentation.progress
+                }) { OpalLiquidGlassScrimBackdrop() }
 
                 Column(
                     modifier = Modifier
@@ -277,135 +284,143 @@ internal fun ExposeWindowSwitcherOverlay(
                             vertical = if (isCompactWidth) 18.dp else 30.dp,
                         ),
                 ) {
-                    ExposeCommandHeader(
-                        windowCount = windows.size,
-                        stageMode = stageMode,
-                        isCompactWidth = isCompactWidth,
-                        showTools = showTools,
-                        onToggleTools = onToggleTools,
-                        onMinimizeAll = onMinimizeAll,
-                        onCloseAll = onCloseAll,
-                        onDismiss = onDismiss,
-                    )
-
-                    Spacer(Modifier.height(if (isCompactWidth) 10.dp else 12.dp))
-                    ExposeTaskLayoutsStrip(
-                        openWindowCount = windows.size,
-                        suggestedSaveName = suggestedTaskName,
-                        presets = taskPresets,
-                        isCompactWidth = isCompactWidth,
-                        onSaveCurrentLayout = onSaveTaskLayout,
-                        onRestorePreset = onRestoreTaskLayout,
-                        onDeletePreset = onDeleteTaskLayout,
-                    )
-
-                    AnimatedVisibility(
-                        visible = showTools,
-                        enter = fadeIn(tween(180)) + expandVertically(tween(220, easing = FastOutSlowInEasing)),
-                        exit = fadeOut(tween(140)) + shrinkVertically(tween(170, easing = FastOutSlowInEasing)),
-                    ) {
+                    // Record just the header, task strip and optional tools, never the desktop.
+                    ExposePanel(isOpen, presentation, Modifier.fillMaxWidth(), chrome = true) {
                         Column {
-                            Spacer(Modifier.height(if (isCompactWidth) 10.dp else 14.dp))
-                            ExposeWorkspaceToolsPanel(
-                                totalWindows = layoutWindowCount,
-                                canvasW = canvasW,
-                                canvasH = canvasH,
+                            ExposeCommandHeader(
+                                windowCount = windows.size,
+                                stageMode = stageMode,
                                 isCompactWidth = isCompactWidth,
-                                showMoreTiling = showMoreTiling,
-                                onToggleMoreTiling = onToggleMoreTiling,
-                                onApplyTilingLayout = onApplyTilingLayout,
-                                onOpenDpiSettings = onOpenDpiSettings,
-                                onOpenImeSettings = onOpenImeSettings,
-                                onOpenKeyboardShortcuts = onOpenKeyboardShortcuts,
-                                onOpenGuide = onOpenGuide,
-                                onOpenConsole = onOpenConsole,
-                                onExitDesktop = onExitDesktop,
+                                showTools = showTools,
+                                onToggleTools = onToggleTools,
+                                onMinimizeAll = onMinimizeAll,
+                                onCloseAll = onCloseAll,
+                                onDismiss = onDismiss,
                             )
+
+                            Spacer(Modifier.height(if (isCompactWidth) 10.dp else 12.dp))
+                            ExposeTaskLayoutsStrip(
+                                openWindowCount = windows.size,
+                                suggestedSaveName = suggestedTaskName,
+                                presets = taskPresets,
+                                isCompactWidth = isCompactWidth,
+                                onSaveCurrentLayout = onSaveTaskLayout,
+                                onRestorePreset = onRestoreTaskLayout,
+                                onDeletePreset = onDeleteTaskLayout,
+                            )
+
+                            AnimatedVisibility(
+                                visible = showTools,
+                                enter = fadeIn(tween(180)) + expandVertically(tween(220, easing = FastOutSlowInEasing)),
+                                exit = fadeOut(tween(140)) + shrinkVertically(tween(170, easing = FastOutSlowInEasing)),
+                            ) {
+                                Column {
+                                    Spacer(Modifier.height(if (isCompactWidth) 10.dp else 14.dp))
+                                    ExposeWorkspaceToolsPanel(
+                                        totalWindows = layoutWindowCount,
+                                        canvasW = canvasW,
+                                        canvasH = canvasH,
+                                        isCompactWidth = isCompactWidth,
+                                        showMoreTiling = showMoreTiling,
+                                        onToggleMoreTiling = onToggleMoreTiling,
+                                        onApplyTilingLayout = onApplyTilingLayout,
+                                        onOpenDpiSettings = onOpenDpiSettings,
+                                        onOpenImeSettings = onOpenImeSettings,
+                                        onOpenKeyboardShortcuts = onOpenKeyboardShortcuts,
+                                        onOpenGuide = onOpenGuide,
+                                        onOpenConsole = onOpenConsole,
+                                        onExitDesktop = onExitDesktop,
+                                    )
+                                }
+                            }
                         }
                     }
 
                     Spacer(Modifier.height(if (isCompactWidth) 14.dp else 18.dp))
-                    if (windows.isEmpty()) {
+                    if (!hasWindows) {
                         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Column(
-                                modifier = Modifier
-                                    .widthIn(max = 340.dp)
-                                    .liquidGlassSurface(
-                                        shape = RoundedCornerShape(24.dp),
-                                        fill = OpalPalette.LiquidPopoverFill,
-                                        rim = OpalPalette.LiquidGlassRim,
-                                        elevation = 20.dp,
-                                    )
-                                    .clickable(
-                                        interactionSource = remember { MutableInteractionSource() },
-                                        indication = null,
-                                        onClick = {},
-                                    )
-                                    .padding(horizontal = 28.dp, vertical = 24.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                            ) {
-                                Box(
+                            ExposePanel(isOpen, presentation, chrome = true) {
+                                Column(
                                     modifier = Modifier
-                                        .size(46.dp)
-                                        .clip(CircleShape)
-                                        .background(OpalPalette.ChipFill)
-                                        .border(0.8.dp, OpalPalette.BorderHairline, CircleShape),
-                                    contentAlignment = Alignment.Center,
+                                        .widthIn(max = 340.dp)
+                                        .liquidGlassSurface(
+                                            shape = RoundedCornerShape(24.dp),
+                                            fill = OpalPalette.LiquidPopoverFill,
+                                            rim = OpalPalette.LiquidGlassRim,
+                                            elevation = 20.dp,
+                                        )
+                                        .clickable(
+                                            interactionSource = remember { MutableInteractionSource() },
+                                            indication = null,
+                                            onClick = {},
+                                        )
+                                        .padding(horizontal = 28.dp, vertical = 24.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
                                 ) {
-                                    OpalGlyphIcon(
-                                        glyph = ChromeGlyph.EXPOSE,
-                                        tint = OpalPalette.AccentBlue,
-                                        size = 21.dp,
+                                    Box(
+                                        modifier = Modifier
+                                            .size(46.dp)
+                                            .clip(CircleShape)
+                                            .background(OpalPalette.ChipFill)
+                                            .border(0.8.dp, OpalPalette.BorderHairline, CircleShape),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        OpalGlyphIcon(
+                                            glyph = ChromeGlyph.EXPOSE,
+                                            tint = OpalPalette.AccentBlue,
+                                            size = 21.dp,
+                                        )
+                                    }
+                                    Spacer(Modifier.height(12.dp))
+                                    OpalText(
+                                        text = stringResource(R.string.workspace_expose_empty),
+                                        color = OpalPalette.TextPrimary,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.SemiBold,
                                     )
-                                }
-                                Spacer(Modifier.height(12.dp))
-                                OpalText(
-                                    text = stringResource(R.string.workspace_expose_empty),
-                                    color = OpalPalette.TextPrimary,
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                                if (!showTools) {
-                                    Spacer(Modifier.height(14.dp))
-                                    ExposeToolsToggleButton(
-                                        expanded = false,
-                                        onClick = onToggleTools,
-                                    )
+                                    if (!showTools) {
+                                        Spacer(Modifier.height(14.dp))
+                                        ExposeToolsToggleButton(
+                                            expanded = false,
+                                            onClick = onToggleTools,
+                                        )
+                                    }
                                 }
                             }
                         }
                     } else {
-                        val gridState = rememberLazyGridState()
-                        LazyVerticalGrid(
-                            state = gridState,
-                            modifier = Modifier.desktopMouseWheel(gridState),
-                            columns = GridCells.Adaptive(minSize = if (isCompactWidth) 180.dp else 276.dp),
-                            verticalArrangement = Arrangement.spacedBy(16.dp),
-                            horizontalArrangement = Arrangement.spacedBy(16.dp),
-                            contentPadding = PaddingValues(bottom = 24.dp),
-                        ) {
-                            items(windows, key = { it.windowId }) { win ->
-                                ExposeWindowCard(
-                                    win = win,
-                                    isCompactWidth = isCompactWidth,
-                                    isOpen = isOpen,
-                                    motion = motion,
-                                    headerPx = headerPx,
-                                    onSelect = { if (isOpen) onSelectWindow(win) },
-                                    onClose = { if (isOpen) onCloseWindow(win) },
-                                )
+                        // The input/scroll tree is unplaced on dismissal. Replay only its
+                        // last viewport display list, never a desktop capture or live Surface.
+                        ExposePanel(isOpen, presentation, maskInRoot = motion.returnPreviewInRoot) {
+                            val gridState = rememberLazyGridState()
+                            LazyVerticalGrid(
+                                state = gridState,
+                                modifier = Modifier.desktopMouseWheel(gridState),
+                                columns = GridCells.Adaptive(minSize = if (isCompactWidth) 180.dp else 276.dp),
+                                verticalArrangement = Arrangement.spacedBy(16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                                contentPadding = PaddingValues(bottom = 24.dp),
+                            ) {
+                                items(windows, key = { it.windowId }) { win ->
+                                    ExposeWindowCard(
+                                        win = win,
+                                        isCompactWidth = isCompactWidth,
+                                        isOpen = isOpen,
+                                        motion = motion,
+                                        headerPx = headerPx,
+                                        animatePreview = presentation.animationsEnabled,
+                                        onSelect = { if (isOpen) onSelectWindow(win) },
+                                        onClose = { if (isOpen) onCloseWindow(win) },
+                                    )
+                                }
                             }
                         }
                     }
                 }
-                if (!isOpen) Box(Modifier.fillMaxSize().pointerInput(Unit) {
-                    awaitPointerEventScope {
-                        while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
-                    }
-                })
             }
         }
-        ExposeMotionLayer(motion)
+        if (presentation.animationsEnabled) ExposeMotionLayer(motion)
+        else LaunchedEffect(motion) { motion.clear() }
     }
 }
 
@@ -584,6 +599,7 @@ private fun ExposeWindowCard(
     isOpen: Boolean,
     motion: ExposeMotionState,
     headerPx: Float,
+    animatePreview: Boolean,
     onSelect: () -> Unit,
     onClose: () -> Unit,
 ) {
@@ -611,10 +627,10 @@ private fun ExposeWindowCard(
 
     var previewBounds by remember(win.windowId) { mutableStateOf<Rect?>(null) }
     DisposableEffect(win.windowId) { onDispose { motion.cancelEntry(win.windowId) } }
-    LaunchedEffect(isOpen, previewBmp, previewBounds) {
+    LaunchedEffect(isOpen, animatePreview, previewBmp, previewBounds) {
         val bitmap = previewBmp
         val bounds = previewBounds
-        if (isOpen && bitmap != null && bounds != null) motion.enter(win, bitmap, bounds, headerPx)
+        if (isOpen && animatePreview && bitmap != null && bounds != null) motion.enter(win, bitmap, bounds, headerPx)
     }
     val stateLabel = when {
         win.isMinimized -> stringResource(R.string.workspace_win_minimized)
@@ -654,7 +670,7 @@ private fun ExposeWindowCard(
                 },
             )
             .clickable(enabled = isOpen, onClick = {
-                motion.returnToWindow(win, previewBmp, previewBounds, headerPx)
+                if (animatePreview) motion.returnToWindow(win, previewBmp, previewBounds, headerPx)
                 onSelect()
             })
             .padding(10.dp),

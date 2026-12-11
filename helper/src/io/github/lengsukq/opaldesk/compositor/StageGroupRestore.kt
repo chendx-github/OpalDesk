@@ -30,7 +30,7 @@ internal suspend fun restoreStageGroup(ui: WorkspaceUiState, groups: StageTaskGr
         var success = false
         try {
             id = withContext(Dispatchers.IO) {
-                val allocated = existing?.windowId ?: BridgeClient.openWindow(entry.pkg, entry.activityClass, entry.profileCode,
+                val allocated = existing?.windowId ?: BridgeClient.openWindow(entry.pkg, entry.activityClass,
                     rect.left, rect.top, rect.right, rect.bottom, entry.userId,
                     independent = prior.windows.any { it.appKey == key })
                 BridgeClient.refreshSceneSnapshot()

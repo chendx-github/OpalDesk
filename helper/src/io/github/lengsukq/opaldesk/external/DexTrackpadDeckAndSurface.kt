@@ -430,6 +430,8 @@ private class PrecisionTrackpadView(
     private var lastTapUpMs = 0L
     private var maxPointers = 0
     private var totalDistance = 0f
+    private var startX = 0f
+    private var startY = 0f
     private var lastX = 0f
     private var lastY = 0f
     private var lastHoverX = Float.NaN
@@ -517,6 +519,8 @@ private class PrecisionTrackpadView(
                 totalDistance = 0f
                 lastX = ev.x
                 lastY = ev.y
+                startX = ev.x
+                startY = ev.y
                 edgeGesture = TrackpadGesturePolicy.edgeScroll(ev.x, width, 40f * density, edgeScrollEnabled())
                 secondTap = !edgeGesture && TrackpadGesturePolicy.isSecondTap(lastTapUpMs, now, tapTimeout)
                 if (edgeGesture) lastTapUpMs = 0L
@@ -547,7 +551,11 @@ private class PrecisionTrackpadView(
                 val dy = cy - lastY
                 lastX = cx
                 lastY = cy
-                totalDistance += hypot(dx, dy)
+                // Stationary taps must tolerate small jitter even in the optional edge
+                // scroll strip. Multi-finger gestures retain cumulative movement.
+                totalDistance = if (maxPointers == 1) {
+                    TrackpadGesturePolicy.peakDisplacement(totalDistance, startX, startY, cx, cy)
+                } else totalDistance + hypot(dx, dy)
                 if (totalDistance > slop) {
                     removeCallbacks(holdDrag)
                     if (secondTap && maxPointers == 1 && !edgeGesture) startDrag()
@@ -592,13 +600,13 @@ private class PrecisionTrackpadView(
                 val elapsed = ev.eventTime - downTimeMs
                 if (dragLockActive) {
                     lastTapUpMs = 0L
-                } else if (!edgeGesture && !scrolled && TrackpadGesturePolicy.isTap(elapsed, totalDistance, tapTimeout, slop)) {
+                } else if (TrackpadGesturePolicy.shouldClick(elapsed, totalDistance, tapTimeout, slop, scrolled)) {
                     if (maxPointers == 2) {
-                        onSecondary()
+                        if (!edgeGesture) onSecondary()
                         lastTapUpMs = 0L
                     } else if (maxPointers == 1) {
                         onTap()
-                        lastTapUpMs = if (secondTap) 0L else ev.eventTime
+                        lastTapUpMs = if (secondTap || edgeGesture) 0L else ev.eventTime
                     }
                 } else lastTapUpMs = 0L
                 finishGesture(false)

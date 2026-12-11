@@ -28,7 +28,7 @@ public final class GameStreamDesktopResources implements AutoCloseable {
     private final PerDisplayInputRouter input;
     private final BooleanSupplier bridgeImeActive;
     private final GameStreamSessionGate gate = new GameStreamSessionGate();
-    private final long ownerLease, displayLease;
+    private final long ownerLease, displayLease, desktopToken;
     private RemoteStreamSink sink;
     private VirtualDisplay display;
     private int displayId = -1, width, height;
@@ -60,7 +60,7 @@ public final class GameStreamDesktopResources implements AutoCloseable {
 
     GameStreamDesktopResources(RemoteStreamServer server, AndroidServices services,
             DaemonConfig config, OpalCastStandaloneSessionHandler handler,
-            PerDisplayInputRouter input, BooleanSupplier bridgeImeActive, long lease) {
+            PerDisplayInputRouter input, BooleanSupplier bridgeImeActive, long lease, long desktopToken) {
         if (lease <= 0) throw new IllegalArgumentException("Exclusive resource lease required");
         this.server = server;
         this.services = services;
@@ -69,6 +69,7 @@ public final class GameStreamDesktopResources implements AutoCloseable {
         this.input = input;
         this.bridgeImeActive = bridgeImeActive;
         this.ownerLease = lease;
+        this.desktopToken = desktopToken;
         gate.setEnabled(true);
         displayLease = gate.begin();
     }
@@ -145,7 +146,7 @@ public final class GameStreamDesktopResources implements AutoCloseable {
                 if (!matchesDisplayGeometry()) return false;
             }
             geometry = new Geometry(displayId,width,height,sink.getDpi(),requested.fps);
-            if (!handler.launchRemoteDesktopHost(displayId) || !sink.isActive()) return false;
+            if (!handler.launchMoonlightDesktopHost(displayId, desktopToken) || !sink.isActive()) return false;
             System.out.println("OPALDESK_GAMESTREAM_GEOMETRY_READY displayId=" + displayId
                     + " " + width + "x" + height + " dpi=" + sink.getDpi() + " fps=" + requested.fps);
             return true;
@@ -226,6 +227,7 @@ public final class GameStreamDesktopResources implements AutoCloseable {
                 gate.finishDrain(displayLease);
                 config.endGameStreamCanvas(ownerLease);
                 server.releaseGameStreamLease(ownerLease);
+                io.github.lengsukq.opaldesk.daemon.compositor.DesktopOwnership.INSTANCE.releaseMoonlight(desktopToken);
             }
         }
     }

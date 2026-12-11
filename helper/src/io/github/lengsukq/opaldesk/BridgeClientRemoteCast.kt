@@ -56,6 +56,7 @@ internal fun BridgeClient.refreshRemoteStatusImpl(requireFresh: Boolean = false)
             publicIpv6Invite = if (r.dataAvail() > 0) r.readString().orEmpty() else "",
             moonlightEnabled = if (r.dataAvail() >= 4) r.readInt() != 0 else false,
             moonlightActive = if (r.dataAvail() >= 4) r.readInt() != 0 else false,
+            publicIpv6PluginAvailable = if (r.dataAvail() >= 4) r.readInt() != 0 else true,
         )
     }?.also { st ->
         _remoteStatusFlow.value = st
@@ -64,6 +65,36 @@ internal fun BridgeClient.refreshRemoteStatusImpl(requireFresh: Boolean = false)
             io.github.lengsukq.opaldesk.cast.BleNearbyService.onRemoteStatusUpdated(st)
         }
     } ?: if (requireFresh) RemoteStreamStatus() else _remoteStatusFlow.value
+}
+
+internal fun BridgeClient.usbReverseState(secret: String): Int {
+    val svc = getService() ?: return -1
+    return transact(svc, BridgeProtocol.Tx.USB_REVERSE_STATE, oneway = false,
+        writeArgs = { it.writeString(secret) }) { r -> r.readInt() } ?: -1
+}
+
+internal class UsbReverseEndpoint(val port: Int, val fingerprint: String, val secret: String)
+
+internal fun BridgeClient.openUsbReverse(owner: IBinder): UsbReverseEndpoint? {
+    val svc = getService() ?: return null
+    return transact(svc, BridgeProtocol.Tx.OPEN_USB_REVERSE, oneway = false,
+        writeArgs = { it.writeStrongBinder(owner) }) { r ->
+        val port = r.readInt()
+        val fingerprint = r.readString().orEmpty()
+        val secret = r.readString().orEmpty()
+        if (port in 1024..65535 &&
+            io.github.lengsukq.opaldesk.net.UsbAdbReceiverLaunch.validFingerprint(fingerprint) &&
+            io.github.lengsukq.opaldesk.net.UsbAdbReceiverLaunch.validSecret(secret)) {
+            UsbReverseEndpoint(port, fingerprint, secret)
+        } else null
+    }
+}
+
+internal fun BridgeClient.closeUsbReverse(secret: String) {
+    val svc = getService() ?: return
+    transact(svc, BridgeProtocol.Tx.CLOSE_USB_REVERSE, oneway = false,
+        writeArgs = { it.writeString(secret) }) { r -> r.readInt() }
+    refreshRemoteStatus()
 }
 
 internal fun BridgeClient.notifyHostBlackoutDismissedAsyncImpl(token: String) {
@@ -377,8 +408,10 @@ internal fun BridgeClient.setForcePhoneSpeakerAsyncImpl(
         AppPrefs.setForcePhoneSpeakerEnabled(ctx, enabled)
     }
     val preferLocal = AppPrefs.preferLocalAudioFlow.value
-    ioExec.execute {
-        val svc = getService()
+    val requestedBinder = currentBinderFast()
+    val originGrant = DesktopSessionCoordinator.commandGrant()
+    desktopControlExec.execute {
+        val svc = requestedBinder?.takeIf { currentBinderFast() === it && DesktopSessionCoordinator.isControlOriginCurrent(originGrant) }
         val ok = if (svc != null) {
             transact(
                 svc,

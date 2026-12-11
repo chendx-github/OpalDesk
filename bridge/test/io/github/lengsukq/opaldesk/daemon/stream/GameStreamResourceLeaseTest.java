@@ -13,6 +13,20 @@ public class GameStreamResourceLeaseTest {
         return new OpalCastProtocol.HelloMsg(1, "Test", "id", "h264", 1920,1080,240,60,
                 12000,0,true,"","","wifi_tls",OpalCastProtocol.SESSION_ROLE_DESKTOP,"","","macos");
     }
+
+    @Test public void automaticUsbReverseDoesNotEvictExistingDesktop() {
+        RemoteSessionRegistry registry = new RemoteSessionRegistry();
+        ClientSession wifi = client(10);
+        ClientSession reverse = new ClientSession(11, DisplaySink.SINK_REMOTE_USB, false, false,
+                OpalCastProtocol.SESSION_ROLE_DESKTOP, "", "usb-id", "Android USB",
+                () -> {}, new ByteArrayOutputStream(), null);
+        assertFalse(registry.registerSession(wifi, hello(), "id").capacityExceeded);
+        assertTrue(registry.registerSession(reverse, hello(), "usb-id").capacityExceeded);
+        assertFalse(wifi.isClosed());
+        registry.unregisterSession(wifi, false, false, false);
+        registry.finishTransportCleanup(10);
+        assertFalse(registry.registerSession(reverse, hello(), "usb-id").capacityExceeded);
+    }
     private static ClientSession client(int id) {
         return new ClientSession(id, DisplaySink.SINK_REMOTE_WIFI,false,true,
                 OpalCastProtocol.SESSION_ROLE_DESKTOP,"","id","test", () -> {},

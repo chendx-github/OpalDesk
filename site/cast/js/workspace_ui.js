@@ -1,4 +1,6 @@
 // Local workspace UI. No protocol or remote input changes.
+import {t} from './i18n.js';
+import {chooseDeviceRows, selectionFromRow, updatePickerRail, showDeviceFileAccess, openSelectedDeviceFiles, trustedFileIdentity} from './device_lobby.js';
 export function matchesWorkspaceQuery(text, query) {
   const terms = String(query ?? '').trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
   const normalized = String(text ?? '').toLocaleLowerCase();
@@ -21,6 +23,39 @@ export function nextDirectionalIndex(rects, current, direction) {
   return best;
 }
 let activeWorkspace = null;
+// Native dialogs own Tab/Escape. Each independent device file window handles
+// its own shortcuts; capture-phase lobby shortcuts must not run first.
+export function ownsLocalWorkspaceInput(target) {
+  return !!target?.closest?.('dialog[open],.fm-device-workspace');
+}
+export const workspaceModalClose = new Map([
+  ['tofuModalOverlay','tofuRejectBtn'], ['lobbyAppsModalOverlay','closeLobbyAppsModalBtn'],
+  ['reloadStandaloneModalOverlay','reloadCancelBtn'], ['feedbackModalOverlay','fbCancelBtn'],
+  ['fileManagerOverlay','closeFileManagerBtn'], ['fmPreviewOverlay','fmPreviewCloseBtn'],
+  ['dialerModalOverlay','closeDialerModalBtn'],
+]);
+export function syncWorkspaceModals(stack, doc, visible, candidatesIn, close = workspaceModalClose) {
+  // Opening/closing a legacy overlay asynchronously must not move focus out
+  // of a native dialog or a different device's file window.
+  const leaveFocus = ownsLocalWorkspaceInput(doc.activeElement);
+  for (let i = stack.length - 1; i >= 0; i--) {
+    const item = stack[i];
+    if (visible(item.element)) continue;
+    const wasTop = i === stack.length - 1;
+    stack.splice(i, 1);
+    if (!leaveFocus && wasTop && visible(item.previous)) item.previous.focus({preventScroll:true});
+  }
+  for (const [id, closeId] of close) {
+    const element = doc.getElementById(id);
+    if (!visible(element) || stack.some(item => item.element === element)) continue;
+    stack.push({element, previous:leaveFocus ? null : doc.activeElement});
+    element.setAttribute('role','dialog');
+    element.setAttribute('aria-modal','true');
+    if (!leaveFocus) (doc.getElementById(closeId) || candidatesIn(element)[0])?.focus({preventScroll:true});
+  }
+  const top = stack.at(-1)?.element;
+  if (!leaveFocus && top && !top.contains(doc.activeElement)) candidatesIn(top)[0]?.focus({preventScroll:true});
+}
 export function verifiedWorkspaceFingerprint(value) {
   const fingerprint = String(value || '').trim().replace(/:/g, '').toLowerCase();
   return /^[a-f0-9]{64}$/.test(fingerprint) ? fingerprint : '';
@@ -76,41 +111,55 @@ function showWorkspace(selection, focus = false) {
   const actionsEl = document.getElementById('workspaceDeviceActions');
   const status = document.getElementById('workspaceDeviceUnavailable');
   status.hidden = rows.some(routeRow => routeRow.closest('[id]')?.id !== 'recentDevicesList');
-  status.textContent = rows.length ? (document.documentElement.lang?.startsWith('zh') ? '已保存连接地址，在线状态未确认。' : 'Saved endpoint; online status unconfirmed.') : (document.documentElement.lang?.startsWith('zh') ? '设备暂不可用，请重新搜索。' : 'Device unavailable; rescan to reconnect.');
-  const focusedAction = actionsEl.contains(document.activeElement) ? document.activeElement.dataset.workspaceAction : null;
-  const sources = rows.flatMap(routeRow => [...routeRow.querySelectorAll('[data-workspace-action]:not([data-workspace-action="details"])')].map(source => ({source, routeRow})));
+  status.textContent = t(rows.length ? 'workspace.savedRoute' : 'workspace.lostRoute');
+  updatePickerRail(document.getElementById('workspaceDeviceRail'), availableRouteRows(), row, choice => {
+    if (!activeWorkspace) return;
+    const live = chooseDeviceRows(availableRouteRows(), currentRoute(activeWorkspace)).get(choice);
+    if (live) showWorkspace(selectionFromRow(live), true);
+  });
+  const pick = document.getElementById('workspaceRouteSelect');
+  const routesSignature = JSON.stringify(rows.map(r => r.dataset.workspaceRoute));
+  if (pick.dataset.signature !== routesSignature) {
+    pick.dataset.signature = routesSignature;
+    pick.replaceChildren(...rows.map(r => new Option(r.dataset.workspaceRoute, r.dataset.workspaceRoute)));
+  }
+  if (row) pick.value = row.dataset.workspaceRoute;
+  document.getElementById('workspaceRouteField').hidden = rows.length < 2;
   const busy = !!document.getElementById('connectCastBtn')?.disabled;
-  const signature = JSON.stringify(sources.map(({source, routeRow}) => [routeRow.dataset.workspaceRoute, routeRow.closest('[id]')?.id, source.dataset.workspaceAction, source.textContent, source.disabled, busy]));
-  if (actionsEl.dataset.signature !== signature || actionsEl.dataset.route !== selection.route || actionsEl.dataset.list !== selection.listId) {
-  actionsEl.dataset.signature = signature;
-  actionsEl.dataset.route = selection.route;
-  actionsEl.dataset.list = selection.listId;
-  actionsEl.replaceChildren();
-  for (const {source, routeRow} of sources) {
-    const button = document.createElement('button');
+  const appSlot = document.getElementById('workspaceAppAction');
+  for (const [action, slot] of [['cast',actionsEl], ['apps',appSlot]]) {
+    const src = row?.querySelector('[data-workspace-action="' + action + '"]');
+    const old = slot.firstElementChild;
+    if (!src) {
+      if (old === document.activeElement && old) document.getElementById('workspaceDeviceBack')?.focus();
+      if (old) slot.replaceChildren();
+      continue;
+    }
+    const button = old || document.createElement('button');
     button.type = 'button';
-    button.className = source.className;
-    const route = routeRow.dataset.workspaceRoute;
-    const listId = routeRow.closest('[id]')?.id;
-    const action = source.dataset.workspaceAction;
-    button.dataset.workspaceAction = listId + ':' + route + ':' + action;
-    button.textContent = source.textContent + (rows.length > 1 ? ' · ' + route : '');
-    button.disabled = source.disabled || busy;
-    button.addEventListener('click', () => {
-      const live = currentRoute({...selection, route, listId});
-      const target = live && [...live.querySelectorAll('[data-workspace-action]')].find(el => el.dataset.workspaceAction === action);
-      if (target && !target.disabled && !document.getElementById('connectCastBtn')?.disabled) target.click();
-      else refreshWorkspaceSelection();
-    });
-    actionsEl.append(button);
+    button.className = action === 'cast' ? 'primary-btn compact' : 'mini-btn';
+    button.dataset.workspaceAction = action;
+    button.textContent = t(action === 'cast' ? 'workspace.castAction' : 'workspace.appsAction');
+    button.disabled = src.disabled || busy;
+    if (!old) {
+      button.addEventListener('click', () => {
+        if (!activeWorkspace || document.getElementById('connectCastBtn')?.disabled) return;
+        const selected = deviceRoutes(activeWorkspace)[0];
+        const target = selected?.querySelector('[data-workspace-action="' + action + '"]');
+        if (target && !target.disabled) target.click();
+        else refreshWorkspaceSelection();
+      });
+      slot.append(button);
+    }
   }
-  if (focusedAction) ([...actionsEl.children].find(el => el.dataset.workspaceAction === focusedAction && !el.disabled) || document.getElementById('workspaceDeviceBack'))?.focus({preventScroll:true});
-  }
+  // Only the native trusted-device list supplies a preverified identity;
+  // discovery advertisements and browser recent addresses cannot authorize files.
+  showDeviceFileAccess(trustedFileIdentity(row, selection));
   const history = document.getElementById('standaloneHistorySection');
   const historySlot = document.getElementById('workspaceDeviceHistory');
   if (history && historySlot && history.parentElement !== historySlot) historySlot.append(history);
   filterWorkspaceHistory();
-  if (focus) document.getElementById('workspaceDeviceBack')?.focus();
+  if (focus) document.getElementById('workspaceDeviceTitle')?.focus({preventScroll:false});
 
 }
 export function historyMatchesDevice(entry, target) {
@@ -165,16 +214,26 @@ function filterWorkspaceHistory() {
 export function refreshWorkspaceSelection() {
   if (activeWorkspace) showWorkspace(activeWorkspace);
 }
-export function attachDeviceWorkspace(row, title, subtitle, actions, label, route, listId, fingerprint = '') {
+export function attachDeviceWorkspace(row, title, subtitle, actions, label, route, listId, fingerprint = '', trustedRecord = false) {
   if (!route || !listId || row.dataset.workspaceRoute) return;
   row.dataset.workspaceRoute = route;
   row.dataset.workspaceFingerprint = verifiedWorkspaceFingerprint(fingerprint);
+  row.dataset.workspaceTrusted = String(trustedRecord);
   row.dataset.workspaceSubtitle = subtitle;
-  actions.forEach((action, index) => { action.dataset.workspaceAction = String(index); });
+  row.dataset.workspaceTitle = title;
+  for (const [role, action] of Object.entries(actions)) {
+    action.dataset.workspaceAction = role;
+    action.hidden = true;
+  }
   const detail = document.createElement('button');
   detail.type = 'button';
   detail.className = 'mini-btn workspace-detail-btn';
-  detail.textContent = label;
+  const name = document.createElement('strong'), address = document.createElement('small');
+  name.textContent = title;
+  address.textContent = subtitle;
+  detail.append(name, address);
+  detail.setAttribute('aria-label', t('workspace.selectDevice', {name:title}));
+  detail.title = label;
   detail.dataset.workspaceAction = 'details';
   detail.addEventListener('click', () => showWorkspace({route, listId, title, subtitle, fingerprint: row.dataset.workspaceFingerprint}, true));
   row.append(detail);
@@ -191,6 +250,7 @@ function install() {
   const closeWorkspace = () => {
     const old = activeWorkspace;
     activeWorkspace = null;
+    showDeviceFileAccess(undefined);
     $('workspaceDevicePage').hidden = true;
     $('workspaceHome').hidden = false;
     const history = $('standaloneHistorySection');
@@ -202,6 +262,17 @@ function install() {
     (row?.querySelector('[data-workspace-action="details"]') || deviceSearch)?.focus();
   };
   $('workspaceDeviceBack')?.addEventListener('click', closeWorkspace);
+  $('workspaceRouteSelect')?.addEventListener('change', event => {
+    if (!activeWorkspace) return;
+    const row = deviceRoutes(activeWorkspace).find(r => r.dataset.workspaceRoute === event.target.value);
+    if (row) showWorkspace(selectionFromRow(row));
+  });
+  $('workspaceFilesAction')?.addEventListener('click', openSelectedDeviceFiles);
+  $('workspaceChooseBackground')?.addEventListener('click', () => {
+    closeWorkspace();
+    const chooser = $('companionDeviceSelect');
+    (chooser && !chooser.hidden ? chooser : $('companionConnectBtn'))?.focus();
+  });
   const historyList = $('standaloneHistoryList');
   if (historyList) new MutationObserver(filterWorkspaceHistory).observe(historyList, {childList:true});
   const layout = $('workspaceLayoutSelect');
@@ -288,32 +359,16 @@ function install() {
     if (stage.hidden) { stats.hidden = true; statsButton.setAttribute('aria-pressed', 'false'); }
     else { statsText.textContent = ''; }
   }).observe(stage, {attributes:true, attributeFilter:['hidden']});
-  const modalClose = new Map([['tofuModalOverlay','tofuRejectBtn'],['lobbyAppsModalOverlay','closeLobbyAppsModalBtn'],['reloadStandaloneModalOverlay','reloadCancelBtn'],['feedbackModalOverlay','fbCancelBtn'],['fileManagerOverlay','closeFileManagerBtn'],['dialerModalOverlay','closeDialerModalBtn']]);
+  const modalClose = workspaceModalClose;
   const modalStack = [];
   const visible = el => !!el && !el.closest('[hidden],.workspace-filtered') && el.getClientRects().length > 0;
   const candidatesIn = root => [...root.querySelectorAll('button,input,textarea,select,a[href],summary')].filter(el => !el.disabled && visible(el));
   const activeModal = () => modalStack.at(-1)?.element || null;
   const candidates = () => candidatesIn(activeModal() || lobby);
-  const syncModalStack = () => {
-    for (let i = modalStack.length - 1; i >= 0; i--) {
-      const item = modalStack[i];
-      if (visible(item.element)) continue;
-      const wasTop = i === modalStack.length - 1;
-      modalStack.splice(i, 1);
-      if (wasTop && visible(item.previous)) item.previous.focus({preventScroll:true});
-    }
-    for (const id of modalClose.keys()) {
-      const element = $(id);
-      if (visible(element) && !modalStack.some(item => item.element === element)) {
-        modalStack.push({element, previous:document.activeElement});
-        element.setAttribute('role','dialog');
-        element.setAttribute('aria-modal','true');
-        ($(modalClose.get(id)) || candidatesIn(element)[0])?.focus({preventScroll:true});
-      }
-    }
-    const top = activeModal();
-    if (top && !top.contains(document.activeElement)) candidatesIn(top)[0]?.focus({preventScroll:true});
-  };
+  const syncModalStack = () => syncWorkspaceModals(modalStack, document, visible, candidatesIn);
+  document.addEventListener('close', event => {
+    if (event.target.matches?.('dialog')) syncModalStack();
+  }, true);
   const modalObserver = new MutationObserver(syncModalStack);
   for (const id of modalClose.keys()) if ($(id)) modalObserver.observe($(id),{attributes:true,attributeFilter:['hidden']});
   const goBack = () => {
@@ -329,6 +384,7 @@ function install() {
     if (next >= 0) list[next].focus({preventScroll:false});
   }
   document.addEventListener('keydown', event => {
+    if (ownsLocalWorkspaceInput(event.target)) return;
     const modal = activeModal();
     if (lobby.hidden && !modal) return;
     if (event.key === 'Escape' && goBack()) { event.preventDefault(); event.stopImmediatePropagation(); return; }
@@ -354,6 +410,14 @@ function install() {
     const pad = Array.from(navigator.getGamepads?.() || []).find(p => p?.mapping === 'standard');
     if (!pad) { previous.clear(); return; }
     const pressed = new Set([0,1,12,13,14,15].filter(i => pad.buttons[i]?.pressed));
+    if (ownsLocalWorkspaceInput(document.activeElement)) {
+      // Don't activate a lobby control underneath the focused local surface.
+      // Require a release before routing this controller to the lobby again.
+      armed = false;
+      previous = pressed;
+      frame = requestAnimationFrame(poll);
+      return;
+    }
     if (!pressed.size) armed = true;
     for (const index of pressed) if (armed && !previous.has(index)) {
       if (index === 0) {

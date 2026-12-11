@@ -4,7 +4,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import io.github.lengsukq.opaldesk.protocol.WindowRect
 
-internal data class StageCatalogDrop(val appKey: String, val groupId: Int, val vacancy: WindowRect? = null, val profileCode: Int = io.github.lengsukq.opaldesk.protocol.BridgeProtocol.Profile.AUTO)
+internal data class StageCatalogDrop(val appKey: String, val groupId: Int, val vacancy: WindowRect? = null)
 internal data class StageCatalogTarget(val groupId: Int, val vacancy: WindowRect? = null)
 
 internal object StageCatalogDropPolicy {

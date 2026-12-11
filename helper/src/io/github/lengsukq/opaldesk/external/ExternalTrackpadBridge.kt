@@ -1,6 +1,8 @@
 package io.github.lengsukq.opaldesk.external
 
 import io.github.lengsukq.opaldesk.protocol.RemoteStreamStatus
+import io.github.lengsukq.opaldesk.DesktopSessionPolicy
+import io.github.lengsukq.opaldesk.DesktopSessionCapability
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -76,11 +78,16 @@ object ExternalTrackpadPolicy {
     fun resolveTrackpadTarget(
         remote: RemoteStreamStatus,
         session: ExternalDesktopSession,
-    ): TrackpadTargetMode = when {
-        session.isPresentation -> TrackpadTargetMode.PHYSICAL_PRESENTATION
-        session.isPhysicalDirectExtended -> TrackpadTargetMode.PHYSICAL_DIRECT_EXTENDED
-        remote.hasActiveDesktopCast -> TrackpadTargetMode.REMOTE_CAST
-        else -> TrackpadTargetMode.NONE
+    ): TrackpadTargetMode {
+        val mode = DesktopSessionPolicy.resolve(remote.connected, remote.hasActiveDesktopCast,
+            remote.moonlightActive, session.isPhysicalActive, session.isWirelessDisplay)
+        if (!DesktopSessionPolicy.allows(mode, DesktopSessionCapability.PHONE_TRACKPAD)) return TrackpadTargetMode.NONE
+        return when {
+            remote.hasActiveDesktopCast -> TrackpadTargetMode.REMOTE_CAST
+            session.isPresentation -> TrackpadTargetMode.PHYSICAL_PRESENTATION
+            session.isPhysicalDirectExtended -> TrackpadTargetMode.PHYSICAL_DIRECT_EXTENDED
+            else -> TrackpadTargetMode.NONE
+        }
     }
 
     fun shouldAutoLaunchPhoneTrackpad(

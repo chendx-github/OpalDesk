@@ -1,4 +1,6 @@
-package io.github.lengsukq.opaldesk.daemon.stream.gamestream;
+package io.github.lengsukq.opaldesk.extensions.moonlight;
+
+import io.github.lengsukq.opaldesk.daemon.stream.gamestream.*;
 
 import java.net.Inet4Address;
 import java.net.InetAddress;
@@ -9,6 +11,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.Assume;
 import org.junit.Test;
+import io.github.lengsukq.opaldesk.extensions.moonlight.MoonlightExtensionImpl;
 import static org.junit.Assert.*;
 
 /** Official Common C client against real Java RTSP, ENet, encrypted audio/video.
@@ -79,7 +82,7 @@ public class GameStreamMoonlightCoreTest {
             }
         }
         Backend backend=new Backend();
-        try(var negotiation=new GameStreamRtspNegotiation(loop.getHostAddress(),GameStreamStreamConfig.Limits.p0(),
+        try(var negotiation=new GameStreamRtspNegotiation(new MoonlightExtensionImpl(),loop.getHostAddress(),GameStreamStreamConfig.Limits.p0(),
                 backend,new SecureRandom(),()->System.nanoTime()/1_000_000L)){
             backend.video=new GameStreamUdpChannel(loop,0,loop,negotiation.pingPayload(GameStreamRtspNegotiation.Track.VIDEO));
             backend.audio=new GameStreamUdpChannel(loop,0,loop,negotiation.pingPayload(GameStreamRtspNegotiation.Track.AUDIO));

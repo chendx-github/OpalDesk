@@ -1,6 +1,9 @@
-package io.github.lengsukq.opaldesk.daemon.stream.gamestream;
+package io.github.lengsukq.opaldesk.extensions.moonlight;
+
+import io.github.lengsukq.opaldesk.daemon.stream.gamestream.*;
 
 import io.github.jaredmdobson.concentus.OpusDecoder;
+import io.github.lengsukq.opaldesk.extensions.moonlight.MoonlightExtensionImpl;
 import org.junit.Assume;
 import org.junit.Test;
 import static org.junit.Assert.*;
@@ -12,7 +15,7 @@ public class GameStreamOpusNativeTest {
         System.load(path);
         for(boolean nativeBackend:new boolean[]{true,false}){
             for(int ms:new int[]{5,10}){
-                try(var encoder=new GameStreamOpusEncoder(ms,128000,nativeBackend)){
+                try(var encoder=new GameStreamOpusEncoder(ms,128000,nativeBackend,new MoonlightExtensionImpl()::createJavaOpus)){
                     assertEquals(nativeBackend?"libopus":"concentus",encoder.backend());
                     var decoder=new OpusDecoder(48000,2);
                     short[] pcm=new short[ms*96],decoded=new short[pcm.length];

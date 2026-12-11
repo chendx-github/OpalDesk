@@ -93,7 +93,7 @@ fun DockWidgetsStripHost(
         lang.equals("zh", ignoreCase = true)
     }
     val needsTelemetry = remember(activeWidgets) {
-        activeWidgets.any { it != DockWidgetType.MINI_MEDIA }
+        activeWidgets.any { it.needsTelemetry }
     }
     val telemetry = rememberDockTelemetrySnapshot(enabled = needsTelemetry)
     val widgetOptions by remember(ctx) { DockWidgetOptionsStore.observe(ctx) }.collectAsState()
@@ -151,7 +151,7 @@ fun DockWidgetsStripHost(
                             } else if (!dragged &&
                                 kotlin.math.abs(totalDx) < tapSlopPx &&
                                 kotlin.math.abs(totalDy) < tapSlopPx &&
-                                currentWidget != DockWidgetType.MINI_MEDIA
+                                !currentWidget.hasOwnTapActions
                             ) {
                                 onOpenControlCenter()
                             }
@@ -454,6 +454,7 @@ private fun DockWidgetCapsule(
                 onPreviousTrack = onPreviousTrack,
                 showPrevious = optionIndex == 0,
             )
+            DockWidgetType.TALLY -> DockTallyBody(vertical, isZh, interactive, optionIndex)
             DockWidgetType.TIME_WEATHER -> TimeWeatherCapsuleBody(telemetry, weather, vertical, isZh, accent, fahrenheit = optionIndex == 1)
             DockWidgetType.NET_FPS -> NetFpsCapsuleBody(telemetry, vertical, accent, showRefresh = optionIndex == 0)
         }

@@ -51,7 +51,7 @@ internal fun WorkspaceControlCenterHost(
     onOpenConsole: () -> Unit,
 ) {
     val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
+    val scope = rememberDesktopCommandScope()
     val status by BridgeClient.statusFlow.collectAsState()
     val scene by BridgeClient.sceneFlow.collectAsState()
     val remote by BridgeClient.remoteStatusFlow.collectAsState()
@@ -85,7 +85,9 @@ internal fun WorkspaceControlCenterHost(
     val resolutionEditable = isExternalMonitor || extDisplay != null || remote.connected
     val ccMaxH = (maxHeight - verticalReserveDp.dp).coerceAtLeast(240.dp)
 
+    val queueDesktopScreenshot = rememberAfterControlCenterExit { ui.showControlCenter }
     MacControlCenterPopover(
+        queueDesktopScreenshot = queueDesktopScreenshot,
         tray = trayInfo,
         totalWindows = WorkspaceWindowActions.tilingWindowCount(scene, ui),
         focusedWindowId = scene.focusedWindow?.windowId ?: -1,

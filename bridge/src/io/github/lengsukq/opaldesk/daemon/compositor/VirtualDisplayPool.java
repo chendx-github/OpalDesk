@@ -49,6 +49,11 @@ public final class VirtualDisplayPool {
 
         void setVirtualDisplaySurface(Object handle, Object surface);
 
+        default boolean detachVirtualDisplaySurface(Object handle) {
+            setVirtualDisplaySurface(handle, null);
+            return true;
+        }
+
         default void setSurfaceFrameRate(Object surface, float fps) {}
 
         void releaseVirtualDisplay(Object handle, int displayId);
@@ -418,16 +423,19 @@ public final class VirtualDisplayPool {
      * Suspends rendering only: detaches the {@code Surface} while keeping the display, its task and its
      * committed geometry alive. Deliberately separate from {@link #reserveResize}/{@link #applyResize}
      * so "minimize" can never be mistaken for "rebuild the display" (which would reload the app).
+     *
+     * @return {@code true} when the surface is no longer attached (including the already-detached case),
+     *         {@code false} when the platform refused to detach and a rebuild may be required.
      */
-    public void detachSurfaceOnly(int windowId) {
+    public boolean detachSurfaceOnly(int windowId) {
         Lease lease;
         synchronized (this) {
             lease = activeLeases.get(windowId);
         }
-        if (lease == null) return;
+        if (lease == null) return true;
         synchronized (lease) {
-            if (lease.released) return;
-            driver.setVirtualDisplaySurface(lease.handle, null);
+            if (lease.released) return true;
+            return driver.detachVirtualDisplaySurface(lease.handle);
         }
     }
 

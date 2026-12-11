@@ -1,4 +1,6 @@
-package io.github.lengsukq.opaldesk.daemon.stream.gamestream;
+package io.github.lengsukq.opaldesk.extensions.moonlight;
+
+import io.github.lengsukq.opaldesk.daemon.plugin.sdk.MoonlightControlPlane;
 
 import io.github.lengsukq.opaldesk.daemon.security.SelfSignedCertGenerator;
 import java.io.File;
@@ -113,7 +115,7 @@ public class GameStreamControlServerTest {
                     }
                 });
                 long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
-                GameStreamPairingCoordinator.Request req;
+                MoonlightControlPlane.Request req;
                 while ((req = pairing.pendingRequest()) == null && System.nanoTime() < deadline) Thread.sleep(10);
                 assertNotNull(req);
                 assertFalse(future.isDone());
