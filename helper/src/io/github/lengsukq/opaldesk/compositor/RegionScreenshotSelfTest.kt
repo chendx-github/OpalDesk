@@ -6,6 +6,7 @@ import android.view.Window
 import android.view.WindowManager
 import io.github.lengsukq.opaldesk.BridgeClient
 import io.github.lengsukq.opaldesk.diagnostics.OpalLogStore
+import io.github.lengsukq.opaldesk.evdevHotkeyRequestedFlow
 import io.github.lengsukq.opaldesk.evdevHotkeyWatchingFlow
 import io.github.lengsukq.opaldesk.prefs.AppPrefs
 import io.github.lengsukq.opaldesk.ui.GlobalShortcutAction
@@ -86,7 +87,9 @@ internal data class RegionSelfTestSnapshot(
     val lastRequestSource: String? = null,
     val lastRequestAgeMs: Long = -1L,
     val evdevPrefEnabled: Boolean = true,
+    val keyMappingToAppEnabled: Boolean = false,
     val daemonConnected: Boolean = false,
+    val evdevDaemonRequested: Boolean? = null,
     val evdevDaemonWatching: Boolean? = null,
     val daemonHotkey: DaemonHotkeyState = DaemonHotkeyState.EMPTY,
     val captureProbe: RegionSelfTestCaptureProbe? = null,
@@ -104,6 +107,10 @@ internal data class DaemonHotkeyState(
     val deniedNodes: Int = 0,
     val noKeyboardNode: Boolean = false,
     val source: String? = null,
+    /** Last `hotkey: node=… ok=false reason=` simple name (`FileNotFoundException`, `eof`, …). */
+    val nodeFailureReason: String? = null,
+    /** Last `hotkey: watch=off reason=`; holds the *why* of a disarmed watcher, not just that it is. */
+    val watchOffReason: String? = null,
 ) {
     companion object {
         val EMPTY = DaemonHotkeyState()
@@ -215,6 +222,13 @@ internal object RegionScreenshotSelfTest {
      * Ring 7: the focus-independent daemon side-channel. The verdict needs both halves — the user's
      * switches/daemon reply arm the watcher, and the daemon's own log proves a keyboard node is
      * actually being read (`node=… ok=true`), which is what a SELinux/ROM refusal breaks.
+     *
+     * The three off-cases are deliberately distinct because the fix differs:
+     * - `daemon-not-connected`: no Binder yet, nothing was ever pushed;
+     * - `watch-not-requested`: the helper's policy is off (switch, shortcut, or key-mapping-to-app),
+     *   so the daemon was never asked and `TX_SET_GLOBAL_HOTKEY_WATCH` cannot be blamed;
+     * - `watch-requested-not-armed`: the helper asked for a watch but the daemon is not running one,
+     *   with the daemon's own node/permission anchor as the reason.
      */
     private fun evdevRing(snapshot: RegionSelfTestSnapshot): RegionSelfTestRingResult {
         val state = snapshot.daemonHotkey
@@ -223,15 +237,46 @@ internal object RegionScreenshotSelfTest {
             !snapshot.globalShortcutsEnabled -> "master-switch-off"
             snapshot.regionScreenshotDisabled -> "item-disabled"
             !snapshot.daemonConnected -> "daemon-not-connected"
-            snapshot.evdevDaemonWatching == false -> "daemon-watch-off"
-            state.deniedNodes > 0 && !state.nodeOpen -> "node-denied,denied=${state.deniedNodes}"
-            state.noKeyboardNode -> "no-keyboard-node"
-            !state.watchArmed -> "daemon-watch-off,log=quiet"
+            // The entire keystream belongs to the guest: the helper intentionally does not arm the
+            // side-channel, so "daemon-watch-off" would blame the wrong component.
+            snapshot.keyMappingToAppEnabled -> "watch-not-requested,reason=key-mapping-to-app"
+            snapshot.evdevDaemonRequested == false -> "watch-not-requested,reason=policy-off"
+            snapshot.evdevDaemonRequested == null -> "watch-request-unconfirmed,reason=no-connect-push"
+            snapshot.evdevDaemonWatching == null -> "watch-request-unconfirmed,reason=no-reply"
+            snapshot.evdevDaemonWatching == false ->
+                "watch-requested-not-armed,reason=${watchNotArmedReason(state)}"
+            state.noKeyboardNode -> "no-keyboard-node,source=${state.source ?: "none"}"
+            state.deniedNodes > 0 && !state.nodeOpen -> nodeFailureReason(state)
+            !state.watchArmed -> "watch-unconfirmed,reason=daemon-log-quiet"
             !state.nodeOpen -> "node-unknown,source=${state.source ?: "none"}"
             else -> "ok,node=${state.node}"
         }
         return RegionSelfTestRingResult(RegionSelfTestRing.EVDEV, reason.startsWith("ok,"), reason)
     }
+
+    /** Why a daemon that answered `watching=false` is not reading keys, from its own log anchors. */
+    private fun watchNotArmedReason(state: DaemonHotkeyState): String = when {
+        state.noKeyboardNode -> "no-keyboard-node,source=${state.source ?: "none"}"
+        state.deniedNodes > 0 && !state.nodeOpen -> nodeFailureReason(state)
+        state.watchOffReason != null -> "watch-off,last=${state.watchOffReason}"
+        state.watchArmed -> "daemon-replied-off"
+        else -> "daemon-log-quiet"
+    }
+
+    /** `node=… ok=false reason=` is a permission refusal or a broken/unplugged node. */
+    private fun nodeFailureReason(state: DaemonHotkeyState): String {
+        val reason = state.nodeFailureReason
+        val denied = state.deniedNodes
+        return when {
+            reason == null -> "node-open-failed,denied=$denied"
+            isPermissionFailure(reason) -> "node-permission-denied,denied=$denied,reason=$reason"
+            else -> "node-open-failed,denied=$denied,reason=$reason"
+        }
+    }
+
+    private fun isPermissionFailure(reason: String): Boolean =
+        reason.contains("FileNotFound") || reason.contains("Security") ||
+            reason.contains("Permission") || reason.contains("Access")
 
     /**
      * Parses the daemon's `hotkey:` log anchors (see `GlobalHotkeyWatcher`) into the ring-7 state.
@@ -246,14 +291,20 @@ internal object RegionScreenshotSelfTest {
         var denied = 0
         var noKeyboardNode = false
         var source: String? = null
+        var nodeFailureReason: String? = null
+        var watchOffReason: String? = null
         for (raw in text.split('\n')) {
             val line = raw.trim()
             if (!line.contains("hotkey: ")) continue
             when {
-                line.contains("hotkey: watch=on") -> armed = true
+                line.contains("hotkey: watch=on") -> {
+                    armed = true
+                    watchOffReason = null
+                }
                 line.contains("hotkey: watch=off") -> {
                     armed = false
                     nodeOpen = false
+                    watchOffReason = anchorValue(line, "reason=")
                 }
                 line.contains("hotkey: node-scan ") -> source = scanSourceValue(line)
                 line.contains("hotkey: node=- ") -> {
@@ -264,10 +315,12 @@ internal object RegionScreenshotSelfTest {
                     noKeyboardNode = false
                     if (line.contains("ok=true")) {
                         nodeOpen = true
+                        nodeFailureReason = null
                         node = anchorValue(line, "node=")
                     } else {
                         nodeOpen = false
                         denied++
+                        nodeFailureReason = anchorValue(line, "reason=")
                     }
                 }
             }
@@ -279,6 +332,8 @@ internal object RegionScreenshotSelfTest {
             deniedNodes = denied,
             noKeyboardNode = noKeyboardNode,
             source = source,
+            nodeFailureReason = nodeFailureReason,
+            watchOffReason = watchOffReason,
         )
     }
 
@@ -429,7 +484,9 @@ private fun buildRegionSelfTestSnapshot(
         lastRequestSource = RegionScreenshotController.lastRequestSource,
         lastRequestAgeMs = requestAge,
         evdevPrefEnabled = AppPrefs.isEvdevGlobalHotkeyEnabled(ctx),
+        keyMappingToAppEnabled = AppPrefs.isKeyMappingToAppEnabled(ctx),
         daemonConnected = BridgeClient.statusFlow.value.connected,
+        evdevDaemonRequested = BridgeClient.evdevHotkeyRequestedFlow.value,
         evdevDaemonWatching = BridgeClient.evdevHotkeyWatchingFlow.value,
         daemonHotkey = daemon,
         captureProbe = probe,

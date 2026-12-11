@@ -34,7 +34,9 @@ class RegionScreenshotSelfTestTest {
         lastRequestSource = "hotkey_ctrl_alt_q",
         lastRequestAgeMs = 900L,
         evdevPrefEnabled = true,
+        keyMappingToAppEnabled = false,
         daemonConnected = true,
+        evdevDaemonRequested = true,
         evdevDaemonWatching = true,
         daemonHotkey = DaemonHotkeyState(
             watchArmed = true,
@@ -148,26 +150,46 @@ class RegionScreenshotSelfTestTest {
     @Test
     fun `ring 7 walks the evdev failure ladder down to a denied node`() {
         assertEquals("switch-off", ring(healthy().copy(evdevPrefEnabled = false), RegionSelfTestRing.EVDEV).reason)
+        assertEquals("master-switch-off", ring(healthy().copy(globalShortcutsEnabled = false), RegionSelfTestRing.EVDEV).reason)
+        assertEquals("item-disabled", ring(healthy().copy(regionScreenshotDisabled = true), RegionSelfTestRing.EVDEV).reason)
         assertEquals("daemon-not-connected", ring(healthy().copy(daemonConnected = false), RegionSelfTestRing.EVDEV).reason)
-        assertEquals("daemon-watch-off", ring(healthy().copy(evdevDaemonWatching = false), RegionSelfTestRing.EVDEV).reason)
         assertEquals(
-            "node-denied,denied=1",
+            "node-permission-denied,denied=1,reason=FileNotFoundException",
             ring(
                 healthy().copy(
-                    daemonHotkey = DaemonHotkeyState(watchArmed = true, nodeOpen = false, deniedNodes = 1),
+                    daemonHotkey = DaemonHotkeyState(
+                        watchArmed = true,
+                        nodeOpen = false,
+                        deniedNodes = 1,
+                        nodeFailureReason = "FileNotFoundException",
+                    ),
                 ),
                 RegionSelfTestRing.EVDEV,
             ).reason,
         )
         assertEquals(
-            "no-keyboard-node",
+            "node-open-failed,denied=1,reason=eof",
+            ring(
+                healthy().copy(
+                    daemonHotkey = DaemonHotkeyState(
+                        watchArmed = true,
+                        nodeOpen = false,
+                        deniedNodes = 1,
+                        nodeFailureReason = "eof",
+                    ),
+                ),
+                RegionSelfTestRing.EVDEV,
+            ).reason,
+        )
+        assertEquals(
+            "no-keyboard-node,source=none",
             ring(
                 healthy().copy(daemonHotkey = DaemonHotkeyState(watchArmed = true, noKeyboardNode = true)),
                 RegionSelfTestRing.EVDEV,
             ).reason,
         )
         assertEquals(
-            "daemon-watch-off,log=quiet",
+            "watch-unconfirmed,reason=daemon-log-quiet",
             ring(healthy().copy(daemonHotkey = DaemonHotkeyState.EMPTY), RegionSelfTestRing.EVDEV).reason,
         )
         assertEquals(
@@ -178,6 +200,65 @@ class RegionScreenshotSelfTestTest {
                 ),
                 RegionSelfTestRing.EVDEV,
             ).reason,
+        )
+    }
+
+    @Test
+    fun `ring 7 separates not-requested from requested-but-not-armed`() {
+        // The helper's policy was off, so the daemon never received a watch request at all.
+        assertEquals(
+            "watch-not-requested,reason=policy-off",
+            ring(
+                healthy().copy(evdevDaemonRequested = false, evdevDaemonWatching = false),
+                RegionSelfTestRing.EVDEV,
+            ).reason,
+        )
+        // "Map the keyboard to the app" is the deliberate reason the side-channel is not armed;
+        // blaming the daemon here would send the user hunting the wrong switch.
+        assertEquals(
+            "watch-not-requested,reason=key-mapping-to-app",
+            ring(
+                healthy().copy(
+                    keyMappingToAppEnabled = true,
+                    evdevDaemonRequested = false,
+                    evdevDaemonWatching = false,
+                ),
+                RegionSelfTestRing.EVDEV,
+            ).reason,
+        )
+        // The helper asked for a watch, the daemon answered off: report the daemon's own stop reason.
+        assertEquals(
+            "watch-requested-not-armed,reason=watch-off,last=shutdown",
+            ring(
+                healthy().copy(
+                    evdevDaemonWatching = false,
+                    daemonHotkey = DaemonHotkeyState(watchOffReason = "shutdown"),
+                ),
+                RegionSelfTestRing.EVDEV,
+            ).reason,
+        )
+        assertEquals(
+            "watch-requested-not-armed,reason=no-keyboard-node,source=/proc/bus/input/devices",
+            ring(
+                healthy().copy(
+                    evdevDaemonWatching = false,
+                    daemonHotkey = DaemonHotkeyState(
+                        noKeyboardNode = true,
+                        source = "/proc/bus/input/devices",
+                    ),
+                ),
+                RegionSelfTestRing.EVDEV,
+            ).reason,
+        )
+        // No reply at all while the Binder is connected can only mean the transaction was lost.
+        assertEquals(
+            "watch-request-unconfirmed,reason=no-reply",
+            ring(healthy().copy(evdevDaemonWatching = null), RegionSelfTestRing.EVDEV).reason,
+        )
+        // And a helper that never attempted a connect push is its own bug signal.
+        assertEquals(
+            "watch-request-unconfirmed,reason=no-connect-push",
+            ring(healthy().copy(evdevDaemonRequested = null, evdevDaemonWatching = null), RegionSelfTestRing.EVDEV).reason,
         )
     }
 
@@ -221,6 +302,8 @@ class RegionScreenshotSelfTestTest {
         assertFalse(denied.watchArmed)
         assertFalse(denied.nodeOpen)
         assertEquals(1, denied.deniedNodes)
+        assertEquals("FileNotFoundException", denied.nodeFailureReason)
+        assertEquals("disabled", denied.watchOffReason)
 
         val noNode = RegionScreenshotSelfTest.parseDaemonHotkeyLog(
             "hotkey: watch=on uid=2000 source=/proc/bus/input/devices\n" +

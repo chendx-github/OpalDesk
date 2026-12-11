@@ -224,6 +224,9 @@ object BridgeClient {
         }
         ioExec.execute {
             val ctx = appContext
+            // First, before any other replay: a daemon restart comes back with a disarmed watcher,
+            // and the evdev hotkey must not depend on a later user toggle to be armed again.
+            if (evdevHotkeyConnectSync.shouldPush(next)) syncEvdevHotkeyWatchSync(next, ctx)
             if (ctx != null) {
                 io.github.lengsukq.opaldesk.prefs.ProfileConfigStore.hydrate(ctx)
                 io.github.lengsukq.opaldesk.prefs.AppPrefs.hydrateFlows(ctx)
@@ -244,7 +247,6 @@ object BridgeClient {
                 }) { it.readInt() }
                 syncAudioPrefsOnConnectSync(next, ctx)
                 syncDexImeConfigSync(next, ctx)
-                syncEvdevHotkeyWatchSync(next, ctx)
                 syncMouseSemanticsSync(next, ctx)
                 // A daemon restart starts with the default "no power save" but also with no idea whether a
                 // desktop UI is currently drawing, so the aggregate visibility is re-pushed every connect.
