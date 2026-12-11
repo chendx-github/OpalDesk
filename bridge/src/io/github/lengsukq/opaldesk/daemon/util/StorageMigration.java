@@ -47,7 +47,7 @@ final class StorageMigration {
             }
         }
         for (String name : legacyRuntimeDirs) deleteTree(legacy.resolve(name));
-        for (String name : new String[]{"bin", "logs", "cache"}) deleteTree(root.resolve(name));
+        for (String name : new String[]{"bin", "logs", "cache", "run"}) deleteTree(root.resolve(name));
         for (String name : new String[]{"opaldesk.jar", "opaldesk.log", "opaldesk.prev.log", "opaldesk.jar.new"}) {
             deleteLegacyFile(legacy.resolve(name), trusted);
         }

@@ -10,18 +10,29 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 
-/** Private shell-owned runtime layout. Migrate only explicitly named legacy OpalDesk files. */
+/** Private shell-owned runtime layout. Migrate only explicitly named legacy OpalDesk files.
+ *
+ * <p>The runtime root is forked per installed applicationId ({@code /data/local/tmp/opaldesk-cdx} for
+ * {@code com.chendx.opaldesk}). The upstream {@code io.github.lengsukq.opaldesk} build keeps
+ * {@code /data/local/tmp/opaldesk}; sharing one root would let whichever version activates second
+ * overwrite the other's jar, logs and config. The per-fork suffix is the only thing that differs. */
 public final class DaemonStorage {
     public static final String LEGACY_ROOT = "/data/local/tmp";
-    public static final String ROOT = LEGACY_ROOT + "/opaldesk";
+    /** Sibling of {@link #ROOT} that must not collide with the upstream build either. */
+    public static final String RUNTIME_SUFFIX = "-cdx";
+    public static final String ROOT = LEGACY_ROOT + "/opaldesk" + RUNTIME_SUFFIX;
     public static final String BIN = ROOT + "/bin";
     public static final String CONFIG = ROOT + "/config";
     public static final String LOGS = ROOT + "/logs";
     public static final String CACHE = ROOT + "/cache";
     public static final String BACKUP = ROOT + "/backup";
+    /** PID scratch space for this build's launcher scripts; validated like the other directories. */
+    public static final String RUN = ROOT + "/run";
     public static final String JAR = BIN + "/opaldesk.jar";
     public static final String LOG = LOGS + "/opaldesk.log";
     public static final String PREVIOUS_LOG = LOGS + "/opaldesk.prev.log";
+    /** Root camera ring buffer directory; forked so both builds never overwrite {@code latest.jpg}. */
+    public static final String CAMERA_DIR = LEGACY_ROOT + "/opaldesk_cam" + RUNTIME_SUFFIX;
 
     private DaemonStorage() {}
 
@@ -49,7 +60,7 @@ public final class DaemonStorage {
 
     /** Called after dropping privileges and acquiring the daemon singleton lock. */
     public static void prepare() throws IOException {
-        for (String dir : new String[]{ROOT, BIN, CONFIG, LOGS, CACHE, BACKUP}) {
+        for (String dir : new String[]{ROOT, BIN, CONFIG, LOGS, CACHE, BACKUP, RUN}) {
             try {
                 Os.mkdir(dir, 0700);
             } catch (android.system.ErrnoException e) {

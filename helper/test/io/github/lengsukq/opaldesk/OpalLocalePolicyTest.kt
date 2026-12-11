@@ -141,8 +141,11 @@ class OpalLocalePolicyTest {
             assertTrue("Missing canonical key '$key' in values/strings.xml", enEntries.containsKey(key))
             assertTrue("Missing canonical key '$key' in values-zh/strings.xml", zhEntries.containsKey(key))
         }
-        assertEquals("OpalDesk", enEntries["app_name"])
-        assertEquals("OpalDesk", zhEntries["app_name"])
+        // This fork installs beside the upstream release-signed app, so its launcher label must be
+        // distinguishable from upstream's plain "OpalDesk"; en and zh must stay paired.
+        val expectedAppName = "OpalDesk (cdx)"
+        assertEquals(expectedAppName, enEntries["app_name"])
+        assertEquals(expectedAppName, zhEntries["app_name"])
     }
 
     private fun resolveResourceFile(relativeFromHelper: String): File {

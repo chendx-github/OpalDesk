@@ -15,7 +15,7 @@ import java.util.function.BooleanSupplier;
 import java.util.function.IntPredicate;
 
 /**
- * Single-instance abstract LocalSocket ({@code @io.github.lengsukq.opaldesk.daemon.ctl}) lock and control server.
+ * Single-instance abstract LocalSocket ({@code @com.chendx.opaldesk.daemon.ctl}) lock and control server.
  * Handles {@code --stop}, evicting an older trusted daemon instance, rejecting untrusted squatters,
  * and dispatching {@code SHUTDOWN -> DONE} and {@code NEED_BINDER -> OK}.
  */

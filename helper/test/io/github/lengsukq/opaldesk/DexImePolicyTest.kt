@@ -72,7 +72,7 @@ class DexImePolicyTest {
             DexImeOption(
                 id = BridgeProtocol.OPALDESK_BRIDGE_IME_ID,
                 label = "OpalDesk 投屏直输通道",
-                packageName = "io.github.lengsukq.opaldesk",
+                packageName = io.github.lengsukq.opaldesk.BuildConfig.APPLICATION_ID,
             ),
         )
 

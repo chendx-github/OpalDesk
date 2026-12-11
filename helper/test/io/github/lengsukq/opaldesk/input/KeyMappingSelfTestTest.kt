@@ -9,7 +9,7 @@ import org.junit.Test
  * JVM unit tests for the `keymap selftest` verdict table, the acceptance anchor of this lane.
  *
  * The seven rings are what a user sees after one
- * `am broadcast -a io.github.lengsukq.opaldesk.KEYMAP_SELFTEST`: which switch is in force, whether the
+ * `am broadcast -a com.chendx.opaldesk.KEYMAP_SELFTEST`: which switch is in force, whether the
  * `Esc`×2 hatch is armed, whether the three representative chords are classified for the app, whether a
  * key actually reached the gate, whether the mouse entries are still keyboard-free, and whether the
  * daemon's evdev side-channel stopped firing `Win` / `Ctrl+Alt+Q` behind the app.

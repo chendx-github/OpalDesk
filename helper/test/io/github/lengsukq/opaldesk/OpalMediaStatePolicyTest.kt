@@ -15,7 +15,7 @@ class OpalMediaStatePolicyTest {
         val candidates = listOf(
             OpalMediaStatePolicy.SessionCandidate(
                 id = "0",
-                pkg = "io.github.lengsukq.opaldesk",
+                pkg = io.github.lengsukq.opaldesk.BuildConfig.APPLICATION_ID,
                 playbackStateCode = PlaybackState.STATE_PLAYING,
                 hasMetadata = true,
             ),

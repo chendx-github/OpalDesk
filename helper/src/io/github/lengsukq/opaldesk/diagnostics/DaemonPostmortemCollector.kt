@@ -125,6 +125,7 @@ object PostmortemLogParser {
         return joined.contains("opaldesk") ||
             joined.contains("opaldaemon") ||
             joined.contains("extctlsocket") ||
+            joined.contains("/data/local/tmp/opaldesk-cdx/bin/opaldesk.jar") ||
             joined.contains("/data/local/tmp/opaldesk/bin/opaldesk.jar") ||
             joined.contains("/data/local/tmp/opaldesk.jar") ||
             joined.contains("/system/bin/app_process") ||

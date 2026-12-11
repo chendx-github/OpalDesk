@@ -44,6 +44,11 @@ final class RemoteTlsAcceptor {
     private final Object lifecycleLock = new Object();
     private volatile boolean stopped = false;
 
+    /** Readable reason for a soft USB-stream bind failure (see RemoteStreamWireContractTest). */
+    static final String USB_STREAM_BIND_FAILED_HINT =
+            "hint=another OpalDesk daemon owns " + RemoteStreamServer.USB_SOCKET_NAME
+                    + " (official build running?); USB companion stream unavailable on this build until it stops";
+
     private LocalServerSocket usbServerSocket;
     private Thread usbAcceptThread;
 
@@ -175,7 +180,10 @@ final class RemoteTlsAcceptor {
                 usbAcceptThread.start();
                 System.out.println("OPALDESK_USB_STREAM_LISTENING @" + RemoteStreamServer.USB_SOCKET_NAME);
             } catch (Throwable t) {
-                System.err.println("OPALDESK_USB_STREAM_BIND_FAILED: " + t);
+                // Fail-soft on purpose: the socket name is a wire contract with the macOS companion
+                // (OpalCastConstants.swift), so this build does NOT rename it. A collision means the
+                // upstream io.github.lengsukq.opaldesk daemon already owns it; keep the reason readable.
+                System.err.println("OPALDESK_USB_STREAM_BIND_FAILED: " + t + " " + USB_STREAM_BIND_FAILED_HINT);
             }
         }
     }

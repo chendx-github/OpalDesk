@@ -19,8 +19,10 @@ import java.util.Locale
  * `PK` magic check + 256-bit SHA-256 verification + `app_process --verify-helper`.
  */
 object DaemonBootstrapScripts {
-    const val STORAGE_ROOT = "/data/local/tmp/opaldesk"
-    private val STORAGE_GUARD = listOf("", "/bin", "/config", "/logs", "/cache", "/backup")
+    // Forked per installed applicationId so this build and the upstream io.github.lengsukq.opaldesk
+    // build never overwrite each other's jar, logs or config. Must match bridge DaemonStorage.ROOT.
+    const val STORAGE_ROOT = "/data/local/tmp/opaldesk-cdx"
+    private val STORAGE_GUARD = listOf("", "/bin", "/config", "/logs", "/cache", "/backup", "/run")
         .joinToString(" && ") { suffix ->
             val path = STORAGE_ROOT + suffix
             "test ! -L $path && (mkdir -m 700 $path 2>/dev/null || test -d $path) && " +
@@ -28,15 +30,48 @@ object DaemonBootstrapScripts {
         }
     private const val TAG = "OpalBootstrapScript"
     private const val ASSET_JAR_NAME = "opaldesk.jar"
-    private const val HELPER_PKG = "io.github.lengsukq.opaldesk"
+    // The installed applicationId (com.chendx.opaldesk in this fork), not the code namespace.
+    private const val HELPER_PKG = io.github.lengsukq.opaldesk.BuildConfig.APPLICATION_ID
     private const val DAEMON_CLASS = "io.github.lengsukq.opaldesk.daemon.OpalDeskDaemon"
     private const val DST_JAR = "$STORAGE_ROOT/bin/opaldesk.jar"
     private const val DST_LOG = "$STORAGE_ROOT/logs/opaldesk.log"
     private const val DST_PREV_LOG = "$STORAGE_ROOT/logs/opaldesk.prev.log"
     private const val LEGACY_LOG = "/data/local/tmp/opaldesk.log"
     private const val LEGACY_PREV_LOG = "/data/local/tmp/opaldesk.prev.log"
-    private const val PROC_PAT_SHORT = "^app_process.*OpalDeskDaemon"
-    private const val PROC_PAT_FULL = "^/system/bin/app_process.*OpalDeskDaemon"
+    /*
+     * Coexistence guard. The upstream io.github.lengsukq.opaldesk build installs the SAME daemon class
+     * name and runs it as the SAME shell uid=2000, so selecting the process by its class name would
+     * see and kill BOTH daemons. The only thing that tells them apart is the
+     * CLASSPATH each launcher exports, which is readable from /proc/<pid>/environ by the same uid.
+     * So every alive/kill site goes through OUR_DAEMON_PIDS: candidates whose environ carries THIS
+     * build's jar AND whose cmdline is the OpalDeskDaemon app_process. Both lists are built with a
+     * /proc glob (no shell variables) so the PC ADB command stays free of '$' host expansion.
+     */
+    private const val PROC_PIDS_DIR = "$STORAGE_ROOT/run"
+    private const val PROC_ENviron_PIDS = "$PROC_PIDS_DIR/.environ.pids"
+    private const val PROC_CMDLINE_PIDS = "$PROC_PIDS_DIR/.cmdline.pids"
+    private const val PROC_OUR_PIDS = "$PROC_PIDS_DIR/.our.pids"
+
+    /*
+     * Writes this build's daemon PIDs to PROC_OUR_PIDS (one per line) and prints them. Empty when
+     * this build's daemon is not running. The upstream daemon is never listed: its CLASSPATH points
+     * at /data/local/tmp/opaldesk/bin/opaldesk.jar, not this build's DST_JAR.
+     */
+    private val OUR_DAEMON_PIDS =
+        "(mkdir -m 700 $PROC_PIDS_DIR 2>/dev/null; " +
+            "grep -l -z -x 'CLASSPATH=$DST_JAR' /proc/[0-9]*/environ 2>/dev/null | sed 's#.*proc/##; s#/environ##' | sort > $PROC_ENviron_PIDS; " +
+            "grep -l 'OpalDeskDaemon' /proc/[0-9]*/cmdline 2>/dev/null | sed 's#.*proc/##; s#/cmdline##' | sort > $PROC_CMDLINE_PIDS; " +
+            "comm -12 $PROC_ENviron_PIDS $PROC_CMDLINE_PIDS > $PROC_OUR_PIDS; rm -f $PROC_ENviron_PIDS $PROC_CMDLINE_PIDS; " +
+            "cat $PROC_OUR_PIDS)"
+
+    /** True only when this build's daemon is running; never satisfied by the upstream daemon alone. */
+    private val OUR_DAEMON_ALIVE =
+        "$OUR_DAEMON_PIDS >/dev/null 2>&1; [ -f $PROC_OUR_PIDS ] && [ ! -L $PROC_OUR_PIDS ] && [ -s $PROC_OUR_PIDS ]"
+
+    /** SIGTERM then SIGKILL this build's daemon only (never the upstream daemon). */
+    private val KILL_OUR_DAEMON =
+        "$OUR_DAEMON_PIDS | xargs -r kill 2>/dev/null; sleep 1; " +
+            "$OUR_DAEMON_PIDS | xargs -r kill -9 2>/dev/null; rm -f $PROC_OUR_PIDS; true"
     private val SHA256_HEX_REGEX = Regex("^[0-9a-f]{64}$")
     private val SECURE_RANDOM = SecureRandom()
 
@@ -128,7 +163,7 @@ object DaemonBootstrapScripts {
      */
     fun buildPcAdbCommand(): String {
         val newJar = "$DST_JAR.new"
-        val srcApk = "/data/local/tmp/opaldesk/cache/opd_src.apk"
+        val srcApk = "$STORAGE_ROOT/cache/opd_src.apk"
         val grants = buildList {
             add("(appops set $HELPER_PKG RUN_ANY_IN_BACKGROUND allow 2>/dev/null || true)")
             APPOPS_BEST_EFFORT.forEach { cmd ->
@@ -137,10 +172,7 @@ object DaemonBootstrapScripts {
             }
         }.joinToString(" && ")
 
-        val killBlock =
-            "((pgrep -f '$PROC_PAT_SHORT' >/dev/null 2>&1 || pgrep -f '$PROC_PAT_FULL' >/dev/null 2>&1) && " +
-                "(pkill -f '$PROC_PAT_SHORT' 2>/dev/null; pkill -f '$PROC_PAT_FULL' 2>/dev/null; true) && sleep 1 && " +
-                "(pkill -f -l KILL '$PROC_PAT_SHORT' 2>/dev/null; pkill -f -l KILL '$PROC_PAT_FULL' 2>/dev/null; true) || true)"
+        val killBlock = "($KILL_OUR_DAEMON)"
 
         return "adb shell \"" +
             "($STORAGE_GUARD) && " +
@@ -342,10 +374,8 @@ object DaemonBootstrapScripts {
             }
         }.joinToString("; ")
 
-        val aliveExpr = "(pgrep -f '$PROC_PAT_SHORT' >/dev/null 2>&1 || pgrep -f '$PROC_PAT_FULL' >/dev/null 2>&1)"
-        val killExpr = "(pkill -f '$PROC_PAT_SHORT' 2>/dev/null || true); (pkill -f '$PROC_PAT_FULL' 2>/dev/null || true); " +
-            "sleep 1.0; " +
-            "(pkill -f -l KILL '$PROC_PAT_SHORT' 2>/dev/null || true); (pkill -f -l KILL '$PROC_PAT_FULL' 2>/dev/null || true)"
+        val aliveExpr = OUR_DAEMON_ALIVE
+        val killExpr = KILL_OUR_DAEMON
 
         return "($STORAGE_GUARD) || { echo ERR_STORAGE_DIR; exit 20; }; " +
             "if [ ! -f $tmpJarExpr ] || [ -L $tmpJarExpr ] || [ ! -s $tmpJarExpr ] " +
@@ -389,7 +419,7 @@ object DaemonBootstrapScripts {
         preserveRootGroupsDropInDaemon: Boolean,
     ): String {
         val daemonArgs = if (rootEnhance) "$DAEMON_CLASS --root-enhance" else DAEMON_CLASS
-        val aliveExpr = "(pgrep -f '$PROC_PAT_SHORT' >/dev/null 2>&1 || pgrep -f '$PROC_PAT_FULL' >/dev/null 2>&1)"
+        val aliveExpr = OUR_DAEMON_ALIVE
         val logSetup = "LOG_DST=/dev/null; " +
             "if [ -f $DST_LOG ] && [ ! -L $DST_LOG ]; then LOG_DST=$DST_LOG; fi; "
         val launchBody = if (preserveRootGroupsDropInDaemon) {
@@ -435,7 +465,7 @@ object DaemonBootstrapScripts {
     }
 
     fun buildPostmortemDiagCommand(): String {
-        val aliveExpr = "(pgrep -f '$PROC_PAT_SHORT' >/dev/null 2>&1 || pgrep -f '$PROC_PAT_FULL' >/dev/null 2>&1)"
+        val aliveExpr = OUR_DAEMON_ALIVE
         return "echo '===OPAL_DAEMON_ALIVE==='; " +
             "if $aliveExpr; then echo 1; else echo 0; fi; " +
             "echo '===OPAL_CRASH_LOGCAT==='; " +

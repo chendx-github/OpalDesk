@@ -18,7 +18,7 @@ import io.github.lengsukq.opaldesk.ui.WorkstationKeyDispatcher
  * `keymap selftest <ring>=ok|fail reason=<token[,token]>`.
  *
  * Trigger (`0` = desktop, `1` = app):
- * `adb shell am broadcast -a io.github.lengsukq.opaldesk.KEYMAP_SELFTEST -p io.github.lengsukq.opaldesk`
+ * `adb shell am broadcast -a com.chendx.opaldesk.KEYMAP_SELFTEST -p com.chendx.opaldesk`
  */
 internal enum class KeyMappingSelfTestRing(val wire: String) {
     PREF("pref"),

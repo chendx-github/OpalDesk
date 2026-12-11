@@ -7,7 +7,14 @@ import org.w3c.dom.NodeList
 import java.io.File
 import javax.xml.parsers.DocumentBuilderFactory
 
-private const val PACKAGE_NAME = "io.github.lengsukq.opaldesk"
+/** Code namespace: `android:name=".X"` resolves against this, and classes live under it. */
+private const val NAMESPACE = "io.github.lengsukq.opaldesk"
+/**
+ * Installed applicationId of this fork. It differs from [NAMESPACE] on purpose (the upstream
+ * release-signed app must coexist with this debug-signed build), and implicit-broadcast actions
+ * are prefixed with it so `am broadcast` never reaches the other installed build.
+ */
+private const val APPLICATION_ID = "com.chendx.opaldesk"
 private const val ANDROID_NS = "http://schemas.android.com/apk/res/android"
 private val COMPONENT_TAGS = listOf("application", "activity", "service", "receiver", "provider")
 
@@ -23,19 +30,19 @@ private val LIBRARY_COMPONENTS = setOf(
  * Adding a receiver here requires that reason to stay true.
  */
 private val EXPLICIT_ONLY_RECEIVERS = mapOf(
-    "$PACKAGE_NAME.PairingActionReceiver" to
+    "$NAMESPACE.PairingActionReceiver" to
         "exported=false; sent from BridgeService as Intent(ctx, PairingActionReceiver::class.java)",
 )
 
-/** `"io.github.lengsukq.opaldesk.<ACTION>"` literals that a receiver's own source file defines. */
-private val CUSTOM_ACTION_LITERAL = Regex("\"($PACKAGE_NAME[^\"]*)\"")
+/** `"<APPLICATION_ID>.<ACTION>"` literals that a receiver's own source file defines. */
+private val CUSTOM_ACTION_LITERAL = Regex("\"($APPLICATION_ID[^\"]*)\"")
 
 /**
  * Structural guard for every component this app declares in `helper/AndroidManifest.xml`.
  *
  * The build never validates `android:name` against the sources, so a renamed, dropped or mis-filed
  * component only shows up as a dead entry path on a device. The incident this test exists for:
- * `am broadcast -a io.github.lengsukq.opaldesk.KEYMAP_SELFTEST -p <pkg>` completed with zero
+ * `am broadcast -a com.chendx.opaldesk.KEYMAP_SELFTEST -p <pkg>` completed with zero
  * receivers while the rescue receiver was declared *without* an `<intent-filter>`, so the adb
  * escape hatch the release notes promise silently did nothing.
  *
@@ -72,7 +79,7 @@ class ManifestComponentRoutingTest {
         val sourceJoined = sourceFiles().joinToString("\n") { it.readText() }
         val unreferenced = manifestComponents()
             .flatMap { it.filterActions }
-            .filter { it.startsWith("$PACKAGE_NAME.") }
+            .filter { it.startsWith("$APPLICATION_ID.") }
             .filterNot { sourceJoined.contains("\"$it\"") }
         assertTrue(
             "Manifest declares custom action(s) no helper source quotes: $unreferenced " +
@@ -105,10 +112,10 @@ class ManifestComponentRoutingTest {
     @Test
     fun `keymap rescue receiver is reachable from an implicit broadcast`() {
         val receiver = manifestComponents()
-            .single { it.binaryName == "$PACKAGE_NAME.KeyMappingBroadcastReceiver" }
+            .single { it.binaryName == "$NAMESPACE.KeyMappingBroadcastReceiver" }
         assertTrue(
             "The adb rescue receiver must filter both entry actions, otherwise " +
-                "`am broadcast -a <action> -p $PACKAGE_NAME` matches nothing",
+                "`am broadcast -a <action> -p $APPLICATION_ID` matches nothing",
             receiver.filterActions.containsAll(setOf(ACTION_KEYMAP, ACTION_KEYMAP_SELFTEST)),
         )
         // The DUMP guard is the security property of this receiver: `adb shell` (uid 2000) holds it,
@@ -125,8 +132,8 @@ class ManifestComponentRoutingTest {
         val element: Element,
         val filterActions: Set<String>,
     ) {
-        /** `.X` is shorthand for `<manifest package>/X`; library components use their full name. */
-        val binaryName: String = if (declaredName.startsWith(".")) PACKAGE_NAME + declaredName else declaredName
+        /** `.X` is shorthand for `<namespace>/X`; library components use their full name. */
+        val binaryName: String = if (declaredName.startsWith(".")) NAMESPACE + declaredName else declaredName
     }
 
     private fun manifestComponents(): List<ManifestComponent> {

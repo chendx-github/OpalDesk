@@ -21,7 +21,8 @@ public class AppOrientationCompatHelperTest {
         assertFalse(AppOrientationCompatHelper.shouldApplyForPackage(37, "com.android.settings"));
         assertFalse(AppOrientationCompatHelper.shouldApplyForPackage(37, "com.android.systemui"));
         assertFalse(AppOrientationCompatHelper.shouldApplyForPackage(37, "android"));
-        assertFalse(AppOrientationCompatHelper.shouldApplyForPackage(37, "io.github.lengsukq.opaldesk"));
+        assertFalse(AppOrientationCompatHelper.shouldApplyForPackage(37,
+                io.github.lengsukq.opaldesk.daemon.BridgeBuildConfig.HELPER_PACKAGE));
         assertFalse(AppOrientationCompatHelper.shouldApplyForPackage(37, "bad;pkg"));
     }
 

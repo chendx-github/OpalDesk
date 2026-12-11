@@ -191,7 +191,7 @@ internal fun RegionScreenshotLayerHost(
             .apply { addAction(ACTION_REGION_SCREENSHOT_SELFTEST) }
         // Runtime (not manifest) registration keeps the adb entry point tied to a live workspace:
         // with no mounted host there is nothing to freeze. RECEIVER_EXPORTED so a plain
-        // `adb shell am broadcast -a io.github.lengsukq.opaldesk.REGION_SCREENSHOT` gets delivered.
+        // `adb shell am broadcast -a com.chendx.opaldesk.REGION_SCREENSHOT` gets delivered.
         runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 ctx.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)

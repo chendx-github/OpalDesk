@@ -21,7 +21,7 @@ enum class KeyMappingMode(val wire: String, val mapsToApp: Boolean) {
     fun broadcastMode(): Int = if (mapsToApp) 1 else 0
 
     companion object {
-        /** `am broadcast -a io.github.lengsukq.opaldesk.KEYMAP --ei mode 0|1`. */
+        /** `am broadcast -a com.chendx.opaldesk.KEYMAP --ei mode 0|1`. */
         const val BROADCAST_MODE_DESKTOP = 0
         const val BROADCAST_MODE_APP = 1
 

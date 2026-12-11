@@ -78,7 +78,7 @@ object OpalMediaStatePolicy {
         var bestIdx = -1
         var bestScore = -1
         candidates.forEachIndexed { idx, c ->
-            if (c.pkg.isBlank() || c.pkg == "io.github.lengsukq.opaldesk") return@forEachIndexed
+            if (c.pkg.isBlank() || c.pkg == io.github.lengsukq.opaldesk.BuildConfig.APPLICATION_ID) return@forEachIndexed
             val score = when {
                 isPlayingState(c.playbackStateCode) && c.hasMetadata -> 100
                 isPlayingState(c.playbackStateCode) -> 90

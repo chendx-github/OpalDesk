@@ -7,7 +7,7 @@ import org.junit.Test
 
 /**
  * JVM unit tests for the seven-ring `Ctrl+Alt+Q` self-test table
- * (`am broadcast -a io.github.lengsukq.opaldesk.REGION_SCREENSHOT_SELFTEST`).
+ * (`am broadcast -a com.chendx.opaldesk.REGION_SCREENSHOT_SELFTEST`).
  *
  * Each ring is asserted in both directions plus its reason token, because the whole value of the
  * broadcast is that a user on a real device can tell *which* link is silent from one command: a

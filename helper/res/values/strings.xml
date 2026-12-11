@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- Core App, Shortcuts, Quick Tiles & IME (14 canonical keys preserved) -->
-    <string name="app_name">OpalDesk</string>
+    <string name="app_name">OpalDesk (cdx)</string>
     <string name="shortcut_workstation_short">Enter DeX</string>
     <string name="shortcut_workstation_long">Enter OpalDesk Desktop Workstation</string>
     <string name="shortcut_landscape_short">Landscape DeX</string>

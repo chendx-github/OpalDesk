@@ -100,14 +100,14 @@ class OpalDeskImeChannelTest {
         val core = OpalDeskImeChannelCore()
         val conn = FakeConnectionAdapter()
         core.onServiceAttached(conn)
-        core.onStartInput("io.github.lengsukq.opaldesk", inputType = 1, imeOptions = 0, fieldId = 10)
+        core.onStartInput(io.github.lengsukq.opaldesk.BuildConfig.APPLICATION_ID, inputType = 1, imeOptions = 0, fieldId = 10)
 
         // Local trackpad / NativeImeBridge path must NOT loop text back into OpalDesk itself
         assertFalse(
             core.commitTextDirect(
                 text = "搜索词",
                 rejectSelfPackage = true,
-                selfPackageName = "io.github.lengsukq.opaldesk",
+                selfPackageName = io.github.lengsukq.opaldesk.BuildConfig.APPLICATION_ID,
             ),
         )
         assertTrue(conn.log.isEmpty())
@@ -117,7 +117,7 @@ class OpalDeskImeChannelTest {
             core.commitTextDirect(
                 text = "微信",
                 rejectSelfPackage = false,
-                selfPackageName = "io.github.lengsukq.opaldesk",
+                selfPackageName = io.github.lengsukq.opaldesk.BuildConfig.APPLICATION_ID,
             ),
         )
         assertEquals(listOf("COMMIT:微信@1"), conn.log)

@@ -67,8 +67,10 @@ internal interface RegionCaptureHost {
  */
 internal object RegionScreenshotController {
 
-    /** adb entry point: `adb shell am broadcast -a <action> -p io.github.lengsukq.opaldesk`. */
-    const val ACTION_REGION_SCREENSHOT = "io.github.lengsukq.opaldesk.REGION_SCREENSHOT"
+    /** adb entry point: `adb shell am broadcast -a <action> -p com.chendx.opaldesk`. */
+    // Prefixed with this build's applicationId so the upstream io.github.lengsukq.opaldesk build's
+    // runtime receiver never handles this fork's implicit broadcast.
+    const val ACTION_REGION_SCREENSHOT = "com.chendx.opaldesk.REGION_SCREENSHOT"
     const val EXTRA_SOURCE = "source"
 
     private const val FILE_PREFIX = "OpalDesk_Region"

@@ -74,7 +74,8 @@ object OpalNotificationActionPolicy {
  * (filtering out self-package, ongoing foreground services, group summaries, and empty placeholders).
  */
 object OpalNotificationFilter {
-    private const val SELF_PKG = "io.github.lengsukq.opaldesk"
+    // The installed applicationId (com.chendx.opaldesk in this fork), not the code namespace.
+    private const val SELF_PKG = io.github.lengsukq.opaldesk.BuildConfig.APPLICATION_ID
     private val IGNORED_PACKAGES = setOf(
         SELF_PKG,
         "android",

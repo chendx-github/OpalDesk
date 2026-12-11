@@ -22,8 +22,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /**
  * Bounded, thread-safe in-memory ring buffer capturing daemon stdout/stderr lines so the Helper
  * client can pull live daemon diagnostics over cert-pinned Binder IPC without direct filesystem
- * access to {@code /data/local/tmp/opaldesk/logs/opaldesk.log}. Also surfaces bounded previous-session crash
- * tails rotated to {@code /data/local/tmp/opaldesk/logs/opaldesk.prev.log} on unexpected termination.
+ * access to {@code <DaemonStorage.LOGS>/opaldesk.log}. Also surfaces bounded previous-session crash
+ * tails rotated to {@code <DaemonStorage.LOGS>/opaldesk.prev.log} on unexpected termination.
  */
 public final class DaemonLogBuffer {
     public static final int DEFAULT_MAX_LINES = 500;
@@ -124,7 +124,7 @@ public final class DaemonLogBuffer {
     }
 
     /**
-     * Loads and retains a bounded tail from {@code prevFile} (e.g. {@code /data/local/tmp/opaldesk/logs/opaldesk.prev.log})
+     * Loads and retains a bounded tail from {@code prevFile} (e.g. {@code <DaemonStorage.LOGS>/opaldesk.prev.log})
      * when the previous daemon process terminated without emitting {@link #CLEAN_SHUTDOWN_MARKER}.
      */
     public static int loadPreviousAbnormalLogFile(File prevFile, int maxLines) {
