@@ -22,6 +22,7 @@ public final class GlobalHotkeyPolicy {
 
     /** Linux {@code KEY_*} codes (identical on 32/64-bit kernels; only the record width differs). */
     public static final int KEY_Q = 16;
+    public static final int KEY_TAB = 15;
     public static final int KEY_LEFTCTRL = 29;
     public static final int KEY_RIGHTCTRL = 97;
     public static final int KEY_LEFTALT = 56;
@@ -35,6 +36,18 @@ public final class GlobalHotkeyPolicy {
      * the helper's {@code BridgeClientGlobalHotkey.HOTKEY_NAME_META_SEARCH}.
      */
     public static final String HOTKEY_META_SEARCH = "meta_search";
+
+    /**
+     * Name of the switcher gestures delivered to the helper: {@code Win+Tab} and {@code Alt+Tab}.
+     * They must stay in sync with the helper's {@code HOTKEY_NAME_WIN_TAB} / {@code HOTKEY_NAME_ALT_TAB}.
+     *
+     * <p>{@code Win+Tab} is the primary binding because {@code PhoneWindowManager} has no default for
+     * it. {@code Alt+Tab} is kept because people reach for it out of habit, but the platform also
+     * turns that chord into {@code APP_SWITCH} and opens the system Recents: this reader is a passive
+     * evdev listener and cannot consume the keys, so both switchers may appear at once.
+     */
+    public static final String HOTKEY_WIN_TAB = "win_tab";
+    public static final String HOTKEY_ALT_TAB = "alt_tab";
 
     /**
      * A bare {@code Meta} press only toggles the software search when it is a tap: holding the key
@@ -353,6 +366,69 @@ public final class GlobalHotkeyPolicy {
 
         private boolean alt() {
             return altLeft || altRight;
+        }
+    }
+
+    /**
+     * Per-device {@code modifier}+{@code Tab} machine for the window switcher.
+     *
+     * <p>Fires on the <b>rising edge of Tab while a modifier is already down</b> on the same device:
+     * {@code Win+Tab} yields {@link #HOTKEY_WIN_TAB}, {@code Alt+Tab} yields {@link #HOTKEY_ALT_TAB},
+     * and {@code Win} outranks {@code Alt} when both are held because it is the binding without a
+     * system conflict.
+     *
+     * <p>Negative samples that must stay silent: a bare {@code Tab}, a bare modifier, {@code Tab}
+     * pressed <em>before</em> the modifier (no rising edge left to catch), the kernel autorepeat
+     * ({@code value=2}), and a second Tab press while the first one is still held. It re-arms on the
+     * Tab release, so holding the modifier and tapping Tab walks the switcher like Windows.
+     *
+     * <p>{@code Win+Tab} and the bare-{@code Win} tap ({@code meta_search}) are mutually exclusive and
+     * the exclusion lives in {@link MetaTap}: it marks any other key pressed while {@code Meta} is held
+     * as a chord, so the {@code Meta} release of a {@code Win+Tab} can never also fire a tap.
+     */
+    public static final class SwitcherTab {
+        private boolean altLeft;
+        private boolean altRight;
+        private boolean metaLeft;
+        private boolean metaRight;
+        private boolean tab;
+
+        /**
+         * Feeds one {@code EV_KEY} event.
+         *
+         * <p>No time window applies (unlike {@link Chord}): the Tab edge together with the already
+         * held modifier <em>is</em> the whole gesture, and a switcher modifier is legitimately held
+         * for minutes while Tab walks the row. {@code nowMs} keeps the signature of the other
+         * machines for the reader loop.
+         *
+         * @return the hotkey name this event completed, or {@code null} for every other event
+         */
+        public String onKey(int code, int value, long nowMs) {
+            if (value != 0 && value != 1) return null; // 2 = kernel autorepeat: a held Tab is one step
+            boolean down = value == 1;
+            boolean wasTab = tab;
+            if (code == KEY_LEFTALT) altLeft = down;
+            else if (code == KEY_RIGHTALT) altRight = down;
+            else if (code == KEY_LEFTMETA) metaLeft = down;
+            else if (code == KEY_RIGHTMETA) metaRight = down;
+            else if (code == KEY_TAB) tab = down;
+            else return null;
+            if (!down || code != KEY_TAB || wasTab) return null;
+            if (meta()) return HOTKEY_WIN_TAB;
+            if (alt()) return HOTKEY_ALT_TAB;
+            return null;
+        }
+
+        public boolean isTabHeld() {
+            return tab;
+        }
+
+        private boolean alt() {
+            return altLeft || altRight;
+        }
+
+        private boolean meta() {
+            return metaLeft || metaRight;
         }
     }
 

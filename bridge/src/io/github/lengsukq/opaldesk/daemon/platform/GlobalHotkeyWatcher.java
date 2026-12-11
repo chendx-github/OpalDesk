@@ -49,9 +49,16 @@ import java.util.function.BooleanSupplier;
  * {@code hotkey: chord=…} and {@code hotkey: watch=…}. Failures (no permission, no node, no helper)
  * degrade to one line per state change and never throw.
  *
- * <p>The two named hotkeys share one reader per node but not one state machine: a
- * {@link GlobalHotkeyPolicy.Chord} and a {@link GlobalHotkeyPolicy.MetaTap} are fed the same events,
- * so a {@code Ctrl+Alt+Q} never fires {@code meta_search} and vice versa.
+ * <p>The named hotkeys share one reader per node but not one state machine: a
+ * {@link GlobalHotkeyPolicy.Chord}, a {@link GlobalHotkeyPolicy.SwitcherTab} and a
+ * {@link GlobalHotkeyPolicy.MetaTap} are fed the same events, so a {@code Ctrl+Alt+Q} never fires
+ * {@code meta_search} (or a switcher gesture) and vice versa.
+ *
+ * <p>Switcher gestures ({@code win_tab} / {@code alt_tab}) exist here because the platform answers
+ * {@code Alt+Tab} itself: {@code PhoneWindowManager} turns it into {@code APP_SWITCH} and the host
+ * {@code dispatchKeyEvent} never sees the {@code Tab}. evdev sits upstream of that decision, and
+ * {@code Win+Tab} is the binding without a system conflict. This reader is a passive listener, so
+ * the system may still show its Recents for {@code alt_tab}.
  */
 public final class GlobalHotkeyWatcher {
 
@@ -430,6 +437,7 @@ public final class GlobalHotkeyWatcher {
             System.out.println("hotkey: node=" + node.path + " name=" + node.name
                     + " ok=true fmt=" + recordBytes + "B uid=" + io.uid());
             GlobalHotkeyPolicy.Chord chord = new GlobalHotkeyPolicy.Chord();
+            GlobalHotkeyPolicy.SwitcherTab switcherTab = new GlobalHotkeyPolicy.SwitcherTab();
             GlobalHotkeyPolicy.MetaTap metaTap = new GlobalHotkeyPolicy.MetaTap();
             GlobalHotkeyPolicy.Record record = new GlobalHotkeyPolicy.Record();
             byte[] buf = new byte[recordBytes];
@@ -443,6 +451,16 @@ public final class GlobalHotkeyWatcher {
                 long nowMs = clock.uptimeMillis();
                 if (chord.onKey(record.code, record.value, nowMs)) {
                     fire(node, BridgeProtocol.HOTKEY_SCREENSHOT, "keys=ctrl+alt+q");
+                }
+                String switcher = switcherTab.onKey(record.code, record.value, nowMs);
+                if (switcher != null) {
+                    // Passive listener: the key is not consumed here, so an Alt+Tab keeps its system
+                    // meaning and may open the Recents view on top of our switcher.
+                    System.out.println("hotkey: " + switcher + " node=" + node.path + " dev=" + node.name
+                            + " uid=" + io.uid()
+                            + ("alt_tab".equals(switcher) ? " note=system-recents-may-also-open" : ""));
+                    fire(node, switcher,
+                            GlobalHotkeyPolicy.HOTKEY_WIN_TAB.equals(switcher) ? "keys=win+tab" : "keys=alt+tab");
                 }
                 if (metaTap.onKey(record.code, record.value, nowMs)) {
                     fire(node, GlobalHotkeyPolicy.HOTKEY_META_SEARCH, "keys=meta");

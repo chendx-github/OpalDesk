@@ -85,6 +85,42 @@ public final class CompositorEngine {
         return ws != null && ws.orientationMode == BridgeProtocol.ORIENTATION_FOLLOW_APP;
     }
 
+    /**
+     * Re-lays out every open window after the host canvas changed size (device rotation).
+     *
+     * <p>Deliberately separate from {@link #refitAppOrientationWindows()}: that path is the app-direction
+     * layer, which skips floating windows and every {@code ORIENTATION_IGNORE} app on purpose. Rotation
+     * also changes the canvas the frames live on, which is a compositing-layer fact and not an app
+     * request — without this path a window keeps its old portrait rectangle on a landscape canvas and
+     * hangs off the screen entirely.
+     *
+     * @param previousWidth  canvas width before the config update
+     * @param previousHeight canvas height before the config update
+     * @return {@code true} when at least one window frame moved or was resized. A call with an
+     *         unchanged canvas is a no-op for both the windows and the state sequence.
+     */
+    public boolean refitWindowsForCanvasChange(int previousWidth, int previousHeight) {
+        List<CompositorLayoutManager.PendingDisplayResize> pending = new ArrayList<>();
+        boolean changed;
+        int moved;
+        synchronized (lock) {
+            int canvasW = config.getCanvasWidth();
+            int canvasH = config.getCanvasHeight();
+            if (previousWidth <= 0 || previousHeight <= 0
+                    || (previousWidth == canvasW && previousHeight == canvasH)) return false;
+            moved = layoutManager.refitWindowsForCanvasChangeLocked(sessionsById.values(), pending);
+            changed = moved > 0;
+            if (changed) stateSeq.incrementAndGet();
+            System.out.println("OPALDESK_CANVAS_REFIT prev=" + previousWidth + "x" + previousHeight
+                    + " now=" + canvasW + "x" + canvasH
+                    + " changed=" + (changed ? 1 : 0) + " resizes=" + pending.size()
+                    + " windows=" + moved);
+        }
+        flushPendingResizes(pending);
+        if (changed) notifySceneDirty();
+        return changed;
+    }
+
     /** Platform bridge for launching/moving/removing fullscreen Android tasks on a displayId. */
     public interface AppRuntimeBridge {
         String resolveAppLabel(String pkg);

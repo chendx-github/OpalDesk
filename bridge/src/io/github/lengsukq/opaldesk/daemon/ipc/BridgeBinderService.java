@@ -778,6 +778,11 @@ public final class BridgeBinderService extends Binder {
                 config.updateRuntimeConfig(inputMode, maxVd, canvasW, canvasH, canvasDpi, dockInsetDp, topBarInsetDp,
                         leftDockInsetDp, rightDockInsetDp);
                 if (prevCanvasW != config.getCanvasWidth() || prevCanvasH != config.getCanvasHeight()) {
+                    // Two separate layers: the canvas refit contains every window (floating included)
+                    // inside the new screen, then the app-direction refit re-derives the shape of the
+                    // windows whose per-app mode actually follows the app. Neither touches the other's
+                    // state, so running both is the rotation answer for a desktop that mixes modes.
+                    compositor.refitWindowsForCanvasChange(prevCanvasW, prevCanvasH);
                     compositor.refitAppOrientationWindows();
                 }
                 if (maxVd >= DaemonConfig.MIN_MAX_VD && maxVd <= DaemonConfig.HARD_MAX_VD) {

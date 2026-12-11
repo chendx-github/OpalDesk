@@ -23,12 +23,13 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
 /**
- * Delivery of the two named hotkeys through the real reader thread: one evdev node, one event
- * stream, and the helper-visible names plus their {@code hotkey: chord=…} log anchors.
+ * Delivery of the named hotkeys through the real reader thread: one evdev node, one event stream, and
+ * the helper-visible names plus their {@code hotkey: chord=…} log anchors.
  *
- * <p>{@link GlobalHotkeyPolicyTest} pins the state machines arithmetically; this test pins the wiring
- * a device actually exercises — {@code meta_search} and {@code screenshot} must both come out of the
- * same reader and must never fire for each other's gestures.
+ * <p>{@link GlobalHotkeyPolicyTest} and {@link GlobalHotkeySwitcherTabTest} pin the state machines
+ * arithmetically; this test pins the wiring a device actually exercises — {@code meta_search},
+ * {@code screenshot}, {@code win_tab} and {@code alt_tab} must all come out of the same reader and
+ * must never fire for each other's gestures.
  */
 public class GlobalHotkeyWatcherNamedHotkeyTest {
 
@@ -83,8 +84,7 @@ public class GlobalHotkeyWatcherNamedHotkeyTest {
     }
 
     @Test
-    public void metaChordOnTheDeviceStreamStaysSilentUntilABareTap() throws Exception {
-        List<String> delivered = new ArrayList<>();
+    public void metaChordOnTheDeviceStreamStaysSilentUntilABareTap() throws Exception {        List<String> delivered = new ArrayList<>();
         startWatching(delivered);
 
         // Win+L: the daemon must not steal the system-wide meaning of Meta+letter.
@@ -107,8 +107,52 @@ public class GlobalHotkeyWatcherNamedHotkeyTest {
         assertEquals(Collections.singletonList("meta_search"), new ArrayList<>(delivered));
     }
 
-    // ---------------------------------------------------------------- helpers
+    /**
+     * `Win+Tab` through the real reader thread: the gesture the platform does not answer itself
+     * (`PhoneWindowManager` turns `Alt+Tab` into `APP_SWITCH`, and the host never sees the `Tab`).
+     * `Win+Tab` must come out of the same reader without a bare-`Win` tap on the `Win` release.
+     */
+    @Test
+    public void deliversWinTabWithoutAlsoFiringTheWinTap() throws Exception {
+        List<String> delivered = new ArrayList<>();
+        startWatching(delivered);
 
+        key(GlobalHotkeyPolicy.KEY_LEFTMETA, 1);
+        key(GlobalHotkeyPolicy.KEY_TAB, 1);
+        key(GlobalHotkeyPolicy.KEY_TAB, 0);
+        key(GlobalHotkeyPolicy.KEY_LEFTMETA, 0);
+
+        awaitDelivered(delivered, 1);
+        assertEquals(Collections.singletonList("win_tab"), new ArrayList<>(delivered));
+        String log = stdout.toString(StandardCharsets.UTF_8.name());
+        assertTrue("missing win_tab anchor in: " + log, log.contains("hotkey: win_tab"));
+        assertTrue("missing chord anchor in: " + log, log.contains("hotkey: chord=win_tab keys=win+tab"));
+        assertTrue("a Win+Tab must not log a Win tap: " + log, !log.contains("hotkey: chord=meta_search"));
+    }
+
+    /**
+     * `Alt+Tab` stays available and says so honestly: this reader cannot consume the key, so the
+     * system may open its Recents at the same time. That limitation is logged, not hidden.
+     */
+    @Test
+    public void deliversAltTabAndLogsTheSystemRecentsCaveat() throws Exception {
+        List<String> delivered = new ArrayList<>();
+        startWatching(delivered);
+
+        key(GlobalHotkeyPolicy.KEY_LEFTALT, 1);
+        key(GlobalHotkeyPolicy.KEY_TAB, 1);
+        key(GlobalHotkeyPolicy.KEY_TAB, 0);
+        key(GlobalHotkeyPolicy.KEY_LEFTALT, 0);
+
+        awaitDelivered(delivered, 1);
+        assertEquals(Collections.singletonList("alt_tab"), new ArrayList<>(delivered));
+        String log = stdout.toString(StandardCharsets.UTF_8.name());
+        assertTrue("missing alt_tab anchor in: " + log, log.contains("hotkey: alt_tab"));
+        assertTrue("alt_tab must log the Recents caveat: " + log,
+                log.contains("note=system-recents-may-also-open"));
+    }
+
+    // ---------------------------------------------------------------- helpers
     private void startWatching(List<String> delivered) {
         io = new ScriptedIo();
         watcher = new GlobalHotkeyWatcher(

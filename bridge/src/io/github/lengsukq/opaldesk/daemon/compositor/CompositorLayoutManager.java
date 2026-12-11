@@ -562,6 +562,58 @@ final class CompositorLayoutManager {
         }
     }
 
+    /**
+     * Re-lays out every open window for a canvas whose size just changed (device rotation, dock change).
+     *
+     * <p>This is the compositing layer, not the app-direction layer: it answers "the canvas is now
+     * another size", so it runs for <em>every</em> window, floating ones and {@code ORIENTATION_IGNORE}
+     * ones included. Layout-managed windows (fullscreen / maximized / {@code SNAP_*}) are re-derived
+     * from the new canvas with {@link WindowSnapGeometry#computeSnapFrame} - the same algorithm the
+     * snap and maximize actions use - and floating windows are contained with
+     * {@link WindowSnapGeometry#refitFrameForCanvas}.
+     *
+     * <p>Nothing else moves. {@code presentation}, {@code orientationRequest}, {@code orientationMode},
+     * the rotation-derived shape and the fullscreen / maximize bookmarks stay exactly as they were, so
+     * a canvas change can never turn an ignore-mode window into a landscape/portrait app window; only
+     * {@link #recordDisplaySpecLocked} follows a size change, through the same atomic
+     * {@code VirtualDisplay.resize()} every other frame path uses.
+     *
+     * @return how many window frames were actually rewritten ({@code 0} when the canvas change does
+     *         not move anything), so the caller can decide whether a scene push is even needed.
+     */
+    int refitWindowsForCanvasChangeLocked(
+            Collection<WindowSession> sessions, List<PendingDisplayResize> outResizes) {
+        int canvasW = config.getCanvasWidth();
+        int canvasH = config.getCanvasHeight();
+        int canvasDpi = config.getCanvasDpi();
+        int topBarInsetDp = config.getTopBarReservedDp();
+        long now = System.currentTimeMillis();
+        int moved = 0;
+        for (WindowSession ws : sessions) {
+            if (ws.frame == null || ws.frame.isEmpty()) continue;
+            IntRect next;
+            if (BridgeProtocol.PRES_FLOATING.equals(ws.presentation)) {
+                next = WindowSnapGeometry.refitFrameForCanvas(
+                        ws.frame, canvasW, canvasH, canvasDpi, topBarInsetDp);
+            } else {
+                next = WindowSnapGeometry.computeSnapFrame(ws.presentation, canvasW, canvasH, canvasDpi,
+                        config.getDockReservedBottomDp(), topBarInsetDp,
+                        config.getDockReservedLeftDp(), config.getDockReservedRightDp());
+            }
+            if (next.left == ws.frame.left && next.top == ws.frame.top
+                    && next.right == ws.frame.right && next.bottom == ws.frame.bottom) continue;
+            boolean sizeChanged = next.width() != ws.frame.width() || next.height() != ws.frame.height();
+            ws.frame = next;
+            if (sizeChanged) {
+                int[] spec = computeWindowSpecLocked(
+                        next, BridgeProtocol.PRES_FULLSCREEN.equals(ws.presentation), ws.pkg);
+                recordDisplaySpecLocked(ws, spec, now, outResizes);
+            }
+            moved++;
+        }
+        return moved;
+    }
+
     void applyToggleMaximizeLocked(
             Collection<WindowSession> sessions, WindowSession ws, long now, List<PendingDisplayResize> outResizes) {
         int canvasW = config.getCanvasWidth();

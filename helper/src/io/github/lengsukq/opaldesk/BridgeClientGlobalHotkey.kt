@@ -5,6 +5,7 @@ import android.os.IBinder
 import io.github.lengsukq.opaldesk.compositor.RegionScreenshotController
 import io.github.lengsukq.opaldesk.diagnostics.OpalLogStore
 import io.github.lengsukq.opaldesk.prefs.AppPrefs
+import io.github.lengsukq.opaldesk.input.WinTabPolicy
 import io.github.lengsukq.opaldesk.prefs.EvdevHotkeyWatchPolicy
 import io.github.lengsukq.opaldesk.protocol.BridgeProtocol
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -65,15 +66,32 @@ internal val evdevHotkeyConnectSync = EvdevHotkeyWatchConnectSync()
 internal const val HOTKEY_NAME_META_SEARCH = "meta_search"
 
 /**
+ * `Win`(`Meta`) + `Tab`, the user's binding for our window switcher. Must stay in sync with the
+ * daemon's `GlobalHotkeyPolicy.HOTKEY_WIN_TAB`. `Win+Tab` has no system default on Android, so the
+ * system does not open Recents behind it the way it does for [HOTKEY_NAME_ALT_TAB].
+ */
+internal const val HOTKEY_NAME_WIN_TAB = "win_tab"
+
+/**
+ * `Alt` + `Tab`, kept because some users reach for it out of habit. The daemon sees the chord in
+ * `/dev/input` but cannot consume it, so `PhoneWindowManager` may open the system Recents at the same
+ * time this push arrives — which is exactly why `Win+Tab` is the primary binding.
+ */
+internal const val HOTKEY_NAME_ALT_TAB = "alt_tab"
+
+/**
  * Daemon-delivered focus-independent named hotkeys.
  *
  * The daemon reads the keyboard device itself, so this callback is the only entry point that still
- * works while a guest window owns keyboard focus. Neither name implements anything new:
+ * works while a guest window owns keyboard focus. None of these names implements anything new:
  * - [BridgeProtocol.Hotkey.SCREENSHOT] funnels into [RegionScreenshotController.request], whose host
  *   ownership and `selecting` flag already guarantee that several host surfaces or several delivered
  *   copies can never open two marquees at once;
  * - [HOTKEY_NAME_META_SEARCH] funnels into [WorkstationKeyDispatcher.toggleSpotlightFromWinKey], the
- *   same toggle the host dispatcher uses, so the two clocks dedupe and the search stays one state.
+ *   same toggle the host dispatcher uses, so the two clocks dedupe and the search stays one state;
+ * - [HOTKEY_NAME_WIN_TAB] and [HOTKEY_NAME_ALT_TAB] funnel into
+ *   [WorkstationKeyDispatcher.openWinTabSwitcher], the same `Win+Tab` entry the host dispatcher
+ *   calls, so both channels drive one switcher.
  *
  * The gating stays on the helper side (like [resolveEvdevHotkeyWatch] does for arming): a name that
  * the user switched off is dropped here instead of teaching the daemon the shortcut catalogue.
@@ -116,7 +134,18 @@ internal fun BridgeClient.onPushedGlobalHotkeyImpl(name: String?) {
                 WorkstationKeyDispatcher.toggleSpotlightFromWinKey("evdev")
             }
         }
-        else -> OpalLogStore.w("RegionShot", "daemon hotkey ignored name=$name")
+        else -> {
+            // One predicate for the evdev channel (`WinTabPolicy`), the same object the host key
+            // channel asks, so the two can never disagree about which pushed names open the switcher.
+            val switcherHotkey = name?.trim().orEmpty()
+            if (!WinTabPolicy.isSwitcherHotkey(switcherHotkey)) {
+                OpalLogStore.w("RegionShot", "daemon hotkey ignored name=$name")
+                return
+            }
+            mainHandler.post {
+                WorkstationKeyDispatcher.openWinTabSwitcher("evdev:$switcherHotkey")
+            }
+        }
     }
 }
 

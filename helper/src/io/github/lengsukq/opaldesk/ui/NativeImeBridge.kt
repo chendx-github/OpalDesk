@@ -422,16 +422,53 @@ object WorkstationKeyDispatcher {
         KeyMappingProbe.reset()
         BridgeClient.releaseLocalInputAsync(keysOnly = true)
     }
-    private fun handleAltTabKey(event: KeyEvent): Boolean =
-        io.github.lengsukq.opaldesk.compositor.AltTabSwitcherController.handleHostKey(
+    private fun handleAltTabKey(event: KeyEvent): Boolean {
+        val enabled = WorkstationShortcutCatalog.isWindowSwitcherEnabled(
+            globalEnabled = AppPrefs.globalShortcutsEnabledFlow.value,
+            disabledIds = AppPrefs.disabledShortcutIdsFlow.value,
+        )
+        val scene = BridgeClient.sceneFlow.value
+        // Win+Tab is offered first: it is the user's binding for this row, and the same call is what
+        // the evdev channel reaches when a guest owns the keyboard. One gesture, one switcher.
+        if (io.github.lengsukq.opaldesk.compositor.AltTabSwitcherController.handleWinTabKey(
+                event = event,
+                enabled = enabled,
+                scene = scene,
+            )
+        ) {
+            return true
+        }
+        return io.github.lengsukq.opaldesk.compositor.AltTabSwitcherController.handleHostKey(
             event = event,
-            enabled = WorkstationShortcutCatalog.isWindowSwitcherEnabled(
-                globalEnabled = AppPrefs.globalShortcutsEnabledFlow.value,
-                disabledIds = AppPrefs.disabledShortcutIdsFlow.value,
-            ),
-            scene = BridgeClient.sceneFlow.value,
+            enabled = enabled,
+            scene = scene,
             allowOpen = !hasActiveLocalOverlay(),
         )
+    }
+
+    /**
+     * `Win+Tab` from the focus-independent channel: the daemon's evdev reader pushed `win_tab`
+     * because a guest window owned the keyboard and the host never saw the `Tab`.
+     *
+     * Deliberately the same controller entry the host dispatcher uses, with the same switch / scene
+     * resolution as [handleAltTabKey], so the row obeys one set of rules whichever clock reported the
+     * gesture. The keys that follow belong to the guest, so this entry takes no release: the row
+     * commits when the user picks a card, and a tap outside cancels it.
+     */
+    fun openWinTabSwitcher(source: String) {
+        val enabled = WorkstationShortcutCatalog.isWindowSwitcherEnabled(
+            globalEnabled = AppPrefs.globalShortcutsEnabledFlow.value,
+            disabledIds = AppPrefs.disabledShortcutIdsFlow.value,
+        )
+        if (!io.github.lengsukq.opaldesk.compositor.AltTabSwitcherController.openWinTabSwitcher(
+                enabled = enabled,
+                scene = BridgeClient.sceneFlow.value,
+                source = source,
+            )
+        ) {
+            OpalLogStore.i(WIN_KEY_LOG_TAG, "OPALDESK_WINTAB ignored reason=switcher source=$source")
+        }
+    }
 
     /**
      * Shared entry point of every workstation host (`DesktopActivity`, `ExternalDesktopActivity`,

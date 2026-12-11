@@ -274,6 +274,44 @@ public final class WindowSnapGeometry {
         return new IntRect(clampedLeft, clampedTop, clampedLeft + w, clampedTop + h);
     }
 
+    /**
+     * Containment refit of one floating frame for a host canvas change (device rotation).
+     *
+     * <p>The canvas <em>is</em> the screen, so a frame laid out for a 1080x2400 canvas must not keep a
+     * 1500 px tall box on a 2400x1080 one. Two rules, in this order:
+     * <ol>
+     *   <li>the box still fits ({@code width <= canvasW}, {@code height <= canvasH - topBar}) → its size
+     *       is preserved byte for byte and only the position moves back inside;</li>
+     *   <li>it does not fit → both edges are scaled by one common factor (frame aspect preserved, so the
+     *       title bar and the client area keep their proportions) and then the result is moved inside.</li>
+     * </ol>
+     * A frame that already lies fully inside the canvas comes back untouched, which is why the canvas
+     * handler only has to ask once per window instead of diffing against the previous canvas.
+     */
+    public static IntRect refitFrameForCanvas(
+            IntRect frame, int canvasW, int canvasH, int canvasDpi, int topBarInsetDp) {
+        if (frame == null || frame.isEmpty()) return frame;
+        int minTop = DisplayGeometryUtil.dpToPx(Math.max(0, topBarInsetDp), canvasDpi);
+        int widthBudget = Math.max(DisplayGeometryUtil.MIN_WINDOW_EDGE_PX, canvasW);
+        int heightBudget = Math.max(DisplayGeometryUtil.MIN_WINDOW_EDGE_PX, canvasH - minTop);
+        int width = frame.width();
+        int height = frame.height();
+        if (width > widthBudget || height > heightBudget) {
+            float scale = Math.min((float) widthBudget / width, (float) heightBudget / height);
+            width = DisplayGeometryUtil.alignEven(Math.round(width * scale),
+                    DisplayGeometryUtil.MIN_WINDOW_EDGE_PX, widthBudget);
+            // The second edge is derived from the first instead of being rounded on its own: two
+            // independent roundings would put the frame aspect off by up to a pixel, and the title
+            // bar + client area have to stay in the same proportion for the app's own scale to look
+            // unchanged.
+            height = DisplayGeometryUtil.alignEven(Math.round((float) width * height / frame.width()),
+                    DisplayGeometryUtil.MIN_WINDOW_EDGE_PX, heightBudget);
+        }
+        int left = Math.max(0, Math.min(Math.max(0, canvasW - width), frame.left));
+        int top = Math.max(minTop, Math.min(Math.max(minTop, canvasH - height), frame.top));
+        return new IntRect(left, top, left + width, top + height);
+    }
+
     public static IntRect computeSnapFrame(String presentation, int canvasW, int canvasH, int canvasDpi) {
         return computeSnapFrame(
                 presentation, canvasW, canvasH, canvasDpi,
