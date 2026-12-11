@@ -12,11 +12,15 @@ public final class BridgeProtocol {
     public static final int TRACKPAD_TOUCH_SWIPE = 0x40000000;
 
     // ---- Binder, LocalSocket & Helper IPC identifiers ----
-    public static final String BINDER_DESC = "io.github.lengsukq.opaldesk.daemon.IBridgeControl";
-    public static final String CTL_SOCKET_NAME = "io.github.lengsukq.opaldesk.daemon.ctl";
-    public static final String ACTION_NEED_BINDER = "io.github.lengsukq.opaldesk.daemon.NEED_BINDER";
+    // Cross-process identifiers. Must stay byte-identical to the Kotlin BridgeProtocol on
+    // BINDER_DESC / CTL_SOCKET_NAME / ACTION_NEED_BINDER / HELPER_PROVIDER_AUTHORITY: the upstream
+    // io.github.lengsukq.opaldesk build and this com.chendx.opaldesk build share one shell uid=2000,
+    // so an abstract socket name or implicit broadcast action collides if not forked.
+    public static final String BINDER_DESC = "com.chendx.opaldesk.daemon.IBridgeControl";
+    public static final String CTL_SOCKET_NAME = "com.chendx.opaldesk.daemon.ctl";
+    public static final String ACTION_NEED_BINDER = "com.chendx.opaldesk.daemon.NEED_BINDER";
 
-    public static final String HELPER_PROVIDER_AUTHORITY = "io.github.lengsukq.opaldesk.provider";
+    public static final String HELPER_PROVIDER_AUTHORITY = "com.chendx.opaldesk.provider";
     public static final String HELPER_ACTION_BINDER_PUSH = "io.github.lengsukq.opaldesk.BINDER_PUSH";
     public static final String HELPER_SERVICE_CLASS = "io.github.lengsukq.opaldesk.BridgeService";
     public static final String HELPER_RECEIVER_CLASS = "io.github.lengsukq.opaldesk.AdbPairingReceiver";

@@ -56,7 +56,9 @@ android {
     }
 
     defaultConfig {
-        applicationId = "io.github.lengsukq.opaldesk"
+        // applicationId only: namespace and every package/import stay io.github.lengsukq.opaldesk.
+        // Forked so this debug-signed build installs beside the upstream release-signed app.
+        applicationId = "com.chendx.opaldesk"
         minSdk = 30
         targetSdk = 37
         versionCode = 10036

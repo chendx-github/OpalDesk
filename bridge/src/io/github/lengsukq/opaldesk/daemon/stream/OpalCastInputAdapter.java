@@ -204,7 +204,7 @@ final class OpalCastInputAdapter {
             boolean matchPkg = imeDisplayId <= 0 && !cleanPkg.isEmpty()
                     && ((focused != null && cleanPkg.equals(focused.pkg))
                             || isOpenLiveCompositorPackage(cleanPkg)
-                            || "io.github.lengsukq.opaldesk".equals(cleanPkg));
+                            || io.github.lengsukq.opaldesk.daemon.BridgeBuildConfig.HELPER_PACKAGE.equals(cleanPkg));
             if (matchDisplay || matchPkg) {
                 server.sendImeRequest(deskSid, show, hostType);
                 return true;

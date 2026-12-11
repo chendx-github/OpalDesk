@@ -28,7 +28,8 @@ object DaemonBootstrapScripts {
         }
     private const val TAG = "OpalBootstrapScript"
     private const val ASSET_JAR_NAME = "opaldesk.jar"
-    private const val HELPER_PKG = "io.github.lengsukq.opaldesk"
+    // The installed applicationId (com.chendx.opaldesk in this fork), not the code namespace.
+    private const val HELPER_PKG = io.github.lengsukq.opaldesk.BuildConfig.APPLICATION_ID
     private const val DAEMON_CLASS = "io.github.lengsukq.opaldesk.daemon.OpalDeskDaemon"
     private const val DST_JAR = "$STORAGE_ROOT/bin/opaldesk.jar"
     private const val DST_LOG = "$STORAGE_ROOT/logs/opaldesk.log"

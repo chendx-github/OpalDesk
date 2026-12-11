@@ -276,14 +276,14 @@
             android:exported="true"
             android:permission="android.permission.DUMP">
             <intent-filter>
-                <action android:name="io.github.lengsukq.opaldesk.KEYMAP" />
-                <action android:name="io.github.lengsukq.opaldesk.KEYMAP_SELFTEST" />
+                <action android:name="com.chendx.opaldesk.KEYMAP" />
+                <action android:name="com.chendx.opaldesk.KEYMAP_SELFTEST" />
             </intent-filter>
         </receiver>
 
         <provider
             android:name=".BridgeProvider"
-            android:authorities="io.github.lengsukq.opaldesk.provider"
+            android:authorities="com.chendx.opaldesk.provider"
             android:exported="true" />
 
         <provider

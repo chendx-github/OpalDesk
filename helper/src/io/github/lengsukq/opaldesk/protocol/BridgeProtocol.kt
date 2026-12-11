@@ -12,11 +12,16 @@ object BridgeProtocol {
     const val PROTOCOL_VERSION = 2
     // Only used in token-scoped host trackpad gesture packets; never sent as a mouse button.
     const val TRACKPAD_TOUCH_SWIPE = 0x40000000
-    const val BINDER_DESC = "io.github.lengsukq.opaldesk.daemon.IBridgeControl"
-    const val CTL_SOCKET_NAME = "io.github.lengsukq.opaldesk.daemon.ctl"
-    const val ACTION_NEED_BINDER = "io.github.lengsukq.opaldesk.daemon.NEED_BINDER"
+    // Cross-process identifiers. The Kotlin and Java BridgeProtocol must stay byte-identical on
+    // BINDER_DESC / CTL_SOCKET_NAME / ACTION_NEED_BINDER / PROVIDER_AUTHORITY: two daemons (the
+    // upstream io.github.lengsukq.opaldesk build and this com.chendx.opaldesk build) share one shell
+    // uid=2000, so an abstract socket name or an implicit broadcast action collides if not forked.
+    // Guarded by BridgeProtocolParityTest.
+    const val BINDER_DESC = "com.chendx.opaldesk.daemon.IBridgeControl"
+    const val CTL_SOCKET_NAME = "com.chendx.opaldesk.daemon.ctl"
+    const val ACTION_NEED_BINDER = "com.chendx.opaldesk.daemon.NEED_BINDER"
 
-    const val PROVIDER_AUTHORITY = "io.github.lengsukq.opaldesk.provider"
+    const val PROVIDER_AUTHORITY = "com.chendx.opaldesk.provider"
     const val OPALDESK_BRIDGE_IME_ID = "io.github.lengsukq.opaldesk/.ime.OpalDeskImeService"
 
     fun isManagedOpalImeId(imeId: String?): Boolean =

@@ -14,8 +14,8 @@ import io.github.lengsukq.opaldesk.ui.WorkstationKeyDispatcher
  * adb entry points for the "fully map the keyboard to the app" switch:
  *
  * ```
- * adb shell am broadcast -a io.github.lengsukq.opaldesk.KEYMAP --ei mode 0|1 -p io.github.lengsukq.opaldesk
- * adb shell am broadcast -a io.github.lengsukq.opaldesk.KEYMAP_SELFTEST -p io.github.lengsukq.opaldesk
+ * adb shell am broadcast -a com.chendx.opaldesk.KEYMAP --ei mode 0|1 -p com.chendx.opaldesk
+ * adb shell am broadcast -a com.chendx.opaldesk.KEYMAP_SELFTEST -p com.chendx.opaldesk
  * ```
  *
  * `mode 0` restores the desktop (the user is un-locked), `mode 1` maps everything to the app. The
@@ -31,9 +31,13 @@ import io.github.lengsukq.opaldesk.ui.WorkstationKeyDispatcher
  * `<intent-filter>` for these two actions in the manifest; the package restriction alone does not
  * resolve it. Without that filter the command completes with zero receivers, no log line, and
  * `result=0` — i.e. the rescue path silently does nothing.
+ *
+ * The action names are prefixed with this build's applicationId, not the code namespace: an implicit
+ * broadcast is delivered to every matching receiver on the device, so the upstream
+ * `io.github.lengsukq.opaldesk` build and this fork must not share one action name.
  */
-internal const val ACTION_KEYMAP = "io.github.lengsukq.opaldesk.KEYMAP"
-internal const val ACTION_KEYMAP_SELFTEST = "io.github.lengsukq.opaldesk.KEYMAP_SELFTEST"
+internal const val ACTION_KEYMAP = "com.chendx.opaldesk.KEYMAP"
+internal const val ACTION_KEYMAP_SELFTEST = "com.chendx.opaldesk.KEYMAP_SELFTEST"
 
 /** `--ei mode 0|1`. */
 internal const val EXTRA_KEYMAP_MODE = "mode"

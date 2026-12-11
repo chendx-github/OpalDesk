@@ -8,7 +8,7 @@
         android:shortcutLongLabel="@string/shortcut_workstation_long">
         <intent
             android:action="io.github.lengsukq.opaldesk.action.ENTER_DEX"
-            android:targetPackage="io.github.lengsukq.opaldesk"
+            android:targetPackage="com.chendx.opaldesk"
             android:targetClass="io.github.lengsukq.opaldesk.service.QuickActionActivity" />
     </shortcut>
     <shortcut
@@ -19,7 +19,7 @@
         android:shortcutLongLabel="@string/shortcut_landscape_long">
         <intent
             android:action="io.github.lengsukq.opaldesk.action.ENTER_LANDSCAPE_DEX"
-            android:targetPackage="io.github.lengsukq.opaldesk"
+            android:targetPackage="com.chendx.opaldesk"
             android:targetClass="io.github.lengsukq.opaldesk.service.QuickActionActivity" />
     </shortcut>
     <shortcut
@@ -30,7 +30,7 @@
         android:shortcutLongLabel="@string/shortcut_activate_long">
         <intent
             android:action="io.github.lengsukq.opaldesk.action.OPEN_ACTIVATION"
-            android:targetPackage="io.github.lengsukq.opaldesk"
+            android:targetPackage="com.chendx.opaldesk"
             android:targetClass="io.github.lengsukq.opaldesk.service.QuickActionActivity" />
     </shortcut>
     <shortcut
@@ -41,7 +41,7 @@
         android:shortcutLongLabel="@string/shortcut_console_long">
         <intent
             android:action="io.github.lengsukq.opaldesk.action.OPEN_CONSOLE"
-            android:targetPackage="io.github.lengsukq.opaldesk"
+            android:targetPackage="com.chendx.opaldesk"
             android:targetClass="io.github.lengsukq.opaldesk.service.QuickActionActivity" />
     </shortcut>
 </shortcuts>

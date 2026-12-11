@@ -18,7 +18,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * One-shot seven-ring self-test for `Ctrl+Alt+Q`
- * (`am broadcast -a io.github.lengsukq.opaldesk.REGION_SCREENSHOT_SELFTEST -p io.github.lengsukq.opaldesk`).
+ * (`am broadcast -a com.chendx.opaldesk.REGION_SCREENSHOT_SELFTEST -p com.chendx.opaldesk`).
  *
  * The chord has seven independent links and a user cannot tell which one is silent:
  * `KEY_Q` may never reach a host window at all (a guest `OpalWin-*` display owns keyboard focus,
@@ -34,7 +34,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  * `regionshot selftest <ring>=ok|fail reason=<token[,token]>`.
  */
 internal const val ACTION_REGION_SCREENSHOT_SELFTEST =
-    "io.github.lengsukq.opaldesk.REGION_SCREENSHOT_SELFTEST"
+    "com.chendx.opaldesk.REGION_SCREENSHOT_SELFTEST"
 
 /** The seven links of the chain, in the order a key travels through them. */
 internal enum class RegionSelfTestRing(val wire: String) {
