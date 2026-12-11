@@ -104,6 +104,18 @@ public final class BridgeBinderService extends Binder {
         this.imePolicySyncTrigger = imePolicySyncTrigger;
     }
 
+    /**
+     * The helper's new Binder is live. The helper also re-pushes its whole state on connect, but the
+     * watcher must not wait for that transaction: a watcher stopped by the previous helper lifetime
+     * is rebuilt from the last request here, and the scanner is woken so it serves the reconnect
+     * without a full rescan cycle.
+     */
+    public void onHelperBound() {
+        boolean rearmed = globalHotkeyWatcher.reapplyLastRequest();
+        if (rearmed) System.out.println("OPALDESK_HOTKEY_REAPPLY requested=on rearmed=true");
+        globalHotkeyWatcher.rescanNow();
+    }
+
     @Override
     protected boolean onTransact(int code, Parcel data, Parcel reply, int flags) throws RemoteException {
         if (code == IBinder.INTERFACE_TRANSACTION) {

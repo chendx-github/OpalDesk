@@ -14,6 +14,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 /**
@@ -125,6 +126,33 @@ public class GlobalHotkeyWatcherLifecycleTest {
         awaitTrue("shutdown joins the second reader", () -> liveReaderThreads() == 0);
         assertEquals("every stream that was opened must have been closed",
                 io.opened.get(), io.closed.get());
+    }
+
+    /**
+     * A helper reconnect must not inherit a watcher that an internal stop left dead while the last
+     * request still said "on". {@code shutdown()} deliberately keeps the request, because it models
+     * the daemon's own teardown, not a user turning the switch off.
+     */
+    @Test
+    public void helperReconnectRebuildsAWatchThatWasUnexpectedlyStopped() throws Exception {
+        FakeIo io = new FakeIo();
+        AtomicBoolean helperConnected = new AtomicBoolean(true);
+        watcher = newWatcher(io, helperConnected::get);
+
+        assertTrue(watcher.setEnabled(true));
+        awaitTrue("the first enable opens the node", () -> io.opened.get() == 1);
+
+        watcher.shutdown();
+        awaitTrue("shutdown closes the stream", () -> io.closed.get() == 1);
+        assertFalse(watcher.isRunning());
+
+        assertTrue("the remembered on request must be rebuilt", watcher.reapplyLastRequest());
+        awaitTrue("the rebuild reopens the node", () -> io.opened.get() == 2);
+        assertFalse("reapplying while already running is idempotent", watcher.reapplyLastRequest());
+
+        watcher.setEnabled(false);
+        assertFalse("a later off request must win over the reconnect rebuild", watcher.reapplyLastRequest());
+        awaitTrue("disable closes the rebuilt stream", () -> io.closed.get() == 2);
     }
 
     /**

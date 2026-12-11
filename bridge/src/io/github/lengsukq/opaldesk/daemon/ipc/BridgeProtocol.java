@@ -146,8 +146,10 @@ public final class BridgeProtocol {
     public static final int TX_SET_APP_ORIENTATION_MODE = 69;    /**
      * Helper → daemon: arm/disarm the shell-side evdev hotkey side-channel. Request payload is one
      * int ({@code 0} off / {@code 1} on); the reply is one int ({@code 1} = armed, {@code 0} = off).
-     * Arming is not a promise that a keyboard node was readable: the watcher reports that separately
-     * in its own {@code hotkey: node-scan}/{@code node=-} log lines and simply stays quiet.
+     * The helper replays this on every Binder (re)connect — a restarted daemon has no watcher and
+     * no memory of the previous request — and the daemon rebuilds the last request when the helper
+     * re-binds. Arming is not a promise that a keyboard node was readable: the watcher reports that
+     * separately in its own {@code hotkey: node-scan}/{@code node=-} log lines and simply stays quiet.
      */
     public static final int TX_SET_GLOBAL_HOTKEY_WATCH = 70;
     /**

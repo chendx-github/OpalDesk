@@ -17,12 +17,44 @@ import io.github.lengsukq.opaldesk.ui.WorkstationShortcutCatalog
 internal const val EVDEV_HOTKEY_SOURCE = "bridge_evdev_hotkey"
 
 /**
- * Last `TX_SET_GLOBAL_HOTKEY_WATCH` reply, for the region-shot self-test ring 7: `null` means the
- * helper never got an answer (daemon absent), `false` means the daemon refused to arm the reader.
+ * Daemon reply to `TX_SET_GLOBAL_HOTKEY_WATCH` for the region-shot self-test ring 7: `null` means
+ * the helper never got an answer (daemon absent), `false` means the daemon did not arm the reader.
  */
 private val _evdevHotkeyWatchingFlow = MutableStateFlow<Boolean?>(null)
 internal val BridgeClient.evdevHotkeyWatchingFlow: StateFlow<Boolean?>
     get() = _evdevHotkeyWatchingFlow.asStateFlow()
+
+/**
+ * Last value the helper asked the daemon to apply. Kept separately from the reply so ring 7 can
+ * tell "the user never requested a watch" apart from "the request was made but the daemon stayed
+ * off" — two failures that used to collapse into one misleading `daemon-watch-off`.
+ */
+private val _evdevHotkeyRequestedFlow = MutableStateFlow<Boolean?>(null)
+internal val BridgeClient.evdevHotkeyRequestedFlow: StateFlow<Boolean?>
+    get() = _evdevHotkeyRequestedFlow.asStateFlow()
+
+/**
+ * Connect-time gate for `TX_SET_GLOBAL_HOTKEY_WATCH`.
+ *
+ * Every newly bound daemon Binder gets one watch push, because a restarted daemon starts with no
+ * watcher and no memory of the previous request. A repeated handshake for the same Binder must not
+ * produce a second transaction: the switch-change path already pushes without waiting for a
+ * reconnect, and replaying it here would double-arm a scan.
+ */
+internal class EvdevHotkeyWatchConnectSync {
+    private var lastBinder: Any? = null
+
+    /** @return true when this connect must transact, false for a duplicate handshake. */
+    @Synchronized
+    fun shouldPush(binder: Any): Boolean {
+        if (lastBinder === binder) return false
+        lastBinder = binder
+        return true
+    }
+}
+
+/** One gate for the live client; tests construct their own instance. */
+internal val evdevHotkeyConnectSync = EvdevHotkeyWatchConnectSync()
 
 /**
  * Daemon-delivered `Ctrl+Alt+Q` (issue #14).
@@ -99,16 +131,24 @@ internal fun BridgeClient.resolveEvdevHotkeyWatch(ctx: Context?): Boolean =
         keyMappingToAppEnabled = AppPrefs.isKeyMappingToAppEnabled(ctx),
     )
 
-/** Pushes the resolved switch state on binder connect so the daemon survives helper restarts. */
-internal fun BridgeClient.syncEvdevHotkeyWatchSync(svc: IBinder, ctx: Context) {
-    val shouldWatch = resolveEvdevHotkeyWatch(ctx)
+/**
+ * Pushes the resolved switch state on every binder (re)connect. The daemon is the writer of its
+ * watcher and loses it when the process restarts, so the helper cannot wait for the next user
+ * toggle: an unchanged `requested=true` must be replayed after every reconnect.
+ */
+internal fun BridgeClient.syncEvdevHotkeyWatchSync(
+    svc: IBinder,
+    ctx: Context?,
+    requested: Boolean = resolveEvdevHotkeyWatch(ctx),
+) {
+    _evdevHotkeyRequestedFlow.value = requested
     val watching = transact(
         svc,
         BridgeProtocol.Tx.SET_GLOBAL_HOTKEY_WATCH,
         oneway = false,
-        writeArgs = { d -> d.writeInt(if (shouldWatch) 1 else 0) },
+        writeArgs = { d -> d.writeInt(if (requested) 1 else 0) },
     ) { reply -> reply.readInt() != 0 }
-    OpalLogStore.i("RegionShot", "evdev hotkey requested=$shouldWatch watching=$watching")
+    OpalLogStore.i("RegionShot", "evdev hotkey requested=$requested watching=$watching")
     _evdevHotkeyWatchingFlow.value = watching
 }
 
@@ -116,6 +156,6 @@ internal fun BridgeClient.syncEvdevHotkeyWatchSync(svc: IBinder, ctx: Context) {
 internal fun BridgeClient.pushEvdevHotkeyWatchAsyncImpl(ctx: Context?) {
     ioExec.execute {
         val svc = getService() ?: return@execute
-        syncEvdevHotkeyWatchSync(svc, ctx ?: return@execute)
+        syncEvdevHotkeyWatchSync(svc, ctx ?: appContext)
     }
 }

@@ -280,6 +280,7 @@ public final class OpalDeskDaemon implements Runnable {
         binderService.bindBetaPeripheralRouter(betaPeripheralRouter);
         helperBridge.setControlBinder(binderService);
         helperBridge.setOnHelperBound(() -> {
+            binderService.onHelperBound();
             compositor.markHelperConnected(System.currentTimeMillis());
             String pending = remoteBridge.getPendingPairingJson();
             if (pending != null && !pending.isEmpty()) {

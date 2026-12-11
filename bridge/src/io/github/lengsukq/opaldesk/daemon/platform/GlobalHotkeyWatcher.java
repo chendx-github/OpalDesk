@@ -198,6 +198,8 @@ public final class GlobalHotkeyWatcher {
     private final Set<String> skipLogged = new LinkedHashSet<>();
 
     private boolean running;
+    /** Last value the helper asked for, kept across a helper reconnect and an internal stop. */
+    private boolean requestedEnabled;
     /** Bumped on every start/stop so stale reader threads exit instead of re-firing events. */
     private long generation;
     private String lastScanSignature;
@@ -230,10 +232,14 @@ public final class GlobalHotkeyWatcher {
      */
     public boolean setEnabled(boolean enabled) {
         if (!enabled) {
+            synchronized (lock) {
+                requestedEnabled = false;
+            }
             stop("disabled");
             return false;
         }
         synchronized (lock) {
+            requestedEnabled = true;
             if (running) return true;
             running = true;
             long gen = ++generation;
@@ -245,6 +251,32 @@ public final class GlobalHotkeyWatcher {
         }
         System.out.println("hotkey: watch=on uid=" + io.uid() + " source=" + DEVICES_PATH);
         return true;
+    }
+
+    /**
+     * Re-applies the last helper request. A helper reconnect must never inherit a watcher that an
+     * internal stop (or the previous Binder's teardown) left dead while the request still says on.
+     *
+     * @return true when the watcher had been stopped and was restarted by this call.
+     */
+    public boolean reapplyLastRequest() {
+        synchronized (lock) {
+            if (!requestedEnabled || running) return false;
+            System.out.println("hotkey: watch=reapply uid=" + io.uid());
+            return setEnabled(true);
+        }
+    }
+
+    /**
+     * Wakes the scanner so a just-connected helper is served without waiting out the current
+     * {@link #RESCAN_MS} cycle. Used by the daemon's helper-bound callback, which is the exact
+     * moment the scanner's {@link #isHelperConnected()} gate flips to true.
+     */
+    public void rescanNow() {
+        synchronized (lock) {
+            rescanRequested = true;
+            lock.notifyAll();
+        }
     }
 
     /** Stops every reader thread and releases the file descriptors it holds. */
