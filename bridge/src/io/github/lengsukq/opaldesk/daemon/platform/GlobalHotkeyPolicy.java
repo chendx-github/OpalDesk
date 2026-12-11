@@ -23,6 +23,7 @@ public final class GlobalHotkeyPolicy {
     /** Linux {@code KEY_*} codes (identical on 32/64-bit kernels; only the record width differs). */
     public static final int KEY_Q = 16;
     public static final int KEY_TAB = 15;
+    public static final int KEY_GRAVE = 41;
     public static final int KEY_LEFTCTRL = 29;
     public static final int KEY_RIGHTCTRL = 97;
     public static final int KEY_LEFTALT = 56;
@@ -48,6 +49,16 @@ public final class GlobalHotkeyPolicy {
      */
     public static final String HOTKEY_WIN_TAB = "win_tab";
     public static final String HOTKEY_ALT_TAB = "alt_tab";
+    /**
+     * {@code Win}+{@code `} — the only switcher chord the platform does not answer itself.
+     *
+     * <p>Measured on the emulator with injected kernel events: {@code Win+Tab} opens the system
+     * Recents exactly like {@code Alt+Tab} (the Recents cards even show our own windows), while
+     * {@code Win}+grave produces no system reaction at all. So {@code win_tab} and {@code alt_tab}
+     * stay as aliases for the users who asked for them, and {@code win_grave} is the chord that
+     * owns the switcher exclusively.
+     */
+    public static final String HOTKEY_WIN_GRAVE = "win_grave";
 
     /**
      * A bare {@code Meta} press only toggles the software search when it is a tap: holding the key
@@ -370,21 +381,28 @@ public final class GlobalHotkeyPolicy {
     }
 
     /**
-     * Per-device {@code modifier}+{@code Tab} machine for the window switcher.
+     * Per-device modifier + chord-key machine for the window switcher.
      *
-     * <p>Fires on the <b>rising edge of Tab while a modifier is already down</b> on the same device:
-     * {@code Win+Tab} yields {@link #HOTKEY_WIN_TAB}, {@code Alt+Tab} yields {@link #HOTKEY_ALT_TAB},
-     * and {@code Win} outranks {@code Alt} when both are held because it is the binding without a
-     * system conflict.
+     * <p>Fires on the <b>rising edge of the chord key while a modifier is already down</b> on the same
+     * device:
+     * <ul>
+     *   <li>{@code Win+Tab} → {@link #HOTKEY_WIN_TAB}, {@code Alt+Tab} → {@link #HOTKEY_ALT_TAB}
+     *       ({@code Win} outranks {@code Alt} when both are held);</li>
+     *   <li>{@code Win}+{@code `} → {@link #HOTKEY_WIN_GRAVE}. Grave is <b>Win-only</b>: it exists
+     *       because it is the one chord the platform does not consume, so inventing an
+     *       {@code Alt}+grave binding would only add a key nobody asked for.</li>
+     * </ul>
      *
-     * <p>Negative samples that must stay silent: a bare {@code Tab}, a bare modifier, {@code Tab}
+     * <p>Negative samples that must stay silent: a bare chord key, a bare modifier, the chord key
      * pressed <em>before</em> the modifier (no rising edge left to catch), the kernel autorepeat
-     * ({@code value=2}), and a second Tab press while the first one is still held. It re-arms on the
-     * Tab release, so holding the modifier and tapping Tab walks the switcher like Windows.
+     * ({@code value=2}), and a second press while the first one is still held. It re-arms on the
+     * chord key's release, so holding the modifier and tapping the key walks the switcher like
+     * Windows.
      *
-     * <p>{@code Win+Tab} and the bare-{@code Win} tap ({@code meta_search}) are mutually exclusive and
-     * the exclusion lives in {@link MetaTap}: it marks any other key pressed while {@code Meta} is held
-     * as a chord, so the {@code Meta} release of a {@code Win+Tab} can never also fire a tap.
+     * <p>Every chord here is mutually exclusive with the bare-{@code Win} tap ({@code meta_search})
+     * and the exclusion lives in {@link MetaTap}: it marks any other key pressed while {@code Meta}
+     * is held as a chord, so the {@code Meta} release of a {@code Win+...} chord can never also fire
+     * a tap.
      */
     public static final class SwitcherTab {
         private boolean altLeft;
@@ -392,35 +410,38 @@ public final class GlobalHotkeyPolicy {
         private boolean metaLeft;
         private boolean metaRight;
         private boolean tab;
+        private boolean grave;
 
         /**
          * Feeds one {@code EV_KEY} event.
          *
-         * <p>No time window applies (unlike {@link Chord}): the Tab edge together with the already
-         * held modifier <em>is</em> the whole gesture, and a switcher modifier is legitimately held
-         * for minutes while Tab walks the row. {@code nowMs} keeps the signature of the other
+         * <p>No time window applies (unlike {@link Chord}): the chord-key edge together with the
+         * already held modifier <em>is</em> the whole gesture, and a switcher modifier is legitimately
+         * held for minutes while the row is walked. {@code nowMs} keeps the signature of the other
          * machines for the reader loop.
          *
          * @return the hotkey name this event completed, or {@code null} for every other event
          */
         public String onKey(int code, int value, long nowMs) {
-            if (value != 0 && value != 1) return null; // 2 = kernel autorepeat: a held Tab is one step
+            if (value != 0 && value != 1) return null; // 2 = kernel autorepeat: a held key is one step
             boolean down = value == 1;
-            boolean wasTab = tab;
+            if (code == KEY_TAB) {
+                boolean wasDown = tab;
+                tab = down;
+                if (!down || wasDown) return null;
+                if (meta()) return HOTKEY_WIN_TAB;
+                return alt() ? HOTKEY_ALT_TAB : null;
+            }
+            if (code == KEY_GRAVE) {
+                boolean wasDown = grave;
+                grave = down;
+                return (down && !wasDown && meta()) ? HOTKEY_WIN_GRAVE : null;
+            }
             if (code == KEY_LEFTALT) altLeft = down;
             else if (code == KEY_RIGHTALT) altRight = down;
             else if (code == KEY_LEFTMETA) metaLeft = down;
             else if (code == KEY_RIGHTMETA) metaRight = down;
-            else if (code == KEY_TAB) tab = down;
-            else return null;
-            if (!down || code != KEY_TAB || wasTab) return null;
-            if (meta()) return HOTKEY_WIN_TAB;
-            if (alt()) return HOTKEY_ALT_TAB;
             return null;
-        }
-
-        public boolean isTabHeld() {
-            return tab;
         }
 
         private boolean alt() {

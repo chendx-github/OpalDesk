@@ -66,18 +66,28 @@ internal val evdevHotkeyConnectSync = EvdevHotkeyWatchConnectSync()
 internal const val HOTKEY_NAME_META_SEARCH = "meta_search"
 
 /**
- * `Win`(`Meta`) + `Tab`, the user's binding for our window switcher. Must stay in sync with the
- * daemon's `GlobalHotkeyPolicy.HOTKEY_WIN_TAB`. `Win+Tab` has no system default on Android, so the
- * system does not open Recents behind it the way it does for [HOTKEY_NAME_ALT_TAB].
+ * `Win`(`Meta`) + `Tab`, the user's first binding for our window switcher. Must stay in sync with the
+ * daemon's `GlobalHotkeyPolicy.HOTKEY_WIN_TAB`. The emulator run showed this chord *is* answered by
+ * the platform (Recents opens on top of our switcher), exactly like [HOTKEY_NAME_ALT_TAB], so it is
+ * kept as an alias while [HOTKEY_NAME_WIN_GRAVE] is the chord without a system conflict.
  */
 internal const val HOTKEY_NAME_WIN_TAB = "win_tab"
 
 /**
  * `Alt` + `Tab`, kept because some users reach for it out of habit. The daemon sees the chord in
- * `/dev/input` but cannot consume it, so `PhoneWindowManager` may open the system Recents at the same
- * time this push arrives — which is exactly why `Win+Tab` is the primary binding.
+ * `/dev/input` but cannot consume it, so `PhoneWindowManager` opens the system Recents (as
+ * `APP_SWITCH`) at the same time this push arrives.
  */
 internal const val HOTKEY_NAME_ALT_TAB = "alt_tab"
+
+/**
+ * `Win`(`Meta`) + grave (`` ` ``). Must stay in sync with the daemon's
+ * `GlobalHotkeyPolicy.HOTKEY_WIN_GRAVE`. Measured on the emulator with injected kernel events:
+ * `Win+Tab` is answered by the system exactly like `Alt+Tab` (the Recents covers our switcher),
+ * while `Win`+grave produces no system reaction at all — this is the chord that owns the switcher
+ * exclusively, with the other two kept as aliases.
+ */
+internal const val HOTKEY_NAME_WIN_GRAVE = "win_grave"
 
 /**
  * Daemon-delivered focus-independent named hotkeys.
@@ -89,9 +99,9 @@ internal const val HOTKEY_NAME_ALT_TAB = "alt_tab"
  *   copies can never open two marquees at once;
  * - [HOTKEY_NAME_META_SEARCH] funnels into [WorkstationKeyDispatcher.toggleSpotlightFromWinKey], the
  *   same toggle the host dispatcher uses, so the two clocks dedupe and the search stays one state;
- * - [HOTKEY_NAME_WIN_TAB] and [HOTKEY_NAME_ALT_TAB] funnel into
- *   [WorkstationKeyDispatcher.openWinTabSwitcher], the same `Win+Tab` entry the host dispatcher
- *   calls, so both channels drive one switcher.
+ * - the switcher chords ([HOTKEY_NAME_WIN_GRAVE] / [HOTKEY_NAME_WIN_TAB] / [HOTKEY_NAME_ALT_TAB])
+ *   funnel into [WorkstationKeyDispatcher.openSwitcherFromHotkey], the same entry the host
+ *   dispatcher calls, so both channels drive one switcher.
  *
  * The gating stays on the helper side (like [resolveEvdevHotkeyWatch] does for arming): a name that
  * the user switched off is dropped here instead of teaching the daemon the shortcut catalogue.
@@ -143,7 +153,7 @@ internal fun BridgeClient.onPushedGlobalHotkeyImpl(name: String?) {
                 return
             }
             mainHandler.post {
-                WorkstationKeyDispatcher.openWinTabSwitcher("evdev:$switcherHotkey")
+                WorkstationKeyDispatcher.openSwitcherFromHotkey("evdev:$switcherHotkey")
             }
         }
     }

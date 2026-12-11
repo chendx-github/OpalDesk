@@ -131,8 +131,33 @@ public class GlobalHotkeyWatcherNamedHotkeyTest {
     }
 
     /**
+     * `Win`+grave: the chord the platform does not answer, so it is the one that owns the switcher
+     * without a conflict. Delivered through the same reader, and logged without the Recents caveat
+     * because that caveat does not apply.
+     */
+    @Test
+    public void deliversWinGraveWithoutTheRecentsCaveat() throws Exception {
+        List<String> delivered = new ArrayList<>();
+        startWatching(delivered);
+
+        key(GlobalHotkeyPolicy.KEY_LEFTMETA, 1);
+        key(GlobalHotkeyPolicy.KEY_GRAVE, 1);
+        key(GlobalHotkeyPolicy.KEY_GRAVE, 0);
+        key(GlobalHotkeyPolicy.KEY_LEFTMETA, 0);
+
+        awaitDelivered(delivered, 1);
+        assertEquals(Collections.singletonList("win_grave"), new ArrayList<>(delivered));
+        String log = stdout.toString(StandardCharsets.UTF_8.name());
+        assertTrue("missing win_grave anchor in: " + log, log.contains("hotkey: win_grave"));
+        assertTrue("missing chord anchor in: " + log, log.contains("hotkey: chord=win_grave keys=win+grave"));
+        assertTrue("win_grave has no Recents conflict: " + log,
+                !log.contains("note=system-recents-may-also-open"));
+        assertTrue("a Win chord must not log a Win tap: " + log, !log.contains("hotkey: chord=meta_search"));
+    }
+
+    /**
      * `Alt+Tab` stays available and says so honestly: this reader cannot consume the key, so the
-     * system may open its Recents at the same time. That limitation is logged, not hidden.
+     * system opens its Recents at the same time. That limitation is logged, not hidden.
      */
     @Test
     public void deliversAltTabAndLogsTheSystemRecentsCaveat() throws Exception {

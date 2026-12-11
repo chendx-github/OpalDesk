@@ -54,11 +54,12 @@ import java.util.function.BooleanSupplier;
  * {@link GlobalHotkeyPolicy.MetaTap} are fed the same events, so a {@code Ctrl+Alt+Q} never fires
  * {@code meta_search} (or a switcher gesture) and vice versa.
  *
- * <p>Switcher gestures ({@code win_tab} / {@code alt_tab}) exist here because the platform answers
- * {@code Alt+Tab} itself: {@code PhoneWindowManager} turns it into {@code APP_SWITCH} and the host
- * {@code dispatchKeyEvent} never sees the {@code Tab}. evdev sits upstream of that decision, and
- * {@code Win+Tab} is the binding without a system conflict. This reader is a passive listener, so
- * the system may still show its Recents for {@code alt_tab}.
+ * <p>Switcher chords ({@code win_tab} / {@code alt_tab} / {@code win_grave}) exist here because the
+ * platform answers the first two itself: {@code PhoneWindowManager} turns {@code Alt+Tab} — and, as
+ * measured on the emulator, {@code Win+Tab} — into {@code APP_SWITCH} and the host
+ * {@code dispatchKeyEvent} never sees the {@code Tab}. evdev sits upstream of that decision, so the
+ * gesture is readable, and {@code Win}+grave is the chord with no system meaning at all. This reader
+ * is a passive listener: for the two consumed chords the system may still show its Recents.
  */
 public final class GlobalHotkeyWatcher {
 
@@ -454,13 +455,14 @@ public final class GlobalHotkeyWatcher {
                 }
                 String switcher = switcherTab.onKey(record.code, record.value, nowMs);
                 if (switcher != null) {
-                    // Passive listener: the key is not consumed here, so an Alt+Tab keeps its system
-                    // meaning and may open the Recents view on top of our switcher.
+                    // Passive listener: the key is not consumed here, so a chord the platform also
+                    // answers keeps its system meaning and may open the Recents view on top of our
+                    // switcher. `win_grave` is the one chord that has no system answer.
                     System.out.println("hotkey: " + switcher + " node=" + node.path + " dev=" + node.name
                             + " uid=" + io.uid()
-                            + ("alt_tab".equals(switcher) ? " note=system-recents-may-also-open" : ""));
-                    fire(node, switcher,
-                            GlobalHotkeyPolicy.HOTKEY_WIN_TAB.equals(switcher) ? "keys=win+tab" : "keys=alt+tab");
+                            + (GlobalHotkeyPolicy.HOTKEY_WIN_GRAVE.equals(switcher)
+                                    ? "" : " note=system-recents-may-also-open"));
+                    fire(node, switcher, switcherChordKeys(switcher));
                 }
                 if (metaTap.onKey(record.code, record.value, nowMs)) {
                     fire(node, GlobalHotkeyPolicy.HOTKEY_META_SEARCH, "keys=meta");
@@ -505,6 +507,13 @@ public final class GlobalHotkeyWatcher {
             filled += read;
         }
         return true;
+    }
+
+    /** Human-readable chord for the {@code hotkey: chord=…} log anchor. */
+    private static String switcherChordKeys(String name) {
+        if (GlobalHotkeyPolicy.HOTKEY_WIN_GRAVE.equals(name)) return "keys=win+grave";
+        if (GlobalHotkeyPolicy.HOTKEY_ALT_TAB.equals(name)) return "keys=alt+tab";
+        return "keys=win+tab";
     }
 
     private void fire(GlobalHotkeyPolicy.DeviceNode node, String name, String keys) {

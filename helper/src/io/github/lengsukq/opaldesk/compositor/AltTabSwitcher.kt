@@ -96,16 +96,17 @@ object AltTabSwitcherController {
     private var focusHandler: ((CompositorWindow) -> Unit)? = null
 
     /**
-     * True while the row on screen was opened by `Win+Tab` rather than by `Alt+Tab`.
+     * True while the row on screen was opened by a `Win` chord (`Win+`` ` ``/`Win+Tab`) rather than by
+     * `Alt+Tab`.
      *
      * `AltTabPolicy` commits on the release of its opening modifier, and it only knows `Alt`. A
      * `Win`-opened row therefore needs the host channel to recognise the `Win` release itself; the
      * flag keeps that recognition away from an `Alt+Tab` row, whose commit must stay exactly as it
      * was (releasing `Win` while an `Alt`-opened row is up must not commit it).
      */
-    private var winTabOpened = false
-    /** Last `Win+Tab` open, so the host and evdev channels cannot open/step the row twice. */
-    private var lastWinTabOpenAtMs = 0L
+    private var switcherChordOpened = false
+    /** Last chord open, shared by all three chords, so neither channel can open/step the row twice. */
+    private var lastSwitcherOpenAtMs = 0L
 
     fun setFocusHandler(handler: (CompositorWindow) -> Unit) {
         focusHandler = handler
@@ -142,23 +143,23 @@ object AltTabSwitcherController {
     }
 
     /**
-     * `Win`(`Meta`) + `Tab` from the host key stream, the channel that works while one of our own
-     * surfaces has focus. The verdict comes from [WinTabPolicy], the same object the evdev channel
-     * asks, so the two can never disagree about what the gesture is.
+     * A `Win` switcher chord (`Win+`` ` `` / `Win+Tab`) from the host key stream, the channel that
+     * works while one of our own surfaces has focus. The verdict comes from [WinTabPolicy], the same
+     * object the evdev channel asks, so the two can never disagree about what the gesture is.
      *
      * @return true when the event belongs to the switcher and must not reach the guest. Both edges of
-     *         the `Tab` are claimed: consuming only the press would inject a bare `Tab` release.
+     *         the chord key are claimed: consuming only the press would inject a bare key release.
      */
-    internal fun handleWinTabKey(
+    internal fun handleSwitcherChordKey(
         event: KeyEvent,
         enabled: Boolean,
         scene: CompositorScene,
     ): Boolean {
         // A switched-off shortcut belongs to the app, exactly like Alt+Tab's `PassThrough` branch.
         if (!enabled) return false
-        val modifierRelease = winTabOpened && WinTabPolicy.isWinModifierRelease(event.keyCode, event.action)
+        val modifierRelease = switcherChordOpened && WinTabPolicy.isWinModifierRelease(event.keyCode, event.action)
         // Cheap rejection first: this runs for every key the host dispatcher sees while closed.
-        if (!modifierRelease && !WinTabPolicy.isWinTab(event.metaState, event.keyCode, event.action)) return false
+        if (!modifierRelease && !WinTabPolicy.isSwitcherChord(event.metaState, event.keyCode, event.action)) return false
         val order = WindowSwitchOrder.of(scene.windows)
         if (modifierRelease) {
             // The same commit the Alt release performs: `Win` is this row's opening modifier. The
@@ -178,29 +179,30 @@ object AltTabSwitcherController {
             )
         }
         if (event.action != KeyEvent.ACTION_UP) {
-            pressWinTab(order, enabled, event.repeatCount, SystemClock.uptimeMillis())
+            pressSwitcherChord(order, enabled, event.repeatCount, SystemClock.uptimeMillis())
         }
-        // The Tab is claimed on both edges even when the row could not open (fewer than two windows):
-        // letting it through would type a plain Tab into the guest.
+        // The chord key is claimed on both edges even when the row could not open (fewer than two
+        // windows): letting it through would type a plain `Tab`/`` ` `` into the guest.
         return true
     }
 
     /**
-     * `Win+Tab` from the focus-independent channel: the daemon read the gesture from `/dev/input`
-     * because a guest owned the keyboard, and pushed [io.github.lengsukq.opaldesk.HOTKEY_NAME_WIN_TAB].
+     * A switcher chord from the focus-independent channel: the daemon read the gesture from
+     * `/dev/input` because a guest owned the keyboard, and pushed `win_grave` / `win_tab` / `alt_tab`.
+     * One timestamp and one entry serve all three, so a second chord cannot open a second row.
      *
      * @return true when the row accepted the gesture (open or step). The keys themselves went to the
      *         guest, so no release follows here: the row commits on a card click and cancels on an
      *         outside tap, exactly like a mouse-driven switcher.
      */
-    internal fun openWinTabSwitcher(
+    internal fun openSwitcherFromHotkey(
         enabled: Boolean,
         scene: CompositorScene,
         source: String,
     ): Boolean {
         val order = WindowSwitchOrder.of(scene.windows)
         val now = SystemClock.uptimeMillis()
-        val accepted = pressWinTab(order, enabled, 0, now)
+        val accepted = pressSwitcherChord(order, enabled, 0, now)
         if (accepted) {
             OpalLogStore.i(
                 WorkstationKeyDispatcher.WIN_KEY_LOG_TAG,
@@ -212,32 +214,32 @@ object AltTabSwitcherController {
 
     /**
      * The gesture itself, in `AltTabPolicy`'s own vocabulary: `Win` is pressed into the policy's
-     * modifier slot and `Tab` follows, so the row, its MRU order and its commit path are the ones
-     * `Alt+Tab` already uses — there is no second switcher here.
+     * modifier slot and the chord key follows, so the row, its MRU order and its commit path are the
+     * ones `Alt+Tab` already uses — there is no second switcher here.
      */
-    private fun pressWinTab(
+    private fun pressSwitcherChord(
         order: List<CompositorWindow>,
         enabled: Boolean,
         repeatCount: Int,
         nowMs: Long,
     ): Boolean {
         if (!policy.isOpen) {
-            if (!enabled || order.size < 2 || !WinTabPolicy.shouldOpen(lastWinTabOpenAtMs, nowMs)) {
+            if (!enabled || order.size < 2 || !WinTabPolicy.shouldOpen(lastSwitcherOpenAtMs, nowMs)) {
                 return false
             }
-            // Arm the modifier, then press Tab. A refusal (fewer than two windows, disabled switch)
-            // drops the arming again so a later plain Tab cannot open the row by accident.
+            // Arm the modifier, then press the chord key. A refusal (fewer than two windows, disabled
+            // switch) drops the arming again so a later plain Tab cannot open the row by accident.
             policy.onKey(KeyEvent.KEYCODE_ALT_LEFT, KeyEvent.ACTION_DOWN, 0, 0, order.size, nowMs, enabled)
             val decision = policy.onKey(KeyEvent.KEYCODE_TAB, KeyEvent.ACTION_DOWN, 0, 0, order.size, nowMs, enabled)
             if (decision is AltTabDecision.PassThrough) {
                 policy.onKey(KeyEvent.KEYCODE_ALT_LEFT, KeyEvent.ACTION_UP, 0, 0, order.size, nowMs, enabled)
                 return false
             }
-            lastWinTabOpenAtMs = nowMs
-            winTabOpened = true
+            lastSwitcherOpenAtMs = nowMs
+            switcherChordOpened = true
             return applyDecision(decision, order)
         }
-        // A held Win with repeated Tabs walks the MRU row, exactly like a held Alt.
+        // A held Win with a repeated chord key walks the MRU row, exactly like a held Alt.
         return applyDecision(
             policy.onKey(KeyEvent.KEYCODE_TAB, KeyEvent.ACTION_DOWN, 0, repeatCount, order.size, nowMs, enabled),
             order,
@@ -298,7 +300,7 @@ object AltTabSwitcherController {
     /** Drops the policy and the row in one step, so no `Win`-armed state outlives the gesture. */
     private fun resetGesture() {
         policy.reset()
-        winTabOpened = false
+        switcherChordOpened = false
         _stateFlow.value = null
     }
 }

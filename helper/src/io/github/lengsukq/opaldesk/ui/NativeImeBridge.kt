@@ -428,9 +428,9 @@ object WorkstationKeyDispatcher {
             disabledIds = AppPrefs.disabledShortcutIdsFlow.value,
         )
         val scene = BridgeClient.sceneFlow.value
-        // Win+Tab is offered first: it is the user's binding for this row, and the same call is what
-        // the evdev channel reaches when a guest owns the keyboard. One gesture, one switcher.
-        if (io.github.lengsukq.opaldesk.compositor.AltTabSwitcherController.handleWinTabKey(
+        // A Win switcher chord (`Win+`` ` ``/`Win+Tab`) is offered first: the same call is what the
+        // evdev channel reaches when a guest owns the keyboard. One gesture, one switcher.
+        if (io.github.lengsukq.opaldesk.compositor.AltTabSwitcherController.handleSwitcherChordKey(
                 event = event,
                 enabled = enabled,
                 scene = scene,
@@ -447,20 +447,21 @@ object WorkstationKeyDispatcher {
     }
 
     /**
-     * `Win+Tab` from the focus-independent channel: the daemon's evdev reader pushed `win_tab`
-     * because a guest window owned the keyboard and the host never saw the `Tab`.
+     * A switcher chord from the focus-independent channel: the daemon's evdev reader pushed
+     * `win_grave` / `win_tab` / `alt_tab` because a guest window owned the keyboard and the host never
+     * saw the chord key.
      *
      * Deliberately the same controller entry the host dispatcher uses, with the same switch / scene
      * resolution as [handleAltTabKey], so the row obeys one set of rules whichever clock reported the
      * gesture. The keys that follow belong to the guest, so this entry takes no release: the row
      * commits when the user picks a card, and a tap outside cancels it.
      */
-    fun openWinTabSwitcher(source: String) {
+    fun openSwitcherFromHotkey(source: String) {
         val enabled = WorkstationShortcutCatalog.isWindowSwitcherEnabled(
             globalEnabled = AppPrefs.globalShortcutsEnabledFlow.value,
             disabledIds = AppPrefs.disabledShortcutIdsFlow.value,
         )
-        if (!io.github.lengsukq.opaldesk.compositor.AltTabSwitcherController.openWinTabSwitcher(
+        if (!io.github.lengsukq.opaldesk.compositor.AltTabSwitcherController.openSwitcherFromHotkey(
                 enabled = enabled,
                 scene = BridgeClient.sceneFlow.value,
                 source = source,

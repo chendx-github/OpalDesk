@@ -15,9 +15,10 @@ import static org.junit.Assert.assertEquals;
  *
  * <p>Why the gesture exists at all: {@code PhoneWindowManager} turns {@code Alt+Tab} into
  * {@code APP_SWITCH} before any Activity sees the {@code Tab}, so the emulator acceptance run only
- * ever received {@code 57}/{@code ALT_LEFT} and the system Recents opened instead. {@code Win+Tab}
- * has no system default, and evdev sits upstream of that decision, so this is the one channel that
- * works while a guest window owns the keyboard.
+ * ever received {@code 57}/{@code ALT_LEFT} and the system Recents opened instead. {@code Win+Tab} is
+ * answered the same way (verified on the emulator with injected kernel events: the Recents opens over
+ * our switcher). {@code Win}+grave is the chord with no system meaning at all, evdev sits upstream of
+ * that decision, and it is the one channel that works while a guest window owns the keyboard.
  *
  * <p>Every row is one device stream, fed to the three machines in the order the reader uses, and the
  * expectation is the exact list of helper-visible names — which is what makes "a gesture fires
@@ -61,6 +62,51 @@ public class GlobalHotkeySwitcherTabTest {
                 {GlobalHotkeyPolicy.KEY_TAB, UP},
                 {GlobalHotkeyPolicy.KEY_LEFTMETA, UP},
         }, GlobalHotkeyPolicy.HOTKEY_WIN_TAB);
+    }
+
+    /** {@code Win}+grave: the chord the platform does not answer, so the only one without a conflict. */
+    @Test
+    public void everyGravePressWhileWinIsHeldFiresExactlyOneWinGrave() {
+        assertEvents("one press", new Object[][]{
+                {GlobalHotkeyPolicy.KEY_LEFTMETA, DOWN},
+                {GlobalHotkeyPolicy.KEY_GRAVE, DOWN},
+                {GlobalHotkeyPolicy.KEY_GRAVE, UP},
+                {GlobalHotkeyPolicy.KEY_LEFTMETA, UP},
+        }, GlobalHotkeyPolicy.HOTKEY_WIN_GRAVE);
+
+        assertEvents("hold Win and tap grave twice", new Object[][]{
+                {GlobalHotkeyPolicy.KEY_LEFTMETA, DOWN},
+                {GlobalHotkeyPolicy.KEY_GRAVE, DOWN},
+                {GlobalHotkeyPolicy.KEY_GRAVE, UP},
+                {GlobalHotkeyPolicy.KEY_GRAVE, DOWN},
+                {GlobalHotkeyPolicy.KEY_GRAVE, UP},
+                {GlobalHotkeyPolicy.KEY_LEFTMETA, UP},
+        }, GlobalHotkeyPolicy.HOTKEY_WIN_GRAVE, GlobalHotkeyPolicy.HOTKEY_WIN_GRAVE);
+
+        assertEvents("kernel autorepeat is one press", new Object[][]{
+                {GlobalHotkeyPolicy.KEY_LEFTMETA, DOWN},
+                {GlobalHotkeyPolicy.KEY_GRAVE, DOWN},
+                {GlobalHotkeyPolicy.KEY_GRAVE, REPEAT},
+                {GlobalHotkeyPolicy.KEY_GRAVE, REPEAT},
+                {GlobalHotkeyPolicy.KEY_GRAVE, UP},
+                {GlobalHotkeyPolicy.KEY_LEFTMETA, UP},
+        }, GlobalHotkeyPolicy.HOTKEY_WIN_GRAVE);
+
+        // Grave is Win-only: no `alt_grave` binding was asked for, so a held Alt must stay silent.
+        assertEvents("Alt+grave is not a switcher chord", new Object[][]{
+                {GlobalHotkeyPolicy.KEY_LEFTALT, DOWN},
+                {GlobalHotkeyPolicy.KEY_GRAVE, DOWN},
+                {GlobalHotkeyPolicy.KEY_GRAVE, UP},
+                {GlobalHotkeyPolicy.KEY_LEFTALT, UP},
+        });
+        assertEvents("bare grave and grave-before-Win", new Object[][]{
+                {GlobalHotkeyPolicy.KEY_GRAVE, DOWN},
+                {GlobalHotkeyPolicy.KEY_GRAVE, UP},
+                {GlobalHotkeyPolicy.KEY_GRAVE, DOWN},
+                {GlobalHotkeyPolicy.KEY_LEFTMETA, DOWN},
+                {GlobalHotkeyPolicy.KEY_GRAVE, UP},
+                {GlobalHotkeyPolicy.KEY_LEFTMETA, UP},
+        });
     }
 
     @Test
@@ -148,6 +194,22 @@ public class GlobalHotkeySwitcherTabTest {
                 {GlobalHotkeyPolicy.KEY_LEFTMETA, DOWN},
                 {GlobalHotkeyPolicy.KEY_LEFTMETA, UP},
         }, GlobalHotkeyPolicy.HOTKEY_WIN_TAB, GlobalHotkeyPolicy.HOTKEY_META_SEARCH);
+
+        assertEvents("Win down, grave down, Win up: no tap on that release", new Object[][]{
+                {GlobalHotkeyPolicy.KEY_LEFTMETA, DOWN},
+                {GlobalHotkeyPolicy.KEY_GRAVE, DOWN},
+                {GlobalHotkeyPolicy.KEY_LEFTMETA, UP},
+                {GlobalHotkeyPolicy.KEY_GRAVE, UP},
+        }, GlobalHotkeyPolicy.HOTKEY_WIN_GRAVE);
+
+        assertEvents("Win+Tab then Win+grave in one hold are two named chords", new Object[][]{
+                {GlobalHotkeyPolicy.KEY_LEFTMETA, DOWN},
+                {GlobalHotkeyPolicy.KEY_TAB, DOWN},
+                {GlobalHotkeyPolicy.KEY_TAB, UP},
+                {GlobalHotkeyPolicy.KEY_GRAVE, DOWN},
+                {GlobalHotkeyPolicy.KEY_GRAVE, UP},
+                {GlobalHotkeyPolicy.KEY_LEFTMETA, UP},
+        }, GlobalHotkeyPolicy.HOTKEY_WIN_TAB, GlobalHotkeyPolicy.HOTKEY_WIN_GRAVE);
 
         assertEvents("Win+L is neither a tap nor a switcher gesture", new Object[][]{
                 {GlobalHotkeyPolicy.KEY_LEFTMETA, DOWN},
