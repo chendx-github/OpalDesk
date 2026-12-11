@@ -42,10 +42,10 @@ public class RootEnhancerTest {
 
         assertTrue(report.rootEnhanced);
         assertTrue("Backup journal must exist after pre-drop enhancements", backup.isFile());
-        assertTrue(executed.contains("chmod 0755 /data/local/tmp/opaldesk_cam"));
-        assertTrue(executed.contains("chown 2000:2000 /data/local/tmp/opaldesk_cam"));
+        assertTrue(executed.contains("chmod 0755 /data/local/tmp/opaldesk_cam-cdx"));
+        assertTrue(executed.contains("chown 2000:2000 /data/local/tmp/opaldesk_cam-cdx"));
         assertFalse("Must never chmod 0777 camera feed dir",
-                executed.contains("chmod 0777 /data/local/tmp/opaldesk_cam"));
+                executed.contains("chmod 0777 /data/local/tmp/opaldesk_cam-cdx"));
 
         // Second crash-restart with --root-enhance must NOT overwrite saved originals with "1"
         List<String> restartCmds = new ArrayList<>();

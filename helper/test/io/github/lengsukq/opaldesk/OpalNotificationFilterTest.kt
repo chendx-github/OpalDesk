@@ -28,7 +28,7 @@ class OpalNotificationFilterTest {
     fun `filters self package systemui ongoing and group summary notifications`() {
         assertFalse(
             OpalNotificationFilter.shouldInclude(
-                packageName = "io.github.lengsukq.opaldesk",
+                packageName = io.github.lengsukq.opaldesk.BuildConfig.APPLICATION_ID,
                 title = "OpalDesk",
                 text = "运行中",
                 isOngoing = false,

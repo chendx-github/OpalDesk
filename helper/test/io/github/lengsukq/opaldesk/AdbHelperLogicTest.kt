@@ -15,7 +15,7 @@ class AdbHelperLogicTest {
     fun legacyLogFallbackAndRotationPreservePreviousOnEmptyOrUnsafeDestination() {
         val dir = java.nio.file.Files.createTempDirectory("opal-log-test").toFile()
         try {
-            val logs = java.io.File(dir, "opaldesk/logs").apply { mkdirs() }
+            val logs = java.io.File(dir, "opaldesk-cdx/logs").apply { mkdirs() }
             val legacy = java.io.File(dir, "opaldesk.log").apply { writeText("legacy crash\n") }
             val current = java.io.File(logs, "opaldesk.log")
             val prev = java.io.File(logs, "opaldesk.prev.log")
@@ -152,11 +152,11 @@ class AdbHelperLogicTest {
         assertFalse("Must not require SYSTEM_ALERT_WINDOW", inner.contains("SYSTEM_ALERT_WINDOW"))
 
         // Required AOSP permission & privilege grants.
-        assertTrue(inner.contains("appops set io.github.lengsukq.opaldesk ACCESS_RESTRICTED_SETTINGS allow"))
-        assertTrue(inner.contains("appops set io.github.lengsukq.opaldesk RUN_ANY_IN_BACKGROUND allow"))
-        assertTrue(inner.contains("pm grant io.github.lengsukq.opaldesk android.permission.POST_NOTIFICATIONS"))
-        assertTrue(inner.contains("pm grant io.github.lengsukq.opaldesk android.permission.ACCESS_LOCAL_NETWORK"))
-        assertTrue(inner.contains("dumpsys deviceidle whitelist +io.github.lengsukq.opaldesk"))
+        assertTrue(inner.contains("appops set com.chendx.opaldesk ACCESS_RESTRICTED_SETTINGS allow"))
+        assertTrue(inner.contains("appops set com.chendx.opaldesk RUN_ANY_IN_BACKGROUND allow"))
+        assertTrue(inner.contains("pm grant com.chendx.opaldesk android.permission.POST_NOTIFICATIONS"))
+        assertTrue(inner.contains("pm grant com.chendx.opaldesk android.permission.ACCESS_LOCAL_NETWORK"))
+        assertTrue(inner.contains("dumpsys deviceidle whitelist +com.chendx.opaldesk"))
         assertTrue(inner.contains("grep '^package:'"))
 
         // Must never use Toybox-incompatible `unzip -tq` (broken on Android 11-14 / early 15).
@@ -184,12 +184,12 @@ class AdbHelperLogicTest {
         // Vendor-neutral AOSP permissions only.
         assertFalse(script.contains("10021"))
         assertFalse(script.contains("SYSTEM_ALERT_WINDOW"))
-        assertTrue(script.contains("appops set io.github.lengsukq.opaldesk ACCESS_RESTRICTED_SETTINGS allow"))
-        assertTrue(script.contains("appops set io.github.lengsukq.opaldesk POST_NOTIFICATION allow"))
-        assertTrue(script.contains("appops set io.github.lengsukq.opaldesk RUN_ANY_IN_BACKGROUND allow"))
-        assertTrue(script.contains("pm grant io.github.lengsukq.opaldesk android.permission.POST_NOTIFICATIONS"))
-        assertTrue(script.contains("pm grant io.github.lengsukq.opaldesk android.permission.ACCESS_LOCAL_NETWORK"))
-        assertTrue(script.contains("dumpsys deviceidle whitelist +io.github.lengsukq.opaldesk"))
+        assertTrue(script.contains("appops set com.chendx.opaldesk ACCESS_RESTRICTED_SETTINGS allow"))
+        assertTrue(script.contains("appops set com.chendx.opaldesk POST_NOTIFICATION allow"))
+        assertTrue(script.contains("appops set com.chendx.opaldesk RUN_ANY_IN_BACKGROUND allow"))
+        assertTrue(script.contains("pm grant com.chendx.opaldesk android.permission.POST_NOTIFICATIONS"))
+        assertTrue(script.contains("pm grant com.chendx.opaldesk android.permission.ACCESS_LOCAL_NETWORK"))
+        assertTrue(script.contains("dumpsys deviceidle whitelist +com.chendx.opaldesk"))
 
         // Symlink protection, PK magic check (no unzip -tq), SHA-256 verification, atomic swap, SELinux shell context.
         assertTrue(script.contains("[ -L \"\$TMP_JAR\" ]"))
@@ -199,7 +199,7 @@ class AdbHelperLogicTest {
         assertTrue(script.contains("ERR_JAR_SHA256"))
         assertTrue(script.contains("ERR_FINAL_SHA256"))
         assertTrue(script.contains("'$expectedLowerSha'"))
-        assertTrue(script.contains("mv -f \"\$TMP_JAR\" /data/local/tmp/opaldesk/bin/opaldesk.jar"))
+        assertTrue(script.contains("mv -f \"\$TMP_JAR\" /data/local/tmp/opaldesk-cdx/bin/opaldesk.jar"))
         // Must enter u:r:shell:s0 via /system/bin/sh (shell_exec entrypoint), never directly on app_process (zygote_exec).
         assertTrue(script.contains("runcon u:r:shell:s0 /system/bin/sh -c \"exec /system/bin/app_process /data/local/tmp"))
         assertFalse(script.contains("runcon u:r:shell:s0 /system/bin/app_process"))
@@ -225,14 +225,14 @@ class AdbHelperLogicTest {
         assertTrue(wireless.contains("set -C; : > '/data/local/tmp/opd_"))
         assertTrue(wireless.contains("ERR_TMP_SYMLINK"))
         assertTrue(wireless.contains("ERR_STAGE_JAR"))
-        assertTrue(wireless.contains("pm path --user 10 io.github.lengsukq.opaldesk"))
+        assertTrue(wireless.contains("pm path --user 10 com.chendx.opaldesk"))
         assertFalse(wireless.contains("unzip -tq"))
         assertFalse(wireless.contains("10021"))
         assertTrue(wireless.contains("'$validSha'"))
 
         val postPush = DaemonBootstrapScripts.buildWirelessPostPushScript("/data/local/tmp/opd_1234.jar", pushedOk = true, userId = 0, expectedSha256 = validSha)
         assertTrue(postPush.contains("'/data/local/tmp/opd_1234.jar'"))
-        assertTrue(postPush.contains("pm path --user 0 io.github.lengsukq.opaldesk"))
+        assertTrue(postPush.contains("pm path --user 0 com.chendx.opaldesk"))
         assertFalse(postPush.contains("unzip -tq"))
 
         val shizukuStage = DaemonBootstrapScripts.buildShizukuStageScript("/data/local/tmp/opd_abcd.jar")
@@ -271,15 +271,15 @@ class AdbHelperLogicTest {
         assertFalse(DaemonBootstrapScripts.buildPcAdbCommand().contains("adb_wifi_enabled"))
 
         // Bootstrap scripts rotate opaldesk.log -> opaldesk.prev.log with symlink guards, and postmortem stays bounded + symlink-safe.
-        assertTrue(DaemonBootstrapScripts.buildPcAdbCommand().contains("/data/local/tmp/opaldesk/logs/opaldesk.prev.log"))
-        assertTrue(DaemonBootstrapScripts.buildShellSwapAndLaunchScript("'/data/local/tmp/t.jar'", validSha).contains("/data/local/tmp/opaldesk/logs/opaldesk.prev.log"))
+        assertTrue(DaemonBootstrapScripts.buildPcAdbCommand().contains("/data/local/tmp/opaldesk-cdx/logs/opaldesk.prev.log"))
+        assertTrue(DaemonBootstrapScripts.buildShellSwapAndLaunchScript("'/data/local/tmp/t.jar'", validSha).contains("/data/local/tmp/opaldesk-cdx/logs/opaldesk.prev.log"))
         val postmortemCmd = DaemonBootstrapScripts.buildPostmortemDiagCommand()
         assertTrue(postmortemCmd.contains("===OPAL_DAEMON_ALIVE==="))
         assertTrue(postmortemCmd.contains("===OPAL_CRASH_LOGCAT==="))
         assertTrue(postmortemCmd.contains("===OPAL_CUR_LOG==="))
         assertTrue(postmortemCmd.contains("===OPAL_PREV_LOG==="))
-        assertTrue(postmortemCmd.contains("/data/local/tmp/opaldesk/logs/opaldesk.log /data/local/tmp/opaldesk.log"))
-        assertTrue(postmortemCmd.contains("/data/local/tmp/opaldesk/logs/opaldesk.prev.log /data/local/tmp/opaldesk.prev.log"))
+        assertTrue(postmortemCmd.contains("/data/local/tmp/opaldesk-cdx/logs/opaldesk.log /data/local/tmp/opaldesk.log"))
+        assertTrue(postmortemCmd.contains("/data/local/tmp/opaldesk-cdx/logs/opaldesk.prev.log /data/local/tmp/opaldesk.prev.log"))
         assertTrue(postmortemCmd.contains("[ ! -L \"\$OPAL_LOG\" ]"))
         assertTrue(postmortemCmd.contains("tail -c 3000"))
         assertTrue(postmortemCmd.contains("tail -c 2200"))

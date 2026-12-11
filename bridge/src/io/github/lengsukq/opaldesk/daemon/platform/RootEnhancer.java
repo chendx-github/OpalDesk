@@ -25,7 +25,7 @@ public final class RootEnhancer {
     static final String KEY_FORCE_RESIZABLE = "force_resizable_activities";
     static final String KEY_ENABLE_NON_RESIZABLE = "enable_non_resizable_multi_window";
     static final String UNSET_SENTINEL = "__UNSET__";
-    private static final String CAM_DIR_PATH = "/data/local/tmp/opaldesk_cam";
+    private static final String CAM_DIR_PATH = io.github.lengsukq.opaldesk.daemon.util.DaemonStorage.CAMERA_DIR;
 
     private RootEnhancer() {}
 

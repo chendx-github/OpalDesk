@@ -425,7 +425,7 @@ object AdbBootstrap {
             hints.append("\n提示：检测到安装包签名校验不匹配，请从官方渠道重新安装同一签名的 OpalDesk APK 后重试。")
         }
         val tailSection = if (cleanTail.isNotEmpty()) "\n日志摘要:\n$cleanTail" else ""
-        return "守护进程命令已下发，但暂未收到 Binder 握手，请稍等几秒或查看 /data/local/tmp/opaldesk/logs/opaldesk.log$hints$tailSection"
+        return "守护进程命令已下发，但暂未收到 Binder 握手，请稍等几秒或查看 /data/local/tmp/opaldesk-cdx/logs/opaldesk.log$hints$tailSection"
     }
 
     private fun awaitDaemonBinderReady(

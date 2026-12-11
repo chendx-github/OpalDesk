@@ -23,7 +23,7 @@ import java.util.Map;
 
 /**
  * Manages trusted wireless peer credentials (32-byte random hex authTokens stored strictly as
- * SHA-256 hashes at {@code /data/local/tmp/opaldesk/config/opaldesk_trusted_clients.conf}), single-use in-memory
+ * SHA-256 hashes at {@code <DaemonStorage.CONFIG>/opaldesk_trusted_clients.conf}), single-use in-memory
  * handover tokens for one-time catalog->floating-app transitions, and anti-spam rejection backoff.
  *
  * <p>Replaces legacy 6-digit static PIN pairing with explicit host consent (allow once / allow

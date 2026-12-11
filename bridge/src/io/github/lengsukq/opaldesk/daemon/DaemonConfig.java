@@ -21,10 +21,10 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
- * OEM-agnostic persistent daemon configuration ({@code /data/local/tmp/opaldesk/config/opaldesk_v2.conf},
- * {@code /data/local/tmp/opaldesk/config/opaldesk_profiles.conf}, {@code /data/local/tmp/opaldesk/config/opaldesk_app_dpis.conf},
- * {@code /data/local/tmp/opaldesk/config/opaldesk_app_display.conf}, and
- * {@code /data/local/tmp/opaldesk/config/opaldesk_app_bounds.conf}) and package safety policy.
+ * OEM-agnostic persistent daemon configuration ({@code /data/local/tmp/opaldesk<suffix>/config/opaldesk_v2.conf} (DaemonStorage.CONFIG),
+ * {@code …/config/opaldesk_profiles.conf}, {@code …/config/opaldesk_app_dpis.conf},
+ * {@code …/config/opaldesk_app_display.conf}, and
+ * {@code …/config/opaldesk_app_bounds.conf}) and package safety policy.
  *
  * <p>Contains zero vendor-specific (MIUI/HyperOS/ColorOS/OneUI) package hardcodes.
  */

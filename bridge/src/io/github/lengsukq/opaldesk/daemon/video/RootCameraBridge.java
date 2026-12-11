@@ -28,14 +28,15 @@ import java.util.concurrent.atomic.AtomicLong;
  * inside the daemon loop. Instead, requires the daemon to have been started via Root
  * ({@code --root-enhance}), and publishes incoming MJPEG frames from macOS / Tablet / Web receivers
  * to both:
- * 1) Abstract Unix socket {@code @opaldesk_cam_feed} (4-byte BE length-prefixed JPEG frames)
- * 2) Atomic ring file {@code /data/local/tmp/opaldesk_cam/latest.jpg} + {@code meta.json}
+ * 1) Abstract Unix socket {@code @opaldesk_cam_feed_cdx} (4-byte BE length-prefixed JPEG frames)
+ * 2) Atomic ring file {@code /data/local/tmp/opaldesk_cam<suffix>/latest.jpg} + {@code meta.json} (see DaemonStorage.CAMERA_DIR)
  * so Root/LSPosed virtual camera modules or V4L2 loopback feeders can consume the live stream with
  * minimal latency.
  */
 public final class RootCameraBridge {
-    public static final String FEED_SOCKET_NAME = "opaldesk_cam_feed";
-    public static final String FEED_DIR_PATH = "/data/local/tmp/opaldesk_cam";
+    // Abstract socket name is device-global: forked so two daemons (upstream + this build) can both bind.
+    public static final String FEED_SOCKET_NAME = "opaldesk_cam_feed_cdx";
+    public static final String FEED_DIR_PATH = io.github.lengsukq.opaldesk.daemon.util.DaemonStorage.CAMERA_DIR;
     public static final String BACKEND_AOSP_VIRTUAL_CAMERA = "aosp_virtual_camera";
     public static final String BACKEND_ROOT_MJPEG_FEED = "root_mjpeg_feed";
     private static final int MAX_QUEUED_FRAMES = 2;
