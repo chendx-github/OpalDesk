@@ -5,6 +5,8 @@ import android.content.SharedPreferences
 import io.github.lengsukq.opaldesk.compositor.DockAppearancePolicy
 import io.github.lengsukq.opaldesk.external.CustomResolutionPolicy
 import io.github.lengsukq.opaldesk.external.CustomResolutionSpec
+import io.github.lengsukq.opaldesk.input.InputBindingCodec
+import io.github.lengsukq.opaldesk.input.InputBindingRule
 import io.github.lengsukq.opaldesk.input.SwitcherChord
 import io.github.lengsukq.opaldesk.input.SwitcherChordCodec
 import io.github.lengsukq.opaldesk.protocol.BridgeProtocol
@@ -67,6 +69,12 @@ internal object DisplayAndInputPrefs {
     private const val KEY_SPOTLIGHT_RECENTS = "spotlight_recent_ids_v1"
     private const val KEY_MOUSE_SCHEME_DEFAULT = "mouse_scheme_default_v1"
     private const val KEY_MOUSE_SCHEMES_BY_APP = "mouse_schemes_by_app_v1"
+    /**
+     * The helper's durable copy of the unified input-binding rules (global *and* per-app), as the
+     * same JSON the daemon stores. Absent = this device never had one, so a fresh connect adopts the
+     * daemon's rules instead of pushing an empty list over them.
+     */
+    private const val KEY_INPUT_BINDINGS = "input_bindings_v2"
 
     private val DEFAULT_PINNED = listOf(
         "com.android.chrome",
@@ -224,6 +232,10 @@ internal object DisplayAndInputPrefs {
     private val _appMouseSchemesFlow = MutableStateFlow<Map<String, Int>>(emptyMap())
     val appMouseSchemesFlow: StateFlow<Map<String, Int>> = _appMouseSchemesFlow.asStateFlow()
 
+    private val _inputBindingsLocalFlow = MutableStateFlow<List<InputBindingRule>?>(null)
+    /** The helper's durable rule copy; `null` until this device has ever saved (or adopted) one. */
+    val inputBindingsLocalFlow: StateFlow<List<InputBindingRule>?> = _inputBindingsLocalFlow.asStateFlow()
+
     fun hydrate(p: SharedPreferences) {
         _wiredStabilityCompatibilityFlow.value = p.getBoolean(KEY_WIRED_STABILITY_COMPAT, false)
         _themeModeFlow.value = p.getInt(KEY_THEME_MODE, AppPrefs.THEME_LIGHT)
@@ -278,6 +290,7 @@ internal object DisplayAndInputPrefs {
             p.getInt(KEY_MOUSE_SCHEME_DEFAULT, BridgeProtocol.MouseScheme.REAL_MOUSE),
         )
         _appMouseSchemesFlow.value = parseAppMouseSchemes(p.getString(KEY_MOUSE_SCHEMES_BY_APP, null))
+        _inputBindingsLocalFlow.value = parseInputBindingsStore(p.getString(KEY_INPUT_BINDINGS, null))
         // Preserve user-selected IME display location (AUTO / ALWAYS_LOCAL / FALLBACK_HOST); drop stale bridge locks.
         _dexImeDisplayModeFlow.value = p.getInt(KEY_DEX_IME_DISPLAY_MODE, BridgeProtocol.DexImeDisplayMode.AUTO)
             .coerceIn(BridgeProtocol.DexImeDisplayMode.AUTO, BridgeProtocol.DexImeDisplayMode.FALLBACK_HOST)
@@ -818,6 +831,29 @@ internal object DisplayAndInputPrefs {
             .filter { it.key.isNotBlank() }
             .sortedBy { it.key }
             .joinToString("\n") { "${it.key}=${BridgeProtocol.MouseScheme.normalize(it.value)}" }
+
+    /**
+     * The helper's durable copy of the unified input-binding rules, or `null` when this device has
+     * none yet. A copy survives APK reinstall because `SharedPreferences` outlives the install.
+     */
+    fun inputBindingsLocal(ctx: Context?): List<InputBindingRule>? {
+        AppPrefs.hydrateFlows(ctx)
+        return _inputBindingsLocalFlow.value
+    }
+
+    /** Stores the full rule list locally; the daemon copy is only ever a push target. */
+    fun setInputBindingsLocal(ctx: Context?, rules: List<InputBindingRule>) {
+        val encoded = formatInputBindingsStore(rules)
+        AppPrefs.sharedPrefs(ctx)?.edit()?.putString(KEY_INPUT_BINDINGS, encoded)?.apply()
+        _inputBindingsLocalFlow.value = parseInputBindingsStore(encoded)
+    }
+
+    fun formatInputBindingsStore(rules: List<InputBindingRule>): String = InputBindingCodec.encodeRules(rules)
+
+    fun parseInputBindingsStore(raw: String?): List<InputBindingRule>? {
+        if (raw.isNullOrBlank()) return null
+        return InputBindingCodec.decodeRules(raw)
+    }
 
     fun parseAppMouseSchemes(raw: String?): Map<String, Int> {
         if (raw.isNullOrBlank()) return emptyMap()

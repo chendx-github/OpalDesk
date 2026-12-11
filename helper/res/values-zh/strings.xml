@@ -1159,6 +1159,16 @@
     <string name="app_display_editor_mouse_scheme_touch">纯触摸</string>
     <string name="app_display_editor_mouse_scheme_hint">真鼠标：左键按下/拖动/抬起都是真鼠标事件（列表能拖、能选文本、远程桌面不会被拖跑）。scrcpy 触摸：左键当手指。纯触摸：每次触碰都当手指。全局默认在输入设置页。</string>
     <string name="app_display_editor_orientation_hint">「桌面」固定方向，锁竖屏的应用不会把窗口掰横；「跟随应用」让应用自己转屏；横屏/竖屏则强制钉住。</string>
+    <string name="app_right_click_title">右键行为</string>
+    <string name="app_right_click_follow_global">跟随全局（%1$s）</string>
+    <string name="app_right_click_native_short">原生右键</string>
+    <string name="app_right_click_back">返回</string>
+    <string name="app_right_click_close">关闭窗口</string>
+    <string name="app_right_click_minimize">最小化窗口</string>
+    <string name="app_right_click_maximize">最大化 / 还原</string>
+    <string name="app_right_click_switch">切换到下一窗口</string>
+    <string name="app_right_click_this_app_hint">仅对这个应用生效。「跟随全局」会删掉本应用自己的规则，之后改全局右键它仍会跟随。</string>
+    <string name="input_bindings_per_app_hint">按应用覆盖：打开窗口标题栏菜单 → 显示设置。</string>
     <string name="app_display_editor_lock_resolution">锁定分辨率</string>
     <string name="app_display_editor_lock_resolution_hint">只钉住像素：有自定义分辨率就钉你的宽 × 高，没有就钉档位预设；与 DPI 无关。</string>
     <string name="app_display_editor_resolution">分辨率</string>

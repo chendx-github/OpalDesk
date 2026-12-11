@@ -831,7 +831,7 @@ private fun BoxScope.WorkspaceUtilityModalsHost(
     // Retain the editor data through its exit transition; only animate the small card,
     // never the desktop or the live TextureView surfaces underneath it.
     val dpiTarget = ui.editingAppDpiTarget
-    var retainedDpiTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var retainedDpiTarget by remember { mutableStateOf<AppDisplayEditorTarget?>(null) }
     SideEffect { if (dpiTarget != null) retainedDpiTarget = dpiTarget }
     AnimatedVisibility(
         visible = dpiTarget != null,
@@ -839,11 +839,14 @@ private fun BoxScope.WorkspaceUtilityModalsHost(
         exit = ExitTransition.None,
         modifier = Modifier.zIndex(10_055f),
     ) {
-        (dpiTarget ?: retainedDpiTarget)?.let { (pkg, appLabel) ->
+        (dpiTarget ?: retainedDpiTarget)?.let { target ->
+            val pkg = target.pkg
+            val appLabel = target.label
             val profileState by io.github.lengsukq.opaldesk.prefs.ProfileConfigStore.stateFlow.collectAsState()
             val working = profileState.workingConfig
             io.github.lengsukq.opaldesk.ui.PerAppDpiEditorModal(
                 pkg = pkg,
+                appKey = target.appKey,
                 appLabel = appLabel,
                 currentCustomDpi = working.appCustomDpis[pkg] ?: 0,
                 baseDpi = scene.canvasDpi,

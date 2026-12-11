@@ -304,7 +304,7 @@ internal fun WorkspaceContextMenusHost(
             },
             onEditAppDpi = {
                 ui.showSpotlight = false
-                ui.editingAppDpiTarget = targetPkg to baseLabel
+                ui.editingAppDpiTarget = AppDisplayEditorTarget(appKey, baseLabel)
             },
             onToggleDesktopShortcut = {
                 val added = AppPrefs.toggleDesktopShortcut(ctx, appKey)

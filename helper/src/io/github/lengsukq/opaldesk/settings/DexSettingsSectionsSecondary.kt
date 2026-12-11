@@ -341,6 +341,13 @@ internal fun DexInputImeSettingsSection(
             fontSize = 11.5.sp,
             color = OpalPalette.TextSecondary,
         )
+        // The right-click mapping itself lives in the global key/mouse binding panel, but one app can
+        // override it from its own display settings; say so where the global grade is picked.
+        OpalText(
+            text = stringResource(R.string.input_bindings_per_app_hint),
+            fontSize = 11.5.sp,
+            color = OpalPalette.TextMuted,
+        )
         DexSettingsDivider()
         OpalText(text = if (isZh) "外接鼠标默认目标屏" else "Default Mouse Target", fontSize = 12.5.sp, color = OpalPalette.TextSecondary)
         OpalSegmentedRow(

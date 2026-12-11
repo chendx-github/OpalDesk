@@ -27,11 +27,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.lengsukq.opaldesk.BridgeClient
+import io.github.lengsukq.opaldesk.R
 import io.github.lengsukq.opaldesk.input.InputBindingAction
 import io.github.lengsukq.opaldesk.input.InputBindingRule
 import io.github.lengsukq.opaldesk.input.LocalInputBindingExecutor
@@ -47,8 +49,14 @@ import java.util.Locale
 internal fun InputBindingsSection(
     compact: Boolean,
 ) {
-    val rules by BridgeClient.inputBindingsFlow.collectAsState()
+    val allRules by BridgeClient.inputBindingsFlow.collectAsState()
     val recentEventSummary by LocalInputBindingExecutor.recentEventSummary.collectAsState()
+    // This panel edits the global rules only. A per-app override is owned by that app's own
+    // display-settings editor, so it must survive being edited here untouched.
+    val rules = remember(allRules) { allRules.filter { it.isGlobalScope } }
+    fun saveGlobal(next: List<InputBindingRule>) {
+        BridgeClient.saveInputBindingsAsync(allRules.filterNot { it.isGlobalScope } + next)
+    }
     var showRecorderModal by remember { mutableStateOf(false) }
     var editingRule by remember { mutableStateOf<InputBindingRule?>(null) }
 
@@ -85,6 +93,12 @@ internal fun InputBindingsSection(
                 )
             }
         }
+
+        OpalText(
+            text = stringResource(R.string.input_bindings_per_app_hint),
+            fontSize = if (compact) 10.sp else 11.sp,
+            color = OpalPalette.TextMuted,
+        )
 
         // Real-time recent capture / hit status bar
         val statusShape = RoundedCornerShape(8.dp)
@@ -151,13 +165,13 @@ internal fun InputBindingsSection(
                                 it
                             }
                         }
-                        BridgeClient.saveInputBindingsAsync(updated)
+                        saveGlobal(updated)
                     },
                     onDelete = {
                         val updated = rules.filterNot {
                             it.id == rule.id && it.code == rule.code && it.metaMask == rule.metaMask
                         }
-                        BridgeClient.saveInputBindingsAsync(updated)
+                        saveGlobal(updated)
                     },
                 )
             }
@@ -204,7 +218,7 @@ internal fun InputBindingsSection(
                     newRule = savedRule,
                     editingRuleId = editingRule?.id,
                 )
-                BridgeClient.saveInputBindingsAsync(updated)
+                saveGlobal(updated)
                 showRecorderModal = false
                 editingRule = null
             },

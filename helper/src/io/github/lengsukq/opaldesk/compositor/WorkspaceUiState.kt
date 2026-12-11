@@ -9,8 +9,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import io.github.lengsukq.opaldesk.protocol.CompositorWindow
+import io.github.lengsukq.opaldesk.protocol.AppProfileKey
 import io.github.lengsukq.opaldesk.protocol.WindowRect
 import io.github.lengsukq.opaldesk.settings.DexSettingsCategory
+
+/**
+ * App the per-app display editor is open for: the identity key (`pkg` / `pkg#u<id>`) plus the label
+ * shown in its header. The key, not the bare package, is what a clone's own settings must be keyed by.
+ */
+data class AppDisplayEditorTarget(val appKey: String, val label: String) {
+    val pkg: String get() = AppProfileKey.parse(appKey).first
+}
 
 /**
  * Consolidated Compose state holder for transient desktop workspace overlays and menus.
@@ -126,9 +135,9 @@ class WorkspaceUiState(initialSpotlightPulse: Long) {
     var isWidgetEditMode by mutableStateOf(false)
     var showExitSlotModal by mutableStateOf(false)
     var savingOnExit by mutableStateOf(false)
-    private var appDisplayTarget by mutableStateOf<Pair<String, String>?>(null)
+    private var appDisplayTarget by mutableStateOf<AppDisplayEditorTarget?>(null)
     private var appCropPreviewDp by mutableStateOf<Int?>(null)
-    var editingAppDpiTarget: Pair<String, String>?
+    var editingAppDpiTarget: AppDisplayEditorTarget?
         get() = appDisplayTarget
         set(value) {
             if (appDisplayTarget != value) appCropPreviewDp = null
@@ -136,13 +145,13 @@ class WorkspaceUiState(initialSpotlightPulse: Long) {
         }
 
     fun previewAppTopCrop(pkg: String, dp: Int) {
-        if (appDisplayTarget?.first == pkg) {
+        if (appDisplayTarget?.pkg == pkg) {
             appCropPreviewDp = dp.coerceIn(0, io.github.lengsukq.opaldesk.prefs.ProfileConfigStore.MAX_TOP_CROP_DP)
         }
     }
 
     fun appTopCropPreviewFor(pkg: String): Int? =
-        if (appDisplayTarget?.first == pkg) appCropPreviewDp else null
+        if (appDisplayTarget?.pkg == pkg) appCropPreviewDp else null
     var autoRestoredOnce by mutableStateOf(false)
     var contextMenuTarget by mutableStateOf<Triple<String, CompositorWindow?, Offset>?>(null)
     var windowHeaderMenu by mutableStateOf<WindowHeaderMenuRequest?>(null)

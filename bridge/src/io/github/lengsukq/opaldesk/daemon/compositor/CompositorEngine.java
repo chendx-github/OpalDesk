@@ -720,6 +720,22 @@ public final class CompositorEngine {
     public WindowSession getWindowSnapshot(int windowId) { synchronized (lock) { return sessionsById.get(windowId); } }
     public WindowSession getFocusedLiveWindow() { synchronized (lock) { return CompositorSceneSerializer.getFocusedLiveWindow(sessionsById.values()); } }
 
+    /**
+     * App key ({@code pkg} / {@code pkg#u<id>}) of the live window whose VirtualDisplay is
+     * {@code displayId}, or {@code null} when no managed window owns that display (mirror, host
+     * display, evicted or already closed window). Input routing uses it to pick the app's own input
+     * binding rules and falls back to the global ones on {@code null}.
+     */
+    public String appKeyForDisplay(int displayId) {
+        if (displayId <= 0) return null;
+        synchronized (lock) {
+            for (WindowSession ws : sessionsById.values()) {
+                if (ws.displayId == displayId && ws.isLive()) return ws.appKey();
+            }
+        }
+        return null;
+    }
+
     public int openOrFocusWindow(
             String pkg, String activityClass,
             int reqLeft, int reqTop, int reqRight, int reqBottom) {

@@ -15,6 +15,9 @@ import java.util.Objects;
  * and arbitrary positive integer mouse button bitmasks (e.g. {@code 0x02}, {@code 0x04},
  * {@code 0x08}, {@code 0x10}, {@code 0x20}, {@code 0x40}, {@code 0x80}) when
  * {@link #triggerType} is {@link #TRIGGER_MOUSE}.
+ *
+ * <p>A rule is either global ({@link #pkgScope} empty, inherited by every app) or scoped to one app
+ * key; see {@link #scopeRank(String)} for how an app's own rule outranks the global one.
  */
 public final class InputBindingRule {
     public static final String TRIGGER_KEY = "key";
@@ -45,6 +48,11 @@ public final class InputBindingRule {
     public static final String ACTION_MINIMIZE_WINDOW = "minimize_window";
     public static final String ACTION_SWITCH_WINDOW = "switch_window";
     public static final String ACTION_SPOTLIGHT = "spotlight";
+    /**
+     * Leave the trigger to the app (native right-click / context menu). A rule with this action is a
+     * per-app veto: it matches, the event is <em>not</em> consumed, and no global rule may take over.
+     */
+    public static final String ACTION_PASSTHROUGH = "passthrough";
 
     public static final int MAX_RULES = 128;
 
@@ -55,6 +63,11 @@ public final class InputBindingRule {
     public final int metaMask;
     public final String actionId;
     public final String label;
+    /**
+     * App key this rule belongs to ({@code com.foo}, {@code com.foo#u999}), or {@code ""} for the
+     * global rule every app inherits. A per-app rule of any enabled state outranks the global one.
+     */
+    public final String pkgScope;
 
     public InputBindingRule(
             String id,
@@ -64,6 +77,18 @@ public final class InputBindingRule {
             int metaMask,
             String actionId,
             String label) {
+        this(id, enabled, triggerType, code, metaMask, actionId, label, "");
+    }
+
+    public InputBindingRule(
+            String id,
+            boolean enabled,
+            String triggerType,
+            int code,
+            int metaMask,
+            String actionId,
+            String label,
+            String pkgScope) {
         this.id = (id != null) ? id.trim() : "";
         this.enabled = enabled;
         this.triggerType = normalizeTriggerType(triggerType);
@@ -71,6 +96,7 @@ public final class InputBindingRule {
         this.metaMask = metaMask & META_ALL_MASK;
         this.actionId = normalizeActionId(actionId);
         this.label = (label != null) ? label.trim() : "";
+        this.pkgScope = normalizePkgScope(pkgScope);
     }
 
     public boolean isValid() {
@@ -78,22 +104,59 @@ public final class InputBindingRule {
     }
 
     public boolean matches(String eventTriggerType, int eventCode, int normalizedMetaMask) {
-        return enabled
-                && code == eventCode
+        return enabled && hasTrigger(eventTriggerType, eventCode, normalizedMetaMask);
+    }
+
+    /**
+     * Trigger identity only, ignoring {@link #enabled}: a per-app rule that is switched off still has
+     * to be recognised so it can veto the global rule for that app.
+     */
+    public boolean hasTrigger(String eventTriggerType, int eventCode, int normalizedMetaMask) {
+        return code == eventCode
                 && metaMask == (normalizedMetaMask & META_ALL_MASK)
                 && triggerType.equals(eventTriggerType);
     }
 
+    public boolean isGlobalScope() {
+        return pkgScope.isEmpty();
+    }
+
+    /**
+     * Precedence of this rule for {@code appKey}: {@code 3} exact app ({@code pkg#u<id>}), {@code 2}
+     * the app's package, {@code 1} global, {@code 0} not applicable. An unknown or {@code null} key
+     * therefore only ever matches global rules.
+     */
+    public int scopeRank(String appKey) {
+        if (isGlobalScope()) return 1;
+        if (appKey == null || appKey.isEmpty()) return 0;
+        if (pkgScope.equals(appKey)) return 3;
+        return pkgScope.equals(packageOf(appKey)) ? 2 : 0;
+    }
+
+    /** Package half of an app key ({@code com.foo#u999} to {@code com.foo}). */
+    public static String packageOf(String appKey) {
+        if (appKey == null) return "";
+        String key = appKey.trim();
+        int idx = key.lastIndexOf("#u");
+        if (idx <= 0 || idx + 2 >= key.length()) return key;
+        for (int i = idx + 2; i < key.length(); i++) {
+            if (!Character.isDigit(key.charAt(i))) return key;
+        }
+        return key.substring(0, idx);
+    }
+
     public String toJson() {
-        return new SimpleJson.ObjectBuilder()
+        SimpleJson.ObjectBuilder builder = new SimpleJson.ObjectBuilder()
                 .put("id", id)
                 .put("enabled", enabled)
                 .put("triggerType", triggerType)
                 .put("code", code)
                 .put("metaMask", metaMask)
                 .put("actionId", actionId)
-                .put("label", label)
-                .build();
+                .put("label", label);
+        // Omitted for global rules so a rules file without any per-app rule stays byte-identical.
+        if (!isGlobalScope()) builder.put("pkg", pkgScope);
+        return builder.build();
     }
 
     public static String toJsonList(List<InputBindingRule> rules) {
@@ -127,7 +190,9 @@ public final class InputBindingRule {
             int metaMask = item.getInt("metaMask", META_NONE);
             String actionId = item.getString("actionId", "");
             String label = item.getString("label", "");
-            InputBindingRule rule = new InputBindingRule(id, enabled, triggerType, code, metaMask, actionId, label);
+            String pkgScope = item.getString("pkg", "");
+            InputBindingRule rule = new InputBindingRule(
+                    id, enabled, triggerType, code, metaMask, actionId, label, pkgScope);
             if (rule.isValid()) {
                 out.add(rule);
             }
@@ -172,6 +237,13 @@ public final class InputBindingRule {
         return raw.trim().toLowerCase(Locale.ROOT);
     }
 
+    /** Canonical app scope: {@code "*"} is a spelling of global and therefore stored as {@code ""}. */
+    public static String normalizePkgScope(String raw) {
+        if (raw == null) return "";
+        String trimmed = raw.trim();
+        return "*".equals(trimmed) ? "" : trimmed;
+    }
+
     @Override
     public boolean equals(Object o) {
         if (this == o) return true;
@@ -183,18 +255,20 @@ public final class InputBindingRule {
                 && Objects.equals(id, that.id)
                 && Objects.equals(triggerType, that.triggerType)
                 && Objects.equals(actionId, that.actionId)
-                && Objects.equals(label, that.label);
+                && Objects.equals(label, that.label)
+                && Objects.equals(pkgScope, that.pkgScope);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(id, enabled, triggerType, code, metaMask, actionId, label);
+        return Objects.hash(id, enabled, triggerType, code, metaMask, actionId, label, pkgScope);
     }
 
     @Override
     public String toString() {
         return "InputBindingRule{" + triggerType + ":0x" + Integer.toHexString(code)
                 + " meta=0x" + Integer.toHexString(metaMask) + " -> " + actionId
-                + " enabled=" + enabled + "}";
+                + " enabled=" + enabled
+                + (isGlobalScope() ? "" : " pkg=" + pkgScope) + "}";
     }
 }

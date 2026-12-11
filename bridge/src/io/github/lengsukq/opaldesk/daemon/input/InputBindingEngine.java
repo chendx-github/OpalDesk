@@ -18,6 +18,10 @@ import java.util.concurrent.atomic.AtomicReference;
  * earlier or rules changed mid-press. Also supports live capture mode for arbitrary keyboard
  * keycodes and extended mouse side-button bitmasks ({@code 0x04}, {@code 0x08}, {@code 0x10},
  * {@code 0x20}, {@code 0x40}, {@code 0x80}, ...).
+ *
+ * <p>Rules are resolved per app: the {@code appKey} overloads pick the most specific scope
+ * ({@code pkg#u<id>} over {@code pkg} over global), so one app can remap or switch off a trigger
+ * without touching what any other app inherits.
  */
 public final class InputBindingEngine {
     // Standard Android KeyEvent action values (kept pure-JVM without android.view imports)
@@ -151,14 +155,27 @@ public final class InputBindingEngine {
     }
 
     public MatchResult onKeyEvent(int action, int keyCode, int androidMeta) {
-        return onKeyEvent(action, keyCode, androidMeta, 0);
+        return onKeyEvent(defaultHeldState, action, keyCode, androidMeta, 0, null);
     }
 
     public MatchResult onKeyEvent(int action, int keyCode, int androidMeta, int repeatCount) {
-        return onKeyEvent(defaultHeldState, action, keyCode, androidMeta, repeatCount);
+        return onKeyEvent(defaultHeldState, action, keyCode, androidMeta, repeatCount, null);
+    }
+
+    public MatchResult onKeyEvent(int action, int keyCode, int androidMeta, int repeatCount, String appKey) {
+        return onKeyEvent(defaultHeldState, action, keyCode, androidMeta, repeatCount, appKey);
     }
 
     public MatchResult onKeyEvent(HeldState state, int action, int keyCode, int androidMeta, int repeatCount) {
+        return onKeyEvent(state, action, keyCode, androidMeta, repeatCount, null);
+    }
+
+    /**
+     * Resolves a key event for one app. {@code appKey} is the key of the window the event is bound
+     * for ({@code com.foo} / {@code com.foo#u999}); {@code null} means "global rules only".
+     */
+    public MatchResult onKeyEvent(
+            HeldState state, int action, int keyCode, int androidMeta, int repeatCount, String appKey) {
         Set<Integer> activeInterceptedKeys = state.activeInterceptedKeys;
         if (keyCode <= 0) return MatchResult.NOT_CONSUMED;
         int normMeta = normalizeAndroidMetaState(androidMeta);
@@ -193,7 +210,7 @@ public final class InputBindingEngine {
             if (activeInterceptedKeys.contains(keyCode)) {
                 return MatchResult.CONSUMED_SILENT;
             }
-            InputBindingRule matched = findMatchingRule(InputBindingRule.TRIGGER_KEY, keyCode, normMeta);
+            InputBindingRule matched = findMatchingRule(InputBindingRule.TRIGGER_KEY, keyCode, normMeta, appKey);
             if (matched != null) {
                 boolean firstPress = activeInterceptedKeys.add(keyCode);
                 if (repeatCount > 0 || !firstPress) {
@@ -207,10 +224,23 @@ public final class InputBindingEngine {
     }
 
     public MatchResult onMouseButtonEvent(boolean isDown, int buttonMask, int androidMeta) {
-        return onMouseButtonEvent(defaultHeldState, isDown, buttonMask, androidMeta);
+        return onMouseButtonEvent(defaultHeldState, isDown, buttonMask, androidMeta, null);
     }
 
     public MatchResult onMouseButtonEvent(HeldState state, boolean isDown, int buttonMask, int androidMeta) {
+        return onMouseButtonEvent(state, isDown, buttonMask, androidMeta, null);
+    }
+
+    public MatchResult onMouseButtonEvent(boolean isDown, int buttonMask, int androidMeta, String appKey) {
+        return onMouseButtonEvent(defaultHeldState, isDown, buttonMask, androidMeta, appKey);
+    }
+
+    /**
+     * Resolves a mouse button edge for one app; see
+     * {@link #onKeyEvent(HeldState, int, int, int, int, String)} for the {@code appKey} contract.
+     */
+    public MatchResult onMouseButtonEvent(
+            HeldState state, boolean isDown, int buttonMask, int androidMeta, String appKey) {
         Set<Integer> activeInterceptedMouseButtons = state.activeInterceptedMouseButtons;
         if (buttonMask <= 0) return MatchResult.NOT_CONSUMED;
         int normMeta = normalizeAndroidMetaState(androidMeta);
@@ -232,7 +262,7 @@ public final class InputBindingEngine {
             return MatchResult.NOT_CONSUMED;
         }
 
-        InputBindingRule matched = findMatchingRule(InputBindingRule.TRIGGER_MOUSE, buttonMask, normMeta);
+        InputBindingRule matched = findMatchingRule(InputBindingRule.TRIGGER_MOUSE, buttonMask, normMeta, appKey);
         if (matched != null) {
             activeInterceptedMouseButtons.add(buttonMask);
             logIntercepted(InputBindingRule.TRIGGER_MOUSE, buttonMask, normMeta, matched.actionId);
@@ -241,15 +271,34 @@ public final class InputBindingEngine {
         return MatchResult.NOT_CONSUMED;
     }
 
-    private InputBindingRule findMatchingRule(String triggerType, int code, int normMeta) {
+    /**
+     * Picks the single rule that owns {@code (triggerType, code, metaMask)} for {@code appKey}.
+     *
+     * <p>Scopes are consulted strictly in precedence order: the most specific scope that has any
+     * rule for this trigger decides, even when that rule is switched off or is a
+     * {@link InputBindingRule#ACTION_PASSTHROUGH} veto. Such a rule yields {@code null} here
+     * (nothing to execute) and, because the global scope is never consulted afterwards, the global
+     * rule does not take over either. Without a per-app rule the winners are the same enabled global
+     * rules, in list order, as before this scoping existed.
+     */
+    private InputBindingRule findMatchingRule(String triggerType, int code, int normMeta, String appKey) {
         List<InputBindingRule> snapshot = this.rules;
+        int topRank = 0;
+        InputBindingRule enabledWinner = null;
         for (int i = 0, n = snapshot.size(); i < n; i++) {
             InputBindingRule r = snapshot.get(i);
-            if (r.matches(triggerType, code, normMeta)) {
-                return r;
+            if (!r.hasTrigger(triggerType, code, normMeta)) continue;
+            int rank = r.scopeRank(appKey);
+            if (rank == 0) continue;
+            if (rank > topRank) {
+                topRank = rank;
+                enabledWinner = r.enabled ? r : null;
+            } else if (rank == topRank && enabledWinner == null && r.enabled) {
+                enabledWinner = r;
             }
         }
-        return null;
+        if (enabledWinner == null) return null;
+        return InputBindingRule.ACTION_PASSTHROUGH.equals(enabledWinner.actionId) ? null : enabledWinner;
     }
 
     private void recordCapturedEvent(String triggerType, int code, int normMeta) {

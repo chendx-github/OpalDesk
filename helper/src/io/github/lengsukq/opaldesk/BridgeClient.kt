@@ -273,7 +273,7 @@ object BridgeClient {
             refreshTrustedPeers()
             refreshPendingPairing()
             refreshDexImeState()
-            fetchInputBindingsAsync()
+            syncInputBindingsOnConnectSync(next, ctx)
             syncDaemonLogsThrottledLocked(minIntervalMs = 0L, maxLines = 400)
             io.github.lengsukq.opaldesk.notifications.OpalNotificationStore.pushSnapshotToDaemon()
             io.github.lengsukq.opaldesk.notifications.OpalMediaSessionMonitor.pushCurrentStateToDaemon()
@@ -722,6 +722,8 @@ object BridgeClient {
     fun fetchInputBindingsAsync(onDone: ((List<InputBindingRule>) -> Unit)? = null) = fetchInputBindingsAsyncImpl(onDone)
     fun saveInputBindingsAsync(rules: List<InputBindingRule>, onDone: ((Boolean, List<InputBindingRule>) -> Unit)? = null) = saveInputBindingsAsyncImpl(rules, onDone)
     fun resetInputBindingsAsync(onDone: ((Boolean, List<InputBindingRule>) -> Unit)? = null) = resetInputBindingsAsyncImpl(onDone)
+    /** Gives one app its own right-click mapping (`null` action = follow the global one again). */
+    fun setAppRightClickAsync(appKey: String, actionId: String?) = setAppRightClickAsyncImpl(appKey, actionId)
     fun controlInputBindingCaptureAsync(op: Int, onResult: (Boolean, CapturedInputEvent?) -> Unit) = controlInputBindingCaptureAsyncImpl(op, onResult)
 
     // ---- Window Operations & Logs Facade (BridgeClientWindowOps.kt) ----

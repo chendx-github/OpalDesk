@@ -475,6 +475,7 @@ internal fun handleGenericMotionForWindow(
                     rules = BridgeClient.inputBindingsFlow.value,
                     buttonCode = btnCode,
                     androidMetaState = ev.metaState,
+                    appKey = win.appKey,
                 )
                 if (matched != null) {
                     LocalInputBindingExecutor.execute(
@@ -491,7 +492,9 @@ internal fun handleGenericMotionForWindow(
         if (hoverInputState.hasNativeContact(ev.downTime) && win.isLive && win.displayId > 0 &&
             ev.actionButton != 0 && viewW > 1 && viewH > 1) {
             val bound = ev.actionButton != MotionEvent.BUTTON_PRIMARY &&
-                findMatchingMouseBinding(BridgeClient.inputBindingsFlow.value, ev.actionButton, ev.metaState) != null
+                findMatchingMouseBinding(
+                    BridgeClient.inputBindingsFlow.value, ev.actionButton, ev.metaState, win.appKey,
+                ) != null
             if (!bound) BridgeClient.injectNativeWindowMotionOneway(win, ev, viewW, viewH, cropTopDisplayPx)
             return true
         }
@@ -589,6 +592,7 @@ internal fun forwardMotionEventToWindow(
                 rules = BridgeClient.inputBindingsFlow.value,
                 buttonCode = nonPrimaryButtons,
                 androidMetaState = ev.metaState,
+                appKey = win.appKey,
             )
             if (matched != null) {
                 // Suppress raw app injection; ACTION_BUTTON_PRESS dispatches the bound action cleanly.

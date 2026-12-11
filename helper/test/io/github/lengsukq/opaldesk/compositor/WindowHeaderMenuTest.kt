@@ -45,7 +45,7 @@ class WindowHeaderMenuTest {
     @Test fun dismissingAppDpiOnlyClosesItsOwnEditor() {
         val ui = WorkspaceUiState(0L)
         ui.showDexSettings = true
-        ui.editingAppDpiTarget = "example.app" to "Example"
+        ui.editingAppDpiTarget = AppDisplayEditorTarget("example.app", "Example")
         assertTrue(ui.dismissAnyOpenOverlay())
         assertNull(ui.editingAppDpiTarget)
         assertTrue(ui.showDexSettings)
@@ -70,7 +70,7 @@ class WindowHeaderMenuTest {
 
     @Test fun cropPreviewIsScopedToTargetAndClearedOnDismissal() {
         val ui = WorkspaceUiState(0L)
-        ui.editingAppDpiTarget = "example.app" to "Example"
+        ui.editingAppDpiTarget = AppDisplayEditorTarget("example.app", "Example")
         ui.previewAppTopCrop("example.app", 28)
         assertEquals(28, ui.appTopCropPreviewFor("example.app"))
         assertNull(ui.appTopCropPreviewFor("other.app"))
@@ -80,7 +80,7 @@ class WindowHeaderMenuTest {
         assertEquals(48, ui.appTopCropPreviewFor("example.app"))
         assertTrue(ui.dismissAnyOpenOverlay())
         assertNull(ui.appTopCropPreviewFor("example.app"))
-        ui.editingAppDpiTarget = "example.app" to "Example"
+        ui.editingAppDpiTarget = AppDisplayEditorTarget("example.app", "Example")
         assertNull(ui.appTopCropPreviewFor("example.app"))
     }
 }

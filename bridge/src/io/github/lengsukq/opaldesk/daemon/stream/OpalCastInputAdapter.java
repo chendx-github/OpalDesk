@@ -466,8 +466,9 @@ final class OpalCastInputAdapter {
             int buttonMask = (msg.actionButton != 0)
                     ? msg.actionButton
                     : (isDown ? msg.buttons & ~s.mouseButtons : s.mouseButtons & ~msg.buttons);
-            InputBindingEngine.MatchResult match =
-                    inputBindingEngine.onMouseButtonEvent(s.bindingHeldState, isDown, buttonMask, s.lastKeyMetaState);
+            InputBindingEngine.MatchResult match = inputBindingEngine.onMouseButtonEvent(
+                    s.bindingHeldState, isDown, buttonMask, s.lastKeyMetaState,
+                    compositor.appKeyForDisplay(targetDisplayId));
             if (match.consumed) {
                 if (match.actionId != null) {
                     executeInputBindingAction(match.actionId, s);
@@ -812,8 +813,9 @@ final class OpalCastInputAdapter {
 
         OpalCastCompositorBridge.HeldKeyTarget held = s.getHeldKeyTarget(msg.androidKeyCode);
         if (held == null && inputBindingEngine != null) {
-            InputBindingEngine.MatchResult match =
-                    inputBindingEngine.onKeyEvent(s.bindingHeldState, action, msg.androidKeyCode, msg.metaState, msg.repeatCount);
+            InputBindingEngine.MatchResult match = inputBindingEngine.onKeyEvent(
+                    s.bindingHeldState, action, msg.androidKeyCode, msg.metaState, msg.repeatCount,
+                    compositor.appKeyForDisplay(targetDisplayId));
             if (match.consumed) {
                 if (match.actionId != null) {
                     executeInputBindingAction(match.actionId, s);

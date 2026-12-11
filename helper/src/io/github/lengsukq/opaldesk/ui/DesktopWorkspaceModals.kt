@@ -45,6 +45,8 @@ import io.github.lengsukq.opaldesk.BridgeClient
 import io.github.lengsukq.opaldesk.R
 import io.github.lengsukq.opaldesk.compositor.AppCatalogRepository
 import io.github.lengsukq.opaldesk.compositor.InstalledAppEntry
+import io.github.lengsukq.opaldesk.input.InputBindingAction
+import io.github.lengsukq.opaldesk.input.InputBindingRule
 import io.github.lengsukq.opaldesk.prefs.AppDisplayOverride
 import io.github.lengsukq.opaldesk.prefs.AppDisplayOverridePolicy
 import io.github.lengsukq.opaldesk.prefs.ProfileConfigStore
@@ -297,6 +299,11 @@ fun PerAppDpiEditorModal(
     displayOverride: AppDisplayOverride = AppDisplayOverride(),
     onSetDisplayOverride: (AppDisplayOverride) -> Unit = {},
     appliedSpec: AppliedWindowSpec? = null,
+    /**
+     * App key of the edited window (`pkg` / `pkg#u<id>`), used by the per-app input bindings.
+     * Empty hides that block instead of writing a rule for the wrong app instance.
+     */
+    appKey: String = "",
 ) {
     val scale = ProfileConfigStore.appScalePercent(currentCustomDpi, baseDpi, globalScalePercent)
     var draft by remember(pkg) { mutableStateOf<Float?>(null) }
@@ -389,6 +396,7 @@ fun PerAppDpiEditorModal(
                 // Mouse semantics: only this per-app grade decides how an injected physical mouse
                 // contact reaches the app (see io.github.lengsukq.opaldesk.daemon.input.MouseScheme).
                 PerAppMouseSchemeEditor(pkg = pkg, isOpen = isOpen)
+                PerAppRightClickEditor(appKey = appKey, isOpen = isOpen)
                 PerAppResolutionEditor(
                     override = displayOverride,
                     baseDpi = baseDpi,
@@ -478,6 +486,123 @@ private fun PerAppMouseSchemeEditor(pkg: String, isOpen: Boolean) {
             color = OpalPalette.TextSecondary,
         )
     }
+}
+
+/**
+ * Right-click behavior of one app, right below its mouse semantics.
+ *
+ * <p>“Follow global” writes no rule at all: it *removes* this app's own right-click rule, so the app
+ * keeps inheriting the global one (including later changes to it). Every other choice writes a rule
+ * whose `pkgScope` is exactly the window's app key, so a clone (`pkg#u<id>`) never shares the choice
+ * with the primary install. A blank app key hides the block instead of offering a choice that would
+ * land on the wrong app.
+ */
+@Composable
+private fun PerAppRightClickEditor(appKey: String, isOpen: Boolean) {
+    if (appKey.isBlank()) return
+    val rules by BridgeClient.inputBindingsFlow.collectAsState()
+    fun isRightClick(rule: InputBindingRule): Boolean =
+        InputBindingRule.normalizeTriggerType(rule.triggerType) == InputBindingRule.TRIGGER_MOUSE &&
+            rule.code == InputBindingRule.MOUSE_BUTTON_SECONDARY &&
+            (rule.metaMask and InputBindingRule.META_ALL_MASK) == InputBindingRule.META_NONE
+    val globalRight = rules.firstOrNull { it.isGlobalScope && it.enabled && isRightClick(it) }
+    val appRight = rules.firstOrNull { !it.isGlobalScope && it.pkgScope == appKey && isRightClick(it) }
+
+    val actions: List<String?> = listOf(
+        null,
+        InputBindingRule.ACTION_PASSTHROUGH,
+        InputBindingAction.BACK.actionId,
+        InputBindingAction.CLOSE_WINDOW.actionId,
+        InputBindingAction.MINIMIZE_WINDOW.actionId,
+        InputBindingAction.TOGGLE_MAXIMIZE.actionId,
+        InputBindingAction.SWITCH_WINDOW.actionId,
+    )
+    val options = listOf(
+        stringResource(R.string.app_right_click_follow_global, rightClickActionLabel(globalRight?.actionId)),
+        stringResource(R.string.app_right_click_native_short),
+        stringResource(R.string.app_right_click_back),
+        stringResource(R.string.app_right_click_close),
+        stringResource(R.string.app_right_click_minimize),
+        stringResource(R.string.app_right_click_maximize),
+        stringResource(R.string.app_right_click_switch),
+    )
+    // The selected entry is what actually happens today: the app's own rule, else the global one.
+    val selected = actions.indexOf(appRight?.actionId).let { if (it >= 0) it else 0 }
+    var expanded by remember(appKey) { mutableStateOf(false) }
+
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        OpalText(
+            text = stringResource(R.string.app_right_click_title),
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(9.dp))
+                .background(OpalPalette.ChipActiveFill.copy(alpha = 0.45f))
+                .clickable { if (isOpen) expanded = !expanded }
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            OpalText(text = options[selected], modifier = Modifier.weight(1f), fontSize = 12.sp, maxLines = 1)
+            OpalText(
+                text = if (expanded) "\u25B4" else "\u25BE",
+                fontSize = 11.sp,
+                color = OpalPalette.TextSecondary,
+            )
+        }
+        if (expanded) {
+            actions.indices.forEach { idx ->
+                val isSelected = idx == selected
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable {
+                            if (!isOpen) return@clickable
+                            expanded = false
+                            BridgeClient.setAppRightClickAsync(appKey, actions[idx])
+                        }
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OpalText(
+                        text = if (isSelected) "\u2713" else "",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = OpalPalette.AccentBlue,
+                    )
+                    OpalText(
+                        text = options[idx],
+                        modifier = Modifier.weight(1f),
+                        fontSize = 12.sp,
+                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (isSelected) OpalPalette.TextPrimary else OpalPalette.TextSecondary,
+                    )
+                }
+            }
+        }
+        OpalText(
+            text = stringResource(R.string.app_right_click_this_app_hint),
+            fontSize = 11.sp,
+            color = OpalPalette.TextSecondary,
+        )
+    }
+}
+
+/** Localized name of the action a right-click rule maps to. */
+@Composable
+private fun rightClickActionLabel(actionId: String?): String = when (actionId) {
+    InputBindingAction.BACK.actionId -> stringResource(R.string.app_right_click_back)
+    InputBindingAction.CLOSE_WINDOW.actionId -> stringResource(R.string.app_right_click_close)
+    InputBindingAction.MINIMIZE_WINDOW.actionId -> stringResource(R.string.app_right_click_minimize)
+    InputBindingAction.TOGGLE_MAXIMIZE.actionId -> stringResource(R.string.app_right_click_maximize)
+    InputBindingAction.SWITCH_WINDOW.actionId -> stringResource(R.string.app_right_click_switch)
+    // Missing or `passthrough` global rule: a right-click reaches the app untouched.
+    else -> stringResource(R.string.app_right_click_native_short)
 }
 
 /**

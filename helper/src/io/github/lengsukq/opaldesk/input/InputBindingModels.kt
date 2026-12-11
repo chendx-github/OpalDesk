@@ -1,5 +1,6 @@
 package io.github.lengsukq.opaldesk.input
 
+import io.github.lengsukq.opaldesk.protocol.AppProfileKey
 import java.util.Locale
 
 /**
@@ -36,6 +37,9 @@ enum class InputBindingAction(
 /**
  * Immutable rule model for unified keyboard & mouse input interception/remapping.
  * Matches `io.github.lengsukq.opaldesk.daemon.input.InputBindingRule` JSON schema 1:1.
+ *
+ * [pkgScope] is empty for the global rule every app inherits, or an app key
+ * (`com.foo` / `com.foo#u999`) for one app's own rule — see [scopeRank].
  */
 data class InputBindingRule(
     val id: String,
@@ -45,6 +49,7 @@ data class InputBindingRule(
     val metaMask: Int = META_NONE,
     val actionId: String,
     val label: String = "",
+    val pkgScope: String = "",
 ) {
     fun normalized(): InputBindingRule = copy(
         id = id.trim(),
@@ -52,6 +57,7 @@ data class InputBindingRule(
         metaMask = metaMask and META_ALL_MASK,
         actionId = normalizeActionId(actionId),
         label = label.trim(),
+        pkgScope = normalizePkgScope(pkgScope),
     )
 
     fun isValid(): Boolean =
@@ -60,10 +66,31 @@ data class InputBindingRule(
             normalizeActionId(actionId).isNotEmpty()
 
     fun matches(eventTriggerType: String, eventCode: Int, normalizedMetaMask: Int): Boolean =
-        enabled &&
-            code == eventCode &&
+        enabled && hasTrigger(eventTriggerType, eventCode, normalizedMetaMask)
+
+    /**
+     * Trigger identity only, ignoring [enabled]: a per-app rule that is switched off still has to be
+     * recognised so it can veto the global rule for that app.
+     */
+    fun hasTrigger(eventTriggerType: String, eventCode: Int, normalizedMetaMask: Int): Boolean =
+        code == eventCode &&
             (metaMask and META_ALL_MASK) == (normalizedMetaMask and META_ALL_MASK) &&
             normalizeTriggerType(triggerType) == normalizeTriggerType(eventTriggerType)
+
+    val isGlobalScope: Boolean get() = normalizePkgScope(pkgScope).isEmpty()
+
+    /**
+     * Precedence of this rule for [appKey]: `3` exact app (`pkg#u<id>`), `2` the app's package,
+     * `1` global, `0` not applicable. A `null`/unknown key therefore only matches global rules.
+     */
+    fun scopeRank(appKey: String?): Int {
+        val scope = normalizePkgScope(pkgScope)
+        if (scope.isEmpty()) return 1
+        val key = appKey?.trim().orEmpty()
+        if (key.isEmpty()) return 0
+        if (scope == key) return 3
+        return if (scope == AppProfileKey.parse(key).first) 2 else 0
+    }
 
     companion object {
         const val TRIGGER_KEY = "key"
@@ -82,6 +109,12 @@ data class InputBindingRule(
         const val MOUSE_BUTTON_BACK = 0x08
         const val MOUSE_BUTTON_FORWARD = 0x10
 
+        /**
+         * Leave the trigger to the app (native right-click / context menu). A rule with this action
+         * is a per-app veto: it matches, the event is *not* consumed, and no global rule takes over.
+         */
+        const val ACTION_PASSTHROUGH = "passthrough"
+
         const val MAX_RULES = 128
 
         fun normalizeTriggerType(raw: String?): String {
@@ -90,6 +123,12 @@ data class InputBindingRule(
         }
 
         fun normalizeActionId(raw: String?): String = raw?.trim()?.lowercase(Locale.ROOT).orEmpty()
+
+        /** Canonical app scope: `"*"` is a spelling of global and therefore stored as `""`. */
+        fun normalizePkgScope(raw: String?): String {
+            val trimmed = raw?.trim().orEmpty()
+            return if (trimmed == "*") "" else trimmed
+        }
 
         fun defaultRules(): List<InputBindingRule> = listOf(
             InputBindingRule(
@@ -216,35 +255,103 @@ fun extractMouseButtonCode(actionButton: Int, buttonState: Int, previousButtonSt
     return if (buttonState > 0) buttonState else 0
 }
 
+/**
+ * Scope-aware resolution outcome for one trigger: a winning rule, an explicit veto, or no rule.
+ *
+ * A [veto] happens when the most specific scope that has any rule for the trigger is switched off
+ * or is a [InputBindingRule.ACTION_PASSTHROUGH] rule: nothing is executed and the global rule must
+ * not be consulted either.
+ */
+data class InputBindingResolution(val rule: InputBindingRule?, val veto: Boolean) {
+    companion object {
+        val NONE = InputBindingResolution(null, veto = false)
+    }
+}
+
+/**
+ * Picks the single rule that owns `(triggerType, code, metaMask)` for [appKey].
+ *
+ * Scopes are consulted strictly in precedence order ([InputBindingRule.scopeRank]): the most
+ * specific scope holding any rule for this trigger decides, even when that rule is disabled or a
+ * passthrough veto. Without a per-app rule the winner is the first enabled global rule in list
+ * order, which is the behavior from before per-app scoping existed.
+ */
+fun resolveInputBinding(
+    rules: List<InputBindingRule>,
+    triggerType: String,
+    code: Int,
+    normalizedMetaMask: Int,
+    appKey: String? = null,
+): InputBindingResolution {
+    if (code <= 0 || rules.isEmpty()) return InputBindingResolution.NONE
+    val normType = InputBindingRule.normalizeTriggerType(triggerType)
+    if (normType.isEmpty()) return InputBindingResolution.NONE
+    val normMeta = normalizedMetaMask and InputBindingRule.META_ALL_MASK
+    var topRank = 0
+    var enabledWinner: InputBindingRule? = null
+    for (rule in rules) {
+        if (!rule.hasTrigger(normType, code, normMeta)) continue
+        val rank = rule.scopeRank(appKey)
+        if (rank == 0) continue
+        if (rank > topRank) {
+            topRank = rank
+            enabledWinner = if (rule.enabled) rule else null
+        } else if (rank == topRank && enabledWinner == null && rule.enabled) {
+            enabledWinner = rule
+        }
+    }
+    if (topRank == 0) return InputBindingResolution.NONE
+    val winner = enabledWinner ?: return InputBindingResolution(null, veto = true)
+    if (winner.actionId == InputBindingRule.ACTION_PASSTHROUGH) return InputBindingResolution(null, veto = true)
+    return InputBindingResolution(winner, veto = false)
+}
+
 fun findMatchingInputBinding(
     rules: List<InputBindingRule>,
     triggerType: String,
     code: Int,
     androidMetaState: Int = 0,
-): InputBindingRule? {
-    if (code <= 0 || rules.isEmpty()) return null
-    val normType = InputBindingRule.normalizeTriggerType(triggerType)
-    if (normType.isEmpty()) return null
-    val normMeta = normalizeAndroidMetaState(androidMetaState)
-    return rules.firstOrNull { it.matches(normType, code, normMeta) }
-}
+    appKey: String? = null,
+): InputBindingRule? = resolveInputBinding(
+    rules = rules,
+    triggerType = triggerType,
+    code = code,
+    normalizedMetaMask = normalizeAndroidMetaState(androidMetaState),
+    appKey = appKey,
+).rule
 
 fun findMatchingMouseBinding(
     rules: List<InputBindingRule>,
     buttonCode: Int,
     androidMetaState: Int = 0,
+    appKey: String? = null,
 ): InputBindingRule? {
     if (buttonCode <= 0 || rules.isEmpty()) return null
     val normMeta = normalizeAndroidMetaState(androidMetaState)
-    rules.firstOrNull { it.matches(InputBindingRule.TRIGGER_MOUSE, buttonCode, normMeta) }?.let { return it }
+    val exact = resolveInputBinding(
+        rules = rules,
+        triggerType = InputBindingRule.TRIGGER_MOUSE,
+        code = buttonCode,
+        normalizedMetaMask = normMeta,
+        appKey = appKey,
+    )
+    if (exact.rule != null) return exact.rule
+    // A veto (per-app disabled / passthrough) deliberately ends the search: no subset match either.
+    if (exact.veto) return null
     if (Integer.bitCount(buttonCode) > 1) {
-        return rules.firstOrNull {
+        val subset = rules.filter {
             it.enabled &&
                 InputBindingRule.normalizeTriggerType(it.triggerType) == InputBindingRule.TRIGGER_MOUSE &&
                 (it.metaMask and InputBindingRule.META_ALL_MASK) == normMeta &&
                 it.code > 0 &&
-                (buttonCode and it.code) == it.code
+                (buttonCode and it.code) == it.code &&
+                it.scopeRank(appKey) > 0
         }
+        if (subset.isEmpty()) return null
+        // Same precedence as the single-button path: the most specific scope holding any match
+        // decides, and a passthrough rule on that scope vetoes instead of falling back.
+        val topRank = subset.maxOf { it.scopeRank(appKey) }
+        return subset.firstOrNull { it.scopeRank(appKey) == topRank && it.actionId != InputBindingRule.ACTION_PASSTHROUGH }
     }
     return null
 }
@@ -253,11 +360,13 @@ fun findMatchingKeyBinding(
     rules: List<InputBindingRule>,
     keyCode: Int,
     androidMetaState: Int = 0,
+    appKey: String? = null,
 ): InputBindingRule? = findMatchingInputBinding(
     rules = rules,
     triggerType = InputBindingRule.TRIGGER_KEY,
     code = keyCode,
     androidMetaState = androidMetaState,
+    appKey = appKey,
 )
 
 fun hasEnabledKeyBinding(rules: List<InputBindingRule>): Boolean =
@@ -330,6 +439,45 @@ fun upsertInputBindingRule(
     return out.take(InputBindingRule.MAX_RULES)
 }
 
+/** Rule id of an app's own right-click mapping: one per app key, so editing replaces rather than piles up. */
+fun appRightClickRuleId(appKey: String): String = "app_mouse_right:$appKey"
+
+/**
+ * Sets or clears one app's right-click (`MOUSE_BUTTON_SECONDARY`) mapping, leaving every other rule
+ * untouched.
+ *
+ * [actionId] `null` means "follow the global right-click" and therefore *removes* this app's rule
+ * instead of writing a copy: a copy would pin the app to today's global action and stop following it.
+ */
+fun applyAppRightClickRule(
+    rules: List<InputBindingRule>,
+    appKey: String,
+    actionId: String?,
+): List<InputBindingRule> {
+    val key = InputBindingRule.normalizePkgScope(appKey)
+    if (key.isEmpty()) return rules
+    val kept = rules.filterNot {
+        val norm = it.normalized()
+        norm.pkgScope == key &&
+            norm.triggerType == InputBindingRule.TRIGGER_MOUSE &&
+            norm.code == InputBindingRule.MOUSE_BUTTON_SECONDARY &&
+            norm.metaMask == InputBindingRule.META_NONE
+    }
+    val action = InputBindingRule.normalizeActionId(actionId)
+    if (action.isEmpty()) return kept
+    val rule = InputBindingRule(
+        id = appRightClickRuleId(key),
+        enabled = true,
+        triggerType = InputBindingRule.TRIGGER_MOUSE,
+        code = InputBindingRule.MOUSE_BUTTON_SECONDARY,
+        metaMask = InputBindingRule.META_NONE,
+        actionId = action,
+        label = "Mouse Right -> $action",
+        pkgScope = key,
+    )
+    return (kept + rule).take(InputBindingRule.MAX_RULES)
+}
+
 /**
  * Returns a gentle warning string when a recorded keyboard shortcut is commonly intercepted by
  * desktop operating systems or browsers (e.g. `Alt+Tab`, `Ctrl+W`, `Ctrl+T`, `Super+Space`, `Super+Q`),
@@ -385,6 +533,8 @@ object InputBindingCodec {
                 append(",\"metaMask\":").append(rule.metaMask)
                 append(",\"actionId\":").append(quoteJson(rule.actionId))
                 append(",\"label\":").append(quoteJson(rule.label))
+                // Omitted for global rules, so a rule list without per-app entries encodes exactly as before.
+                if (!rule.isGlobalScope) append(",\"pkg\":").append(quoteJson(rule.pkgScope))
                 append('}')
                 count++
             }
@@ -416,6 +566,7 @@ object InputBindingCodec {
                     metaMask = obj.int("metaMask", InputBindingRule.META_NONE),
                     actionId = obj.str("actionId", ""),
                     label = obj.str("label", ""),
+                    pkgScope = obj.str("pkg", ""),
                 ).normalized()
                 if (rule.isValid()) {
                     out.add(rule)

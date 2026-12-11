@@ -223,7 +223,7 @@ internal fun BoxScope.WorkspaceWindowLayer(
                     onWindowInteraction = { ui.dexSettingsFocused = false },
                     onOpenAppDpi = {
                         ui.dismissAllPopovers()
-                        ui.editingAppDpiTarget = win.pkg to displayTitle
+                        ui.editingAppDpiTarget = AppDisplayEditorTarget(win.appKey, displayTitle)
                     },
                     onOpenHeaderMenu = ui::openWindowHeaderMenu,
                     stageWorkArea = stageWorkArea?.takeIf { ui.stageRequested && ui.stage.groups?.active?.windows?.contains(win.windowId) == true },
@@ -418,7 +418,7 @@ internal fun BoxScope.WorkspaceWindowLayer(
             },
             onOpenAppDpi = {
                 ui.dismissAllPopovers()
-                ui.editingAppDpiTarget = fullscreenWin.pkg to fullscreenWin.title
+                ui.editingAppDpiTarget = AppDisplayEditorTarget(fullscreenWin.appKey, fullscreenWin.title)
             },
             onOpenControlCenter = {
                 val next = !ui.showControlCenter

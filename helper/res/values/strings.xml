@@ -1159,6 +1159,16 @@
     <string name="app_display_editor_mouse_scheme_touch">Touch only</string>
     <string name="app_display_editor_mouse_scheme_hint">Real mouse keeps press, drag and release as mouse events (lists drag, text selects, remote desktops stop panning). scrcpy touch delivers the left button as a finger. Touch only makes every contact a finger. The global default is on the input settings page.</string>
     <string name="app_display_editor_orientation_hint">Desktop freezes the direction so a portrait-locked app cannot twist the window. Follow app lets the app rotate its own display; Landscape/Portrait pin it.</string>
+    <string name="app_right_click_title">Right-click behavior</string>
+    <string name="app_right_click_follow_global">Follow global (%1$s)</string>
+    <string name="app_right_click_native_short">Native right-click</string>
+    <string name="app_right_click_back">Back</string>
+    <string name="app_right_click_close">Close window</string>
+    <string name="app_right_click_minimize">Minimize window</string>
+    <string name="app_right_click_maximize">Maximize / restore</string>
+    <string name="app_right_click_switch">Switch to next window</string>
+    <string name="app_right_click_this_app_hint">This app only. “Follow global” removes this app\'s own rule, so a later change to the global right-click reaches it again.</string>
+    <string name="input_bindings_per_app_hint">Per-app override: open a window\'s title-bar menu → Display settings.</string>
     <string name="app_display_editor_lock_resolution">Lock resolution</string>
     <string name="app_display_editor_lock_resolution_hint">Pin the pixels only: with a custom resolution it pins your width × height, otherwise the profile preset. DPI is not affected.</string>
     <string name="app_display_editor_resolution">Resolution</string>
