@@ -155,21 +155,27 @@ object BridgeProtocol {
         const val PREPARE_WIDGET_ACTION = 65
         const val PREPARE_UNINSTALL = 66
         const val AUTOMATION_TAP = 67
-        const val SET_APP_RESOLUTION_LOCK = 68
-        const val SET_APP_ORIENTATION_MODE = 69        /** Arm/disarm the daemon's shell-side evdev hotkey side-channel; reply = actually watching. */
-        const val SET_GLOBAL_HOTKEY_WATCH = 70
+        // Fork transactions live above upstream's table (which ends at 105) so an upstream
+        // renumbering cannot collide with them again: 68/69 became upstream's OPEN_WINDOW and
+        // OPEN_INDEPENDENT_WINDOW, and this copy of the table silently kept the old numbers once
+        // already (the daemon then answered a bare "no reply" to the hotkey watch). Keep this table
+        // in lockstep with BridgeProtocol.java; BridgeProtocolTxParityTest pins both.
+        const val SET_APP_RESOLUTION_LOCK = 106
+        const val SET_APP_ORIENTATION_MODE = 107
+        /** Arm/disarm the daemon's shell-side evdev hotkey side-channel; reply = actually watching. */
+        const val SET_GLOBAL_HOTKEY_WATCH = 108
         /** Per-app pinned pixels and/or density ([APP_DISPLAY_OP_SET_ONE] / [APP_DISPLAY_OP_REPLACE_ALL]). */
-        const val SET_APP_DISPLAY_OVERRIDE = 71
-        /** Per-app mouse semantics and the global default ([MouseScheme] ops, see [MouseSemanticsOp]). */
-        const val SET_MOUSE_SCHEME = 73
+        const val SET_APP_DISPLAY_OVERRIDE = 109
         /** Global default resolution of new windows; `(0, 0)` = follow the profile tier. */
-        const val SET_DEFAULT_WINDOW_SPEC = 72
+        const val SET_DEFAULT_WINDOW_SPEC = 110
+        /** Per-app mouse semantics and the global default ([MouseScheme] ops, see [MouseSemanticsOp]). */
+        const val SET_MOUSE_SCHEME = 111
         /**
          * Desktop UI visibility `(foreground, suspendWhenHidden, reason)`; see
          * [io.github.lengsukq.opaldesk.compositor.HostBackgroundPolicy]. Hiding the desktop parks the
          * displays it left behind, nothing a hosted App runs on is suspended unless the opt-in is on.
          */
-        const val SET_HOST_FOREGROUND = 74
+        const val SET_HOST_FOREGROUND = 112
 
         const val SHUTDOWN = 99
     }

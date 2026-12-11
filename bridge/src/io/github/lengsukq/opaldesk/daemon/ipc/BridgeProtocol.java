@@ -9,6 +9,17 @@ package io.github.lengsukq.opaldesk.daemon.ipc;
  */
 public final class BridgeProtocol {
     public static final int PROTOCOL_VERSION = 4;
+
+    /**
+     * Highest transaction code this daemon dispatches.
+     *
+     * <p>{@code BridgeBinderService.onTransact} enforces the interface descriptor for every code in
+     * {@code [10, TX_MAX_CODE]}; a code above this ceiling would skip {@code enforceInterface} and then
+     * fall through the switch, which surfaces as a silent "no reply" on the helper side rather than a
+     * crash. Every {@code TX_*} constant must stay at or below this value — {@code
+     * BridgeProtocolTxCeilingTest} fails the build when a new transaction code lands above it.
+     */
+    public static final int TX_MAX_CODE = 112;
     public static final int TRACKPAD_TOUCH_SWIPE = 0x40000000;
 
     // ---- Binder, LocalSocket & Helper IPC identifiers ----
