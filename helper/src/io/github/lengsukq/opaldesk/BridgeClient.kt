@@ -230,6 +230,9 @@ object BridgeClient {
         }
         ioExec.execute {
             val ctx = appContext
+            // The recorded switcher chord precedes the arming below: a daemon that starts reading
+            // `/dev/input` must already know which chord to look for.
+            syncSwitcherChordSync(next, ctx)
             // First, before any other replay: a daemon restart comes back with a disarmed watcher,
             // and the evdev hotkey must not depend on a later user toggle to be armed again.
             if (evdevHotkeyConnectSync.shouldPush(next)) syncEvdevHotkeyWatchSync(next, ctx)
@@ -301,6 +304,9 @@ object BridgeClient {
 
     /** Re-arms/disarms the daemon-side evdev hotkey after a settings change. */
     fun pushEvdevHotkeyWatchAsync(ctx: Context?) = pushEvdevHotkeyWatchAsyncImpl(ctx)
+
+    /** Pushes a newly recorded (or reset) window-switcher chord to the daemon. */
+    fun pushSwitcherChordAsync(ctx: Context?) = pushSwitcherChordAsyncImpl(ctx)
 
     fun onPushedRemoteStateChanged() {
         ioExec.execute {

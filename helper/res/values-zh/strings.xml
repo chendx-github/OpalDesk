@@ -791,6 +791,16 @@
     <string name="workspace_alt_tab_hint">松开 Alt 切换 · Esc 取消</string>
     <string name="shortcut_winkey_search_subtitle">轻按 Win（Meta/Super）键即开关软件搜索。Win+L、Win+E 等组合键保持系统原义；关闭此项后该键完全透传给应用。</string>
     <string name="shortcuts_popover_title">键盘快捷键</string>
+    <!-- 窗口切换器和弦录制（TX_SET_SWITCHER_CHORD） -->
+    <string name="shortcut_switcher_chord_title">窗口切换器和弦</string>
+    <string name="shortcut_switcher_chord_subtitle">可自行录入组合键。默认仍为 Win+`，且 Win+Tab / Alt+Tab 作为内建别名继续可用——切换器对三者都会响应。</string>
+    <string name="shortcut_switcher_chord_record">录制</string>
+    <string name="shortcut_switcher_chord_recording">请按下组合键…（Esc 取消）</string>
+    <string name="shortcut_switcher_chord_reset">重置</string>
+    <string name="shortcut_switcher_chord_reject_modifier_only">只按修饰键不算组合键——请再按一个主键</string>
+    <string name="shortcut_switcher_chord_reject_unsupported">这个键无法录制——可试字母、数字、Tab、功能键或标点</string>
+    <string name="shortcut_switcher_chord_reject_needs_modifier">单独的 Tab 属于当前应用——请同时按住一个修饰键</string>
+    <string name="shortcut_switcher_chord_reject_reserved">该组合键已被系统或 OpalDesk 占用</string>
     <string name="shortcuts_card_title">外接键盘快捷键</string>
 
     <!-- Remote App Picker & Unified App Launcher -->

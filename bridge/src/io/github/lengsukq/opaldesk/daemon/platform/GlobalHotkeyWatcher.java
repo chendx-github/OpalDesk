@@ -60,6 +60,10 @@ import java.util.function.BooleanSupplier;
  * {@code dispatchKeyEvent} never sees the {@code Tab}. evdev sits upstream of that decision, so the
  * gesture is readable, and {@code Win}+grave is the chord with no system meaning at all. This reader
  * is a passive listener: for the two consumed chords the system may still show its Recents.
+ *
+ * <p>The chord the user recorded in the settings page rides the same reader
+ * ({@link #setSwitcherChord}): it is one more branch of the switcher machine, so it costs no extra
+ * thread, fd or node scan and applies to readers that are already running.
  */
 public final class GlobalHotkeyWatcher {
 
@@ -216,6 +220,12 @@ public final class GlobalHotkeyWatcher {
     private long lastGeteventProbeMs;
     /** Set by a dying reader (unplugged node) so the scanner rescans at once instead of waiting. */
     private boolean rescanRequested;
+    /**
+     * The switcher chord the user recorded ({@code TX_SET_SWITCHER_CHORD}); {@code null} = only the
+     * built-in aliases. Volatile and read per event, so a recording applies to the readers that are
+     * already blocked in {@code read()} instead of at the next helper reconnect.
+     */
+    private volatile GlobalHotkeyPolicy.SwitcherChord switcherChord;
 
     public GlobalHotkeyWatcher(Listener listener, BooleanSupplier helperConnected) {
         this(listener, helperConnected, new RealDeviceIo(), SystemClock::uptimeMillis);
@@ -226,6 +236,34 @@ public final class GlobalHotkeyWatcher {
         this.helperConnected = helperConnected;
         this.io = io;
         this.clock = clock;
+    }
+
+    /**
+     * Arms (or clears) the user-recorded switcher chord. The arming itself is unchanged: the recorded
+     * chord is one more branch of the {@link GlobalHotkeyPolicy.SwitcherTab} machine that every reader
+     * already feeds, so a recording needs no extra thread, fd or node scan.
+     *
+     * @return {@code 1} when the request was applied (including {@code (0, 0)} = clear), {@code 0} when it
+     *         was rejected as unrunnable and the previous chord stays armed
+     */
+    public int setSwitcherChord(int modsMask, int keyCode) {
+        boolean clear = keyCode <= 0;
+        GlobalHotkeyPolicy.SwitcherChord resolved = GlobalHotkeyPolicy.SwitcherChord.normalize(modsMask, keyCode);
+        if (!clear && resolved.isNone()) {
+            boolean zeroed = modsMask == 0;
+            System.out.println("hotkey: chord-config mods=" + modsMask + " key=" + keyCode
+                    + " applied=0 reason=" + (zeroed ? "modifier-only-key" : "bad-modifier-mask"));
+            return 0;
+        }
+        switcherChord = resolved;
+        System.out.println("hotkey: chord-config mods=" + modsMask + " key=" + keyCode + " applied=1");
+        return 1;
+    }
+
+    /** The chord a reader should arm right now; {@code null} when only the built-in aliases are active. */
+    private GlobalHotkeyPolicy.SwitcherChord currentSwitcherChord() {
+        GlobalHotkeyPolicy.SwitcherChord chord = switcherChord;
+        return (chord == null || chord.isNone()) ? null : chord;
     }
 
     public boolean isRunning() {
@@ -438,7 +476,9 @@ public final class GlobalHotkeyWatcher {
             System.out.println("hotkey: node=" + node.path + " name=" + node.name
                     + " ok=true fmt=" + recordBytes + "B uid=" + io.uid());
             GlobalHotkeyPolicy.Chord chord = new GlobalHotkeyPolicy.Chord();
-            GlobalHotkeyPolicy.SwitcherTab switcherTab = new GlobalHotkeyPolicy.SwitcherTab();
+            // The recorded chord is re-read on every event, so TX_SET_SWITCHER_CHORD reaches a reader
+            // that is already blocked on this node.
+            GlobalHotkeyPolicy.SwitcherTab switcherTab = new GlobalHotkeyPolicy.SwitcherTab(this::currentSwitcherChord);
             GlobalHotkeyPolicy.MetaTap metaTap = new GlobalHotkeyPolicy.MetaTap();
             GlobalHotkeyPolicy.Record record = new GlobalHotkeyPolicy.Record();
             byte[] buf = new byte[recordBytes];
@@ -510,10 +550,12 @@ public final class GlobalHotkeyWatcher {
     }
 
     /** Human-readable chord for the {@code hotkey: chord=…} log anchor. */
-    private static String switcherChordKeys(String name) {
+    private String switcherChordKeys(String name) {
         if (GlobalHotkeyPolicy.HOTKEY_WIN_GRAVE.equals(name)) return "keys=win+grave";
         if (GlobalHotkeyPolicy.HOTKEY_ALT_TAB.equals(name)) return "keys=alt+tab";
-        return "keys=win+tab";
+        if (GlobalHotkeyPolicy.HOTKEY_WIN_TAB.equals(name)) return "keys=win+tab";
+        GlobalHotkeyPolicy.SwitcherChord recorded = currentSwitcherChord();
+        return "keys=recorded(" + (recorded != null ? recorded : "none") + ")";
     }
 
     private void fire(GlobalHotkeyPolicy.DeviceNode node, String name, String keys) {

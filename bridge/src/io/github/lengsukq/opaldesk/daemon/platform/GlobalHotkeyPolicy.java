@@ -5,6 +5,7 @@ import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.Supplier;
 
 /**
  * Pure JVM-testable rules behind {@link GlobalHotkeyWatcher}: evdev node discovery parsing,
@@ -30,6 +31,8 @@ public final class GlobalHotkeyPolicy {
     public static final int KEY_RIGHTALT = 100;
     public static final int KEY_LEFTMETA = 125;
     public static final int KEY_RIGHTMETA = 126;
+    public static final int KEY_LEFTSHIFT = 42;
+    public static final int KEY_RIGHTSHIFT = 54;
 
     /**
      * Name of the focus-independent named hotkeys delivered to the helper. {@code screenshot}
@@ -59,6 +62,25 @@ public final class GlobalHotkeyPolicy {
      * owns the switcher exclusively.
      */
     public static final String HOTKEY_WIN_GRAVE = "win_grave";
+    /**
+     * The chord the user recorded in the settings page ({@code TX_SET_SWITCHER_CHORD}). It is a fourth
+     * way into the same {@link SwitcherTab} machine, not a fourth gesture: the built-in three keep
+     * working, and the helper cannot tell the names apart.
+     *
+     * <p>Must stay in sync with the helper's
+     * {@code BridgeClientGlobalHotkey.HOTKEY_NAME_SWITCHER_CHORD}.
+     */
+    public static final String HOTKEY_SWITCHER_CHORD = "switcher_chord";
+
+    // ---- Recorded-chord modifier mask (TX_SET_SWITCHER_CHORD) ----
+    // Bit values travel on the wire, so they must stay byte-identical to the helper's
+    // SwitcherChordMods, which in turn reuses the fork's existing InputBindingRule.META_* bits rather
+    // than inventing a second modifier convention (asserted literally on both sides).
+    public static final int MOD_ALT = 1;
+    public static final int MOD_CTRL = 2;
+    public static final int MOD_SHIFT = 4;
+    public static final int MOD_META = 8;
+    public static final int MOD_ALL = MOD_ALT | MOD_CTRL | MOD_SHIFT | MOD_META;
 
     /**
      * A bare {@code Meta} press only toggles the software search when it is a tap: holding the key
@@ -131,6 +153,67 @@ public final class GlobalHotkeyPolicy {
         public String toString() {
             return path + "=" + name;
         }
+    }
+
+    /**
+     * The switcher chord the user recorded: a modifier mask ({@link #MOD_SHIFT}..{@link #MOD_META}) plus
+     * an <b>evdev</b> {@code KEY_*} code, because this machine is fed by {@code /dev/input} records.
+     *
+     * <p>{@link #normalize(int, int)} is the only constructor the wire path uses, so a config that can
+     * never fire (a bare modifier as the main key, an out-of-range mask) degrades to "no recording"
+     * instead of arming a machine that can only misfire.
+     */
+    public static final class SwitcherChord {
+        /** No recording: only the built-in {@code win_grave} / {@code win_tab} / {@code alt_tab}. */
+        public static final SwitcherChord NONE = new SwitcherChord(0, 0);
+
+        public final int modsMask;
+        public final int keyCode;
+
+        private SwitcherChord(int modsMask, int keyCode) {
+            this.modsMask = modsMask;
+            this.keyCode = keyCode;
+        }
+
+        /**
+         * @return the chord to arm, or {@link #NONE} for "clear" ({@code keyCode <= 0}) and for every
+         *         config a rising edge can never turn into a switcher chord: an unknown modifier bit, or
+         *         a main key that is itself a modifier (its own press is the modifier edge).
+         */
+        public static SwitcherChord normalize(int modsMask, int keyCode) {
+            if (keyCode <= 0) return NONE;
+            if ((modsMask & ~MOD_ALL) != 0) return NONE;
+            if (isModifierKeyCode(keyCode)) return NONE;
+            return new SwitcherChord(modsMask, keyCode);
+        }
+
+        public boolean isNone() {
+            return keyCode <= 0;
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            if (!(other instanceof SwitcherChord)) return false;
+            SwitcherChord chord = (SwitcherChord) other;
+            return modsMask == chord.modsMask && keyCode == chord.keyCode;
+        }
+
+        @Override
+        public int hashCode() {
+            return modsMask * 100_003 + keyCode;
+        }
+
+        @Override
+        public String toString() {
+            return isNone() ? "none" : ("mods=" + modsMask + "+key=" + keyCode);
+        }
+    }
+
+    public static boolean isModifierKeyCode(int code) {
+        return code == KEY_LEFTCTRL || code == KEY_RIGHTCTRL
+                || code == KEY_LEFTALT || code == KEY_RIGHTALT
+                || code == KEY_LEFTMETA || code == KEY_RIGHTMETA
+                || code == KEY_LEFTSHIFT || code == KEY_RIGHTSHIFT;
     }
 
     /** One mutable {@code input_event} decode target; reused per read chunk to stay allocation-free. */
@@ -403,14 +486,50 @@ public final class GlobalHotkeyPolicy {
      * and the exclusion lives in {@link MetaTap}: it marks any other key pressed while {@code Meta}
      * is held as a chord, so the {@code Meta} release of a {@code Win+...} chord can never also fire
      * a tap.
+     *
+     * <p><b>Recorded chord.</b> The same machine also answers the chord the user recorded in the
+     * settings page ({@link SwitcherChord}, supplied through {@code recordedChord} so a settings change
+     * applies to the readers already running). It is one more branch, not a second gesture:
+     * <ul>
+     *   <li>the built-in chords above are evaluated <em>first</em> and keep their names, so recording
+     *       {@code Win}+{@code `} or {@code Win+Tab} can never change what those keys already did;</li>
+     *   <li>a recorded chord fires only when the modifier set matches <em>exactly</em> — an extra
+     *       {@code Shift} is a different chord and belongs to the guest, which is the one rule that
+     *       keeps a recording from swallowing keys the user never asked for;</li>
+     *   <li>the {@code MetaTap} exclusion above holds for it unchanged: any recorded chord with
+     *       {@code Win} in it stamps {@code otherKeySeen} on the tap machine, so it can never also fire
+     *       {@code meta_search}.</li>
+     * </ul>
      */
     public static final class SwitcherTab {
+        private final Supplier<SwitcherChord> recordedChord;
         private boolean altLeft;
         private boolean altRight;
         private boolean metaLeft;
         private boolean metaRight;
+        private boolean ctrlLeft;
+        private boolean ctrlRight;
+        private boolean shiftLeft;
+        private boolean shiftRight;
         private boolean tab;
         private boolean grave;
+        /** Edge state of the recorded chord's main key; the key code may change between events. */
+        private int recordedCode = -1;
+        private boolean recordedDown;
+
+        /** No recorded chord: exactly the three built-in aliases. */
+        public SwitcherTab() {
+            this(null);
+        }
+
+        /**
+         * @param recordedChord re-read on every event, so {@code TX_SET_SWITCHER_CHORD} takes effect on
+         *                       the reader threads that are already blocked in {@code read()}. May be
+         *                       {@code null} or return {@link SwitcherChord#NONE}.
+         */
+        public SwitcherTab(Supplier<SwitcherChord> recordedChord) {
+            this.recordedChord = recordedChord;
+        }
 
         /**
          * Feeds one {@code EV_KEY} event.
@@ -428,20 +547,55 @@ public final class GlobalHotkeyPolicy {
             if (code == KEY_TAB) {
                 boolean wasDown = tab;
                 tab = down;
-                if (!down || wasDown) return null;
-                if (meta()) return HOTKEY_WIN_TAB;
-                return alt() ? HOTKEY_ALT_TAB : null;
+                if (down && !wasDown) {
+                    if (meta()) return HOTKEY_WIN_TAB;
+                    if (alt()) return HOTKEY_ALT_TAB;
+                }
+                // A recorded Ctrl+Tab (or any Tab chord the two aliases do not own) still belongs to
+                // the same machine; the aliases above simply win whenever they apply.
+                return recordedChordKey(code, down);
             }
             if (code == KEY_GRAVE) {
                 boolean wasDown = grave;
                 grave = down;
-                return (down && !wasDown && meta()) ? HOTKEY_WIN_GRAVE : null;
+                if (down && !wasDown && meta()) return HOTKEY_WIN_GRAVE;
+                return recordedChordKey(code, down);
             }
             if (code == KEY_LEFTALT) altLeft = down;
             else if (code == KEY_RIGHTALT) altRight = down;
             else if (code == KEY_LEFTMETA) metaLeft = down;
             else if (code == KEY_RIGHTMETA) metaRight = down;
-            return null;
+            else if (code == KEY_LEFTCTRL) ctrlLeft = down;
+            else if (code == KEY_RIGHTCTRL) ctrlRight = down;
+            else if (code == KEY_LEFTSHIFT) shiftLeft = down;
+            else if (code == KEY_RIGHTSHIFT) shiftRight = down;
+            return recordedChordKey(code, down);
+        }
+
+        /**
+         * The recorded chord, as one branch of the same machine.
+         *
+         * @return {@link GlobalHotkeyPolicy#HOTKEY_SWITCHER_CHORD} on the main key's rising edge while
+         *         exactly the recorded modifiers are held, {@code null} for everything else
+         */
+        private String recordedChordKey(int code, boolean down) {
+            SwitcherChord chord = (recordedChord != null) ? recordedChord.get() : null;
+            if (chord == null || chord.isNone() || chord.keyCode != code) return null;
+            boolean wasDown = recordedCode == code && recordedDown;
+            recordedCode = code;
+            recordedDown = down;
+            if (!down || wasDown) return null;
+            return (mods() == chord.modsMask) ? HOTKEY_SWITCHER_CHORD : null;
+        }
+
+        /** Modifier mask of the keys currently held on this device, in {@link SwitcherChord} bits. */
+        private int mods() {
+            int mask = 0;
+            if (shiftLeft || shiftRight) mask |= MOD_SHIFT;
+            if (ctrlLeft || ctrlRight) mask |= MOD_CTRL;
+            if (altLeft || altRight) mask |= MOD_ALT;
+            if (metaLeft || metaRight) mask |= MOD_META;
+            return mask;
         }
 
         private boolean alt() {

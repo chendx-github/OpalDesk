@@ -174,6 +174,32 @@ public class GlobalHotkeyWatcherLifecycleTest {
         assertEquals("never two live streams on one node", 1, io.maxConcurrentStreams.get());
     }
 
+    /**
+     * {@code TX_SET_SWITCHER_CHORD} replies {@code 1} = applied, {@code 0} = refused.
+     *
+     * <p>The refusal path matters more than the accept one: a stored chord the readers could never
+     * fire (a bare modifier as the main key, an unknown mask bit) would look configured in the settings
+     * page while doing nothing on device, so the daemon answers "no" instead of arming it. No reader is
+     * started here — the setter is pure state, which is also why it needs no thread to test.
+     */
+    @Test
+    public void theRecordedSwitcherChordRequestIsAppliedOrRefused() {
+        watcher = newWatcher(new FakeIo(), () -> true);
+
+        assertEquals(1, watcher.setSwitcherChord(
+                GlobalHotkeyPolicy.MOD_CTRL | GlobalHotkeyPolicy.MOD_SHIFT, 45));
+        // (0, 0) clears the recording and leaves only the built-in aliases.
+        assertEquals(1, watcher.setSwitcherChord(0, 0));
+        assertEquals("a modifier as the main key can never fire", 0,
+                watcher.setSwitcherChord(GlobalHotkeyPolicy.MOD_META, GlobalHotkeyPolicy.KEY_LEFTMETA));
+        assertEquals("an unknown mask bit makes an exact match unsatisfiable", 0,
+                watcher.setSwitcherChord(0x10, 45));
+        assertEquals("a refused request must not disarm the previous chord", 1,
+                watcher.setSwitcherChord(GlobalHotkeyPolicy.MOD_META, GlobalHotkeyPolicy.KEY_GRAVE));
+        assertEquals("no reader was started by a settings-only transaction", 0, readerCount());
+        assertFalse(watcher.isRunning());
+    }
+
     // ---------------------------------------------------------------- helpers
 
     private static GlobalHotkeyWatcher newWatcher(FakeIo io, BooleanSupplier helperConnected) {

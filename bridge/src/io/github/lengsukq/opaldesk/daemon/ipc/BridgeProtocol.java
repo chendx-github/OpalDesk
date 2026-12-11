@@ -8,7 +8,7 @@ package io.github.lengsukq.opaldesk.daemon.ipc;
  * standard Android {@code WINDOWING_MODE_FULLSCREEN (1)} inside an isolated {@code VirtualDisplay}.
  */
 public final class BridgeProtocol {
-    public static final int PROTOCOL_VERSION = 4;
+    public static final int PROTOCOL_VERSION = 5;
 
     /**
      * Highest transaction code this daemon dispatches.
@@ -19,7 +19,7 @@ public final class BridgeProtocol {
      * crash. Every {@code TX_*} constant must stay at or below this value — {@code
      * BridgeProtocolTxCeilingTest} fails the build when a new transaction code lands above it.
      */
-    public static final int TX_MAX_CODE = 112;
+    public static final int TX_MAX_CODE = 113;
     public static final int TRACKPAD_TOUCH_SWIPE = 0x40000000;
 
     // ---- Binder, LocalSocket & Helper IPC identifiers ----
@@ -87,6 +87,12 @@ public final class BridgeProtocol {
      * The helper maps it onto the existing region-screenshot entry point.
      */
     public static final String HOTKEY_SCREENSHOT = "screenshot";
+    /**
+     * The user-recorded window-switcher chord ({@code TX_SET_SWITCHER_CHORD}): the daemon raises it
+     * together with the built-in {@code win_grave} / {@code win_tab} / {@code alt_tab} aliases, and the
+     * helper cannot tell them apart — all four open the same switcher row.
+     */
+    public static final String HOTKEY_SWITCHER_CHORD = "switcher_chord";
 
     public static final String CTL_CMD_SHUTDOWN = "SHUTDOWN";
     public static final String CTL_CMD_NEED_BINDER = "NEED_BINDER";
@@ -219,6 +225,20 @@ public final class BridgeProtocol {
      * left with the old behavior; {@code reason} names the reporter for the {@code OPALDESK_BG} anchor.
      */
     public static final int TX_SET_HOST_FOREGROUND = 112;
+    /**
+     * Helper → daemon: the chord the user recorded for the window switcher. Request payload is
+     * {@code (modsMask, evdevKeyCode)}; the reply is one int ({@code 1} = applied, {@code 0} = rejected
+     * as unrunnable). {@code (0, 0)} clears the recording, which leaves only the built-in
+     * {@code win_grave} / {@code win_tab} / {@code alt_tab} aliases — exactly the pre-recording behavior.
+     *
+     * <p>The key code is an <b>evdev {@code KEY_*}</b> code, not an Android {@code KEYCODE_*}: the daemon
+     * decodes raw {@code struct input_event} records from {@code /dev/input} and never sees the Android
+     * layer. The helper converts once, at the recording boundary ({@code SwitcherChordCodec}). The mask
+     * bits are {@code GlobalHotkeyPolicy.MOD_*} and must stay identical to the helper's
+     * {@code SwitcherChordMods}. The helper owns the durable copy and re-pushes on every reconnect, like
+     * {@link #TX_SET_GLOBAL_HOTKEY_WATCH} (whose meaning this code deliberately does not change).
+     */
+    public static final int TX_SET_SWITCHER_CHORD = 113;
     public static final int MOUSE_SCHEME_OP_SET_ONE = 0;
     public static final int MOUSE_SCHEME_OP_REPLACE_ALL = 1;
     public static final int MOUSE_SCHEME_OP_SET_DEFAULT = 2;

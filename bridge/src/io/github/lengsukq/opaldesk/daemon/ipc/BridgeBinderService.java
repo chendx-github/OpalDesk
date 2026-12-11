@@ -1492,6 +1492,17 @@ public final class BridgeBinderService extends Binder {
                 if (reply != null) reply.writeInt(watching ? 1 : 0);
                 return true;
             }
+            case BridgeProtocol.TX_SET_SWITCHER_CHORD: {
+                // The helper owns the recording and the durable copy; the daemon only arms the branch of
+                // its switcher machine that reads it, so a settings change needs no daemon restart.
+                int modsMask = data.readInt();
+                int evdevKeyCode = data.readInt();
+                int applied = globalHotkeyWatcher.setSwitcherChord(modsMask, evdevKeyCode);
+                System.out.println("OPALDESK_SWITCHER_CHORD mods=" + modsMask + " key=" + evdevKeyCode
+                        + " applied=" + applied + " watching=" + globalHotkeyWatcher.isRunning());
+                if (reply != null) reply.writeInt(applied);
+                return true;
+            }
             case BridgeProtocol.TX_SET_MOUSE_SCHEME: {
                 // op 0 = one package override (empty pkg clears it); op 1 = connect-time full sync;
                 // op 2 = global default. The helper persists, the daemon only decides semantics.

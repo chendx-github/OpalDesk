@@ -5,6 +5,7 @@ import android.view.KeyEvent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -29,7 +30,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -40,6 +45,11 @@ import androidx.compose.ui.unit.sp
 import io.github.lengsukq.opaldesk.BridgeClient
 import io.github.lengsukq.opaldesk.R
 import io.github.lengsukq.opaldesk.applyKeyMappingToApp
+import io.github.lengsukq.opaldesk.input.SwitcherChord
+import io.github.lengsukq.opaldesk.input.SwitcherChordCapture
+import io.github.lengsukq.opaldesk.input.SwitcherChordCodec
+import io.github.lengsukq.opaldesk.input.SwitcherChordRejection
+import io.github.lengsukq.opaldesk.input.isModifierOnlyKeyCode
 import io.github.lengsukq.opaldesk.prefs.AppPrefs
 import io.github.lengsukq.opaldesk.protocol.WindowTilingLayout
 
@@ -530,6 +540,161 @@ private fun KeyMappingSwitchRow(ctx: Context) {
                 BridgeClient.applyKeyMappingToApp(ctx = ctx, enabled = enabled, source = "settings")
             },
         )
+    }
+}
+
+/**
+ * Recorded window-switcher chord row (`TX_SET_SWITCHER_CHORD`).
+ *
+ * Rendered by [KeyboardShortcutsBody], i.e. in the DeX popover, the console card and the settings
+ * section alike, so the recording lives wherever the shortcut list lives. The interaction is:
+ *
+ * 1. **Record** takes local focus and turns the row into a capture surface
+ *    ([androidx.compose.ui.input.key.onPreviewKeyEvent] on the row itself); the prompt says so.
+ * 2. The first `ACTION_DOWN` that is not a modifier becomes the chord; a refused key keeps the row in
+ *    capture and shows the reason instead of silently ignoring the press.
+ * 3. The chord is stored ([AppPrefs.setSwitcherChord]) and pushed to the running daemon, so it applies
+ *    without a daemon restart; the built-in `Win+`` ` / `Win+Tab` / `Alt+Tab` aliases stay in place.
+ * 4. **Esc** cancels the capture without touching the stored chord; **Reset** goes back to `Win+`` `.
+ */
+@Composable
+internal fun SwitcherChordRow(
+    enabled: Boolean,
+    compact: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val ctx = LocalContext.current
+    val encoded by AppPrefs.switcherChordFlow.collectAsState()
+    val chord = remember(encoded) { SwitcherChordCodec.parse(encoded) }
+    var recording by remember { mutableStateOf(false) }
+    var rejection by remember { mutableStateOf<SwitcherChordRejection?>(null) }
+    val focusRequester = remember { FocusRequester() }
+    val cardShape = RoundedCornerShape(13.dp)
+
+    LaunchedEffect(Unit) { AppPrefs.hydrateFlows(ctx) }
+    // Capturing needs the row to hold focus: the settings window owns the key stream while it is up,
+    // and `onPreviewKeyEvent` only fires on the focused node.
+    LaunchedEffect(recording) { if (recording) runCatching { focusRequester.requestFocus() } }
+
+    fun store(next: SwitcherChord) {
+        AppPrefs.setSwitcherChord(ctx, next)
+        BridgeClient.pushSwitcherChordAsync(ctx)
+        recording = false
+        rejection = null
+    }
+
+    val captureModifier = if (recording) {
+        Modifier
+            .focusRequester(focusRequester)
+            .focusable()
+            .onPreviewKeyEvent { event ->
+                val native = event.nativeKeyEvent
+                if (native.action == KeyEvent.ACTION_UP) {
+                    // A modifier released without any main key is the "modifier only" refusal; the
+                    // press itself stays silent so a chord can be built up in the natural order.
+                    if (isModifierOnlyKeyCode(native.keyCode)) {
+                        rejection = SwitcherChordRejection.MODIFIER_ONLY
+                    }
+                    return@onPreviewKeyEvent true
+                }
+                if (native.action != KeyEvent.ACTION_DOWN) return@onPreviewKeyEvent true
+                if (native.keyCode == KeyEvent.KEYCODE_ESCAPE) {
+                    recording = false
+                    rejection = null
+                    return@onPreviewKeyEvent true
+                }
+                when (val capture = SwitcherChordCodec.capture(native.keyCode, native.metaState)) {
+                    is SwitcherChordCapture.Accepted -> store(capture.chord)
+                    is SwitcherChordCapture.Rejected -> capture.reason
+                        .takeIf { it != SwitcherChordRejection.MODIFIER_ONLY }
+                        ?.let { rejection = it }
+                }
+                true
+            }
+    } else {
+        Modifier
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(cardShape)
+            .background(OpalPalette.ChipFill)
+            .border(
+                width = if (recording) 1.dp else 0.75.dp,
+                color = if (recording) OpalPalette.AccentBlue else OpalPalette.BorderHairline,
+                shape = cardShape,
+            )
+            .then(captureModifier)
+            .padding(horizontal = 10.dp, vertical = 8.dp)
+            .alpha(if (enabled) 1f else 0.48f),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    ShortcutKeyCapRow(keys = chord.labels, active = enabled)
+                    OpalText(
+                        text = stringResource(R.string.shortcut_switcher_chord_title),
+                        fontSize = if (compact) 12.sp else 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+                OpalText(
+                    text = stringResource(R.string.shortcut_switcher_chord_subtitle),
+                    fontSize = if (compact) 10.sp else 11.sp,
+                    color = OpalPalette.TextMuted,
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                OpalButton(
+                    label = stringResource(R.string.shortcut_switcher_chord_record),
+                    compact = true,
+                    filled = !recording,
+                    enabled = enabled,
+                    onClick = {
+                        rejection = null
+                        recording = !recording
+                    },
+                )
+                OpalButton(
+                    label = stringResource(R.string.shortcut_switcher_chord_reset),
+                    compact = true,
+                    filled = false,
+                    enabled = enabled && chord != SwitcherChord.DEFAULT,
+                    onClick = { store(SwitcherChord.DEFAULT) },
+                )
+            }
+        }
+        val hint = when {
+            // A refusal outranks the prompt: staying in capture while saying nothing would look like a
+            // dropped keypress.
+            rejection != null -> stringResource(
+                when (rejection) {
+                    SwitcherChordRejection.MODIFIER_ONLY -> R.string.shortcut_switcher_chord_reject_modifier_only
+                    SwitcherChordRejection.UNSUPPORTED_KEY -> R.string.shortcut_switcher_chord_reject_unsupported
+                    SwitcherChordRejection.NEEDS_MODIFIER -> R.string.shortcut_switcher_chord_reject_needs_modifier
+                    SwitcherChordRejection.RESERVED, null -> R.string.shortcut_switcher_chord_reject_reserved
+                },
+            )
+            recording -> stringResource(R.string.shortcut_switcher_chord_recording)
+            else -> ""
+        }
+        if (hint.isNotEmpty()) {
+            OpalText(
+                text = hint,
+                fontSize = if (compact) 10.sp else 11.sp,
+                color = if (rejection != null) OpalPalette.AccentAmber else OpalPalette.AccentBlue,
+            )
+        }
     }
 }
 

@@ -9,7 +9,7 @@ import android.util.Log
  * and caller UID / Binder descriptor trust verification.
  */
 object BridgeProtocol {
-    const val PROTOCOL_VERSION = 4
+    const val PROTOCOL_VERSION = 5
     // Only used in token-scoped host trackpad gesture packets; never sent as a mouse button.
     const val TRACKPAD_TOUCH_SWIPE = 0x40000000
     // Cross-process identifiers. The Kotlin and Java BridgeProtocol must stay byte-identical on
@@ -176,6 +176,12 @@ object BridgeProtocol {
          * displays it left behind, nothing a hosted App runs on is suspended unless the opt-in is on.
          */
         const val SET_HOST_FOREGROUND = 112
+        /**
+         * The chord the user recorded for the window switcher: `(modsMask, evdevKeyCode)`, reply `1` =
+         * applied. See [io.github.lengsukq.opaldesk.input.SwitcherChord] for the mask bits and the
+         * Android↔evdev boundary; `(0, 0)` clears the recording and leaves only the built-in aliases.
+         */
+        const val SET_SWITCHER_CHORD = 113
 
         const val SHUTDOWN = 99
     }

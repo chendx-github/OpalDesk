@@ -5,6 +5,7 @@ import android.os.IBinder
 import io.github.lengsukq.opaldesk.compositor.RegionScreenshotController
 import io.github.lengsukq.opaldesk.diagnostics.OpalLogStore
 import io.github.lengsukq.opaldesk.prefs.AppPrefs
+import io.github.lengsukq.opaldesk.input.SwitcherChord
 import io.github.lengsukq.opaldesk.input.WinTabPolicy
 import io.github.lengsukq.opaldesk.prefs.EvdevHotkeyWatchPolicy
 import io.github.lengsukq.opaldesk.protocol.BridgeProtocol
@@ -90,6 +91,14 @@ internal const val HOTKEY_NAME_ALT_TAB = "alt_tab"
 internal const val HOTKEY_NAME_WIN_GRAVE = "win_grave"
 
 /**
+ * The chord the user recorded in the settings page (`TX_SET_SWITCHER_CHORD`). Must stay in sync with
+ * the daemon's `GlobalHotkeyPolicy.HOTKEY_SWITCHER_CHORD`. It is a fourth way into the same
+ * `AltTabSwitcherController` entry as the three aliases above, not a second switcher: the recording
+ * adds a chord, it never removes an alias.
+ */
+internal const val HOTKEY_NAME_SWITCHER_CHORD = "switcher_chord"
+
+/**
  * Daemon-delivered focus-independent named hotkeys.
  *
  * The daemon reads the keyboard device itself, so this callback is the only entry point that still
@@ -99,9 +108,10 @@ internal const val HOTKEY_NAME_WIN_GRAVE = "win_grave"
  *   copies can never open two marquees at once;
  * - [HOTKEY_NAME_META_SEARCH] funnels into [WorkstationKeyDispatcher.toggleSpotlightFromWinKey], the
  *   same toggle the host dispatcher uses, so the two clocks dedupe and the search stays one state;
- * - the switcher chords ([HOTKEY_NAME_WIN_GRAVE] / [HOTKEY_NAME_WIN_TAB] / [HOTKEY_NAME_ALT_TAB])
- *   funnel into [WorkstationKeyDispatcher.openSwitcherFromHotkey], the same entry the host
- *   dispatcher calls, so both channels drive one switcher.
+ * - the switcher chords ([HOTKEY_NAME_WIN_GRAVE] / [HOTKEY_NAME_WIN_TAB] / [HOTKEY_NAME_ALT_TAB]
+ *   plus the user's [HOTKEY_NAME_SWITCHER_CHORD]) funnel into
+ *   [WorkstationKeyDispatcher.openSwitcherFromHotkey], the same entry the host dispatcher calls, so
+ *   both channels drive one switcher.
  *
  * The gating stays on the helper side (like [resolveEvdevHotkeyWatch] does for arming): a name that
  * the user switched off is dropped here instead of teaching the daemon the shortcut catalogue.
@@ -168,7 +178,23 @@ internal fun BridgeClient.resolveEvdevHotkeyWatch(ctx: Context?): Boolean =
         // The daemon fires Win / Ctrl+Alt+Q straight from `/dev/input`, i.e. below the host key gate,
         // so mapping the keyboard into an app disarms the side-channel whatever its switches say.
         keyMappingToAppEnabled = AppPrefs.isKeyMappingToAppEnabled(ctx),
+        // A chord the user recorded only reaches the daemon through this reader, so recording one is
+        // itself a reason to arm it — otherwise the settings page would save a chord nobody delivers.
+        switcherChordConfigured = isSwitcherChordConfigured(ctx),
     )
+
+/**
+ * True when the switcher binding differs from the shipped one and the switcher shortcut is on.
+ *
+ * The default `Win+`` ` ` is *not* "configured" on purpose: it is the built-in `win_grave` alias, so an
+ * untouched installation keeps its exact previous arming rules.
+ */
+internal fun isSwitcherChordConfigured(ctx: Context?): Boolean =
+    AppPrefs.getSwitcherChord(ctx) != SwitcherChord.DEFAULT &&
+        WorkstationShortcutCatalog.isWindowSwitcherEnabled(
+            globalEnabled = AppPrefs.isGlobalShortcutsEnabled(ctx),
+            disabledIds = AppPrefs.getDisabledShortcutIds(ctx),
+        )
 
 /**
  * Pushes the resolved switch state on every binder (re)connect. The daemon is the writer of its
@@ -195,6 +221,39 @@ internal fun BridgeClient.syncEvdevHotkeyWatchSync(
 internal fun BridgeClient.pushEvdevHotkeyWatchAsyncImpl(ctx: Context?) {
     ioExec.execute {
         val svc = getService() ?: return@execute
+        syncEvdevHotkeyWatchSync(svc, ctx ?: appContext)
+    }
+}
+
+/**
+ * Pushes the recorded switcher chord. Replayed on every binder (re)connect for the same reason the
+ * watch push is: a restarted daemon has no memory of the recording. The reply is the daemon's own
+ * verdict ({@code 1} applied), so a chord it cannot run leaves the previous one armed instead of
+ * silently disabling the switcher.
+ */
+internal fun BridgeClient.syncSwitcherChordSync(svc: IBinder, ctx: Context?): Int? {
+    val chord = AppPrefs.getSwitcherChord(ctx)
+    return transact(
+        svc,
+        BridgeProtocol.Tx.SET_SWITCHER_CHORD,
+        oneway = false,
+        writeArgs = { d ->
+            d.writeInt(chord.modsMask)
+            d.writeInt(chord.evdevKeyCode)
+        },
+    ) { reply -> reply.readInt() }
+}
+
+/** Applies a newly recorded / reset switcher chord right away, then re-arms the watcher if needed. */
+internal fun BridgeClient.pushSwitcherChordAsyncImpl(ctx: Context?) {
+    ioExec.execute {
+        val svc = getService() ?: return@execute
+        val applied = syncSwitcherChordSync(svc, ctx ?: appContext)
+        OpalLogStore.i(
+            "RegionShot",
+            "switcher chord applied=" + applied + " " + AppPrefs.getSwitcherChord(ctx ?: appContext).describe(),
+        )
+        // Recording a chord can be the only reason this side-channel is armed at all.
         syncEvdevHotkeyWatchSync(svc, ctx ?: appContext)
     }
 }

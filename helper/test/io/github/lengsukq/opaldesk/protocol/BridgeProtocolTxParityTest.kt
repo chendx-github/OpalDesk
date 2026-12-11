@@ -27,6 +27,15 @@ class BridgeProtocolTxParityTest {
         assertEquals(110, BridgeProtocol.Tx.SET_DEFAULT_WINDOW_SPEC)
         assertEquals(111, BridgeProtocol.Tx.SET_MOUSE_SCHEME)
         assertEquals(112, BridgeProtocol.Tx.SET_HOST_FOREGROUND)
+        assertEquals(113, BridgeProtocol.Tx.SET_SWITCHER_CHORD)
+    }
+
+    @Test
+    fun `the recorded switcher chord bumps the wire protocol`() {
+        // A new payload (mods mask + evdev key code) means an older daemon must be asked to restart
+        // instead of silently ignoring TX 113; the watch code keeps its own meaning untouched.
+        assertEquals(5, BridgeProtocol.PROTOCOL_VERSION)
+        assertEquals(108, BridgeProtocol.Tx.SET_GLOBAL_HOTKEY_WATCH)
     }
 
     @Test
@@ -48,7 +57,7 @@ class BridgeProtocolTxParityTest {
     fun `every transaction stays under the daemon's dispatch ceiling`() {
         // Mirrors BridgeProtocol.TX_MAX_CODE on the daemon: above it, enforceInterface is skipped and
         // the transaction can only answer "no reply".
-        val ceiling = 112
+        val ceiling = 113
         val offenders = BridgeProtocol.Tx::class.java.declaredFields
             .filter { Modifier.isStatic(it.modifiers) && it.type == Int::class.javaPrimitiveType }
             .onEach { it.isAccessible = true }

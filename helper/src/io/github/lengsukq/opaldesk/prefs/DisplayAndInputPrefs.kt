@@ -5,6 +5,8 @@ import android.content.SharedPreferences
 import io.github.lengsukq.opaldesk.compositor.DockAppearancePolicy
 import io.github.lengsukq.opaldesk.external.CustomResolutionPolicy
 import io.github.lengsukq.opaldesk.external.CustomResolutionSpec
+import io.github.lengsukq.opaldesk.input.SwitcherChord
+import io.github.lengsukq.opaldesk.input.SwitcherChordCodec
 import io.github.lengsukq.opaldesk.protocol.BridgeProtocol
 import io.github.lengsukq.opaldesk.ui.WorkstationShortcutCatalog
 import io.github.lengsukq.opaldesk.ui.WorkstationShortcutId
@@ -50,6 +52,8 @@ internal object DisplayAndInputPrefs {
     private const val KEY_SWAP_WINDOW_HEADER_BUTTONS = "swap_window_header_buttons_v1"
     private const val KEY_CTRL_WHEEL_PINCH_ENABLED = "ctrl_wheel_pinch_enabled_v1"
     private const val KEY_EVDEV_GLOBAL_HOTKEY = "evdev_global_hotkey_enabled_v1"
+    /** The recorded window-switcher chord, `"<modsMask>|<evdevKeyCode>"`; absent = shipped default. */
+    private const val KEY_SWITCHER_CHORD = "switcher_chord_v1"
     /** "Keep windows in the background" (default on): see [io.github.lengsukq.opaldesk.service.DesktopKeepAlivePolicy]. */
     private const val KEY_DESKTOP_KEEP_ALIVE = "desktop_keep_alive_enabled_v1"
     /** "Suspend windows while the desktop is hidden" (default off): see [io.github.lengsukq.opaldesk.compositor.HostBackgroundPolicy]. */
@@ -183,6 +187,13 @@ internal object DisplayAndInputPrefs {
     private val _evdevGlobalHotkeyEnabledFlow = MutableStateFlow(true)
     val evdevGlobalHotkeyEnabledFlow: StateFlow<Boolean> = _evdevGlobalHotkeyEnabledFlow.asStateFlow()
 
+    // The window-switcher chord the user recorded, stored as `"<modsMask>|<evdevKeyCode>"`. The flow
+    // holds the same string so the settings page and the host key gate read one value; the default is
+    // the shipped `Win + ` `, which is also the daemon's `win_grave` alias.
+    private val _switcherChordFlow =
+        MutableStateFlow(SwitcherChordCodec.format(SwitcherChord.DEFAULT))
+    val switcherChordFlow: StateFlow<String> = _switcherChordFlow.asStateFlow()
+
     private val _customResolutionPresetsFlow = MutableStateFlow<List<CustomResolutionSpec>>(emptyList())
     val customResolutionPresetsFlow: StateFlow<List<CustomResolutionSpec>> = _customResolutionPresetsFlow.asStateFlow()
 
@@ -255,6 +266,9 @@ internal object DisplayAndInputPrefs {
         _swapWindowHeaderButtonsFlow.value = p.getBoolean(KEY_SWAP_WINDOW_HEADER_BUTTONS, false)
         _ctrlWheelPinchEnabledFlow.value = p.getBoolean(KEY_CTRL_WHEEL_PINCH_ENABLED, false)
         _evdevGlobalHotkeyEnabledFlow.value = p.getBoolean(KEY_EVDEV_GLOBAL_HOTKEY, true)
+        _switcherChordFlow.value = SwitcherChordCodec.format(
+            SwitcherChordCodec.parse(p.getString(KEY_SWITCHER_CHORD, null)),
+        )
         _desktopKeepAliveEnabledFlow.value = p.getBoolean(KEY_DESKTOP_KEEP_ALIVE, true)
         _suspendWhenHiddenFlow.value = p.getBoolean(KEY_SUSPEND_WHEN_HIDDEN, false)
         _customResolutionPresetsFlow.value = CustomResolutionPolicy.parsePresets(
@@ -636,6 +650,24 @@ internal object DisplayAndInputPrefs {
         AppPrefs.sharedPrefs(ctx)?.edit()?.putBoolean(KEY_EVDEV_GLOBAL_HOTKEY, enabled)?.apply()
         _evdevGlobalHotkeyEnabledFlow.value = enabled
     }
+
+    fun getSwitcherChord(ctx: Context?): SwitcherChord {
+        AppPrefs.hydrateFlows(ctx)
+        return SwitcherChordCodec.parse(_switcherChordFlow.value)
+    }
+
+    /**
+     * Stores one recorded chord. An unrunnable chord is refused by [SwitcherChordCodec.parse] and
+     * reads back as the shipped default, so a bad write can never leave the switcher without a chord.
+     */
+    fun setSwitcherChord(ctx: Context?, chord: SwitcherChord) {
+        val encoded = SwitcherChordCodec.format(if (chord.isRunnable) chord else SwitcherChord.DEFAULT)
+        AppPrefs.sharedPrefs(ctx)?.edit()?.putString(KEY_SWITCHER_CHORD, encoded)?.apply()
+        _switcherChordFlow.value = encoded
+    }
+
+    /** Back to `Win + ` ` while keeping every built-in alias usable. */
+    fun resetSwitcherChord(ctx: Context?) = setSwitcherChord(ctx, SwitcherChord.DEFAULT)
 
     fun getCustomResolutionPresets(ctx: Context?): List<CustomResolutionSpec> {
         AppPrefs.hydrateFlows(ctx)

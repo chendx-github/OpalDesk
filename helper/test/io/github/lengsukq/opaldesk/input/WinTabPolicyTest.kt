@@ -2,6 +2,7 @@ package io.github.lengsukq.opaldesk.input
 
 import android.view.KeyEvent
 import io.github.lengsukq.opaldesk.HOTKEY_NAME_ALT_TAB
+import io.github.lengsukq.opaldesk.HOTKEY_NAME_SWITCHER_CHORD
 import io.github.lengsukq.opaldesk.HOTKEY_NAME_WIN_GRAVE
 import io.github.lengsukq.opaldesk.HOTKEY_NAME_WIN_TAB
 import org.junit.Assert.assertEquals
@@ -77,22 +78,82 @@ class WinTabPolicyTest {
     @Test
     fun mapsTheDaemonPushNamesToTheSameChordSet() {
         // Lockstep with the daemon's `GlobalHotkeyPolicy.HOTKEY_WIN_GRAVE` / `HOTKEY_WIN_TAB` /
-        // `HOTKEY_ALT_TAB` (asserted literally so a rename on either side fails here instead of
-        // silently disabling the side channel).
+        // `HOTKEY_ALT_TAB` / `HOTKEY_SWITCHER_CHORD` (asserted literally so a rename on either side
+        // fails here instead of silently disabling the side channel).
         assertEquals("win_grave", HOTKEY_NAME_WIN_GRAVE)
         assertEquals("win_tab", HOTKEY_NAME_WIN_TAB)
         assertEquals("alt_tab", HOTKEY_NAME_ALT_TAB)
+        assertEquals("switcher_chord", HOTKEY_NAME_SWITCHER_CHORD)
         assertTrue(WinTabPolicy.isSwitcherHotkey("win_grave"))
         assertTrue(WinTabPolicy.isSwitcherHotkey(" win_grave "))
         assertTrue(WinTabPolicy.isSwitcherHotkey("win_tab"))
         assertTrue(WinTabPolicy.isSwitcherHotkey(" win_tab "))
         assertTrue(WinTabPolicy.isSwitcherHotkey("alt_tab"))
+        assertTrue(WinTabPolicy.isSwitcherHotkey("switcher_chord"))
+        assertTrue(WinTabPolicy.isSwitcherHotkey(" switcher_chord "))
         assertFalse(WinTabPolicy.isSwitcherHotkey("meta_search"))
         assertFalse(WinTabPolicy.isSwitcherHotkey("screenshot"))
         assertFalse(WinTabPolicy.isSwitcherHotkey("win_shift_e"))
         assertFalse(WinTabPolicy.isSwitcherHotkey(null))
         assertFalse(WinTabPolicy.isSwitcherHotkey(""))
     }
+
+    /**
+     * The host channel answers the configured chord as well, and the built-in aliases keep their exact
+     * verdicts next to it. `chord` is passed explicitly so the test drives the pure predicate instead
+     * of whatever the process happens to have stored.
+     */
+    @Test
+    fun theHostChannelAlsoAnswersTheRecordedChord() {
+        val ctrlShiftX = SwitcherChord(SwitcherChordMods.CTRL or SwitcherChordMods.SHIFT, 45)
+
+        assertTrue(WinTabPolicy.isSwitcherChord(ctrl or KeyEvent.META_SHIFT_LEFT_ON, KeyEvent.KEYCODE_X, KeyEvent.ACTION_DOWN, ctrlShiftX))
+        assertTrue(
+            "the release belongs to the same gesture and must be consumed with it",
+            WinTabPolicy.isSwitcherChord(ctrl or KeyEvent.META_SHIFT_LEFT_ON, KeyEvent.KEYCODE_X, KeyEvent.ACTION_UP, ctrlShiftX),
+        )
+        // Exactly the recorded modifiers: one missing or one extra is a different chord.
+        assertFalse(WinTabPolicy.isSwitcherChord(ctrl, KeyEvent.KEYCODE_X, KeyEvent.ACTION_DOWN, ctrlShiftX))
+        assertFalse(WinTabPolicy.isSwitcherChord(ctrlShiftXKeyMeta(), KeyEvent.KEYCODE_X, KeyEvent.ACTION_DOWN, ctrlShiftX))
+        assertFalse(WinTabPolicy.isSwitcherChord(ctrl or KeyEvent.META_SHIFT_LEFT_ON, KeyEvent.KEYCODE_Y, KeyEvent.ACTION_DOWN, ctrlShiftX))
+        assertFalse(WinTabPolicy.isSwitcherChord(ctrl or KeyEvent.META_SHIFT_LEFT_ON, KeyEvent.KEYCODE_X, 2, ctrlShiftX))
+
+        // The union, not a replacement: every built-in alias is still recognised alongside it.
+        assertTrue(WinTabPolicy.isSwitcherChord(win, KeyEvent.KEYCODE_GRAVE, KeyEvent.ACTION_DOWN, ctrlShiftX))
+        assertTrue(WinTabPolicy.isSwitcherChord(win, KeyEvent.KEYCODE_TAB, KeyEvent.ACTION_DOWN, ctrlShiftX))
+        assertFalse("Alt+Tab keeps its own owner", WinTabPolicy.isSwitcherChord(alt, KeyEvent.KEYCODE_TAB, KeyEvent.ACTION_DOWN, ctrlShiftX))
+
+        // The shipped default (Win+grave) adds nothing the aliases did not already cover.
+        val default: SwitcherChord = SwitcherChord.DEFAULT
+        assertTrue(WinTabPolicy.isSwitcherChord(win, KeyEvent.KEYCODE_GRAVE, KeyEvent.ACTION_DOWN, default))
+        assertFalse(WinTabPolicy.isSwitcherChord(0, KeyEvent.KEYCODE_GRAVE, KeyEvent.ACTION_DOWN, default))
+        assertFalse(WinTabPolicy.isSwitcherChord(win, KeyEvent.KEYCODE_X, KeyEvent.ACTION_DOWN, default))
+        // A cleared / unrunnable chord resolves nothing on its own.
+        assertFalse(WinTabPolicy.isSwitcherChord(ctrl, KeyEvent.KEYCODE_X, KeyEvent.ACTION_DOWN, SwitcherChord.NONE))
+    }
+
+    /**
+     * The gesture must also *end* for a recorded chord that has no `Win` in it: a `Ctrl+X` recording
+     * commits on the `Ctrl` release instead of waiting for a `Win` the user never pressed.
+     */
+    @Test
+    fun aRecordedChordCommitsOnItsOwnModifierRelease() {
+        val ctrlX = SwitcherChord(SwitcherChordMods.CTRL, 45)
+        assertTrue(WinTabPolicy.isWinModifierRelease(KeyEvent.KEYCODE_CTRL_LEFT, KeyEvent.ACTION_UP, ctrlX))
+        assertTrue(WinTabPolicy.isWinModifierRelease(KeyEvent.KEYCODE_CTRL_RIGHT, KeyEvent.ACTION_UP, ctrlX))
+        assertFalse(WinTabPolicy.isWinModifierRelease(KeyEvent.KEYCODE_ALT_LEFT, KeyEvent.ACTION_UP, ctrlX))
+        assertFalse(WinTabPolicy.isWinModifierRelease(KeyEvent.KEYCODE_SHIFT_LEFT, KeyEvent.ACTION_UP, ctrlX))
+        assertFalse(WinTabPolicy.isWinModifierRelease(KeyEvent.KEYCODE_CTRL_LEFT, KeyEvent.ACTION_DOWN, ctrlX))
+
+        val altGrave = SwitcherChord(SwitcherChordMods.ALT, 41)
+        assertTrue(WinTabPolicy.isWinModifierRelease(KeyEvent.KEYCODE_ALT_LEFT, KeyEvent.ACTION_UP, altGrave))
+
+        // `Win` is always the end of a Win gesture, recorded or not.
+        assertTrue(WinTabPolicy.isWinModifierRelease(KeyEvent.KEYCODE_META_LEFT, KeyEvent.ACTION_UP, ctrlX))
+        assertTrue(WinTabPolicy.isWinModifierRelease(KeyEvent.KEYCODE_META_LEFT, KeyEvent.ACTION_UP, SwitcherChord.NONE))
+    }
+
+    private fun ctrlShiftXKeyMeta(): Int = ctrl or KeyEvent.META_SHIFT_LEFT_ON or KeyEvent.META_ALT_LEFT_ON
 
     /**
      * Both channels can witness one physical press; only the first report may open the row. The one
@@ -113,5 +174,14 @@ class WinTabPolicyTest {
         assertTrue("a new gesture after the window", WinTabPolicy.shouldOpen(winGraveOpenedAtMs, 5_400L))
         assertTrue("a clock that went backwards must not wedge the row", WinTabPolicy.shouldOpen(5_000L, 4_000L))
         assertEquals(400L, WinTabPolicy.OPEN_DEDUPE_MS)
+
+        // The recorded chord is one more member of the same set, so it shares that one timestamp: the
+        // daemon's `switcher_chord` push right after a host-side alias must not open a second row.
+        assertTrue("the first recorded-chord report", WinTabPolicy.shouldOpen(0L, 9_000L))
+        assertFalse(
+            "an alias reported by the other channel inside the window is the same press",
+            WinTabPolicy.shouldOpen(9_000L, 9_150L),
+        )
+        assertTrue("a new recorded-chord gesture after the window", WinTabPolicy.shouldOpen(9_000L, 9_400L))
     }
 }

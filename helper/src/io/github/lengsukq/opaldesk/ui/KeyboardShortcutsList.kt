@@ -73,6 +73,13 @@ internal fun KeyboardShortcutsBody(
             }
         }
 
+        // The switcher's own chord, recordable. Listed right under the switches it obeys, and above
+        // the catalogue because it re-binds the row that catalogue describes.
+        SwitcherChordRow(
+            enabled = globalEnabled && WorkstationShortcutId.WINDOW_SWITCHER.prefKey !in disabledIds,
+            compact = compact,
+        )
+
         // Section 1: Window Control Shortcuts
         Column(
             modifier = Modifier
@@ -278,7 +285,7 @@ internal fun KeyboardShortcutsBody(
 }
 
 @Composable
-private fun ShortcutKeyCapRow(
+internal fun ShortcutKeyCapRow(
     keys: List<String>,
     active: Boolean,
 ) {

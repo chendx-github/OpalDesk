@@ -96,7 +96,7 @@ public final class BridgeProtocolTxCeilingTest {
 
     @Test
     public void theForkTransactionsSurviveUpstreamRenumbering() {
-        // The seven codes this fork added sit above upstream's table (which ends at 105) so that a
+        // The fork's codes sit above upstream's table (which ends at 105) so that a
         // future upstream commit can take 68..105 without colliding again.
         assertEquals(106, BridgeProtocol.TX_SET_APP_RESOLUTION_LOCK);
         assertEquals(107, BridgeProtocol.TX_SET_APP_ORIENTATION_MODE);
@@ -105,7 +105,18 @@ public final class BridgeProtocolTxCeilingTest {
         assertEquals(110, BridgeProtocol.TX_SET_DEFAULT_WINDOW_SPEC);
         assertEquals(111, BridgeProtocol.TX_SET_MOUSE_SCHEME);
         assertEquals(112, BridgeProtocol.TX_SET_HOST_FOREGROUND);
+        assertEquals(113, BridgeProtocol.TX_SET_SWITCHER_CHORD);
         assertNotNull(BridgeProtocol.BINDER_DESC);
+    }
+
+    @Test
+    public void theRecordedSwitcherChordBumpsTheWireProtocolWithoutReusingAhotkeyCode() {
+        // The chord payload is new, so an old daemon must be asked to restart rather than silently
+        // ignoring TX 113; and the recording must not have been folded into the watch code, whose
+        // meaning ("arm/disarm the evdev reader") stays exactly as it was.
+        assertEquals(5, BridgeProtocol.PROTOCOL_VERSION);
+        assertEquals(108, BridgeProtocol.TX_SET_GLOBAL_HOTKEY_WATCH);
+        assertEquals(113, BridgeProtocol.TX_MAX_CODE);
     }
 
     /** Every {@code public static final int TX_*} except the ceiling itself. */

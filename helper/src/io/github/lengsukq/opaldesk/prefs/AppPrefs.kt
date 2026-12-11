@@ -389,6 +389,14 @@ object AppPrefs {
     fun setEvdevGlobalHotkeyEnabled(ctx: Context?, enabled: Boolean) =
         DisplayAndInputPrefs.setEvdevGlobalHotkeyEnabled(ctx, enabled)
 
+    /** The window-switcher chord the user recorded ([io.github.lengsukq.opaldesk.input.SwitcherChord.DEFAULT] = `Win + ` `). */
+    val switcherChordFlow: StateFlow<String> = DisplayAndInputPrefs.switcherChordFlow
+    fun getSwitcherChord(ctx: Context?): io.github.lengsukq.opaldesk.input.SwitcherChord =
+        DisplayAndInputPrefs.getSwitcherChord(ctx)
+    fun setSwitcherChord(ctx: Context?, chord: io.github.lengsukq.opaldesk.input.SwitcherChord) =
+        DisplayAndInputPrefs.setSwitcherChord(ctx, chord)
+    fun resetSwitcherChord(ctx: Context?) = DisplayAndInputPrefs.resetSwitcherChord(ctx)
+
     fun setShortcutEnabled(
         ctx: Context?,
         shortcutId: io.github.lengsukq.opaldesk.ui.WorkstationShortcutId,

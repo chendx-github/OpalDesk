@@ -60,6 +60,43 @@ class EvdevHotkeyWatchPolicyTest {
     }
 
     @Test
+    fun `a recorded switcher chord arms the side channel on its own`() {
+        // The recording is delivered only through this reader, so with both named hotkeys switched off
+        // the watcher still has to be armed — otherwise the settings page would save a chord that
+        // nothing delivers.
+        val bothNamedHotkeysOff = setOf(
+            EvdevHotkeyWatchPolicy.REGION_SCREENSHOT_PREF_KEY,
+            EvdevHotkeyWatchPolicy.WIN_KEY_SEARCH_PREF_KEY,
+        )
+        assertFalse(
+            "nothing to read for without a recording",
+            EvdevHotkeyWatchPolicy.shouldWatch(true, true, bothNamedHotkeysOff),
+        )
+        assertTrue(
+            EvdevHotkeyWatchPolicy.shouldWatch(true, true, bothNamedHotkeysOff, switcherChordConfigured = true),
+        )
+        // Recording a chord must not override the two switches that outrank it.
+        assertFalse(
+            EvdevHotkeyWatchPolicy.shouldWatch(false, true, emptySet(), switcherChordConfigured = true),
+        )
+        assertFalse(
+            EvdevHotkeyWatchPolicy.shouldWatch(true, false, emptySet(), switcherChordConfigured = true),
+        )
+        assertFalse(
+            "mapping the keyboard into an app still wins",
+            EvdevHotkeyWatchPolicy.shouldWatch(
+                true,
+                true,
+                bothNamedHotkeysOff,
+                keyMappingToAppEnabled = true,
+                switcherChordConfigured = true,
+            ),
+        )
+        // The default parameter keeps every existing caller exactly as it was.
+        assertFalse(EvdevHotkeyWatchPolicy.shouldWatch(true, true, bothNamedHotkeysOff, false))
+    }
+
+    @Test
     fun `uses the same pref keys as the workstation shortcut catalogue`() {
         // A rename on either side would silently disarm the side-channel.
         val catalogue = io.github.lengsukq.opaldesk.ui.WorkstationShortcutId.ALL_PREF_KEYS

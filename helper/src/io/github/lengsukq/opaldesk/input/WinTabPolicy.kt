@@ -2,8 +2,10 @@ package io.github.lengsukq.opaldesk.input
 
 import android.view.KeyEvent
 import io.github.lengsukq.opaldesk.HOTKEY_NAME_ALT_TAB
+import io.github.lengsukq.opaldesk.HOTKEY_NAME_SWITCHER_CHORD
 import io.github.lengsukq.opaldesk.HOTKEY_NAME_WIN_GRAVE
 import io.github.lengsukq.opaldesk.HOTKEY_NAME_WIN_TAB
+import io.github.lengsukq.opaldesk.prefs.AppPrefs
 
 /**
  * The one definition of the window-switcher chord set.
@@ -18,6 +20,13 @@ import io.github.lengsukq.opaldesk.HOTKEY_NAME_WIN_TAB
  * | `Win` + grave | [HOTKEY_NAME_WIN_GRAVE] | no |
  * | `Win` + `Tab` | [HOTKEY_NAME_WIN_TAB] | yes (alias, user's first ask) |
  * | `Alt` + `Tab` | [HOTKEY_NAME_ALT_TAB] | yes (alias, habit) |
+ * | recorded | [HOTKEY_NAME_SWITCHER_CHORD] | depends on the chord |
+ *
+ * The fourth row is the chord the user recorded in the settings page
+ * ([io.github.lengsukq.opaldesk.input.SwitcherChord]). It is *added* to the set, never a replacement:
+ * the three aliases above keep working, and the shipped default recording (`Win`+grave) is literally
+ * the same chord as the first row, so an untouched installation behaves exactly as it did before the
+ * recording existed.
  *
  * Two channels deliver them, and both ask this object so they can never disagree:
  * - the **host** channel, where a surface of ours owns focus and the real `KeyEvent` stream arrives
@@ -43,37 +52,79 @@ object WinTabPolicy {
     const val OPEN_DEDUPE_MS = 400L
 
     /**
-     * Host channel: is this event edge the chord-key half of a held `Win`?
+     * Host channel: is this event edge the chord-key half of a held modifier?
      *
-     * Chord keys are `Tab` and grave (`` ` ``); `Alt`+`Tab` is not part of this set because the host
-     * channel already owns it through `AltTabPolicy`'s own `Alt` latch.
+     * Chord keys are `Tab` and grave (`` ` ``) under `Win`, plus the main key of the recorded chord
+     * with exactly its recorded modifiers ([chord]). `Alt`+`Tab` is not part of this set because the
+     * host channel already owns it through `AltTabPolicy`'s own `Alt` latch.
      *
      * `ACTION_DOWN` opens or steps the row; `ACTION_UP` belongs to the same gesture and is consumed
      * with it, so the chord key can never be injected into the guest as a plain key.
+     *
+     * [chord] defaults to the user's recording (read through [AppPrefs], which answers
+     * [SwitcherChord.DEFAULT] when nothing is stored), so both call sites keep asking one predicate.
      */
-    fun isSwitcherChord(metaState: Int, keyCode: Int, action: Int): Boolean =
-        (keyCode == KeyEvent.KEYCODE_TAB || keyCode == KeyEvent.KEYCODE_GRAVE) &&
-            (metaState and WIN_MASK) != 0 &&
-            (action == KeyEvent.ACTION_DOWN || action == KeyEvent.ACTION_UP)
+    fun isSwitcherChord(
+        metaState: Int,
+        keyCode: Int,
+        action: Int,
+        chord: SwitcherChord = AppPrefs.getSwitcherChord(null),
+    ): Boolean {
+        if (action != KeyEvent.ACTION_DOWN && action != KeyEvent.ACTION_UP) return false
+        if ((metaState and WIN_MASK) != 0 && (keyCode == KeyEvent.KEYCODE_TAB || keyCode == KeyEvent.KEYCODE_GRAVE)) {
+            return true
+        }
+        if (!chord.isRunnable) return false
+        // The recorded chord is an evdev code and the host channel speaks Android key codes, so the
+        // one conversion in [SwitcherChordKeys] is asked here as well; an unrecorded key answers 0.
+        return keyCode == SwitcherChordKeys.androidKeyCodeFor(chord.evdevKeyCode) &&
+            SwitcherChordMods.of(metaState) == chord.modsMask
+    }
 
     /**
-     * Host channel: the `Win` key going up ends the gesture.
+     * Host channel: the modifier release that ends the gesture.
      *
      * The row is committed on the modifier release (`AltTabPolicy`'s `Committed`), and the daemon
-     * channel has no release to offer, so the host has to recognise the `Win` release itself.
+     * channel has no release to offer, so the host has to recognise it itself. `Win` is the modifier
+     * of the built-in chords; a recorded chord commits on *its own* modifiers instead (a `Ctrl+X`
+     * recording must close on the `Ctrl` release, not wait for a `Win` that is not part of the
+     * gesture).
      */
-    fun isWinModifierRelease(keyCode: Int, action: Int): Boolean =
-        action == KeyEvent.ACTION_UP &&
-            (keyCode == KeyEvent.KEYCODE_META_LEFT || keyCode == KeyEvent.KEYCODE_META_RIGHT)
+    fun isWinModifierRelease(
+        keyCode: Int,
+        action: Int,
+        chord: SwitcherChord = AppPrefs.getSwitcherChord(null),
+    ): Boolean {
+        if (action != KeyEvent.ACTION_UP) return false
+        if (keyCode == KeyEvent.KEYCODE_META_LEFT || keyCode == KeyEvent.KEYCODE_META_RIGHT) return true
+        if (!chord.isRunnable || (chord.modsMask and SwitcherChordMods.META) != 0) return false
+        if ((chord.modsMask and SwitcherChordMods.ALT) != 0 &&
+            (keyCode == KeyEvent.KEYCODE_ALT_LEFT || keyCode == KeyEvent.KEYCODE_ALT_RIGHT)
+        ) {
+            return true
+        }
+        if ((chord.modsMask and SwitcherChordMods.CTRL) != 0 &&
+            (keyCode == KeyEvent.KEYCODE_CTRL_LEFT || keyCode == KeyEvent.KEYCODE_CTRL_RIGHT)
+        ) {
+            return true
+        }
+        return (chord.modsMask and SwitcherChordMods.SHIFT) != 0 &&
+            (keyCode == KeyEvent.KEYCODE_SHIFT_LEFT || keyCode == KeyEvent.KEYCODE_SHIFT_RIGHT)
+    }
 
     /**
      * evdev channel: the daemon pushes one of these names when its own state machine saw a
      * modifier-then-chord-key on the physical device — [HOTKEY_NAME_WIN_GRAVE] for the chord with no
-     * system conflict, [HOTKEY_NAME_WIN_TAB] / [HOTKEY_NAME_ALT_TAB] for the aliases.
+     * system conflict, [HOTKEY_NAME_WIN_TAB] / [HOTKEY_NAME_ALT_TAB] for the aliases, and
+     * [HOTKEY_NAME_SWITCHER_CHORD] for the chord the user recorded.
      */
     fun isSwitcherHotkey(name: String?): Boolean =
         when (name?.trim()) {
-            HOTKEY_NAME_WIN_GRAVE, HOTKEY_NAME_WIN_TAB, HOTKEY_NAME_ALT_TAB -> true
+            HOTKEY_NAME_WIN_GRAVE,
+            HOTKEY_NAME_WIN_TAB,
+            HOTKEY_NAME_ALT_TAB,
+            HOTKEY_NAME_SWITCHER_CHORD,
+            -> true
             else -> false
         }
 
